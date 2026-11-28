@@ -59,8 +59,23 @@ bin/gateway-reload.sh --pid var/deploy/gateway.pid --log var/deploy/gateway.log
 # expect: gateway-reload: confirmed: policy reload: unchanged (policy version=... sha256=...)
 ```
 
-`journalctl -u fleet-filter-gateway` prints `-- No entries --` on this host: there is no such unit, so
-the log file is the only reload evidence (measured again 2026-11-28).
+`journalctl -u fleet-filter-gateway` printed `-- No entries --` on this host for as long as the listener
+was only ever a child of a worker session: there was no such unit, so the log file was the only reload
+evidence. The form that outlives the session that starts it (measured 2026-11-28T19:53Z) is a transient
+systemd unit, and it is the one to use now:
+
+```bash
+sudo -n systemd-run --unit=fleet-filter-gateway.service --uid=operator \
+  --property=WorkingDirectory="$PWD" \
+  --property=StandardOutput=append:"$PWD/var/deploy/gateway.log" \
+  --property=StandardError=append:"$PWD/var/deploy/gateway.log" \
+  ~/.cache/fleet-filter-gateway/target/release/fleet-filter-gateway --policy "$PWD/var/deploy/policy.toml"
+echo "$(systemctl show -p MainPID --value fleet-filter-gateway.service)" > var/deploy/gateway.pid
+```
+
+`WorkingDirectory` is not optional (see the wall below) and `--uid=operator` keeps the map and spool
+files owned by the account that owns them; the journal then shows the unit's own lines while the
+gateway's lines stay in `var/deploy/gateway.log`, because stdout is redirected rather than journalled.
 
 ## Walls
 
@@ -106,6 +121,20 @@ the log file is the only reload evidence (measured again 2026-11-28).
   a class, and an earlier draft of this line called the class `quarantined`. Quote
   the header verbatim instead of the shape you expect - and wait out `map_memo_ttl` (`--settle`) before
   crediting a quarantine to the map.
+- **`systemd-run` without `WorkingDirectory` breaks the spool, not the answer.** `[spool] dir =
+  "var/deploy/spool"` in the rendered policy is a *relative* path, so the gateway resolves it against
+  its cwd; a transient unit started without `--property=WorkingDirectory=<worktree>` runs with cwd `/`
+  and logs `spool write failed (2 total): create var/deploy/spool: Permission denied (os error 13)` on
+  every detection while still answering each request correctly. The symptom is the worst kind of
+  evidence: a session with perfect deception answers and an empty spool, and a drain that reports
+  `ok: no queued claims in var/deploy/spool`. Measured 2026-11-28T19:45Z - that first recording was
+  deleted, the unit restarted with the property set, and the run recorded a newly second-stamped dir
+  (`cve-2026-132165-deploy-20261128T195331Z`) instead.
+- **`bin/lab-session.py --name` is a directory name, not a prefix.** The timestamp is appended only
+  when `--name` is omitted, so `--name cve-2026-132165-deploy` in a tree that already carries that
+  session overwrote its recorded `bodies/*.headers` and added a `drain.log` and `map-*.txt` the commit
+  never had. Pass the full stamped name you mean to commit; recover with
+  `git checkout -- <dir>` plus removing the untracked extras.
 - **An empty `raw/` cannot be committed, so do not list it as an artifact.** `bin/lab-session.py`
   creates `bodies/`, `raw/`, `spool/` and `victim/` in every session dir, but `raw/` only receives
   files for probes that carry raw bytes (an HTTP/2 preface, a malformed request line). A session of

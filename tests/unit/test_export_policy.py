@@ -15,6 +15,7 @@ Two things are checked, because either alone is insufficient:
 
 import importlib.util
 import os
+import pathlib
 import re
 import shutil
 import subprocess
@@ -183,6 +184,102 @@ class PublicDocsAllowlistTest(unittest.TestCase):
             if resolved.startswith("docs/") and resolved not in public:
                 offenders.append(target)
         self.assertEqual(offenders, [], "README links to unpublished docs: %s" % offenders)
+
+
+@unittest.skipUnless(exporter_present(), "the exporter is not published; this test covers it only")
+class PublicationNoteTest(unittest.TestCase):
+    """Which note the exporter writes, beside which file, and when it writes none.
+
+    Two defects shipped before this test existed, and the release that fixed them shipped without
+    one, so both could have regressed silently:
+
+    * the note *text* was chosen with `path.parts[:2]`, and `path` is absolute - so for an export
+      in any directory but one literally named `lab`, the comparison failed and every ledger
+      manifest got the run-directory wording;
+    * the pre-export snapshot covered `data/lab/**` only, so a rewritten `lab/exploits/<CVE>/
+      manifest.json` had nothing to compare against, and a file is only noted when its bytes
+      changed - so the published ledger entry quoted private hashes with no note beside them.
+
+    The first is caught by building the destination anywhere other than a directory named `lab`
+    (a temporary directory is), the second by calling the same snapshot function `main()` calls
+    rather than by hand-building the map it returns.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        """Load the exporter once."""
+        cls.mod = load_exporter()
+
+    def build(self, tmp, files, rewritten):
+        """A destination tree plus the snapshot `main()` would have taken before the rewrite.
+
+        `files` are written, the snapshot is taken over them, then `rewritten` are overwritten - the
+        order main() uses, so a file's recorded digest and its bytes differ exactly when the export
+        changed it.
+        """
+        dest = pathlib.Path(tmp) / "export"
+        for rel in files:
+            path = dest / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('{"pre-export": "%s"}\n' % rel)
+        before = self.mod.evidence_hashes(dest)
+        for rel in rewritten:
+            (dest / rel).write_text('{"post-export": "%s"}\n' % rel)
+        return dest, before
+
+    def test_a_rewritten_ledger_manifest_gets_the_ledger_note(self):
+        """The ledger gets its own wording even when the export lives nowhere near `lab`."""
+        with tempfile.TemporaryDirectory() as tmp:
+            dest, before = self.build(tmp, ["lab/exploits/FOO/manifest.json",
+                                            "data/lab/sessions/s1/session.json"],
+                                     ["lab/exploits/FOO/manifest.json",
+                                      "data/lab/sessions/s1/session.json"])
+            self.assertNotEqual(dest.parts[0], "lab")  # the shape that broke `path.parts[:2]`
+            self.assertEqual(self.mod.note_rewritten_evidence(dest, before), 2)
+            ledger = (dest / "lab/exploits/FOO/PUBLICATION.md").read_text()
+            run = (dest / "data/lab/sessions/s1/PUBLICATION.md").read_text()
+            self.assertIn("This ledger manifest was rewritten", ledger)
+            self.assertIn("**private**", ledger)  # the note that names the private tree
+            self.assertIn("Identifiers in this run directory were rewritten", run)
+            self.assertNotEqual(ledger, run, "one note text for both kinds is how the bug looked")
+
+    def test_a_file_the_export_did_not_change_gets_no_note(self):
+        """No rewrite, no note: the note is a statement about a change, not about the directory."""
+        with tempfile.TemporaryDirectory() as tmp:
+            dest, before = self.build(tmp, ["data/lab/poc-runs/r1/summary.json", "docs/README.md"],
+                                      [])
+            self.assertEqual(self.mod.note_rewritten_evidence(dest, before), 0)
+            self.assertFalse((dest / "data/lab/poc-runs/r1/PUBLICATION.md").exists())
+
+    def test_the_snapshot_covers_the_ledger_manifests_and_the_run_directories(self):
+        """The snapshot is what makes a manifest `changed`; leaving it out published a silent note.
+
+        Only the four published evidence families count; a stray json beside a manifest is not
+        evidence and must not create a note of its own.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            dest, before = self.build(tmp, ["data/lab/sessions/s1/session.json",
+                                            "data/lab/sessions/s1/requests.jsonl",
+                                            "data/lab/poc-runs/r1/summary.json",
+                                            "data/lab/smuggle-runs/g1/summary.json",
+                                            "lab/exploits/FOO/manifest.json",
+                                            "lab/exploits/FOO/other.json",
+                                            "controller/signatures/signatures.yaml",
+                                            "README.md"], [])
+            self.assertEqual(set(before), {
+                "data/lab/sessions/s1/session.json", "data/lab/sessions/s1/requests.jsonl",
+                "data/lab/poc-runs/r1/summary.json", "data/lab/smuggle-runs/g1/summary.json",
+                "lab/exploits/FOO/manifest.json"})
+
+    def test_an_existing_note_is_left_alone(self):
+        """A note written by an earlier export of the same tree is not rewritten every run."""
+        with tempfile.TemporaryDirectory() as tmp:
+            dest, before = self.build(tmp, ["lab/exploits/FOO/manifest.json"],
+                                      ["lab/exploits/FOO/manifest.json"])
+            note = dest / "lab/exploits/FOO/PUBLICATION.md"
+            note.write_text("# Written by the previous export\n")
+            self.assertEqual(self.mod.note_rewritten_evidence(dest, before), 0)
+            self.assertEqual(note.read_text(), "# Written by the previous export\n")
 
 
 @unittest.skipUnless(exporter_present(), "the exporter is not published; this test covers it only")
