@@ -141,6 +141,18 @@ gateway's lines stay in `var/deploy/gateway.log`, because stdout is redirected r
   ordinary requests leaves it empty, git drops the empty directory from the commit, and a manifest
   that names `raw/` then points at nothing in the tree - name what the commit carries, and keep the
   run's own dir on disk.
+- **The CLI's `--spool-dir` default is not `render_policy`'s default.** `bin/render-topology.py`
+  defaults `--spool-dir` to `/var/lib/fleet-filter/spool`, while `render_policy()` - and every shipped
+  `deploy/topologies/*/policy.toml` - uses `/var/lib/fleet-filter-gateway/spool`. The topology test
+  strips only `generated_at` and `source_commit`, so re-rendering the shipped examples through the CLI
+  without `--spool-dir` ships a content diff that reads like a store stamp and is really a moved spool
+  path. Pass it explicitly, and take host/cert/key/proxies from `EXAMPLE_INPUTS` in
+  `tests/unit/test_topologies.py`.
+- **The export reads `HEAD`, not the working tree.** `bin/export-public.py` materialises the repo with
+  `git archive HEAD`, so an uncommitted store edit cannot be seen in a local export: exporting before
+  the commit and after it produce byte-identical trees. Commit first, then export, then quote the store
+  hash - that ordering is why a manifest's published-store hash always trails the store edit that
+  produced it by one commit.
 - **Any store edit invalidates every policy hash on the branch, comment-only edits included.** The
   rendered policy stamps `store_sha256:` in its `[detection]` header, so a fix that only touches a
   comment in `controller/signatures/signatures.yaml` still moves the hash of every topology render and

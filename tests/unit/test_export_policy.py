@@ -234,7 +234,12 @@ class PublicationNoteTest(unittest.TestCase):
                                             "data/lab/sessions/s1/session.json"],
                                      ["lab/exploits/FOO/manifest.json",
                                       "data/lab/sessions/s1/session.json"])
-            self.assertNotEqual(dest.parts[0], "lab")  # the shape that broke `path.parts[:2]`
+            # What this pins: note selection has to be relative to `dest`. Reading the
+            # absolute path's first two parts instead (the shape that broke in d7ab6a6) puts
+            # every note on the export root and hands the ledger the run-directory wording,
+            # so "no note at the root" is the assertion that fails - an absolute path always
+            # starts with `/`, which is why comparing parts[0] to "lab" would prove nothing.
+            self.assertFalse((dest / "PUBLICATION.md").exists())
             self.assertEqual(self.mod.note_rewritten_evidence(dest, before), 2)
             ledger = (dest / "lab/exploits/FOO/PUBLICATION.md").read_text()
             run = (dest / "data/lab/sessions/s1/PUBLICATION.md").read_text()
