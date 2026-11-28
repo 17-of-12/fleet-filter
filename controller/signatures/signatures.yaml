@@ -687,19 +687,31 @@ signatures:
       # string. The projection is WIDER than the regex in the way 129474 states as a cost:
       # the gateway matches the prefix with starts_with and has no trailing boundary, so
       # /core/install.phpx and /core/install.php-old are claimed by tier 1 although the
-      # regex rejects them (Apache's AcceptPathInfo runs the same installer for those URIs;
-      # the only out-of-regex serving this commit's evidence captures is
-      # /core/install.php/foo, 200 in without-control/check-probe.txt - the .phpx and
-      # .php-old spellings are reasoned from that behaviour and the vendor's own nginx
-      # note rather than probed here - so the wider claim is the
-      # right behaviour for this class, and the tier-2 negatives below state the tier the
-      # boundary belongs to). NARROWER than the app's surface it also documents, in the
-      # 41773 entry's tradition for encoded variants: the matcher folds but decodes nothing
-      # (gateway/src/main.rs, fold_for_matching), so Apache-decoded spellings -
-      # /core/install%2Ephp (the app decodes it back to the installer; not probed here) and
-      # //core/install.php (Apache merges the slashes before serving) - reach the app
-      # unclaimed; that is the known gap of a fixed-literal rule, not a reason to stop
-      # claiming the spellings the vendor themselves probe.
+      # regex rejects them. The mechanism differs per spelling and the first version of this
+      # comment attributed all of them to AcceptPathInfo (PR #33's review caught it):
+      # AcceptPathInfo is what makes the PATH_INFO spelling run the installer -
+      # /core/install.php/foo, 200 in without-control/check-probe.txt, the one
+      # out-of-regex serving this entry's evidence captured - while a bare
+      # /core/install.phpx or /core/install.php-old is served because the front end resolves
+      # those onto the same script, which is the thing the vendor's nginx note warns about
+      # when it says `location =` is not enough. Measured off the gateway on the victim
+      # itself with `curl --path-as-is`, 2026-11-28T20:41Z: /core/install.php 200/16474,
+      # /core/install.phpx 200/16463, /core/install.php-old 200/16466. So the wider claim
+      # is the right behaviour for this class, and the tier-2 negatives below state the tier
+      # the boundary belongs to.
+      # NARROWER than the app's surface it also documents, in the 41773 entry's tradition
+      # for encoded variants: the matcher case-folds and normalises nothing
+      # (gateway/src/main.rs, fold_for_matching, match_detection), so three families reach
+      # the app unclaimed - the encoded /core/install%2Ephp (200/16476, same probe), the
+      # collapsed //core/install.php (200/16455; Apache merges the slashes before serving)
+      # and the dot-segment spellings /core/../core/install.php (200/16452) and
+      # /a/b/../../core/install.php (200/16488), which Apache collapses onto the installer
+      # while the gateway forwards them exactly as the client sent them. The dot-segment
+      # family was missing from this enumeration until PR #33's review measured it; whether
+      # the vendor's own <Location> deny catches a dot-segment spelling is a separate
+      # question the probe cannot settle, because the victim runs the vulnerable 11.4.12
+      # without that deny installed. That is the known gap of a fixed-literal rule, not a
+      # reason to stop claiming the spellings the vendor themselves probe.
       # The variant carries no method clause on purpose: the surface is the GET the
       # attacker sends, the HEAD the vendor's `curl -I` check performs, and the POST that
       # submits the reinstall form. 129474 had to state the cost of a method its gateway
