@@ -45,6 +45,17 @@ gateway rule (not the vendor patch) the thing that stops reachability.
   location (capture it without `-L` - the 301 *is* the finding).
 - The negative control for file-placement claims: the same file directly (`403`) vs through the
   PATH_INFO path (`200` + body).
+- The installer spellings, measured. Re-run this before quoting a size at anyone:
+
+```bash
+for p in /core/install.php /core/install.phpx /core/install.php-old /core/install%2Ephp \
+         //core/install.php /core/../core/install.php /a/b/../../core/install.php; do
+  printf '%-30s %s\n' "$p" "$(curl -s -o /dev/null -w '%{http_code} %{size_download}' \
+    --path-as-is "http://10.20.0.226:8104$p")"
+done
+# measured 2026-11-28T20:41Z, re-run 2026-11-28T21:23Z: 16474 16463 16466 16476 16455 16452 16488
+# every one reproduces byte for byte - the store comment's numbers and this loop agree
+```
 
 ## Putting the gateway in front of it (this host)
 
@@ -153,6 +164,34 @@ gateway's lines stay in `var/deploy/gateway.log`, because stdout is redirected r
   the commit and after it produce byte-identical trees. Commit first, then export, then quote the store
   hash - that ordering is why a manifest's published-store hash always trails the store edit that
   produced it by one commit.
+- **A body size belongs to a request line *and* a Host, so quote both.** PR #34's reviewer read
+  the store comment's `/core/../core/install.php 200/16452` as contradicting the session's
+  recorded `16448` for the same path. Both are right, and the gap is one string: the page embeds
+  the address it was served on - the victim's own address when Apache answers it directly,
+  `127.0.0.1:8806` when the gateway forwards the same request - and with that substitution the two
+  bodies are byte-identical (`curl -H 'Host: 127.0.0.1:8806'
+  http://10.20.0.226:8104/core/../core/install.php` hashes to the recorded `body_sha256`). The
+  same trap on the *path*: seven spellings, seven sizes (16452..16488), because the installed-site
+  page echoes the request in a `path-*` body class, a `baseUrl` and an "existing site" link - so
+  "these requests resolve onto the same script, so their sizes must match" is a false premise.
+  Measure a quoted number before arguing with it; it is also cheaper than fixing a record that
+  quoted the wrong one.
+- **Never quote a character count for an identifier the exporter rewrites.** The revision of the
+  bullet above that PR #34 published put "(18 chars)" beside the victim address and "(14)" beside
+  the listener's. Those are the lengths of the two *host:port* forms, and their difference (4) is
+  exactly the 16452 - 16448 gap they were offered to explain - but neither quoted literal is that
+  long once the `http://` scheme is included (23 and 21), and `bin/export-public.py` republishes the
+  victim address under a shorter alias, so the same sentence is a true number in the private tree
+  and a wrong one in the published one. Quote a length only where the export cannot move it:
+  `127.0.0.1:8806` is 14 characters in both trees, the victim address is 18 in one and 16 in the
+  other. Otherwise quote the address itself, or its hash, and leave the arithmetic out.
+- **`var/` and `tmp/` are gitignored, so a commit cannot carry a file from either.** `git ls-files
+  var` is empty here, yet the message of the commit that recorded the 20:51Z session says it
+  "carries the probe matrix (`var/deploy/probes-132165-r5.json`) and the session log beside it" -
+  neither is in that commit, and `bin/export-public.py`'s own note says the same ("files the
+  private tree keeps under `var/` ... are not published at all"). Name a `var/` file as the place
+  the work happened, never as an artefact a commit ships; if the matrix has to be evidence, copy it
+  under `data/lab/<role>/`.
 - **Any store edit invalidates every policy hash on the branch, comment-only edits included.** The
   rendered policy stamps `store_sha256:` in its `[detection]` header, so a fix that only touches a
   comment in `controller/signatures/signatures.yaml` still moves the hash of every topology render and

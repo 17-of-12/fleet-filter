@@ -234,13 +234,21 @@ class PublicationNoteTest(unittest.TestCase):
                                             "data/lab/sessions/s1/session.json"],
                                      ["lab/exploits/FOO/manifest.json",
                                       "data/lab/sessions/s1/session.json"])
-            # What this pins: note selection has to be relative to `dest`. Reading the
-            # absolute path's first two parts instead (the shape that broke in d7ab6a6) puts
-            # every note on the export root and hands the ledger the run-directory wording,
-            # so "no note at the root" is the assertion that fails - an absolute path always
-            # starts with `/`, which is why comparing parts[0] to "lab" would prove nothing.
-            self.assertFalse((dest / "PUBLICATION.md").exists())
+            # The regression this pins is f732dbf choosing the note *text* with
+            # `path.parts[:2]` on an absolute path; d7ab6a6 fixed it to
+            # `path.relative_to(dest).parts[:2]`. That bug wrote the right files with the wrong
+            # wording, so the assertions that fail if it comes back are the two wording checks
+            # below. What this line replaces - `assertNotEqual(dest.parts[0], "lab")` - could not
+            # fail in either version, because an absolute path always starts with `/`; and neither
+            # could the check that stood in its place for one commit,
+            # `assertFalse((dest / "PUBLICATION.md").exists())`: the candidate globs are
+            # `data/lab/**` and `lab/exploits/**/manifest.json`, so the directory a note is
+            # written to is never the export root. Naming the whole set of notes is the form that
+            # does say something: it fails if the count or the placement of notes ever moves.
             self.assertEqual(self.mod.note_rewritten_evidence(dest, before), 2)
+            self.assertEqual(sorted(str(p.relative_to(dest)) for p in dest.rglob("PUBLICATION.md")),
+                             ["data/lab/sessions/s1/PUBLICATION.md",
+                              "lab/exploits/FOO/PUBLICATION.md"])
             ledger = (dest / "lab/exploits/FOO/PUBLICATION.md").read_text()
             run = (dest / "data/lab/sessions/s1/PUBLICATION.md").read_text()
             self.assertIn("This ledger manifest was rewritten", ledger)

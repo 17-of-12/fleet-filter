@@ -133,7 +133,7 @@ append_private() {
         printf '# private commits ahead of origin/main in %s\n' "$REPO"
         git -C "$REPO" log --format='%h %an: %s%n%b' origin/main..HEAD
     else
-        printf '# private commit bin/export-public.py archived into the release commit\n'
+        printf '# the private commit that bin/export-public.py archived into this release commit\n'
         printf '# (origin/main == HEAD: the branch was merged into main before the branch was cut)\n'
         git -C "$REPO" log --format='%h %an: %s%n%b' -1 HEAD
     fi
