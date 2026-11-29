@@ -309,13 +309,15 @@ sha256 - a stale worktree's file can look current from inside the wrong tree.
   store and left the three shipped renders at the previous commit's stamp, so the head failed
   `test_topologies` in round 2 with the exact drift this bullet describes - the fix commit that edits
   the store is not finished until the renders in the same commit follow it.
-- **`check.sh` needs cargo on PATH, and only interactive shells get it.** The host's rustup
-  install is `~/.cargo/bin/cargo`; PATH reaches it only through `~/.bashrc`'s
-  `. "$HOME/.cargo/env"` (line 127, first written 03:40:04Z - *after* the 03:13Z failure this
-  bullet was first written to record, when no dotfile sourced it at all). `~/.profile` never
-  adds it, so `bash -c` and `bash -lc` - every non-interactive shell, which is exactly what an
-  agent session gets - still print `rust:    cargo not on PATH` and `result:  1 check(s)
-  failed` with the gateway build current. `bin/release-cve.sh:53-56` prepends `~/.cargo/bin`
-  for its own gate; a manual `bin/check.sh` needs the same
-  `export PATH="$HOME/.cargo/bin:$PATH"` - that export is what greens the gate, not the shell
-  turning interactive.
+- **`check.sh` wants cargo on PATH, which this host only grew later (03:13Z record).** The
+  rustup binary is `~/.cargo/bin/cargo`; until 2026-11-29T03:40Z the only route onto PATH was
+  `bin/release-cve.sh:53-56`, which prepends `~/.cargo/bin` for the release gate - a direct
+  `bin/check.sh --all` from a shell without `export PATH="$HOME/.cargo/bin:$PATH"` printed
+  `rust:    cargo not on PATH` and `result:  1 check(s) failed` (spacing verbatim from
+  `bin/check.sh:111,175`) with the gateway build current, and the export is what greened it.
+  The dotfiles were amended after the record: `~/.bashrc` began sourcing `. "$HOME/.cargo/env"`
+  at 03:40:04Z and `~/.local/bin/cargo` appeared at 03:48:16Z (`~/.profile:26` adds that
+  directory) - today a clean-environment shell (`env -i HOME=$HOME bash -c 'command -v cargo'`
+  - the cron/systemd-worker case) is the only one that still misses it, measured rc=1. The
+  lesson past the fix: date host-state claims and quote the dotfile, because the host drifts
+  under the runbook (PR #40's two earlier phrasings were each overtaken within minutes).
