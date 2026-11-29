@@ -104,6 +104,23 @@ The request that proves the victim is vulnerable, and its negative control:
   "every attempt 'rst', pushed 0" for a run whose own log shows 48 rst in 50 attempts and 26 non-zero
   `pushed` values; the fix was to quote the log, not to defend the summary. When a review finds a
   number that disagrees with an artefact in the same directory, the artefact wins.
+- **A correction applied to the files you remember leaves the same claim in the files you forgot.**
+  The PR #51 review removed the "NVD's CPE set names 8.4.0-8.4.26" attribution from four files,
+  PR #52's review found it in three more (the manifest's `scope`, the run summary's victim row,
+  `lab/php-126714/README.md`), and PR #53's review found a fourth - `run-direct.sh:24`, a shell
+  comment nobody re-reads because it is a script and not a record. Two rounds of "we fixed that"
+  each fixed the files the reviewer remembered. The sweep is `grep -rn '<the phrase>' .` over the
+  whole tree, and it is what makes the claim true; a partial fix is not a fix, it is a second
+  contradiction with a commit message over it.
+- **Quote a size from the builder, not from the previous draft of the doc.** "the PoC's 8 MiB upload
+  payload" was copied forward through three records, and the next draft measured the carrier at
+  "8,388,886 bytes" - the cap plus the 278 bytes the record trimmed. `lab.py:45-52` is the only
+  answer: `DATA_CARRIER = b"X" * 8000` in **both** profiles (`set_geometry`, :60-63, mutates only
+  `LEN2`, `L1`, `CL_R`), so `L1 = 8_000_000` - the big profile's bio-store payload - is not the
+  carrier's data either; the carrier body is 8,265 bytes and the replacement
+  (`LEN2 = 2_000_000` + `DATA_REPL = 16_384`) is 2,019,640. 8 MiB (8388608) is `post_max_size` and
+  the gateway's `limits.max_body_bytes`, a cap neither body reaches. Same class of mistake as
+  `pushed`: a number from a different field, re-used because it looked right.
 - `php://input` does not see multipart bodies. A bug in multipart parsing needs a different probe.
 - FastCGI bugs need a literal `SCRIPT_FILENAME` no front end rewrites; nginx in front of FPM is the
   way to make that unavoidable.

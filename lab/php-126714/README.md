@@ -6,7 +6,7 @@ of assumed.
 
 | | |
 |---|---|
-| CVE | CVE-2026-126714 - the `files` session save handler writes an update into the existing file without clearing it first, so a write interrupted mid-flight leaves the new serialisation spliced onto the old one and bytes of an ordinary string unserialize as objects. NVD / GHSA-fm2m-fjf5-v3cp (`security@php.net`, 2026-11-19): **8.4.0 – 8.4.26**, fixed in 8.4.28 |
+| CVE | CVE-2026-126714 - the `files` session save handler writes an update into the existing file without clearing it first, so a write interrupted mid-flight leaves the new serialisation spliced onto the old one and bytes of an ordinary string unserialize as objects. GHSA-fm2m-fjf5-v3cp (`security@php.net`, 2026-11-19): **8.2.\* before 8.2.36, 8.3.\* before 8.3.37, 8.4.\* before 8.4.28, 8.5.\* before 8.5.13**, fixed in 8.2.36 / 8.3.37 / 8.4.28 / 8.5.13 — NVD lists no CPE set for this CVE (vulnStatus Awaiting Analysis), so the range is quoted from the advisory |
 | Base image | `docker.io/library/php:8.4.26-apache` — the image `lab/manifest.json` declares for `ff-php` (the fleet's own PHP), inside the affected range. `ARG PHP_VERSION` makes 8.4.27 (the reference's pin) and 8.4.28 (the fix) the same file |
 | Reference lab | https://github.com/VABISMO/PHPAfterShell-poc (MIT, Copyright (c) 2026 PHPAfterShell-poc contributors) at commit `3c6c48723b8316d39fe4baf6369dd3c70ec354b0` — `src/` (their `app/`), `conf/apache-tuning.conf`, `poc/`, `tests/test_geometry.py`, `phpaftershell-poc` and `LICENSE` are copied from there; `conf/vuln.ini` and `conf/mitigated.ini` are ours (see *Changes* below) |
 | Earlier reference | https://github.com/ashrafzaryouh/CVE-2026-126714 — `safecheck_phpaftershell.py` is a read-only configuration checker (it prints the PHP version, `session.save_handler` and `session.upload_progress.enabled`), sends no request and performs no exploitation, so it cannot yield a signature or a run; the store entry's `source` therefore names VABISMO |
@@ -19,8 +19,10 @@ of assumed.
 Three things have to be true at once for this CVE to be reproducible, and the fleet's existing `ff-php`
 provides only the first:
 
-1. **The PHP is in range.** `ff-php` is `php:8.4.26-apache`, which is NVD's version — so the version
-   question was already answered. Building a new container was not about the version.
+1. **The PHP is in range.** `ff-php` is `php:8.4.26-apache`, which the advisory lists as affected
+   (8.4.* before 8.4.28; NVD publishes no CPE set for this CVE, so the range comes from the GHSA — the
+   wall is recorded in `lab/apps/php.md`). So the version question was already answered, and building a
+   new container was not about the version.
 2. **The webroot has to be writable and the session directory readable.** The exploit's proof is a
    file the injected `FileCache` gadget writes, so the docroot needs mode 0777 (`Containerfile`,
    `entrypoint.sh`), and the image ships `/tmp` mode 0700 — which hides `sess_*` from any check that
