@@ -37,8 +37,23 @@ LOG_LINE = re.compile(
     r'(?P<request>"(?P<method>[A-Z]+) (?P<uri>[^"]*?) (?P<proto>[^"]*)"|\S+) '
     r'(?P<status>\d{3}) (?P<size>\S+) '
     r'"(?P<referer>[^"]*)" "(?P<useragent>[^"]*)"'
-    r'(?:\s+ct=(?P<ctype>\S+))?(?:\s+cl=(?P<clen>\S+))?(?:\s+ho=(?P<host>\S+))?\s*$'
+    r'(?:\s+ct=(?P<ctype>\S+))?(?:\s+cl=(?P<clen>\S+))?(?:\s+ho=(?P<host>\S+))?'
+    r'(?:\s+co=(?P<cookie>.+?))?\s*$'
 )
+
+# Which log-line field carries each header the store can name in `match.header`. The declared
+# format ends at `co=%{Cookie}i` (signatures.yaml's LogFormat); there is no `cn=` field, and a
+# response header would have no place in a request-side line anyway, so a Set-Cookie rule cannot
+# be read from the log. `co=` was added for the class of signature whose indicator is a cookie
+# value (CVE-2026-133469), because a header-targeting rule whose field is not logged is a
+# refusal, not a silent no-op (section 7). The value is captured greedily to the end of the line:
+# a real jar is `a=1; b=2`, which contains spaces, and `\S+` there would fail the whole line.
+HEADER_FIELD = {
+    "content-type": "ctype",
+    "content-length": "clen",
+    "host": "host",
+    "cookie": "cookie",
+}
 
 PROTO_NAME = {"HTTP/2.0": "h2", "HTTP/2": "h2", "HTTP/1.1": "http1", "HTTP/1.0": "http1"}
 
@@ -95,6 +110,23 @@ def evaluate(variant, raw):
         marker = match["body_marker"]
         hit = marker in raw
         return hit, f"body_marker {marker!r} {'present' if hit else 'absent'} in fixture"
+
+    # A header-value literal: a fixture is either a bare header value or a log line whose `co=`/
+    # `ct=` field carries it. Matching is case-folded containment, which is what the gateway's
+    # matcher does, so `%7B%7D` and `%7b%7d` are the same literal there and the store can prove
+    # the fold by carrying both spellings as fixtures.
+    if "header_value" in match:
+        declared = str(match["header_value"])
+        record = parse_log_line(raw)
+        if record is None:
+            value = raw
+        else:
+            field = HEADER_FIELD.get(str(match.get("header", "")).lower())
+            if field is None:
+                return False, f"no log-line field for header {match.get('header')!r}"
+            value = record[field] or "-"
+        hit = declared.lower() in value.lower()
+        return hit, f"header_value {declared!r} {'present' if hit else 'absent'} in {value!r}"
 
     record = parse_log_line(raw)
 
@@ -205,6 +237,17 @@ def main():
                 check_fixture("positive", variant, raw)
             for raw in tests.get("negative", []):
                 check_fixture("negative", variant, raw)
+            # Header-value variants put their fixtures under header_positive/header_negative (the
+            # same keys the header_regex rule accepts), so evaluate them here too - otherwise the
+            # strings that the store claims are never run through the evaluator that matches them.
+            if "header_value" in variant.get("match", {}):
+                # header_value variants put their fixtures under these keys and the evaluator can
+                # answer them; header_regex variants keep the older rule (existence only, checked
+                # below) so this change does not silently re-adjudicate another entry's fixtures.
+                for raw in tests.get("header_positive", []):
+                    check_fixture("header-positive", variant, raw)
+                for raw in tests.get("header_negative", []):
+                    check_fixture("header-negative", variant, raw)
             for raw in tests.get("log_positive", []):
                 check_fixture("log-positive", variant, raw)
             for raw in tests.get("log_negative", []):

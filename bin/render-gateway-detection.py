@@ -100,6 +100,17 @@ def literal_prefix(uri_regex):
     return prefix if prefix not in ("", "/") else None
 
 
+def is_header_name(text):
+    """True when `text` can name an HTTP header: ASCII token characters only, no whitespace.
+
+    An inline `header: Cookie` is looked up by name on both engines, and a name with a space or a
+    non-ASCII byte in it is a typo that would render a rule matching nothing - the failure this
+    project refuses rather than emits. Kept as characters rather than a compiled pattern because
+    the gateway renderer deliberately imports no regex engine (ADR-0001 M2).
+    """
+    return bool(text) and all((c.isascii() and c.isalnum()) or c in "-_." for c in text)
+
+
 def variant_reference(signature_id, variant):
     """Return the `ID:variant` reference the gateway policy uses for this variant."""
     return "%s:%s" % (signature_id, variant.get("name", "unnamed"))
@@ -125,6 +136,32 @@ def classify_variant(signature_id, variant):
         # "unsupported (no uri_regex)" was true for the prefix projection and false for the policy,
         # which is the kind of half-truth that makes an operator distrust the whole report.
         return reference, "body", [], "enforced by the body_markers list"
+
+    if "header_value" in match:
+        # A header-value literal: the second way a variant becomes enforceable, for the class
+        # whose whole indicator is a header value rather than a request target (the Xen Orchestra
+        # `authenticationToken=j:{}` bypass cookie authenticates every route, so a URI prefix
+        # would have to name the whole application). `header_regex` has no projection at all - the
+        # gateway renders header *names* as prefixes and never value patterns - so without this
+        # field the entry would be a documented gap and "fails through the control" would have
+        # nothing to run against.
+        name = match.get("header")
+        value = match["header_value"]
+        if not is_header_name(name):
+            return reference, "unsupported", [], (
+                "header_value needs a `header` name to look the value up under; got %r" % (name,)
+            )
+        if not isinstance(value, str) or not value:
+            return reference, "unsupported", [], "header_value must be a non-empty string"
+        if set(match) - {"header", "header_value", "method", "protocol",
+                           "content_type_present", "content_length_in"}:
+            return reference, "unsupported", [], (
+                "header_value combined with %s is not implemented" % ",".join(
+                    sorted(set(match) - {"header", "header_value", "method", "protocol",
+                                          "content_type_present", "content_length_in"}))
+            )
+        return reference, "enforced", [], "enforced by a header value match, not a URI prefix"
+
     uri_regex = match.get("uri_regex")
     declared = variant.get("gateway_prefixes")
 
@@ -174,7 +211,8 @@ def shape_line(signature_id, variant):
     """Project a variant's `match` into one gateway shape line, or None when it is not expressible.
 
     The gateway can test request properties it already parses - protocol version, method, whether
-    Content-Type is present, the state of Content-Length, a header-name prefix and the header count.
+    Content-Type is present, the state of Content-Length, a header-name prefix, the header count
+    and a header-value literal.
     It cannot test a URI regex (that is the prefix projection), a header value regex, or anything
     about the body. A variant is projected only when every predicate it declares is in the former
     set, because a shape that silently drops a predicate is a rule that fires on more than the store
@@ -193,11 +231,11 @@ def shape_line(signature_id, variant):
     if 1 not in [int(tier) for tier in variant.get("tier", [])]:
         return None
     expressible = {"protocol", "method", "content_type_present", "content_length_in",
-                   "header_name_regex", "header_count_at_least"}
+                   "header_name_regex", "header_count_at_least", "header", "header_value"}
     if not match or not set(match).issubset(expressible):
         return None
     if not (match.keys() & {"protocol", "method", "content_type_present",
-                            "content_length_in", "header_name_regex"}):
+                            "content_length_in", "header_name_regex", "header_value"}):
         return None
 
     tokens = ["%s:%s" % (signature_id, variant["name"])]
@@ -228,6 +266,12 @@ def shape_line(signature_id, variant):
         tokens.append("header_prefix=%s" % prefix)
     if match.get("header_count_at_least"):
         tokens.append("min_headers=%d" % int(match["header_count_at_least"]))
+    if "header_value" in match:
+        # `header_value=<Name>=<literal>`. The gateway lowercases the name (HTTP field names are
+        # case-insensitive, and hyper hands matchers lowercase names) and ASCII-case-folds the
+        # value before searching it, which is why one literal covers `j:%7B%7D` and `j:%7b%7d`
+        # while the store still declares the spelling the vendor published.
+        tokens.append("header_value=%s=%s" % (match["header"], match["header_value"]))
     return " ".join(tokens)
 
 
@@ -334,8 +378,9 @@ def render(store_text, store_path, selected=None, excluded=(), generated_at=None
         lines.append("#")
         lines.append("# `shapes` are predicates over request properties the gateway already parses")
         lines.append("# (protocol, method, Content-Type presence, Content-Length state, header-name")
-        lines.append("# prefix, header count). They exist because the protocol-class variants cannot be")
-        lines.append("# expressed as a URI prefix; the body is never read.")
+        lines.append("# prefix, header count, header-value literal). They exist because the")
+        lines.append("# protocol-class and header-value variants cannot be expressed as a URI prefix;")
+        lines.append("# the body is never read.")
         lines.append("shapes = [\n%s,\n]" % rendered_shapes)
     else:
         lines.append("shapes = []")
@@ -355,6 +400,16 @@ def render(store_text, store_path, selected=None, excluded=(), generated_at=None
         lines.append("signatures = [\n%s,\n]" % rendered)
     else:
         lines.append("signatures = []")
+
+    # A variant can appear in `signatures` because the store knows it while this rule set leaves it
+    # out (--exclude). Naming each excluded variant is what tells the reader of an A/B arm policy
+    # that the omission was the experiment, not a missing entry.
+    for signature in store.get("signatures", []):
+        if signature["id"] not in excluded:
+            continue
+        for variant in signature.get("variants", []) or []:
+            lines.append("# excluded from this rule set: %s (--exclude %s)"
+                         % (variant_reference(signature["id"], variant), signature["id"]))
 
     for reference, status, _, reason in rows:
         if status in ("enforced", "body"):

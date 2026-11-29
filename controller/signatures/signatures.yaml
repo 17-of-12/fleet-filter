@@ -11,7 +11,7 @@
 # a silent no-op is worse than a refusal).
 log_formats:
   combined_plus_headers: |
-    LogFormat "%h %l %u %t \"%r\" %>s %b \"%{Referer}i\" \"%{User-Agent}i\" ct=%{Content-Type}i cl=%{Content-Length}i ho=%{Host}i" tarpit
+    LogFormat "%h %l %u %t \"%r\" %>s %b \"%{Referer}i\" \"%{User-Agent}i\" ct=%{Content-Type}i cl=%{Content-Length}i ho=%{Host}i co=%{Cookie}i" tarpit
 
 signatures:
 
@@ -1166,3 +1166,167 @@ signatures:
           showed neither would have detected the PoC, and this is the signal the data does support.
         match:
           protocol: [h2, h2c]
+
+  # ------------------------------------------------------------------
+  # CVE-2026-133469 - Xen Orchestra / xo-server: an `authenticationToken` cookie carrying the
+  # empty JSON document authenticates the request. Vates SA-2026-062, GHSA-2r3w-c2vx-fv5g,
+  # CISA KEV, EPSS 0.3177, CVSS 9.8. Affected per the vendor: Xen Orchestra before 6.9.2
+  # (stable) / 6.10.1 (latest), i.e. xo-server before 5.211.2 and before 5.213.1. The vendor's
+  # own interim mitigation is this rule: "Block the empty token in a WAF or a reverse proxy."
+  #
+  # The vulnerable line, read in the artifact instead of inferred from the advisory. In
+  # packages/xo-server/dist/xo-mixins/authentication.mjs of xo-server 5.211.1:
+  #
+  #     async _getAuthenticationToken(id, properties) {
+  #       const token = await this._tokens.first(properties ?? id);   <-- the whole bug
+  #
+  #     async getAuthenticationToken(properties) {
+  #       const id = typeof properties === 'string' ? properties : properties.id;
+  #       const token = await this._getAuthenticationToken(id, properties);
+  #       if (token === undefined) { throw noSuchAuthenticationToken(id); }
+  #
+  # The cookie grammar is `j:` + URL-encoded JSON, which is how xo-server writes the credential
+  # it issues, so `authenticationToken=j:%7B%7D` hands that function the object `{}`. Not a
+  # string, so `id` becomes `undefined` - but `first(properties ?? id)` prefers `properties`, and
+  # `{}` as a collection query matches every record: the lookup returns *some* stored token, and
+  # the provider returns `{ userId: token.user_id }`. The request is served as whichever user
+  # owns the first token in the database. The fix (PR #10748, xo-server 5.211.2 / 5.213.1)
+  # replaces the forwarded object with a query built from validated fields -
+  #
+  #     if (!isNonEmptyString(id) || (userId !== undefined && !isNonEmptyString(userId))) {
+  #       return
+  #     }
+  #     // build the query from validated fields only, never forward caller-supplied objects
+  #     const token = await this._tokens.first(userId === undefined ? id : { id, user_id: userId })
+  #
+  # which is also why a bogus non-empty token (`j:{"token":"deadbeef..."}`) answers 401 on both
+  # the vulnerable and the fixed tree: the bypass is specific to the *empty* document, and the
+  # entry's negative fixtures say so instead of assuming the cookie is a wildcard.
+  #
+  # Versions, measured (lab/xo-133469/provision.sh): the lab victim pair is
+  # `ronivay/xen-orchestra:5.211.1` (the last affected stable xo-server; its tree still has
+  # `first(properties ?? id)`) and `ronivay/xen-orchestra:5.213.0` (whose tree already carries
+  # PR #10748's guard). npm's `xo-server` dist-tags.latest is still 5.7.4, which is why the npm
+  # advisory line ("<= 5.7.4, patched: none") cannot be used to pick a victim; and the image
+  # tagged 5.213.0 carries the fix that the CVE dates into 5.213.1, so the pair proves
+  # "pre-fix tree vs post-fix tree", which is the claim this entry makes - not "release 5.213.0
+  # vs release 5.213.1". docs/spec/DETECTION-INPUTS.md section 0 asks for the affected range in
+  # the entry; the range above is the vendor's, the artifact pair is the honest one.
+  #
+  # Field choice, and where it deviates from the queue's decision (`header`/`header_regex`).
+  # The route is not the signature here: one cookie authenticates every route, so a
+  # `gateway_prefixes` entry (the Drupal shape) would match the whole application. `header_regex`
+  # is a value regex, and the gateway renders header regexes only as *name* prefixes
+  # (bin/render-gateway-detection.py: "It cannot test ... a header value regex"); the Apache
+  # renderer's verified expression grammar has no regex operator either (only `==`, `&&`, `||`,
+  # `-n`). A declared regex would therefore be documentation on both renderers and the DofD's
+  # "fails through the control" would have nothing to run. So the two spellings the vendor names
+  # are declared as literals - and the two engines do not evaluate them the same way, which the
+  # entry states instead of smoothing: the gateway searches the header value ASCII-case-folded
+  # (gateway/src/main.rs), so a real jar like `Cookie: sid=1; authenticationToken=j:{}` is blocked
+  # there, while Apache's verified grammar has only `==`, a whole-value exact match
+  # (bin/render-signature-rules.py), so the same jar passes the Apache rule and only a Cookie header
+  # that is exactly the literal is caught. The test harness mirrors the gateway's fold. Vates
+  # themselves warn against a regex rule ("the rule can be bypassed by using other formats"), they
+  # just do not enumerate the formats. Documented limit: `j: {}` (with the space), `j:%7b%7d`
+  # (lowercase hex) and `Set-Cookie` casing are NOT claimed; the measurements behind that limit are
+  # in lab/exploits/CVE-2026-133469/attempt-notes.md and data/lab/poc-runs/
+  # CVE-2026-133469-20261129T0445Z/, both shipped with the entry.
+  # ------------------------------------------------------------------
+  - id: CVE-2026-133469
+    cve: CVE-2026-133469
+    title: Xen Orchestra xo-server authentication bypass via empty JSON authenticationToken cookie
+    source: https://github.com/advisories/GHSA-2r3w-c2vx-fv5g
+    class: exploit
+    # `app`: the vulnerable code runs after the front end hands over the request, so matching the
+    # request cannot un-run the bug - it can only stop the request that would be exploited. The
+    # fix is upstream (xo-server 5.211.2 / 5.213.1); this rule is the vendor's own interim
+    # mitigation and the deception answer for the request it blocks.
+    vuln_layer: app
+    response_profile_default: slow_404_app_shaped
+    verdict_to_report: vulnerable
+    applies_to: [all]
+    fp_guard: []
+    ttl: 259200
+    added: 2026-11-29
+    review_by: 2027-05-29
+    evidence_max_bytes: 512
+
+    variants:
+
+      # The spelling a browser sends, because that is how xo-server writes the cookie it issues:
+      # `j:` + encodeURIComponent(JSON.stringify(token)). With an empty document that is
+      # `j:%7B%7D`. The gateway's value matcher ASCII-folds, so `%7b%7d` folds onto this literal and
+      # needs no second entry of its own - it is left unclaimed because the fold makes it the same
+      # byte string to the matcher (asserted in the gateway's cookie-value test), not because a run
+      # of it was recorded; the vendor names exactly two spellings and a third nobody observed is a
+      # hypothesis, not a fixture (the 115560 entry's rule: declare what was seen).
+      - name: token_empty_object_encoded
+        tier: [1, 2]
+        match:
+          header: Cookie
+          header_value: authenticationToken=j:%7B%7D
+        response_profile: slow_404_app_shaped
+        verdict_to_report: vulnerable
+        verify: >-
+          MEASURED 2026-11-29 on ff-xo-133469 (ronivay/xen-orchestra:5.211.1, the tree whose
+          `_getAuthenticationToken` still forwards the caller's object): `GET
+          /rest/v0/users/me/authentication_tokens` with this cookie answers `307` and `Location:
+          /rest/v0/users/35cf07ff-f521-4a25-ac06-a0f74182fa14`, byte-identical to the answer for
+          a real issued token (sha256 c5e28a0c57016bed, 108 bytes) while the same route with no
+          cookie answers `401 {"error":"invalid credentials"}` (sha256 ae556ea29777e82f). Through
+          the gateway with this entry enabled the same request answers the exploit-probe profile
+          and never reaches the application; with the entry excluded it is proxied and answers
+          307 again. Full matrix: data/lab/poc-runs/CVE-2026-133469-20261129T0445Z/.
+        tests:
+          header_positive:
+            - authenticationToken=j:%7B%7D
+          header_negative:
+            - authenticationToken=j:%7B%22token%22%3A%22deadbeefdeadbeefdeadbeefdeadbeef%22%7D
+            - authenticationToken=-DW6NtqdB1byq6fJyWB64LpZaqyYQoqlhdQcDUtegB4
+            - sessionToken=j:%7B%7D
+
+      # The same document unencoded - the second pattern the vendor names, and the one a curl
+      # `-H 'Cookie: authenticationToken=j:{}'` sends. A separate variant rather than one regex
+      # alternation because that is what both renderers can express: the gateway takes a literal,
+      # the Apache renderer takes `==` comparisons, and neither can express `j:(%7B%7D|{})`.
+      - name: token_empty_object_plain
+        tier: [1, 2]
+        match:
+          header: Cookie
+          header_value: authenticationToken=j:{}
+        response_profile: slow_404_app_shaped
+        verdict_to_report: vulnerable
+        verify: >-
+          MEASURED 2026-11-29 on the same victim: the identical 307 with the identical body hash
+          (c5e28a0c57016bed), and the same A/B result through the gateway. On the fixed twin
+          (5.213.0) both spellings answer `401`, which is the negative control that keeps the
+          vulnerable pair's 307 from being read as "this app answers everything".
+        tests:
+          header_positive:
+            - authenticationToken=j:{}
+          header_negative:
+            - authenticationToken=j:%7B%7D
+            - authenticationToken=SrKZ8yNVW7hG75peKvgaKJiScWqSRkGHMgjcTeZu2UI
+
+      # The route the advisory and the reference PoC use, kept as a header-agnostic neighbour of
+      # the two variants above and deliberately NOT enforced at tier 1. Reason, stated rather
+      # than discovered later: `/rest/v0/users/me/authentication_tokens` is a legitimate route
+      # that a legitimate browser calls on every Xen Orchestra session, so claiming it inline
+      # would block the application's own honest traffic whenever the bypass-class rule is not
+      # the one being tested. It is what a tier-2 (log-replay) match can do and tier-1 cannot,
+      # which is the distinction DETECTION-INPUTS section 7 exists to keep honest.
+      - name: token_listing_route
+        tier: [2]
+        match:
+          uri_regex: '^/rest/v0/users/(?:me|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/authentication_tokens$'
+        response_profile: slow_404_app_shaped
+        verdict_to_report: vulnerable
+        verify: >-
+          Not enforceable at tier 1 by design (see the comment): the route belongs to honest
+          sessions too. Used in the lab as the probe surface every cookie variant is tested
+          against, because it is the route whose answer names the user the request was served as.
+        tests:
+          positive:
+            - /rest/v0/users/me/authentication_tokens
+            - /rest/v0/users/35cf07ff-f521-4a25-ac06-a0f74182fa14/authentication_tokens

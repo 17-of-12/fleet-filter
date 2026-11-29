@@ -373,6 +373,7 @@ pub struct Detection {
 ///
 ///     shapes = [
 ///       "CVE-2026-119618:bodyless_ct protocol=h2,h2c method=GET ct=present cl=absent,zero",
+///       "CVE-2026-133469:token_empty_object_encoded header_value=Cookie=authenticationToken=j:%7B%7D",
 ///     ]
 ///
 /// Every predicate present must hold; a shape with no predicates matches nothing, which is refused
@@ -391,6 +392,14 @@ pub struct Shape {
     pub content_length: Vec<String>,
     /// A header name prefix that must be present, for header-amplification shapes.
     pub header_prefix: Option<String>,
+    /// A header name plus a literal its value must contain (case-folded the way the request target
+    /// is folded) - the shape for a signature whose indicator is a header *value*, a session or
+    /// authentication cookie, rather than a URI or a header name.
+    ///
+    /// Why a literal and not a pattern: the store keeps the pattern (`header` + `header_regex`, or
+    /// the Apache `SetEnvIf` value regex), and this projection carries the exact bytes the vendor
+    /// published. A pattern this engine cannot evaluate is a claim; a literal is a check.
+    pub header_value: Option<(String, String)>,
     /// Minimum number of request headers.
     pub min_headers: Option<usize>,
 }
@@ -416,6 +425,7 @@ impl Shape {
             content_type: None,
             content_length: Vec::new(),
             header_prefix: None,
+            header_value: None,
             min_headers: None,
         };
         let mut predicates = 0usize;
@@ -469,6 +479,35 @@ impl Shape {
                             ));
                         }
                     }
+                    predicates += 1;
+                }
+                "header_value" => {
+                    // `header_value=<Field>=<literal>`: the value of `<Field>` must contain
+                    // `<literal>`. Split on the first `=` only, because the literal is itself the
+                    // value of an HTTP header and normally contains one (`name=value` cookies, and
+                    // base64 token values ending in `==`).
+                    let (name, literal) = value.split_once('=').ok_or_else(|| {
+                        format!(
+                            "[detection] shape header_value={value:?} is not <Header>=<literal>"
+                        )
+                    })?;
+                    // Validated at parse time, not per request: a name this cannot look up would
+                    // otherwise become a rule that matches nothing on every request - the failure
+                    // this file refuses everywhere else.
+                    hyper::header::HeaderName::try_from(name).map_err(|_| {
+                        format!(
+                            "[detection] shape header_value has an invalid header name {name:?}"
+                        )
+                    })?;
+                    if literal.is_empty() {
+                        return Err(format!(
+                            "[detection] shape header_value={value:?} declares an empty literal"
+                        ));
+                    }
+                    // Hyper hands header names lowercase; storing the normalised form means a
+                    // policy that writes `Cookie` and one that writes `cookie` are the same rule.
+                    shape.header_value =
+                        Some((name.to_ascii_lowercase(), literal.to_ascii_lowercase()));
                     predicates += 1;
                 }
                 "header_prefix" => {
@@ -1257,6 +1296,37 @@ mod tests {
             Ok(_) => panic!("expected the bundle to be rejected:\n{text}"),
             Err(e) => e,
         }
+    }
+
+    #[test]
+    fn header_value_shapes_are_validated_at_parse_time() {
+        // The literal is folded where it is written, not on every request: this is the assertion
+        // that `%7B%7D` and `%7b%7d` reach the matcher as one string. Getting it wrong in 2026-11
+        // made a corpus half-blind on the `%2E` class, and the store docstring still carries that
+        // lesson, so the fold is asserted here rather than trusted.
+        let shape = Shape::parse(
+            "CVE-2026-133469:token_empty_object header_value=Cookie=authenticationToken=j:%7B%7D",
+        )
+        .expect("a header name and a literal parse");
+        assert_eq!(
+            shape.header_value.as_ref().map(|v| v.1.as_str()),
+            Some("authenticationtoken=j:%7b%7d"),
+            "the value literal must be ASCII-case-folded at parse time"
+        );
+        assert_eq!(
+            shape.header_value.as_ref().map(|v| v.0.as_str()),
+            Some("cookie")
+        );
+
+        assert!(Shape::parse("CVE-2026-133469:x header_value=Cookie")
+            .unwrap_err()
+            .contains("<Header>=<literal>"));
+        assert!(Shape::parse("CVE-2026-133469:x header_value=Cookie=")
+            .unwrap_err()
+            .contains("empty literal"));
+        assert!(Shape::parse("CVE-2026-133469:x header_value=Bad/Header=x")
+            .unwrap_err()
+            .contains("invalid header name"));
     }
 
     #[test]
