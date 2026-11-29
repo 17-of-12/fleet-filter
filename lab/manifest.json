@@ -236,6 +236,26 @@
       8107
      ],
      "note": "the fixed release for CVE-2026-136716 (11.4.14), same provisioning against drupal_fp (site FleetLabFP): like 017's fix, 019's does not remove the page on an installed site (measured: the whole spelling set answers byte-for-shape like the 11.4.13 twin) - recorded in the run's victim-matrix-patched.txt."
+    },
+    {
+     "container": "ff-xo-133469",
+     "image": "docker.io/ronivay/xen-orchestra:5.211.1",
+     "version": "5.211.1",
+     "cve": "CVE-2026-133469",
+     "ports": [
+      8108
+     ],
+     "note": "Xen Orchestra xo-server 5.211.1 - the last release on the 5.211 line before Vates fixes CVE-2026-133469 in 5.211.2; provisioned by lab/xo-133469/provision.sh. config/estate.yaml lists no xen-orchestra product, which the work item overrides (accepted by candidate review, KEV-listed); recorded in lab/exploits/CVE-2026-133469/attempt-notes.md rather than edited into the estate inventory by an exploit session."
+    },
+    {
+     "container": "ff-xo-133469-patched",
+     "image": "docker.io/ronivay/xen-orchestra:5.213.0",
+     "version": "5.213.0",
+     "cve": "CVE-2026-133469",
+     "ports": [
+      8109
+     ],
+     "note": "The paired tree that carries PR #10748's guard (isNonEmptyString on the token lookup; query built from validated fields). The CVE names 5.213.0 as affected and 5.213.1 as the fix, but this 5.213.0-labelled image already contains the fix - the image lineage and the advisory disagree, which is why the ledger entry says which tree each twin is instead of leaning on the version string."
     }
    ]
   },

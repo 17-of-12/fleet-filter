@@ -928,6 +928,25 @@ fn contains_bytes(haystack: &[u8], needle: &[u8]) -> bool {
         .any(|window| window == needle)
 }
 
+/// Whether `haystack` contains `needle` with ASCII case folded, without allocating.
+///
+/// `contains_bytes` compares bytes exactly: right for a body marker, whose case is part of the
+/// payload, and wrong for a header value, where `j:%7B%7D` and `j:%7b%7d` are the same credential
+/// to every front end that logs or blocks it. Folding the value with `to_ascii_lowercase()` would
+/// allocate a String per header per request, which costs more than the rule it implements, so both
+/// sides are folded inside the comparison instead.
+fn contains_folded(haystack: &[u8], needle: &[u8]) -> bool {
+    if needle.is_empty() || needle.len() > haystack.len() {
+        return false;
+    }
+    haystack.windows(needle.len()).any(|window| {
+        window
+            .iter()
+            .zip(needle.iter())
+            .all(|(left, right)| left.to_ascii_lowercase() == *right)
+    })
+}
+
 fn gateway_status_response(
     method: &Method,
     path: &str,
@@ -1568,6 +1587,19 @@ fn match_shape(shapes: &[policy::Shape], parts: &hyper::http::request::Parts) ->
                 .keys()
                 .any(|name| name.as_str().starts_with(prefix.as_str()));
             if !found {
+                continue;
+            }
+        }
+        if let Some((name, literal)) = &shape.header_value {
+            // The literal was folded when the policy was parsed; the value is folded here without
+            // allocating (see `contains_folded`), so one comparison per header value is all a
+            // value-shaped rule costs.
+            let matched = parts
+                .headers
+                .get_all(name.as_str())
+                .iter()
+                .any(|value| contains_folded(value.as_bytes(), literal.as_bytes()));
+            if !matched {
                 continue;
             }
         }
@@ -2569,6 +2601,84 @@ mod tests {
             match_shape(&[shape], &parts),
             None,
             "HTTP/1.1 cannot reach mod_http2"
+        );
+    }
+
+    /// CVE-2026-133469: the shape whose indicator is a cookie *value*, not a URI.
+    ///
+    /// Four requests, and each one is here to fail a specific shortcut:
+    ///   * `j:%7B%7D` - the encoded spelling, matched by the encoded variant;
+    ///   * `j:%7b%7d` - the same bytes in lowercase hex, which the fold has to keep matching (the
+    ///     lesson the project learned from `%2E` on the traversal class);
+    ///   * `sid=1; authenticationToken=j:{}` - a normal cookie jar carrying the plain spelling,
+    ///     which exact-equality on the header value would miss and containment finds;
+    ///   * a real token value - the negative half: a cookie that exists must not be the bypass.
+    #[test]
+    fn a_cookie_value_shape_matches_the_bypass_spellings_and_nothing_else() {
+        let encoded = policy::Shape::parse(
+            "CVE-2026-133469:token_empty_object_encoded header_value=Cookie=authenticationToken=j:%7B%7D",
+        )
+        .expect("shape parses");
+        let plain = policy::Shape::parse(
+            "CVE-2026-133469:token_empty_object_plain header_value=Cookie=authenticationToken=j:{}",
+        )
+        .expect("shape parses");
+
+        let cookie = |value: &str| {
+            let (parts, _) = Request::builder()
+                .method(Method::GET)
+                .version(hyper::Version::HTTP_11)
+                .uri("/rest/v0/users/me/authentication_tokens")
+                .header("cookie", value)
+                .body(())
+                .unwrap()
+                .into_parts();
+            parts
+        };
+
+        assert_eq!(
+            match_shape(
+                std::slice::from_ref(&encoded),
+                &cookie("authenticationToken=j:%7B%7D")
+            )
+            .as_deref(),
+            Some("shape:CVE-2026-133469:token_empty_object_encoded"),
+            "the spelling the advisory prints must match the variant that declares it"
+        );
+        assert_eq!(
+            match_shape(
+                std::slice::from_ref(&encoded),
+                &cookie("authenticationToken=j:%7b%7d")
+            )
+            .as_deref(),
+            Some("shape:CVE-2026-133469:token_empty_object_encoded"),
+            "hex case is not a second vulnerability and must not be a second rule"
+        );
+        assert_eq!(
+            match_shape(
+                std::slice::from_ref(&plain),
+                &cookie("sid=1; authenticationToken=j:{}")
+            )
+            .as_deref(),
+            Some("shape:CVE-2026-133469:token_empty_object_plain"),
+            "a browser sends the jar, not one cookie: containment is what catches it"
+        );
+        assert_eq!(
+            match_shape(
+                &[encoded.clone(), plain.clone()],
+                &cookie("authenticationToken=uPhLJw4i7qIcA9w3eBcsoKOXiHz1Zn6PULponffkBJc")
+            ),
+            None,
+            "a real token is not the empty object"
+        );
+        assert_eq!(
+            match_shape(
+                std::slice::from_ref(&plain),
+                &cookie("authenticationToken=j:%7B%7D")
+            ),
+            None,
+            "the plain variant does not claim the encoded spelling: the pair is two variants, \
+             not one rule that quietly matches both"
         );
     }
 

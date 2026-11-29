@@ -109,6 +109,14 @@ SUPPORTED_MATCH_FIELDS = (
     "content_length_in",
     "header",
     "header_regex",
+    # A header *value* literal. `header_regex` needs PCRE, which an expression does not provide
+    # and which `env_assignment` can only apply to the URI, so a value regex on a named header has
+    # always come back as "not expressible". `header_value` is the form both engines can evaluate
+    # the same way: Apache compares the named header with `==`, the gateway searches its value for
+    # the literal. Used by signatures whose whole indicator is a credential header (an empty
+    # `authenticationToken=j:{}` bypass cookie, say) where a URI rule would match the app's entire
+    # traffic.
+    "header_value",
 )
 
 # Apache's SERVER_PROTOCOL value for each protocol name in the store. h2 and h2c both
@@ -268,6 +276,19 @@ def expression_for(match):
         # A named header with a *regex* value needs PCRE, which an expression does not
         # provide; that combination is handled by SetEnvIf in `env_assignment`, not here.
         return None
+
+    if "header" in match and "header_value" in match:
+        # `==` compares the whole header value, so the Apache side matches a request whose Cookie
+        # header is *exactly* the declared value; the gateway searches the value, so it also
+        # catches `Cookie: other=1; authenticationToken=j:{}`. The asymmetry is the expression
+        # language's, not the store's, and it is stated here rather than discovered later: a
+        # signature that enumerates its spellings (this entry declares two) is how the gap is
+        # closed on the Apache side without inventing an unverified construct.
+        value = literal(str(match["header_value"]))
+        if value is None:
+            return None
+        parts.append("%{HTTP:" + str(match["header"]) + "} == " + value)
+        return " && ".join(parts)
 
     if "header_regex" in match and "header" not in match:
         # A header-name pattern (x-pad-000..077) cannot be addressed by expression at all:
