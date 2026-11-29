@@ -1,0 +1,39 @@
+#!/bin/bash
+# Copy site/ onto the gh-pages branch that GitHub Pages serves.
+#
+# Pages is on the branch builder, not Actions: the account requires every action to be pinned to a
+# full commit sha, and actions/upload-pages-artifact calls actions/upload-artifact by tag internally,
+# so the official Pages workflow cannot run here. A branch needs no actions at all.
+#
+# The branch holds a mirror of site/ at its root. Do not edit it by hand - every change belongs in
+# site/, or the next publish silently reverts it.
+set -u -o pipefail
+
+REPO="${FLEET_FILTER_REPO:-/home/user/projects/fleet-filter}"
+BRANCH="${FLEET_FILTER_PAGES_BRANCH:-gh-pages}"
+WORK="${FLEET_FILTER_PAGES_WORK:-$REPO/tmp/pages-work}"
+
+cd "$REPO" || exit 1
+[ -d site ] || { echo "publish-site: no site/ directory" >&2; exit 1; }
+
+rm -rf "$WORK"
+git clone -q --branch "$BRANCH" --depth 1 "https://github.com/17-of-12/fleet-filter.git" "$WORK" 2>/dev/null \
+  || { git clone -q "https://github.com/17-of-12/fleet-filter.git" "$WORK" && git -C "$WORK" checkout -q --orphan "$BRANCH"; }
+
+# Replace the tree rather than copying over it, so a page removed from site/ disappears from the
+# published site instead of lingering.
+find "$WORK" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+cp -r site/. "$WORK"/
+touch "$WORK/.nojekyll"
+
+if [ -z "$(git -C "$WORK" status --porcelain)" ]; then
+  echo "publish-site: gh-pages already matches site/"
+  exit 0
+fi
+
+git -C "$WORK" add -A
+git -C "$WORK" -c user.name=publish -c user.email=publish@local commit -q -m "Publish site/ from $(
+  git -C "$REPO" rev-parse --short HEAD)"
+TOKEN=$("$REPO/bin/github-token.py") || exit 1
+git -C "$WORK" push -q "https://x-access-token:$TOKEN@github.com/17-of-12/fleet-filter.git" "$BRANCH" 2>&1 | tail -2
+echo "publish-site: pushed $BRANCH"
