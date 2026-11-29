@@ -216,6 +216,26 @@
       8105
      ],
      "note": "the fixed release, same provisioning and the second database (drupal_p): for this CVE the fix does not remove the reachable installer (measured: same 200 'Drupal already installed' answer), which is why the vendor still tells every site to block it - the fact the twin exists to show."
+    },
+    {
+     "container": "ff-drupal-136716",
+     "image": "docker.io/library/drupal:11.4.13",
+     "version": "11.4.13",
+     "cve": "CVE-2026-136716",
+     "ports": [
+      8106
+     ],
+     "note": "provisioned 2026-11-29 via lab/drupal-136716/provision.sh (drush site:install standard, database drupal_f, site FleetLabF): the 017-patched workhorse inside CVE-2026-136716's affected range (11.4.0..11.4.14) - the state SA-CORE-2026-019 describes ('updating to 11.4.13 did not protect your site'). Provisioned separately from the 132165 pair so neither CVE's evidence depends on the other's victim."
+    },
+    {
+     "container": "ff-drupal-136716-patched",
+     "image": "docker.io/library/drupal:11.4.14",
+     "version": "11.4.14",
+     "cve": "CVE-2026-136716",
+     "ports": [
+      8107
+     ],
+     "note": "the fixed release for CVE-2026-136716 (11.4.14), same provisioning against drupal_fp (site FleetLabFP): like 017's fix, 019's does not remove the page on an installed site (measured: the whole spelling set answers byte-for-shape like the 11.4.13 twin) - recorded in the run's victim-matrix-patched.txt."
     }
    ]
   },

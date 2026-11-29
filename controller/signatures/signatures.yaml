@@ -774,6 +774,181 @@ signatures:
           data/lab/poc-runs/CVE-2026-132165-20261128T142000Z.
 
   # ------------------------------------------------------------------
+  # CVE-2026-136716 - Drupal core installer access bypass ONE WEEK AFTER
+  # SA-CORE-2026-017 (GHSA-qqvx-wc6h-6prm, EUVD-2026-135954, NVD 2026-11-26,
+  # CISA KEV added 2026-11-27, EPSS 0.0121 - the work queue's number, which
+  # EUVD's forecast quotes identically; GHSA CWE-754 "Improper Check for
+  # Unusual or Exceptional Conditions ... allows Forceful Browsing", while
+  # the SA's own category line reads "Access bypass"). Affected: 0.0.0..10.6.23,
+  # 11.0.0..11.3.23, 11.4.0..11.4.14 - note the ranges: the releases that
+  # FIXED SA-CORE-2026-017 (10.6.22, 11.3.22, 11.4.13) are themselves affected
+  # here; "Updating to Drupal 10.6.22, 11.3.22 or 11.4.13 did not protect your
+  # site from SA-CORE-2026-019" (drupal.org sa-core-2026-019 plus the wiki
+  # check guide, which repeats it). The lab victim is therefore drupal:11.4.13
+  # - the release the vendor shipped as the fix - plus its fixed twin 11.4.14
+  # (lab/drupal-136716/).
+  # The pair question this entry answers is which REQUEST PATHS this CVE still
+  # exposes. The 132165 entry (same product, same file) already claims the two
+  # canonical URIs /core/install.php and /install.php; this entry does not
+  # duplicate those - it claims what that entry's anchored regexes measured and
+  # left UNCLAIMED as its documented gap: the normalisation spellings
+  # (dot-segment /core/../core/install.php and /a/b/../../core/install.php,
+  # merged-slash //core/install.php, encoded-dot /core/install%2Ephp) that
+  # Apache resolves onto install.php while the gateway forwards them exactly as
+  # the client sent them. That is precisely the "forceful browsing" of the
+  # GHSA title and the "attack vectors that were left unpatched" (the
+  # BleepingComputer follow-up): an attacker asking for any of those spellings
+  # reaches the installer even on a site the vendor patched a week ago, and a
+  # site that secures install.php with the vendor's Apache <Location> deny is
+  # "not vulnerable" per the advisory itself - the deny catches exactly because
+  # the server, not a regex, normalises the spellings first.
+  # Provenance note the reviews will reach for: the 132165 entry calls this
+  # GHSA "SA-CORE-2026-018 ... (update.php exposure)" in its fixture comment
+  # and in its manifest `next`; the GitHub advisory database maps
+  # GHSA-qqvx-wc6h-6prm to CVE-2026-136716 / SA-CORE-2026-019, which is the
+  # install.php follow-up, not update.php. The advisory names update.php only
+  # to say it is a separate script ("Blocking install.php does not prevent
+  # Drupal updates because update.php is a separate script") - so this entry
+  # claims no update.php path either.
+  # ------------------------------------------------------------------
+  - id: CVE-2026-136716
+    cve: CVE-2026-136716
+    title: Drupal core installer access bypass after SA-CORE-2026-017 - the forceful-browsing spellings the fix left reachable
+    source: https://www.drupal.org/sa-core-2026-019
+    class: exploit
+    # `app`, the way 132165 argued it: the vulnerable code is Drupal core's
+    # installer PHP downstream of Apache, and the gateway match is DECEPTION of
+    # a request the app would otherwise serve. The vendor's fix for THIS CVE is
+    # partly code plus an update hook (system_post_update_mark_installation_finished);
+    # their cross-version mitigation remains the web-server deny on the same
+    # file. The gateway rule is that mitigation for the spellings a per-vhost
+    # regex fix missed.
+    vuln_layer: app
+    response_profile_default: slow_404_app_shaped
+    verdict_to_report: vulnerable
+    applies_to: [all]
+    fp_guard: []
+    ttl: 86400
+    added: 2026-11-29
+    review_by: 2027-05-29
+    evidence_max_bytes: 512
+
+    variants:
+
+      # The core installer path, in the spellings 132165:installer_core's
+      # anchored regex `^/core/install\.php(?:[/?].*)?$` cannot reach. Each
+      # literal below was measured on the in-version victim (drupal:11.4.13,
+      # installed - lab/drupal-136716/) and re-measures the sizes the 132165
+      # entry published for its victim, so the claim rests on this product's
+      # behaviour, not on a guess about Apache:
+      #   /core/../core/install.php    200 - Apache collapses the dot segments
+      #                                    onto the installer; gateway sends raw
+      #   //core/install.php           200 - Apache merges the repeated slash
+      #   /core/install%2ephp          200 - the filename dot written as %2e
+      #                                    (the 132165 matrix measured
+      #                                    /core/install%2Ephp at 16476 bytes)
+      #   /a/b/../../core/install.php  200 - walk up from any two directories
+      #   /./core/install.php          200 - single-dot segment
+      # The uppercase spelling /core/install%2Ephp needs no second prefix: the
+      # matcher folds percent-escapes and the whole target to lowercase before
+      # comparing (gateway/src/main.rs fold_for_matching, match_detection), so
+      # one lowercase literal covers both hex cases - the fact 41773's comment
+      # hedges as a gap although the code folds it. The pair of fixtures is
+      # kept because the store's prefix check compares literals, not folds.
+      # The enumeration is open-ended and this variant claims the documented
+      # set, not a census: the PR #39 round-2 review re-measured the interior
+      # siblings on the victim (2026-11-29: /core//install.php 200 16461,
+      # /core/./install.php 200 16452, /core/%2e/install.php 200 16454) -
+      # Apache merges slashes and collapses dots anywhere in the path, so the
+      # family has no end (a/b//core, /core/././, /cor%2ee/...). The reason
+      # 132165's published run write-up gives for its own fixture end -
+      # "the projection cannot enumerate arbitrary filenames" - applies here. The measured
+      # siblings are listed unclaimed so the next normalisation advisory
+      # inherits their measurements.
+      - name: installer_core_bypass
+        tier: [1, 2]
+        match:
+          uri_regex: '^(?:/core/\.\./core|//core|/a/b/\.\./\.\./core|/\./core)/install\.php(?:[/?].*)?$|^/core/install%2[eE]php(?:[/?].*)?$'
+        gateway_prefixes:
+          - /core/../core/install.php
+          - //core/install.php
+          - /a/b/../../core/install.php
+          - /./core/install.php
+          - /core/install%2ephp
+          - /core/install%2Ephp
+        response_profile: slow_404_app_shaped
+        verdict_to_report: vulnerable
+        tests:
+          positive:
+            - /core/../core/install.php                                  # the 132165 gap, now claimed: measured 200 on drupal:11.4.13
+            - /core/../core/install.php?langcode=en&profile=standard     # the 132165 write-up request in the dot-segment spelling
+            - //core/install.php                                         # merged slash, measured 200
+            - /a/b/../../core/install.php                                # measured 200; walks up from arbitrary (even nonexistent) directories
+            - /./core/install.php                                        # single-dot segment, measured 200
+            - /core/install%2ephp                                      # encoded filename dot, measured 200 (132165 matrix: /core/install%2Ephp 16476 bytes)
+            - /core/install%2Ephp                                      # uppercase hex spelling - same folded prefix, separate fixture
+            - /a/b/../../core/install.php?op=Install                     # the installer form submit the SA-CORE-2026-019 check guide hunts for (`op=`)
+          negative:
+            - /core/install.php      # the canonical spelling: 132165:installer_core claims it, this variant does not duplicate it
+            - /core/install.phpx     # the same entry's tier-2 negative (its prefix claims it, neither regex does)
+            - /core/update.php       # separate script; the 019 solution names update.php as explicitly not install.php
+            - /core/INSTALL.txt      # the readme Apache would serve
+            - /modules/x.php         # the planted-file .htaccess quirk - measured, not a variant (132165's reason: the projection cannot enumerate arbitrary filenames)
+        verify: >-
+          Measured 2026-11-29 in data/lab/poc-runs/CVE-2026-136716-20261129T002847Z:
+          direct on the drupal:11.4.13 victim (the release that fixed the first
+          advisory) each spelling answers with the installed-site installer
+          page; through the with-control arm every spelling is claimed by this
+          variant and answered inline; through the without-control arm (the
+          same store minus this entry, so 132165's canonical claims stand in
+          both arms) every spelling is proxied - the live form of the gap this
+          entry exists to close.
+
+      # The document-root spelling, same mechanism. On Drupal 8+ the site's own
+      # Apache answers /install.php with a 301 to /core/install.php (measured
+      # by 132165 and re-measured on this victim) - the 132165 entry claims the
+      # canonical spelling; this variant closes the same normalisation spellings
+      # of it. The advisory's own check set (`curl -IL /install.php`, "all
+      # three requests should end with a 403 or 404") is the provenance.
+      # The dot-segment spelling the core variant carries is NOT valid here and
+      # was measured off the fixture list for that reason: `/../install.php`
+      # walks above the document root and Apache answers 400 (measured on both
+      # twins, 347 bytes) - it never reaches the app, so claiming it would be
+      # claiming Apache's error page, not the installer. Dot-segments on the
+      # core path stay inside the docroot (/core/../core -> /core) and are served.
+      # Re-measured at the PR #39 round-2 review (2026-11-29): the sibling forms
+      # /./install.php and //install%2ephp answer the same 371-byte 301; they
+      # were not in the 132165 gap set this entry mirrors, so they are measured
+      # and unclaimed, under the enumeration-limit reason recorded on the core
+      # variant.
+      - name: install_php_root_bypass
+        tier: [1, 2]
+        match:
+          uri_regex: '^(?://install\.php|/install%2[eE]php)(?:[/?].*)?$'
+        gateway_prefixes:
+          - //install.php
+          - /install%2ephp
+          - /install%2Ephp
+        response_profile: slow_404_app_shaped
+        verdict_to_report: vulnerable
+        tests:
+          positive:
+            - //install.php          # merged-slash spelling of the root file (measured: the 301 to /core/install.php, re-measured here)
+            - /install%2ephp         # encoded-dot spelling (measured: same 301)
+            - /install%2Ephp         # uppercase hex spelling - same folded prefix
+            - //install.php/foo      # PATH_INFO on the merged form
+          negative:
+            - /install.php           # claimed by 132165:install_php_root, not duplicated here
+            - /update.php            # separate script (see the variant-above reason)
+            - /index.php             # the site's own front page route
+            - /sites/default/files/x.php  # a planted file under files/ is the post-compromise artefact, not a signature here
+        verify: >-
+          Measured 2026-11-29 in data/lab/poc-runs/CVE-2026-136716-20261129T002847Z
+          (same A/B as the variant above: the root spellings proxied with the
+          entry excluded - served as the victim's own 301 - and claimed inline
+          with it in).
+
+  # ------------------------------------------------------------------
   # CVE-2026-119618 - mod_http2 assign_headers() race, httpd 2.4.55-2.4.70.
   # Variants are enumerated from the public PoC's own SHAPES registry, not
   # invented: github.com/googlesky/CVE-2026-119618 poc/poc.py lines 303-314
