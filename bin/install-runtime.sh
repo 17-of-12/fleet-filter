@@ -37,6 +37,7 @@ SCRIPTS=(
     "ops-watch.py:fleet-filter-ops-watch"
     "web-candidates.py:fleet-filter-web-candidates"
     "candidate-review.sh:fleet-filter-candidate-review"
+    "publish-site.sh:fleet-filter-publish-site"
 )
 UNITS=(
     fleet-filter-cve-triage.service
