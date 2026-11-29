@@ -118,3 +118,21 @@ the gateway A/B.
 * The vulnerable image's token record is what the bypass discloses (`last_uses` shows the IPs that
   used it), which is a useful audit signal for a real incident: an unexpected `last_uses` entry on
   a token whose owner you did not expect is the trace this attack leaves behind.
+
+## The wall that was not the CVE: a red `gate` on a PR that changed nothing to do with it
+
+PR #42 sat unmerged for a session because `gate` was red while `bin/check.sh --all` was green in the
+worktree, and the session before this one could not read the CI log (a stale cached token, 401) and
+concluded "specific to the CI environment or the exported tree". It was neither: one test,
+`tests/unit/test_claim_expiry.py`, asserted a result that depends on the wall clock (see
+`lab/exploits/CVE-2026-133469/attempt-notes.md`, session 2). Two rules came out of it, both general:
+
+* **Read the job log before ruling anything out.** `bin/github-token.py` mints a fresh installation
+  token; `curl -H "Authorization: token $TOK" -L
+  https://api.github.com/repos/17-of-12/fleet-filter/actions/jobs/<job_id>/logs` follows the redirect
+  to the log. A check run's own `output.logs_url` is often null, and the cached token file goes stale
+  after an hour - which is what made the previous session give up on it.
+* **Compare the two interpreter rows in that log.** `check.sh` runs every test under each interpreter
+  in `PYTHONS`; when one says FAIL and the other PASS on the same file, the assertion is measuring the
+  interpreter (time, ordering, environment) and not the code. That is a flake to fix, not an
+  environment to reproduce.

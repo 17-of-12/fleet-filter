@@ -35,6 +35,26 @@ PASS = 0
 FAIL = 0
 
 
+def freeze_clock():
+    """Pin the store's one-second clock so the verdicts stop depending on wall time.
+
+    `controller/adaptive-tarpit.py:140` is the store's only clock, and its docstring states the
+    contract: a caller captures it once per operation and reuses it, because two calls in the same
+    operation gave a claim a `created_at` and an `expires_at` that disagreed by a second. The same
+    rule applies across operations: `claim()` computes `wanted = now() + ttl`, so a repeat claim
+    issued one second after the first always yields `extended`, never `unchanged`. Asserting
+    `unchanged` therefore measured how long the interpreter took, not what the store does.
+
+    That is what red the gate on PR #42 without any change to this file in the diff: the run's venv
+    copy reported `FAIL repeating a claim on the freshly revived row is unchanged extended` while the
+    copy run under the runner's system python - the same tree, the same assertions - finished inside
+    one second and passed. Reproduced here by inserting a 1.1s pause before the repeat claim, which
+    reproduces the CI line byte for byte.
+    """
+    moment = at.now()
+    at.now = lambda: moment
+
+
 def check(condition, label, detail=""):
     """Record one assertion and print it, accumulating instead of raising on the first failure."""
     global PASS, FAIL
@@ -73,6 +93,7 @@ def row(store, ip, claim_key):
 
 def main():
     """Exercise every expiry case PTN-09 covers and exit non-zero if any of them regress."""
+    freeze_clock()
     with tempfile.TemporaryDirectory() as work:
         store = fresh_store(work)
 
