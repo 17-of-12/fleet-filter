@@ -121,6 +121,14 @@ The request that proves the victim is vulnerable, and its negative control:
   (`LEN2 = 2_000_000` + `DATA_REPL = 16_384`) is 2,019,640. 8 MiB (8388608) is `post_max_size` and
   the gateway's `limits.max_body_bytes`, a cap neither body reaches. Same class of mistake as
   `pushed`: a number from a different field, re-used because it looked right.
+- **Before changing a citation, open the line it points at.** A review of PR #53 said the
+  file-part `Content-Disposition` line is `lab.py:471` - true - and the fix applied `:471` to two
+  notes that had been citing `:468`, the *progress-field* line, correctly. The citation was
+  "fixed" and the claim it supports became wrong: the notes describe the field named
+  `PHP_SESSION_UPLOAD_PROGRESS`, which is `:468`, while `:471` is the file part. Confirm the
+  target line is the one under discussion before renumbering it, and name the field: `shape`
+  says `the field line at :468`, `gw-ab.py` now says `progress-field line is lab.py:468 and its
+  file-part line is lab.py:471`.
 - `php://input` does not see multipart bodies. A bug in multipart parsing needs a different probe.
 - FastCGI bugs need a literal `SCRIPT_FILENAME` no front end rewrites; nginx in front of FPM is the
   way to make that unavoidable.
