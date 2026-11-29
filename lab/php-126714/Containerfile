@@ -1,0 +1,51 @@
+# CVE-2026-126714 (phpAfterShell) victim image - see README.md in this directory.
+#
+# Base is php:8.4.26-apache: the PHP this fleet declares and runs (lab/manifest.json's ff-php is
+# this exact image) and inside the advisory's affected range (8.4.* before 8.4.28, NVD /
+# GHSA-fm2m-fjf5-v3cp). The reference lab pins 8.4.27; the version is a build arg so the fleet's
+# build, the reference's build and the patched 8.4.28 twin all come from one file - the pattern
+# lab/php-115560/Containerfile and lab/php-129474/Containerfile established.
+#
+# The only difference between the vulnerable and the vendor-mitigated image is which ini file is
+# copied in (ARG LAB_INI), so the pair cannot drift in any other direction.
+#
+#   docker build --build-arg PHP_VERSION=8.4.26 --build-arg LAB_INI=conf/vuln.ini \
+#       -t localhost/ff-php-126714:8.4.26-vuln .
+#   docker build --build-arg PHP_VERSION=8.4.26 --build-arg LAB_INI=conf/mitigated.ini \
+#       -t localhost/ff-php-126714:8.4.26-mit .
+#   docker build --build-arg PHP_VERSION=8.4.28 --build-arg LAB_INI=conf/vuln.ini \
+#       -t localhost/ff-php-126714:8.4.28-patched .
+#
+# Memory: this image does NOT encode the 64m limit that makes the exploit work - the limit is a
+# runtime property (podman --memory=64m --memory-swap=64m), documented in the README, because the
+# bug's only reproduction path is "the worker dies mid-write" and that death comes from the
+# cgroup, not from PHP. A container without a memory limit cannot be used to reproduce this CVE
+# however the request is shaped; that is a Step 0 precondition, not an implementation detail.
+ARG PHP_VERSION=8.4.26
+FROM docker.io/library/php:${PHP_VERSION}-apache
+
+ARG LAB_INI=conf/vuln.ini
+COPY ${LAB_INI} /usr/local/etc/php/conf.d/99-lab.ini
+
+# Apache: the lab's frozen worker pool (vendored from the reference config/apache-tuning.conf).
+# Applied to every twin - including the mitigated one, which upstream leaves untuned - so that the
+# vuln/mitigated comparison varies the ini and nothing else.
+COPY conf/apache-tuning.conf /etc/apache2/conf-enabled/zz-lab.conf
+
+# The application: index.php + gadget.php, vendored from the reference lab. The webroot is
+# writable (777) so the injected FileCache gadget can drop its webshell - the reference's own
+# requirement, and the reason the exploit's proof is a file the gadget writes.
+COPY src/ /var/www/html/
+COPY entrypoint.sh /usr/local/bin/ff-lab-entrypoint.sh
+
+# The PHP error log file conf/vuln.ini names, owned by the user that runs the SAPI (a log file
+# nobody can write is the wall lab/apps/php.md records for every PHP log-tier rule).
+RUN chmod 777 /var/www/html \
+    && chmod 1777 /tmp \
+    && rm -f /var/www/html/index.html \
+    && touch /var/log/php-error.log \
+    && chown www-data:www-data /var/log/php-error.log \
+    && chmod 664 /var/log/php-error.log \
+    && chmod 755 /usr/local/bin/ff-lab-entrypoint.sh
+
+ENTRYPOINT ["/usr/local/bin/ff-lab-entrypoint.sh"]
