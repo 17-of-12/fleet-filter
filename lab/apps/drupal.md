@@ -6,7 +6,8 @@
   is a symlink to it). Confirm the layout from the image before placing files: it is what the
   `web/modules/x.php` class of paths depends on.
 - Drupal advisories enumerate exact ranges with `lessThan` semantics (SA-CORE-2026-017:
-  0.0.0..10.6.22, 11.0.0..11.3.22, 11.4.0..11.4.13). **The fix and the mitigation are different
+  0.0.0..10.6.22, 11.0.0..11.3.22, 11.4.0..11.4.13; SA-CORE-2026-019: <10.6.23,
+  11.0.0..11.3.23, 11.4.0..11.4.14). **The fix and the mitigation are different
   documents on this product**: a fixed release can keep the vulnerable route reachable. Check the
   advisory's *mitigation* section, not only the version line, before concluding a patched
   installation is not exploitable.
@@ -30,11 +31,15 @@
 
 ```bash
 lab/drupal-132165/provision.sh          # the record of the exact podman + drush commands
+lab/drupal-136716/provision.sh          # the CVE-2026-136716 pair (:8106/:8107), same recipe
 ```
 
 Run the same provisioning against a second database for the fixed twin (`11.4.13`) - for this CVE
 the pair measures that the fix does not remove the reachable installer, which is what makes the
-gateway rule (not the vendor patch) the thing that stops reachability.
+gateway rule (not the vendor patch) the thing that stops reachability. The 136716 pair
+(`11.4.13`/`11.4.14`, ports 8106/8107, databases `drupal_f`/`drupal_fp`) is provisioned as its own
+containers: both 132165 victims are inside the 136716 affected range, and sharing victims between
+two CVE ledgers means one CVE's run mutates the other's evidence.
 
 ## Verification
 
@@ -55,6 +60,33 @@ for p in /core/install.php /core/install.phpx /core/install.php-old /core/instal
 done
 # measured 2026-11-28T20:41Z, re-run 2026-11-28T21:23Z: 16474 16463 16466 16476 16455 16452 16488
 # every one reproduces byte for byte - the store comment's numbers and this loop agree
+```
+
+- The CVE-2026-136716 spellings, measured on its own pair (full matrices with body hashes in
+  `data/lab/poc-runs/CVE-2026-136716-20261129T002847Z/victim-matrix-{vuln,patched}.txt`):
+
+```bash
+for p in /core/install.php /core/install.php/foo /core/install%2ephp /core/install%2Ephp \
+         /core/../core/install.php /a/b/../../core/install.php /./core/install.php \
+         //core/install.php /install.php //install.php /install%2ephp /install%2Ephp \
+         /install.php/foo //install.php/foo /update.php /; do
+  printf '%-46s %s\n' "$p" "$(curl -s -o /dev/null --path-as-is \
+    -w '%{http_code} %{size_download}' "http://10.20.0.226:8106$p")"
+done
+# measured 2026-11-29T00:28Z: 16474 16468 16476 16476 16452 16488 16477 16455 then six 371-byte
+# 301s, a 403/157 (/update.php, separate advisory, kept as a control) and the 12323-byte front
+# page - the core-family sizes agree with the 132165 matrix at :8104 wherever the served address
+# has the same length. Rejected by measurement, kept off the fixture list: /core/install%2e.php
+# (decodes to install..php - 404) and /../install.php (Apache 400, dot-dot above the docroot).
+```
+
+```bash
+# PR #39 round-2 review re-measurements, 2026-11-29T02:24Z - the interior-spelling siblings the
+# entry documents but does not claim: /core//install.php 200 16461, /core/./install.php 200
+# 16452, /core/%2e/install.php 200 16454, /./install.php 301 371, //install%2ephp 301 371.
+# Apache merges slashes and collapses dots anywhere in the path, so this family is open-ended;
+# the store comment carries these measurements and leaves the forms unclaimed, the way 132165
+# left its own gap documented ("the projection cannot enumerate arbitrary filenames").
 ```
 
 ## Putting the gateway in front of it (this host)
@@ -88,11 +120,57 @@ echo "$(systemctl show -p MainPID --value fleet-filter-gateway.service)" > var/d
 files owned by the account that owns them; the journal then shows the unit's own lines while the
 gateway's lines stay in `var/deploy/gateway.log`, because stdout is redirected rather than journalled.
 
+The unit is recreated per CVE deploy and its ExecStart path names the worktree it runs from: since
+2026-11-29T01:04:26Z it is `tmp/worktrees/CVE-2026-136716/var/deploy/policy.toml` (before that
+`tmp/worktrees/CVE-2026-132165/...`, before that earlier renders). When a runbook or manifest
+quotes "the" policy, disambiguate with `systemctl cat fleet-filter-gateway.service` plus the
+sha256 - a stale worktree's file can look current from inside the wrong tree.
+
 ## Walls
 
 - **A patched twin answers identically.** If you expect the fixed release to 404 the installer, you
   will record a false "not vulnerable": the fix closes the reinstall race, the route keeps serving
-  (measured on 11.4.12 and 11.4.13 side by side).
+  (measured on 11.4.12 and 11.4.13 side by side). Same for 019 on 11.4.14 vs 11.4.13
+  (CVE-2026-136716 run, 2026-11-29: the fixed twin answers the whole spelling set with the same
+  pages - every body hashed in victim-matrix-patched.txt, sizes equal to the vulnerable twin
+  wherever the served address has the same length) - for both CVEs the fixed release cannot be
+  the control, and the gateway A/B is.
+- **An encoded-dot fixture must encode the filename's dot.** `/core/install%2e.php` is not the
+  encoded spelling of `install.php` - it decodes to `install..php` and answers 404 (measured on
+  both 136716 twins, a 10128-byte Drupal 404 page). The fixture that matches what Apache serves
+  is `/core/install%2ephp` (200, the exact size the 132165 matrix recorded for `%2Ephp`). A
+  draft of the entry carried the `.php` form and passed the store's own fixture test; the victim
+  is what caught it. Same-class trap: `/../install.php` walks above the docroot and Apache
+  answers 400 (347 bytes) - it never reaches the app, so the gateway would be claiming Apache's
+  error page, not the installer; dot segments only count while they stay inside the docroot
+  (`/core/../core/install.php` does, `/a/b/../../core/install.php` does).
+- **The client you measure with can erase the thing under test.** `curl` normalises dot segments
+  and collapses `//` unless `--path-as-is`; Python `urllib.request` does not normalise but it
+  does follow redirects - and following the victim's own `301` on `//install.php` lands the
+  request on `/core/install.php`, where the sibling 132165 rule claims it and the spool records
+  the claim against a path the bypass set only reaches via the redirect (measured 2026-11-29:
+  the first harness reported `//install.php -> gateway-inline` in the WITHOUT arm, and the
+  arm's spool showed it as `prefix:/core/install.php`). For exact-target measurement use
+  `curl --path-as-is` or `http.client` (no redirect following) - `lab/drupal-136716/poc.py`
+  switched transports for this reason.
+- **The gateway folds percent-encoding case and nothing else.** `fold_for_matching` lowercases
+  ASCII and the hex digits of `%xx` (so `%2E` == `%2e` in one prefix), but does not collapse
+  `//`, resolve dot segments, or decode `%2f`. A signature must declare every notation family
+  it wants claimed (`gateway_prefixes` per family, the CVE-2021-41773 pattern) - measured both
+  directions in the 136716 run: `/core/../core/install.php` is NOT claimed by the 132165 entry
+  (proxied 200 in the without arm), and each declared prefix claims its family in the with arm.
+- **One source address per request in an A/B harness.** The detection memoises a claimed peer
+  (`map_memo_ttl`), so the second request from an already-claimed source is answered from the
+  memo (`source=memo`) and cannot tell you which rule answered. The first 136716 harness run
+  sent the whole path set through one source and both arms read "19/19 inline" - an answer with
+  no information. The fixed harness gives every request its own `127.0.0.x` and confines the
+  PoC-aggregation to paths the entry-under-test owns; the sibling's canonical paths (claimed in
+  both arms) go through separate sources so their claims cannot poison the rest.
+- **Parse gateway responses by normalising CRLF first.** The gateway emits bare-LF header
+  terminators on some response classes; a `partition("\r\n\r\n")` on the raw `curl -D -` output
+  silently returned empty bodies (all sizes recorded 0) while status lines parsed fine - the
+  worst kind of bug, since the half that broke was the half being hashed. Normalise
+  (`out.replace("\r\n", "\n")`) before splitting, and never trust a size you have not spot-checked.
 - `dr install` failing on "already has a settings.php" is not a broken image - it means a previous
   install left state; an installed site answering `/core/install.php` is the CVE's premise, not a
   misconfiguration.
@@ -227,3 +305,7 @@ gateway's lines stay in `var/deploy/gateway.log`, because stdout is redirected r
   with the arguments the shipped examples were built from (`tests/unit/test_topologies.py`
   `EXAMPLE_INPUTS` is the source of truth for `deploy/topologies/*`); rendering with the wrong `--host`
   is a content diff, not a stamp diff.
+  The rule bites hardest on *review-fix* commits: PR #39's `ec8881c` edited only `verify:` prose in the
+  store and left the three shipped renders at the previous commit's stamp, so the head failed
+  `test_topologies` in round 2 with the exact drift this bullet describes - the fix commit that edits
+  the store is not finished until the renders in the same commit follow it.
