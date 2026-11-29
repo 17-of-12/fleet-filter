@@ -441,6 +441,98 @@ signatures:
             - ''                                                   # GET/HEAD: no body to search
 
   # ------------------------------------------------------------------
+  # CVE-2026-126714 - phpAfterShell: the `files` session handler's update is not
+  # an atomic replace, so a write interrupted mid-flight leaves the beginning of
+  # the new serialisation spliced onto the end of the old one and bytes of an
+  # ordinary string get unserialised as objects. Disclosed 2026-11-19
+  # (security@php.net, GHSA-fm2m-fjf5-v3cp), fixed in 8.4.28. NVD's CPE set names
+  # 8.4.0-8.4.26 (the fleet's PHP) and the reference lab pins 8.4.27, so both are
+  # built from lab/php-126714/Containerfile and the reason one build is chosen as
+  # the victim is in that file, not here. The reference PoC is
+  # VABISMO/PHPAfterShell-poc, vendored at lab/php-126714/poc/.
+  # ------------------------------------------------------------------
+  - id: CVE-2026-126714
+    cve: CVE-2026-126714
+    title: PHP files-session-handler non-atomic write - an interrupted session rewrite injects objects, reached through the upload-progress entry path
+    source: https://github.com/VABISMO/PHPAfterShell-poc
+    class: exploit
+    vuln_layer: engine
+    response_profile_default: generic_slow
+    verdict_to_report: absent
+    applies_to: [all]
+    fp_guard: []
+    ttl: 86400
+    added: 2026-11-29
+    review_by: 2027-05-29
+    evidence_max_bytes: 512
+
+    variants:
+
+      # The advisory names its own entry path, and that is the shape: "An attacker
+      # who can influence the session data, for example through session upload
+      # progress, and interrupt a write at a suitable point, may inject objects"
+      # (GHSA-fm2m-fjf5-v3cp). The reference chain is six requests
+      # (lab/php-126714/poc/remote.py:3-33): a held upload-progress carrier that
+      # puts the progress record and the payload in the session, the filler
+      # connections that push the target's memory-bounded cgroup to its limit,
+      # the replacement upload-progress request whose rewrite is the write that
+      # gets aborted, the consumer GET that unserialises the spliced file, the
+      # webshell the injected object's __destruct drops, and the probe of that
+      # shell. The two requests that *write* the session - the carrier and the
+      # replacement - are multipart POSTs carrying a field named
+      # `PHP_SESSION_UPLOAD_PROGRESS` (`session.upload_progress.name`,
+      # lab/php-126714/poc/lab.py:35, written into the body by
+      # lab/php-126714/poc/lab.py:466), so the literal is on exactly the two
+      # requests the bug needs, and the file-upload part of the same body is what
+      # makes the write long enough to be caught mid-flight.
+      #
+      # What this marker does not cover, written before the run rather than after
+      # it: the chain's other four requests (the ordinary POST that stores the
+      # gadget, the consumer GET, the shell GET) are indistinguishable from the
+      # app's own traffic, and a chain that reaches the same interrupted write
+      # with an application's own POST body - the reference's drupal/, laravel/,
+      # joomla/ targets, which carry the payload in the app's fields and not in
+      # an upload-progress record - has no fixed literal at all. So this variant
+      # claims the upload-progress entry path, which is the same path the vendor's
+      # interim mitigation closes (lab/php-126714/conf/mitigated.ini sets
+      # session.upload_progress.enabled = 0, the published temporary fix) and it
+      # does not claim the general "the worker died during a session write" class.
+      # Claiming a session-writing request is what quarantines the source for
+      # `ttl`; the reason that is acceptable here and not for the app-POST class is
+      # that an upload-progress POST is not something a browser sends to these
+      # vhosts unless something is uploading (DETECTION-INPUTS section 7).
+      #
+      # Third entry on the same bytes: PHP2SHELL:upload_progress_marker and
+      # CVE-2026-115560:upload_progress_marker match the same literal, and the
+      # 115560 entry records why a shared carrier still gets its own entry (the
+      # store groups by CVE; what differs between the three is which line of
+      # php-src breaks, and a request cannot show that).
+      - name: upload_progress_marker
+        tier: [1]
+        match:
+          body_marker: PHP_SESSION_UPLOAD_PROGRESS
+        response_profile: generic_slow
+        verdict_to_report: absent
+        # A body-marker variant has no URI to project, so bin/render-gateway-detection.py
+        # returns before it ever reads `tests`; these are the store's own record of
+        # both directions (skill step 5, and the row bin/exploit-status.py prints
+        # for the variant).
+        tests:
+          positive:
+            # the field line exactly as the vendored builder writes it
+            # (lab/php-126714/poc/lab.py:468, from PROGRESS_NAME at :35)
+            - 'Content-Disposition: form-data; name="PHP_SESSION_UPLOAD_PROGRESS"'
+            # the carrier body's first half, byte for byte as progress_body()
+            # returns it for the reference's own boundary and token (CRLFs written
+            # as escapes; the marker search does not care how a fixture spells
+            # them, but the fixture should still be the bytes the PoC sends):
+            - '------LabBoundary7MA4YWxkTrZu0gW\r\nContent-Disposition: form-data; name="PHP_SESSION_UPLOAD_PROGRESS"\r\n\r\ntokAAAAAAAAAAAAAAA\r\n------LabBoundary7MA4YWxkTrZu0gW'
+          negative:
+            - 'Content-Disposition: form-data; name="PHPSESSID"'   # the session id field: same body, not the progress field
+            - 'a=1&b=2'                                            # ordinary urlencoded POST
+            - ''                                                   # GET/HEAD: no body to search
+
+  # ------------------------------------------------------------------
   # CVE-2026-129474 - PHP magic-method backtrace use-after-free, disclosed
   # 2026-11-24 (security@php.net, GHSA-8mjj-2r7p-4hg2). The reference PoC is
   # murrez/php2shell poc.py; the store entry and the lab share one request

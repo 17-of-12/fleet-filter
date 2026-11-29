@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "updated": "2026-11-28",
+ "updated": "2026-11-29",
  "hosts": [
   {
    "name": "ff-apache01",
@@ -256,6 +256,46 @@
       8109
      ],
      "note": "The paired tree that carries PR #10748's guard (isNonEmptyString on the token lookup; query built from validated fields). The CVE names 5.213.0 as affected and 5.213.1 as the fix, but this 5.213.0-labelled image already contains the fix - the image lineage and the advisory disagree, which is why the ledger entry says which tree each twin is instead of leaning on the version string."
+    },
+    {
+     "container": "ff-php-126714",
+     "image": "localhost/ff-php-126714:8.4.26-vuln",
+     "version": "8.4.26-vuln",
+     "cve": "CVE-2026-126714",
+     "ports": [
+      8110
+     ],
+     "note": "built from lab/php-126714/Containerfile with conf/vuln.ini. The version NVD names (8.4.0-8.4.26) and the version the fleet's own ff-php runs; /tmp is bind-mounted out of the container because the php:8.4-apache image ships /tmp mode 0700, which hides the session file from any check that is not exec'd into the container. The gateway listener on the control host fronts this victim as of 2026-11-29."
+    },
+    {
+     "container": "ff-php-126714-mit",
+     "image": "localhost/ff-php-126714:8.4.26-mit",
+     "version": "8.4.26-mit",
+     "cve": "CVE-2026-126714",
+     "ports": [
+      8111
+     ],
+     "note": "same image with conf/mitigated.ini (session.upload_progress.enabled = 0, the vendor's interim fix): closes the entry path the CVE needs and removes the request our marker matches."
+    },
+    {
+     "container": "ff-php-126714-patched",
+     "image": "localhost/ff-php-126714:8.4.28-patched",
+     "version": "8.4.28-patched",
+     "cve": "CVE-2026-126714",
+     "ports": [
+      8112
+     ],
+     "note": "the fixed release, so a future run can tell 'the vendor fixed it' from 'our lab drifted'."
+    },
+    {
+     "container": "ff-php-126714-8427",
+     "image": "localhost/ff-php-126714:8.4.27-apache",
+     "version": "8.4.27-apache",
+     "cve": "CVE-2026-126714",
+     "ports": [
+      8113
+     ],
+     "note": "the version the reference lab (VABISMO/PHPAfterShell-poc) pins, built on the pool host so a run aimed at their version does not need a second host; their own compose service also runs on the control host as phpaftershell-victim-1:8087 (docker, 64m) - that one is their lab, not pool inventory."
     }
    ]
   },

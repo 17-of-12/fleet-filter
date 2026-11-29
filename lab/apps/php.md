@@ -30,11 +30,56 @@ podman run -d --name <name> --network <net> -p <port>:80 \
 Two containers from one image, differing by one ini line, gives the mitigated twin - the control arm -
 which is required evidence, not an optional extra.
 
+## CVE-2026-126714 (phpAfterShell): the victim needs a memory limit, not only an ini
+
+The build that worked (on `ff-apache02`, which runs podman, from `lab/php-126714/`):
+
+```bash
+sudo -n podman build --build-arg PHP_VERSION=8.4.26 --build-arg LAB_INI=conf/vuln.ini \
+    -t localhost/ff-php-126714:8.4.26-vuln .
+sudo -n podman run -d --name ff-php-126714 -p 8110:80 --memory=64m --memory-swap=64m \
+    -v /tmp/ff-poc/sessions:/tmp localhost/ff-php-126714:8.4.26-vuln
+```
+
+Preconditions the advisory states and the image does not ship, now written into
+`lab/php-126714/conf/vuln.ini` instead of inferred:
+
+- **a memory-bounded cgroup.** This is what "interrupt a write at a suitable point" means and no
+  Dockerfile can express it: the interruption is a *cgroup* OOM, not PHP's `memory_limit`, so the
+  container has to run `--memory=64m --memory-swap=64m` (their compose's `mem_limit: 64m`). A PHP
+  container with no memory limit cannot reproduce this CVE at all - the worker never dies, so the
+  write always completes. The PoC's whole geometry (`F_MAX`, the headroom bracket
+  `stage2_oom.py` searches) is calibrated to that 64 MiB, which is why "same image, different
+  runtime" changes the result (see Walls).
+- **a writable docroot** (`chmod 777 /var/www/html`), because the injected `FileCache` gadget's
+  proof is a file it writes; and **a readable session directory**: the image ships `/tmp` as 0700,
+  so `sess_*` is invisible to anything not `exec`'d into the container. Bind-mounting `/tmp` out
+  *and* setting `1777` in the entrypoint is what makes the session file readable as evidence - a
+  volume mount replaces the image's mode, so the `chmod` belongs in the entrypoint, not only in the build.
+- **`session.use_strict_mode = 0`**, so the app adopts the session id the attacker names - the only
+  way the exploit can aim at a file it can then read back.
+
+The request that proves the victim is vulnerable, and its negative control:
+
+- proof on the fleet's own version: `poc/stage1_splice.py 8110` -> `STAGE1 RESULT: PASS (object
+  injection via spliced session)`, webshell answers `uid=33(www-data)`; proof of the mechanism
+  itself: `poc/stage2_oom.py` on the reference's own docker victim -> `{'k': 2003227, 'file_len':
+  4013361, 'hit': True}` (the aborted `pwrite`/`ftruncate` leaving `R[:k] || C[k:]`).
+- negative control, two of them: the same bytes with `session.upload_progress.enabled = 0`
+  (`ff-php-126714-mit`, :8111) remove the entry path the advisory names, and the same request sent
+  *through the gateway* answers 404 `exploit-probe` and leaves **no** `sess_<id>` file on the victim
+  - the write never happened, so there is nothing to interrupt. A `GET /gadget.php` from the same
+  fresh source is proxied and answered in 2 ms, which is what proves the 404 is a verdict on the
+  request and not the victim being down.
+
 ## Verification
 
 - The request that proves it: run the PoC and show it working (`uid=33` is the apache user).
 - The negative control: the same request with the ini line flipped must fail. If it does not, the
   "vulnerability" is the application's behaviour, not the bug.
+- For a body-marker control, also show the *absence of the effect*: the file the request would have
+  caused (a session, a dropped shell) must exist on the direct arm and not exist on the arm the
+  gateway answered. A status code alone cannot tell "blocked" from "the app ignored it".
 
 ## Walls
 
@@ -42,3 +87,30 @@ which is required evidence, not an optional extra.
 - FastCGI bugs need a literal `SCRIPT_FILENAME` no front end rewrites; nginx in front of FPM is the
   way to make that unavoidable.
 - A 404 from a REST route is often a rewrite/permalinks problem, not a missing route.
+- **The image's `/tmp` is mode 0700.** "The session file is missing" usually means "I looked from
+  outside the container". Read it through a bind mount or through `exec` before concluding the write
+  did not happen - the absence of a file is only evidence once you have proven you can see the files
+  that *do* exist (the vendored `lab.py` reads sessions with `docker exec` for this reason).
+- **`docker restart` against a podman-run container takes ~11 s** (`podman stop` waits out Apache's
+  SIGWINCH fallback because apache2 does not shut down the way a 10 s readiness poll assumes), and
+  `poc/lab.py` polls for 10 s. Every stage then dies with `ConnectionRefusedError` on the first
+  request and it looks like the victim is broken or the bug is gone. Patch the restart, not the
+  exploit: `lab.restart_victim = lambda: subprocess.run(["docker", "restart", lab.CONTAINER])` plus
+  a 6 s sleep (the exact wrapper is in `data/lab/poc-runs/CVE-2026-126714-20261129T174142Z/run-direct.sh`).
+- **`podman update --memory 0` is an error where docker's means "unlimited".** That is the call
+  `stage2_oom.py` uses to lift the limit between calibrations, so stage 2 cannot run on podman at
+  all while the same image on docker runs it: the runtime is part of a memory-accounting bug's
+  reproduction, not incidental to it. The same mismatch is why the reference's `remote.py` gets
+  `pushed: 0, victim: 'rst'` at 64 m/no-swap on podman and `nooom` once swap is added.
+- **A passing `stage1_splice.py` and a failing `remote.py` are not contradictions.** Stage 1 writes
+  the spliced session by hand, so it proves the *consumer* half (object injection, `__destruct`,
+  the webshell) and says nothing about whether the race can be won on your host; `remote.py` is the
+  chain that has to win it. Record which one you ran next to the result you record.
+- **A `body_marker` claim on a shared path may belong to another CVE's entry.** `[detection]
+  prefixes` is a literal projection of every path any variant names, so a POST to `/index.php` can
+  be claimed by `CVE-2026-129496`'s `uri_regex` while your own marker is never consulted. To
+  attribute a stop to your variant, send the same body to a path no prefix names and read
+  `claim_key` in the spool record (`body:PHP_SESSION_UPLOAD_PROGRESS`) instead of reading the status.
+- **A gateway started by `systemd-run` needs `WorkingDirectory`** or the relative `var/deploy/spool`
+  path resolves against `/` and every claim fails to write while every request still answers
+  correctly - the worst kind of evidence, a session full of correct answers and an empty spool.
