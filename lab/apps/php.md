@@ -83,6 +83,27 @@ The request that proves the victim is vulnerable, and its negative control:
 
 ## Walls
 
+- **A fresh CVE often has no CPE set at NVD.** CVE-2026-126714 is `vulnStatus: Awaiting Analysis`
+  with `configurations` absent, so "NVD's CPE set names 8.4.0-8.4.26" - which this entry said in
+  four files - is not sourced by anything; the real range is the advisory's (`8.2.* < 8.2.36`,
+  `8.3.* < 8.3.37`, `8.4.* < 8.4.28`, `8.5.* < 8.5.13`). Quote the GHSA or the NVD *description*,
+  and check `configurations` before attributing a range to a CPE set.
+- **A harness's own path arithmetic is part of the evidence.** `gw-ab.py` derived the repo root with
+  three `dirname` calls from `<repo>/data/lab/poc-runs/<run>/gw-ab.py`, which lands in
+  `<repo>/data/lab`, so it grepped `<repo>/data/lab/var/deploy/gateway.log` - a file that has never
+  existed - and the archived A/B records `gateway_log_lines_for_that_peer: []` while
+  `var/deploy/gateway.log` has two lines for that peer. Before reading an empty field as an absence,
+  print the path it came from and `ls` it.
+- **An archived session's `store_sha256` names the private store, not the published one.** The
+  export rewrites estate identifiers inside `signatures.yaml`, so the same file hashes differently
+  once published (measured on PR #51, 2026-11-29: `c96442b8...` in the private tree, `23321c8a...`
+  in the published one - two hashes for one file, and both move again on the next release). Hash the
+  published blob when reviewing a release; do not conclude the chain is broken because a private
+  hash does not appear in the public tree, and do not "fix" the session by copying the public hash.
+- **A runbook or manifest written from a log summary drifts from the log.** Three files repeated
+  "every attempt 'rst', pushed 0" for a run whose own log shows 48 rst in 50 attempts and 26 non-zero
+  `pushed` values; the fix was to quote the log, not to defend the summary. When a review finds a
+  number that disagrees with an artefact in the same directory, the artefact wins.
 - `php://input` does not see multipart bodies. A bug in multipart parsing needs a different probe.
 - FastCGI bugs need a literal `SCRIPT_FILENAME` no front end rewrites; nginx in front of FPM is the
   way to make that unavoidable.
@@ -100,8 +121,11 @@ The request that proves the victim is vulnerable, and its negative control:
 - **`podman update --memory 0` is an error where docker's means "unlimited".** That is the call
   `stage2_oom.py` uses to lift the limit between calibrations, so stage 2 cannot run on podman at
   all while the same image on docker runs it: the runtime is part of a memory-accounting bug's
-  reproduction, not incidental to it. The same mismatch is why the reference's `remote.py` gets
-  `pushed: 0, victim: 'rst'` at 64 m/no-swap on podman and `nooom` once swap is added.
+  reproduction, not incidental to it. The same mismatch is why the reference's `remote.py` never
+  lands on a podman victim at 64 m - 48 `victim: 'rst'` in 50 attempts (attempts 1-2 are connection
+  errors) with `pushed` walking from 16 000 000 down to 0, and `nooom` once swap is added. Read the
+  numbers before repeating them: `pushed` is the bytes pushed to the *filler* sockets
+  (`poc/remote.py:353`), not the carrier body, and "every attempt pushed 0" was true of 22 of 50.
 - **A passing `stage1_splice.py` and a failing `remote.py` are not contradictions.** Stage 1 writes
   the spliced session by hand, so it proves the *consumer* half (object injection, `__destruct`,
   the webshell) and says nothing about whether the race can be won on your host; `remote.py` is the

@@ -445,8 +445,11 @@ signatures:
   # an atomic replace, so a write interrupted mid-flight leaves the beginning of
   # the new serialisation spliced onto the end of the old one and bytes of an
   # ordinary string get unserialised as objects. Disclosed 2026-11-19
-  # (security@php.net, GHSA-fm2m-fjf5-v3cp), fixed in 8.4.28. NVD's CPE set names
-  # 8.4.0-8.4.26 (the fleet's PHP) and the reference lab pins 8.4.27, so both are
+  # (security@php.net, GHSA-fm2m-fjf5-v3cp), fixed in 8.4.28. The advisory's range is
+  # 8.2.* before 8.2.36, 8.3.* before 8.3.37, 8.4.* before 8.4.28, 8.5.* before 8.5.13;
+  # NVD carries no CPE set for this CVE (vulnStatus Awaiting Analysis), so the range is
+  # quoted from the description and the GHSA rather than from a CPE. The fleet's PHP is
+  # 8.4.26 and the reference lab pins 8.4.27, so both are
   # built from lab/php-126714/Containerfile and the reason one build is chosen as
   # the victim is in that file, not here. The reference PoC is
   # VABISMO/PHPAfterShell-poc, vendored at lab/php-126714/poc/.
@@ -482,9 +485,15 @@ signatures:
       # replacement - are multipart POSTs carrying a field named
       # `PHP_SESSION_UPLOAD_PROGRESS` (`session.upload_progress.name`,
       # lab/php-126714/poc/lab.py:35, written into the body by
-      # lab/php-126714/poc/lab.py:466), so the literal is on exactly the two
-      # requests the bug needs, and the file-upload part of the same body is what
-      # makes the write long enough to be caught mid-flight.
+      # lab/php-126714/poc/lab.py:464-474, the field line at :468), so the literal is on the two
+      # requests the bug needs. The cost of that literal, stated here rather than discovered later:
+      # the render projects the field name alone into [detection] body_markers
+      # ("PHP_SESSION_UPLOAD_PROGRESS"), and that string is PHP's default
+      # session.upload_progress.name, so any ordinary upload-progress POST the app answers is
+      # claimed too - the same projection-inherited cost this vhost already carries for
+      # /index.php (CVE-2026-129496's prefix, the cost row), not a cost this variant introduces.
+      # The file-upload part of the same body is what makes the write long enough to be caught
+      # mid-flight.
       #
       # What this marker does not cover, written before the run rather than after
       # it: the chain's other four requests (the ordinary POST that stores the
@@ -522,10 +531,12 @@ signatures:
             # the field line exactly as the vendored builder writes it
             # (lab/php-126714/poc/lab.py:468, from PROGRESS_NAME at :35)
             - 'Content-Disposition: form-data; name="PHP_SESSION_UPLOAD_PROGRESS"'
-            # the carrier body's first half, byte for byte as progress_body()
-            # returns it for the reference's own boundary and token (CRLFs written
-            # as escapes; the marker search does not care how a fixture spells
-            # them, but the fixture should still be the bytes the PoC sends):
+            # the carrier body's first half as progress_body() returns it for the
+            # reference's own boundary and token, written with the CRLFs as `\r\n`
+            # escapes - single-quoted YAML does not interpret them, so this fixture is
+            # the text of that half, not its bytes (the marker search compares the
+            # field-name bytes either way; a double-quoted scalar would store real
+            # CRLFs, which is what data/lab/sessions/cve-2026-126714-deploy carries):
             - '------LabBoundary7MA4YWxkTrZu0gW\r\nContent-Disposition: form-data; name="PHP_SESSION_UPLOAD_PROGRESS"\r\n\r\ntokAAAAAAAAAAAAAAA\r\n------LabBoundary7MA4YWxkTrZu0gW'
           negative:
             - 'Content-Disposition: form-data; name="PHPSESSID"'   # the session id field: same body, not the progress field

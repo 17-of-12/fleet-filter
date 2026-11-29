@@ -265,7 +265,7 @@
      "ports": [
       8110
      ],
-     "note": "built from lab/php-126714/Containerfile with conf/vuln.ini. The version NVD names (8.4.0-8.4.26) and the version the fleet's own ff-php runs; /tmp is bind-mounted out of the container because the php:8.4-apache image ships /tmp mode 0700, which hides the session file from any check that is not exec'd into the container. The gateway listener on the control host fronts this victim as of 2026-11-29."
+     "note": "built from lab/php-126714/Containerfile with conf/vuln.ini. The version the advisory names (8.4.* before 8.4.28; NVD has no CPE set for this CVE, so the range is quoted from the description and GHSA-fm2m-fjf5-v3cp) and the version the fleet's own ff-php runs; /tmp is bind-mounted out of the container because the php:8.4-apache image ships /tmp mode 0700, which hides the session file from any check that is not exec'd into the container. The gateway listener on the control host fronts this victim as of 2026-11-29."
     },
     {
      "container": "ff-php-126714-mit",
