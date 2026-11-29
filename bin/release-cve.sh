@@ -18,7 +18,7 @@
 #   release-cve.sh --cve CVE-2026-115560
 #   release-cve.sh --cve CVE-2026-115560 --no-merge
 #
-# Exit status: 0 released and merged, 1 refused or failed, 2 the review did not pass.
+# Exit status: 0 released and merged, or 0 with nothing to release, 1 refused or failed, 2 review failed.
 
 set -euo pipefail
 
@@ -67,6 +67,20 @@ if [ -r "$TOKEN_FILE" ] && head -c 4 "$TOKEN_FILE" | grep -q '^ghs_' &&
     note "${TOKEN_FILE} is older than ${TOKEN_MAX_AGE}s; minting a fresh installation token"
     "${REPO}/bin/github-token.py" >"${TOKEN_FILE}.new" || die "could not mint a GitHub token"
     chmod 600 "${TOKEN_FILE}.new" && mv "${TOKEN_FILE}.new" "$TOKEN_FILE"
+fi
+
+# Nothing ahead of main means the work is already published. The `merge --ff-only` below is a no-op in
+# that case, so without this guard the script opens a pull request carrying no change and the review
+# loop spends an hour reviewing the empty set - which it did, repeatedly, on CVE-2026-132165.
+# The count is only as good as the ref it is measured against: a branch merged minutes ago still
+# reads as ahead until the worktree's origin/main is refreshed, and that is the case this guard
+# exists to catch. Refresh it here (the merge below refetches $REPO anyway) and fail open when the
+# remote is unreachable, keeping the previous ref rather than refusing the release.
+git -C "$WORKTREE" fetch -q origin 2>/dev/null || true
+AHEAD=$(git -C "$WORKTREE" rev-list --count "origin/main..cve/${CVE}" 2>/dev/null || echo "")
+if [ -n "$AHEAD" ] && [ "$AHEAD" -eq 0 ]; then
+    note "${CVE}: nothing to release (cve/${CVE} has no commits ahead of origin/main)"
+    exit 0
 fi
 
 note "checklist: ${CVE}"
