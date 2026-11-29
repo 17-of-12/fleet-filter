@@ -147,20 +147,25 @@ gateway's lines stay in `var/deploy/gateway.log`, because stdout is redirected r
   never had. Pass the full stamped name you mean to commit; recover with
   `git checkout -- <dir>` plus removing the untracked extras.
 - **A store hash belongs to individual runs; count them before writing "every session".** Each
-  `session.json` carries its own `store_sha256` (the file `bin/lab-session.py` hashed at run time),
-  and an entry whose sessions span store edits has several values. PR #36's second-round review
+  dir's `session.json` (a poc-run dir keeps its record in `summary.json`) carries its own
+  `store_sha256` (the file `bin/lab-session.py` hashed at run time), and an entry whose sessions
+  span store edits has several values. PR #36's second-round review
   measured the six evidence dirs this entry cites - `281d3690`: the 142000Z poc-run and the
   16:38:07Z and 173737Z sessions; `8112d6e1`: the 175315Z and 195331Z sessions; `f8c58323` (the
   current store): the 205119Z session - and the line said `the store every session below recorded`
-  beside one of the three. It fitted none of them. Hash the file per dir (`session.json`) and write
-  the counts per hash, or say which dirs you mean.
+  beside one of the three. It fitted none of them. Hash the file per dir (`session.json`, or
+  `summary.json` where the dir is a poc-run) and write the counts per hash, or say which dirs you
+  mean.
 - **A recorded `git_head` is the HEAD of the branch *that checkout* had, not the newest commit in the
   repository.** `bin/lab-session.py` records `git -C <repo-of-the-script> rev-parse HEAD`. PR #36's
   second-round review called the 20261128T195331Z session's `git_head d7ab6a6` "76 s stale" by
   reasoning from commit dates: `8832d35` was committed 19:52:15Z and the run started 19:53:31Z. The
-  reflog refutes it - `8832d35` was written to `main` at 14:52:15-05:00 and the
-  `cve/CVE-2026-132165` ref only moved at 15:06:05-05:00, so the worktree the tool ran from had
-  exactly the recorded HEAD for the whole run. A commit date says when the object was written, not
+  reflog refutes it - in the window that claim is about, between the 19:52:15Z commit and the run's
+  end at 19:58:52Z: `8832d35` was written to `main` at 14:52:15-05:00 and the
+  `cve/CVE-2026-132165` ref moved next only at 15:06:05-05:00 (20:06:05Z, after the run ended), so
+  the worktree the tool ran from had exactly the recorded HEAD for the whole run. The ref's other
+  positions (7620840 at 12:53:15-05:00, then 9c327f2 and 6ba7e7d after 20:50:20Z) sit outside that
+  window; scope a reflog claim to the window it was checked over. A commit date says when the object was written, not
   which refs pointed at it; check `git reflog show <the branch the tool ran on>` before calling a
   recorded sha stale, and check the *right* ref - on this repo `main` and the CVE branch move apart
   between a commit and the release that merges it.
