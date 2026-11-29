@@ -119,6 +119,74 @@ the gateway A/B.
   used it), which is a useful audit signal for a real incident: an unexpected `last_uses` entry on
   a token whose owner you did not expect is the trace this attack leaves behind.
 
+## Deploying the policy on this host, and the three walls in `bin/gateway-reload.sh`
+
+The listener this CVE's signature runs behind on the deployment host is a *transient* systemd unit,
+so its truth is in `systemctl show`, not in a unit file on disk:
+
+    systemctl show fleet-filter-gateway -p ExecStart -p MainPID -p StandardOutput
+    # ExecStart=... --policy /home/user/projects/fleet-filter/tmp/worktrees/CVE-2026-136716/var/deploy/policy.toml
+    # WorkingDirectory=/home/user/projects/fleet-filter/tmp/worktrees/CVE-2026-136716
+    # MainPID=2790222   StandardOutput=append
+    # (the *path* is not in that property here - read it from the transient fragment,
+    #  /run/systemd/transient/fleet-filter-gateway.service:
+    #  StandardOutput=append:/home/user/projects/fleet-filter/tmp/worktrees/CVE-2026-136716/var/deploy/gateway.log)
+
+Three things follow from that, each of which cost time in an earlier session:
+
+1. **`--pid` needs the live MainPID, and the `gateway.pid` beside the policy can be a corpse.** The
+   file said `2599691` while the unit's MainPID was `2790222` (a hand-started run from the day before,
+   left behind when the process moved under systemd). `bin/gateway-reload.sh --pid <stale file>`
+   signals a dead pid and says `could not signal the process in <file>` (`bin/gateway-reload.sh:40`) -
+   which reads like "the gateway is not managed the way I think it is" and sent the previous session to
+   `systemctl restart` (and polkit, and `sudo -n`). Write the real pid next to the policy, or read it
+   from systemctl: `echo "$(systemctl show fleet-filter-gateway -p MainPID --value)" >
+   var/deploy/gateway.pid`.
+2. **`--log` is mandatory when the unit redirects stdout.** `--unit` mode greps `journalctl`, but this
+   unit's stdout is `append:` a file, so the journal holds only systemd's own lines; the script then
+   reports `no reload confirmation within ${TIMEOUT}s` on a reload that worked. Point `--log` at the
+   `append:` target and the script returns the gateway's own line, which is the artifact worth
+   keeping - it names the policy hash the process moved from and to (`bin/gateway-reload.sh:54`
+   `RELOAD_LINE` is the pattern it accepts, taken from the binary's three print statements):
+
+       bin/gateway-reload.sh --pid .../var/deploy/gateway.pid --log .../var/deploy/gateway.log
+       gateway-reload: sent SIGHUP
+       gateway-reload: confirmed: policy reload ok: policy version=behind-lb-plain-build01.lab \
+         ... sha256=428f469422309891... -> ... sha256=859529e4551c08bf...
+
+   A plain `kill -HUP <MainPID>` also works without polkit, because the process is owned by the same
+   user; it is `systemctl kill/restart` that needs the polkit rule.
+3. **`quarantine.map` is resolved against `WorkingDirectory`, and a missing file is tolerated in a way
+   that hides itself.** The rendered policy says `map = "var/deploy/tarpit-ips.map"`; that file did not
+   exist in the tree the unit runs from, so every start logged
+   `map load failed (N total): var/deploy/tarpit-ips.map: No such file or directory (os error 2)` and
+   classification fell back - visible only as `X-Fleet-Filter-Class: normal;source=fallback` on every
+   response. Copying the repo's generated artifact (`var/tarpit-ips.map`, header-only) next to the
+   policy makes the same header say `source=map` and the log line stop. Two cautions: the map's age is
+   taken from a sibling `<map>.stamp` if present and from the **file mtime** otherwise
+   (`gateway/src/classify.rs:map_generated_at`), with `map_max_age` defaulting to 3600 s
+   (`gateway/src/policy/mod.rs:48`), so `cp -p` of a five-day-old artifact buys a *stale-map* verdict -
+   copy without preserving mtime, or let the controller render it; and an IP-less map is still a
+   correct empty quarantine set, it just proves nothing about tarpitting.
+
+**The spot-check constant.** Any request carrying either declared cookie spelling through the listener
+answers the gateway's inline exploit-probe page, 155 bytes,
+`sha256 4db96015023ca475fac9c6fc7092b31344ae0725cee8dc39fb0e8be59af33476` with
+`X-Fleet-Filter-Deception: exploit-probe`. The two spellings are two separate declared literals
+(`j:%7B%7D` and `j:{}`), not one value folded into the other - case-folding explains only why `%7b%7d`
+also matches `%7B%7D`, not why `{}` matches it; what the two requests share is the *response*, both
+answering the same 155-byte page (`4db96015...`). Checking that hash is cheaper than
+re-deriving the expected response, and a benign request from a fresh source (200, `Server:
+Apache/2.4.71 (Debian)`, no `X-Fleet-Filter-Deception`) is the negative control that belongs with it.
+
+**Whether the running policy is *this* store.** The rendered policy carries
+`# store_sha256: <digest>` in its header; compare it with `sha256sum
+controller/signatures/signatures.yaml`. When they differ, diff the store between the two commits before
+assuming a detection is missing - in this instance the deployed file named `1e8a565f` while the store
+hashed `e4d1f86f`, and every changed line between the two was a comment (verified by filtering the
+store diff down to non-comment lines and getting no output), so the running rules were already the
+current ones and only the stamp was stale.
+
 ## The wall that was not the CVE: a red `gate` on a PR that changed nothing to do with it
 
 PR #42 sat unmerged for a session because `gate` was red while `bin/check.sh --all` was green in the
