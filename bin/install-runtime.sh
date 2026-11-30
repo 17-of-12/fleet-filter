@@ -46,6 +46,8 @@ SCRIPTS=(
     "digest.py:fleet-filter-digest"
     # Imported by the digest and the watch, so it has to exist beside them.
     "loop-units.py:fleet-filter-loop-units"
+    "loop-state.py:fleet-filter-loop-state"
+    "revert-release.sh:fleet-filter-revert-release"
 )
 UNITS=(
     fleet-filter-cve-triage.service

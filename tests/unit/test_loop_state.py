@@ -1,0 +1,97 @@
+"""The state of record: legal moves, attempts that survive a park, and one fold both intakes share."""
+
+import importlib.util
+import json
+import os
+import pathlib
+import shutil
+import tempfile
+import unittest
+
+REPO = pathlib.Path(__file__).resolve().parents[2]
+SPEC = importlib.util.spec_from_file_location("loop_state", REPO / "bin" / "loop-state.py")
+STATE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(STATE)
+
+
+class Records(unittest.TestCase):
+    """One record per CVE, and one place that may move it."""
+
+    def setUp(self):
+        """A scratch state directory."""
+        self.tmp = tempfile.mkdtemp()
+        self.old_records, self.old_decisions = STATE.RECORDS, STATE.DECISIONS
+        STATE.RECORDS = os.path.join(self.tmp, "lifecycle")
+        STATE.DECISIONS = os.path.join(self.tmp, "decisions.jsonl")
+
+    def tearDown(self):
+        """Restore module paths and remove the scratch tree."""
+        STATE.RECORDS, STATE.DECISIONS = self.old_records, self.old_decisions
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_a_new_cve_starts_as_a_candidate_with_no_history(self):
+        """The record is created on first sight, not by whoever happens to look first."""
+        record = STATE.load("CVE-1")
+        self.assertEqual((record["state"], record["attempts"], record["history"]),
+                         ("candidate", 0, []))
+
+    def test_happy_path_moves_are_legal(self):
+        """candidate -> decided -> working -> released -> published is the path the loop walks."""
+        STATE.transition("CVE-1", "decided", "funnel accepted")
+        STATE.transition("CVE-1", "working", "session spawned")
+        STATE.transition("CVE-1", "released", "merged")
+        record, _ = STATE.transition("CVE-1", "published", "pull request merged")
+        self.assertEqual(record["state"], "published")
+        self.assertEqual([h["to"] for h in record["history"]], ["decided", "working", "released",
+                                                                "published"])
+
+    def test_an_illegal_move_is_refused(self):
+        """Skipping the work - straight from decided to published - is what proxies used to allow."""
+        STATE.transition("CVE-2", "decided", "accepted")
+        with self.assertRaises(SystemExit):
+            STATE.transition("CVE-2", "published", "wishful")
+
+    def test_attempts_accumulate_and_survive_parking(self):
+        """Parking deleted the counter file, so a re-queued CVE burned a fresh ceiling for ever."""
+        STATE.transition("CVE-3", "decided", "accepted")
+        STATE.transition("CVE-3", "working", "attempt 1")
+        STATE.transition("CVE-3", "working", "attempt 2")
+        STATE.transition("CVE-3", "parked", "gave up")
+        record = STATE.load("CVE-3")
+        self.assertEqual(record["attempts"], 2)
+        STATE.transition("CVE-3", "decided", "a person unstuck it")
+        STATE.transition("CVE-3", "working", "attempt 3")
+        self.assertEqual(STATE.load("CVE-3")["attempts"], 3)
+
+    def test_a_rejection_can_be_retracted(self):
+        """A rejection nobody can undo is a decision nobody revisits - and the ledger is append-only."""
+        STATE.transition("CVE-4", "rejected", "needs authentication")
+        STATE.retract("CVE-4", "the advisory turned out to be unauthenticated")
+        self.assertEqual(STATE.load("CVE-4")["state"], "candidate")
+        self.assertNotIn("CVE-4", STATE.fold())
+
+    def test_fold_takes_the_last_record_and_honours_retraction(self):
+        """Two readers used two folds; a retraction changed one and not the other."""
+        with open(STATE.DECISIONS, "w") as handle:
+            handle.write(json.dumps({"id": "CVE-5", "decision": "accept"}) + "\n")
+            handle.write(json.dumps({"id": "CVE-5", "decision": "reject", "reason": "local-only"}) + "\n")
+            handle.write(json.dumps({"id": "CVE-6", "decision": "reject"}) + "\n")
+            handle.write(json.dumps({"id": "CVE-6", "decision": "retracted"}) + "\n")
+        folded = STATE.fold()
+        self.assertEqual(folded["CVE-5"]["decision"], "reject")
+        self.assertNotIn("CVE-6", folded)
+
+    def test_a_truncated_line_does_not_lose_the_rest(self):
+        """A half-written append must not discard every decision after it."""
+        with open(STATE.DECISIONS, "w") as handle:
+            handle.write('{"id": "CVE-7", "decision": "acc\n')
+            handle.write(json.dumps({"id": "CVE-8", "decision": "accept"}) + "\n")
+        self.assertEqual(list(STATE.fold()), ["CVE-8"])
+
+    def test_observation_says_parked_when_the_worktree_is_gone(self):
+        """The measured answer for a vanished worktree, rather than a guess from a queue file."""
+        self.assertEqual(STATE.observe("CVE-9", repo=self.tmp)["suggested"], "parked")
+
+
+if __name__ == "__main__":
+    unittest.main()

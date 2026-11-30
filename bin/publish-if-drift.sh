@@ -125,3 +125,10 @@ PR=$(bin/publish-open-pr.py --branch "$BRANCH" \
     --body "Automatic publish of the tree that passed the gate. Opened by bin/publish-if-drift.sh on a timer.") \
     || { echo "publish-if-drift: the pull request could not be opened"; exit 1; }
 echo "publish-if-drift: opened pull request #${PR} on ${BRANCH}"
+
+# The site is a separate artefact with a separate deploy, and it was the half of this failure that stayed
+# broken: the tree got a drift timer, gh-pages got nothing, so site changes still waited for a person.
+# publish-site.sh is a no-op when the mirror already matches.
+if [ -x bin/publish-site.sh ]; then
+    bin/publish-site.sh 2>&1 | tail -2 || echo "publish-if-drift: the site mirror failed (the tree is published)"
+fi
