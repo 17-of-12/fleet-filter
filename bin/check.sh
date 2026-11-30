@@ -170,6 +170,12 @@ if [ -x "$REPO_ROOT/bin/exploit-regress.py" ] && [ -n "${VENV:-}" ] && [ -x "$VE
         run_step "ledger: contributable upstream" "$VENV/bin/python" \
             "$REPO_ROOT/bin/exploit-upstream.py" --quiet
     fi
+    if [ -x "$REPO_ROOT/bin/ledger-lint.py" ]; then
+        # --strict, because the contract is that a decision carries a written reason; reporting a
+        # missing one without failing it is how the field goes missing anyway.
+        run_step "ledger: verdicts match evidence" "$VENV/bin/python" \
+            "$REPO_ROOT/bin/ledger-lint.py" --strict
+    fi
 fi
 
 echo "result:  $([ "$FAILURES" -eq 0 ] && echo 'all checks passed' || echo "$FAILURES check(s) failed")"
