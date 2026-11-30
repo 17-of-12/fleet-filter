@@ -78,7 +78,12 @@ def checklist_passes(worktree, cve):
 
 
 def main(argv=None):
-    """CLI entry point: report the state and exit with the code that describes it."""
+    """CLI entry point: report the state and exit with the code that describes it.
+
+    Since bin/loop-state.py exists, this is a view: it answers the same question from one place. It is
+    kept because the drain and the tests call it by name, and because a caller that only wants the git
+    measurement should not have to load the record layer.
+    """
     parser = argparse.ArgumentParser(description="Is this CVE worktree finished, or does it need a release?")
     parser.add_argument("--cve", required=True)
     parser.add_argument("--worktree")

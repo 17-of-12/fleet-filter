@@ -98,13 +98,57 @@ code — eight rows, each printing the command that fixes it.
 A pass verdict is refused unless all three role labels are present in the notes. It cannot be proven
 that a subagent ran; making the omission a deliberate falsehood is the available guarantee.
 
+## One record per CVE
+
+The loop's state of record is `bin/loop-state.py`: one JSON record per CVE under
+`$FLEET_FILTER_STATE/lifecycle/`, a closed set of states, a legal-transition table, and an append-only
+history. Everything else is a view of it.
+
+That layer exists because every incident this project produced was the same mistake: a component
+inferred what was true from a trace of what had happened. An exit code stood in for "finished", an mtime
+for "up to date", a missing ledger row for "nobody objected", a deleted counter file for "first attempt".
+Each inference was private, so two components could disagree and neither was wrong by its own rules — six
+sessions and nine pull requests on one CVE, a policy publish red for a day, work re-queued after parking.
+
+```
+candidate ─┬─► decided ─┬─► working ─┬─► released ─┬─► reviewing ─┬─► published
+           │            │            │             │              │
+           │            │            ├─► parked ◄──┤              └─► released
+           │            │            └─► rejected  │
+           │            └─► rejected ──► candidate (retraction)
+           └─► parked
+```
+
+| state | may move to |
+|---|---|
+| candidate | decided, rejected, parked |
+| decided | working, parked, rejected |
+| working | working (sessions repeat), released, parked, rejected |
+| released | reviewing, published, working |
+| reviewing | published, released, working, parked |
+| published | reviewing, released |
+| parked | decided, working — only a person unsticks it |
+| rejected | candidate, decided (a retraction) |
+
+That table **is** `LEGAL` in `bin/loop-state.py`; it is written out as a table because a drawn diagram
+can show an edge the code refuses — an earlier revision of this file drew `released → parked`, which
+`LEGAL` does not allow, so a re-queued CVE that failed at its ceiling was parked while its record still
+said `released`.
+
+`working` self-transitions because sessions repeat; attempts are counted on the record, which is why
+parking no longer resets them. `rejected` can be retracted: the decisions ledger is append-only, so a
+retraction is a new record, and `fold()` is the **single** function both intake selectors use — they used
+to keep two folds that disagreed, so appending a retraction changed one reader's mind and not the other's.
+
+`bin/work-state.py` remains as a view for callers that only want the git measurement.
+
 ## States, and why they are separate
 
 | state | meaning |
 |---|---|
-| queued | an accepted candidate waiting for a worker session |
-| parked | the loop tried and could not finish; a reason file under `workqueue/blocked/` says what happened. The **directory** is called `blocked/` for historical reasons; a **ledger verdict** of `blocked` is a different thing - it means the control was demonstrated working |
-| done | the checklist passes **and** nothing is ahead of `origin/main` |
+| queued | an accepted candidate waiting for a worker session — the record's word for it is `decided` |
+| parked | the loop tried and could not finish; the record's `history` says why, and a reason file under `workqueue/blocked/` is written for an operator's eye. The **directory** is called `blocked/` for historical reasons; a **ledger verdict** of `blocked` is a different thing - it means the control was demonstrated working |
+| merged | the checklist passes **and** nothing is ahead of `origin/main`: `bin/work-state.py` prints `merged (ahead=N)` and the drain retires the entry as `<item>.json.done`; the record's word for the same fact is `released` |
 | unverified | a ledger verdict with recorded evidence that did not reproduce |
 | uncovered | a known exploit this proxy does not stop, deliberately published |
 

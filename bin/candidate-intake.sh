@@ -41,26 +41,26 @@ ARGS=(--nvd "$NVD" --json "$WORK/candidates.json" --generated "$(basename "$LATE
 .venv/bin/python bin/web-candidates.py "${ARGS[@]}" >/dev/null || {
     echo "candidate-intake: web-candidates failed"; exit 1; }
 
-# Review only what has not been decided. The ledger is append-only, so the last line for an id wins.
-.venv/bin/python - "$WORK/candidates.json" "$DECISIONS" "$WORK/new.json" <<'PY'
-import json, os, sys
-candidates, decisions, out = sys.argv[1:4]
+# Review only what has not been decided. The ledger is append-only and bin/loop-state.py fold() is the
+# only read of it, so this selector and the dispatcher ask the same function and a retraction moves both
+# their answers or neither. The revision before this one kept a second, inline fold here - a `try:`
+# without an `except`, which did not parse - and the two folds disagreed about malformed rows.
+.venv/bin/python - "$WORK/candidates.json" "$DECISIONS" "$WORK/new.json" "${REPO}/bin/loop-state.py" <<'PY'
+import importlib.util
+import json
+import sys
+
+candidates, decisions, out, state_module = sys.argv[1:5]
 rows = (json.load(open(candidates)).get("queue") or [])
-seen = set()
-if os.path.exists(decisions):
-    for line in open(decisions):
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            record = json.loads(line)
-            # Only a real disposition counts as decided. A "missing" row means the session never
-            # answered - usually because it timed out - and treating that as permanent is how a
-            # candidate is silently dropped for the life of the project.
-            if record.get("decision") in ("accept", "reject"):
-                seen.add(record["id"])
-        except (ValueError, KeyError):
-            continue
+spec = importlib.util.spec_from_file_location("loop_state", state_module)
+loop_state = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(loop_state)
+# fold() gives one verdict per id, last record winning, with a "retracted" row removing the verdict it
+# names. Only a real disposition counts as decided: a "missing" row means the review session never
+# answered (usually a timeout) and treating that as permanent is how a candidate is silently dropped
+# for the life of the project.
+verdicts = loop_state.fold(decisions)
+seen = {cve for cve, row in verdicts.items() if row.get("decision") in ("accept", "reject")}
 new = [row for row in rows if row.get("id") not in seen]
 json.dump({"queue": new}, open(out, "w"), indent=2)
 print("candidate-intake: %d candidate(s), %d new" % (len(rows), len(new)))
