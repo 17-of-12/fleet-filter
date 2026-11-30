@@ -35,5 +35,8 @@ git -C "$WORK" add -A
 git -C "$WORK" -c user.name=publish -c user.email=publish@local commit -q -m "Publish site/ from $(
   git -C "$REPO" rev-parse --short HEAD)"
 TOKEN=$("$REPO/bin/github-token.py") || exit 1
-git -C "$WORK" push -q "https://x-access-token:$TOKEN@github.com/17-of-12/fleet-filter.git" "$BRANCH" 2>&1 | tail -2
+# The token goes in a header, not in the URL: a URL is visible in `ps`, in git's error output, and in
+# anything that logs the command line.
+git -C "$WORK" -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" \
+    push -q origin "$BRANCH" 2>&1 | tail -2
 echo "publish-site: pushed $BRANCH"

@@ -14,7 +14,7 @@ set -u -o pipefail
 REPO="${FLEET_FILTER_REPO:-/home/user/projects/fleet-filter}"
 STATE="${FLEET_FILTER_STATE:-/var/lib/fleet-filter}"
 CLONE="${FLEET_FILTER_CLONE:-$REPO/tmp/public-clone}"
-TOKEN_FILE="${FLEET_FILTER_TOKEN_FILE:-/tmp/tok}"
+TOKEN_FILE="${FLEET_FILTER_TOKEN_FILE:-/var/lib/fleet-filter/installation-token}"
 LOCK="${FLEET_FILTER_PUBLISH_LOCK:-$STATE/publish-if-drift.lock}"
 GATE_LOG="${FLEET_FILTER_GATE_LOG:-$STATE/publish-if-drift-gate.log}"
 DRY_RUN=0
@@ -23,6 +23,16 @@ DRY_RUN=0
 cd "$REPO" || exit 1
 exec 9>"$LOCK" || exit 1
 flock -n 9 || { echo "publish-if-drift: another run holds the lock"; exit 0; }
+
+# HEAD is what gets exported, so a dirty working tree means the gate would judge a different tree than
+# the one it publishes: uncommitted fixes make it green while HEAD is broken, and an uncommitted
+# experiment blocks publishing that HEAD does not need. release-cve.sh already refuses a dirty worktree;
+# this is the same rule.
+if [ -n "$(git status --porcelain)" ]; then
+    echo "publish-if-drift: the working tree is dirty; commit or stash before publishing"
+    git status --porcelain | head -5
+    exit 1
+fi
 
 # The gate first. Publishing an unverified tree is worse than publishing late.
 if [ "$DRY_RUN" -eq 0 ]; then
@@ -45,29 +55,63 @@ fi
 # --dry-run transcript with "--dry-run: not committing or pushing"; counting to end-of-output counted
 # that line too, so a 12-file release was titled "13 path(s)" - and the number is quoted in the pull
 # request title, which is where somebody reads it.
-FILES=$(echo "$OUT" | sed -n '/changes to publish:/,$p' | grep -c '^  [^[:space:]]')
+# Porcelain prints a two-character status after a two-space indent, so a modified file is
+# `   M path`. A pattern anchored on `^  [^space]` matches only untracked files - a twelve-file
+# drift was reported as "1 path(s)" in the pull request title.
+FILES=$(echo "$OUT" | sed -n '/changes to publish:/,$p' | grep -cE '^  .. .+')
 echo "publish-if-drift: ${FILES} path(s) differ from the published tree"
 [ "$DRY_RUN" -eq 1 ] && { echo "$OUT" | tail -20; exit 0; }
 
 TOKEN=$(bin/github-token.py) || { echo "publish-if-drift: cannot mint a token"; exit 1; }
-printf '%s' "$TOKEN" > "$TOKEN_FILE" && chmod 600 "$TOKEN_FILE"
+# umask first, then write: a token file created 0644 and chmod-ed afterwards is readable for that
+# window, and /tmp is world-writable and predictable.
+( umask 077 && printf '%s' "$TOKEN" > "$TOKEN_FILE" ) || { echo "publish-if-drift: cannot write $TOKEN_FILE"; exit 1; }
 
 # Reuse the branch of the release pull request that is already open, and fall back to one branch per
 # day. The header promises not to publish over an open release pull request, but publish-open-pr.py is
 # idempotent per branch, so a minute-resolution name meant every hourly run invented a new branch and
 # therefore a new pull request while the previous one sat unmerged.
+# Reuse the branch of an open drift pull request, and nothing else. This block previously adopted the
+# lexicographically last `release/*` branch of any open pull request - which is a CVE release branch
+# whenever one is open - and would have force-pushed a site export onto reviewed commits. It also
+# referenced `sys` without importing it, so the NameError fell into `except` and the lookup always
+# returned nothing: the promise in this script's header was kept by a bug.
+# A release pull request carries the same content this export would. Publishing the export separately
+# while one is open means a signature the review has not passed yet reaches the public tree on a branch
+# nobody is reviewing - the release path merges private main *before* the public review by design, so
+# the drift path is the way an unreviewed change escapes. Wait for the release PR.
+OPEN_RELEASE=$(curl -s -m 30 -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
+    -H "User-Agent: publish-if-drift" \
+    "https://api.github.com/repos/17-of-12/fleet-filter/pulls?state=open&per_page=100" \
+    2>/dev/null | python3 -c '
+import json, sys
+try:
+    pulls = json.load(sys.stdin)
+    # An error payload is valid JSON too, but it is a dict: iterating it yields its keys and .get
+    # raises AttributeError outside the try, which lost the lookup entirely the last time.
+    refs = [p.get("head", {}).get("ref", "") for p in pulls if isinstance(p, dict)]
+except Exception:
+    refs = []
+release = sorted(r for r in refs if r.startswith("release/cve-"))
+print(release[0] if release else "")' 2>/dev/null)
+if [ -n "$OPEN_RELEASE" ]; then
+    echo "publish-if-drift: ${OPEN_RELEASE} is open; not publishing the same content past its review"
+    exit 0
+fi
+
 BRANCH=$(curl -s -m 30 -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
     -H "User-Agent: publish-if-drift" \
     "https://api.github.com/repos/17-of-12/fleet-filter/pulls?state=open&per_page=100" \
     2>/dev/null | python3 -c '
-import json
+import json, sys
 try:
-    pulls = [p for p in json.load(sys.stdin) if isinstance(p, dict)]
+    pulls = json.load(sys.stdin)
+    # Same rule as the release lookup above: only dict entries, and inside the try.
+    refs = [p.get("head", {}).get("ref", "") for p in pulls if isinstance(p, dict)]
 except Exception:
-    pulls = []
-refs = [p.get("head", {}).get("ref", "") for p in pulls]
-refs = sorted(r for r in refs if r.startswith("release/"))
-print(refs[-1] if refs else "")' 2>/dev/null)
+    refs = []
+drift = sorted(r for r in refs if r.startswith("release/drift-"))
+print(drift[-1] if drift else "")' 2>/dev/null)
 [ -n "$BRANCH" ] || BRANCH="release/drift-$(date -u +%Y%m%d)"
 bin/publish-public.sh --worktree "$CLONE" --pr --branch "$BRANCH" --token-file "$TOKEN_FILE" \
     --message "Publish the working tree, automatically

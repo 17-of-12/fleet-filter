@@ -30,6 +30,9 @@ SCRIPTS=(
     "cve-worker.sh:fleet-filter-cve-worker"
     "cve-daily.sh:fleet-filter-cve-daily"
     "cve-dispatch.py:fleet-filter-cve-dispatch"
+    # cve-dispatch.py imports this from its own directory; installing one without the
+    # other produced a script that cannot start, which the byte-compare cannot see.
+    "cve-backlog.py:fleet-filter-cve-backlog"
     "publish-policies.py:fleet-filter-publish-policies"
     "pr-review-worker.sh:fleet-filter-pr-review"
     "prs-needing-review.py:fleet-filter-prs-needing-review"
@@ -41,6 +44,8 @@ SCRIPTS=(
     "publish-if-drift.sh:fleet-filter-publish-drift"
     "candidate-intake.sh:fleet-filter-candidate-intake"
     "digest.py:fleet-filter-digest"
+    # Imported by the digest and the watch, so it has to exist beside them.
+    "loop-units.py:fleet-filter-loop-units"
 )
 UNITS=(
     fleet-filter-cve-triage.service
