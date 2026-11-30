@@ -129,5 +129,7 @@ proc = subprocess.run([sys.executable, SCRIPT, "--store", missing, "--out", out]
                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 check(proc.returncode != 0, "a missing store path exits non-zero")
 
-print("\ntest_render_gateway_detection.py: %d passed, %d failed" % (PASS, FAIL))
-sys.exit(1 if FAIL else 0)
+
+if __name__ == "__main__":
+    print("\ntest_render_gateway_detection.py: %d passed, %d failed" % (PASS, FAIL))
+    sys.exit(1 if FAIL else 0)

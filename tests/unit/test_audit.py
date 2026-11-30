@@ -120,5 +120,7 @@ with tempfile.TemporaryDirectory() as work:
     except Exception as exc:  # noqa: BLE001 - any raise is the regression
         check(False, "an unwritable audit log does not fail the command (raised %s)" % exc)
 
-print("test_audit.py: %d passed, %d failed" % (PASS, FAIL))
-sys.exit(1 if FAIL else 0)
+
+if __name__ == "__main__":
+    print("test_audit.py: %d passed, %d failed" % (PASS, FAIL))
+    sys.exit(1 if FAIL else 0)

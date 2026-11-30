@@ -114,5 +114,7 @@ with tempfile.TemporaryDirectory() as work:
     at.cmd_bypass(Args(work, state="off", ttl=None, reason="", actor="pi", render=True))
     check(True, "`bypass off` with no bypass in effect is a no-op, not an error")
 
-print("test_bypass.py: %d passed, %d failed" % (PASS, FAIL))
-sys.exit(1 if FAIL else 0)
+
+if __name__ == "__main__":
+    print("test_bypass.py: %d passed, %d failed" % (PASS, FAIL))
+    sys.exit(1 if FAIL else 0)

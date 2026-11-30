@@ -125,5 +125,7 @@ check("ff-httpd-2.4.66" in table and "ports=8080,8443" in table, "the table show
 check("UNREADABLE: ssh: timed out" in table, "an unreachable host is visible, not rendered as clean")
 check("drift: 1 finding(s)" in table, "the summary counts findings")
 
-print("\ntest_lab_inventory.py: %d passed, %d failed" % (PASS, FAIL))
-sys.exit(1 if FAIL else 0)
+
+if __name__ == "__main__":
+    print("\ntest_lab_inventory.py: %d passed, %d failed" % (PASS, FAIL))
+    sys.exit(1 if FAIL else 0)

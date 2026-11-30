@@ -128,5 +128,7 @@ with tempfile.TemporaryDirectory() as work:
     check(at.read_render_stamp(broken) is None,
           "an unparseable stamp degrades to unknown rather than crashing the caller")
 
-print("test_render_stamp.py: %d passed, %d failed" % (PASS, FAIL))
-sys.exit(1 if FAIL else 0)
+
+if __name__ == "__main__":
+    print("test_render_stamp.py: %d passed, %d failed" % (PASS, FAIL))
+    sys.exit(1 if FAIL else 0)

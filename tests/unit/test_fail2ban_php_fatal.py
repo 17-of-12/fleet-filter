@@ -77,5 +77,7 @@ for pattern in patterns:
     host = regex.search(fatals[0]).groupdict().get("host")
     check(host == "10.20.1.148", "the client address is captured for the ban (%r)" % host)
 
-print("\ntest_fail2ban_php_fatal.py: %d passed, %d failed" % (PASS, FAIL))
-sys.exit(1 if FAIL else 0)
+
+if __name__ == "__main__":
+    print("\ntest_fail2ban_php_fatal.py: %d passed, %d failed" % (PASS, FAIL))
+    sys.exit(1 if FAIL else 0)

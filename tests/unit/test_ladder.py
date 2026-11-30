@@ -184,5 +184,7 @@ with tempfile.TemporaryDirectory() as work:
     check(conf_row["ladder_rung"] == "confirmed" and conf_row["ttl"] == ladder.CONFIRMED_TTL,
           "a confirmed claim audits rung `confirmed` with the 24h TTL")
 
-print("test_ladder.py: %d passed, %d failed" % (PASS, FAIL))
-sys.exit(1 if FAIL else 0)
+
+if __name__ == "__main__":
+    print("test_ladder.py: %d passed, %d failed" % (PASS, FAIL))
+    sys.exit(1 if FAIL else 0)
