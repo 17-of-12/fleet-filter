@@ -117,5 +117,7 @@ check(record["ua_class"] == 4, "an instruction-shaped User-Agent is just 'other'
 check("ignore" not in " ".join(str(value) for value in feat.to_vector(record)),
       "no part of attacker-chosen text reaches the vector")
 
-print("\ntest_sentinel_features.py: %d passed, %d failed" % (PASS, FAIL))
-sys.exit(1 if FAIL else 0)
+
+if __name__ == "__main__":
+    print("\ntest_sentinel_features.py: %d passed, %d failed" % (PASS, FAIL))
+    sys.exit(1 if FAIL else 0)

@@ -248,5 +248,7 @@ check(stream_rejects("non-mapping override",
                      profiles_stream_overrides=dict(cat["profiles_stream_overrides"], D="nope")),
       "a per-profile override that is not a mapping is refused")
 
-print("test_profiles.py: %d passed, %d failed" % (PASS, FAIL))
-sys.exit(1 if FAIL else 0)
+
+if __name__ == "__main__":
+    print("test_profiles.py: %d passed, %d failed" % (PASS, FAIL))
+    sys.exit(1 if FAIL else 0)

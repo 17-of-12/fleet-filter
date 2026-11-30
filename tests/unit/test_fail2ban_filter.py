@@ -110,5 +110,7 @@ check(not regex.search(plain.replace(" 404 ", " 302 ")), "a 302 line does not ma
 # Traffic from our own tarpit answers 403 and must never count.
 check(not regex.search(plain.replace(" 404 ", " 403 ")), "a 403 line does not match")
 
-print("\ntest_fail2ban_filter.py: %d passed, %d failed" % (PASS, FAIL))
-sys.exit(1 if FAIL else 0)
+
+if __name__ == "__main__":
+    print("\ntest_fail2ban_filter.py: %d passed, %d failed" % (PASS, FAIL))
+    sys.exit(1 if FAIL else 0)

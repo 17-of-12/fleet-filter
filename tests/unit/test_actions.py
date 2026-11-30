@@ -176,5 +176,7 @@ rc, output = actions.default_runner(["sh", "-c", "echo oops >&2; exit 3"], timeo
 check(rc == 3 and "oops" in output,
       "a failing command's stderr is captured into the same output the page renders")
 
-print("test_actions.py: %d passed, %d failed" % (PASS, FAIL))
-sys.exit(1 if FAIL else 0)
+
+if __name__ == "__main__":
+    print("test_actions.py: %d passed, %d failed" % (PASS, FAIL))
+    sys.exit(1 if FAIL else 0)

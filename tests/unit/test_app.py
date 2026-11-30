@@ -453,5 +453,7 @@ check(app.authenticated_user({"X-Forwarded-User": "admin"}) == "admin",
 check(app.authenticated_user({"X-Forwarded-User": "(null)", "Authorization": basic}) == "admin",
       "Apache's `(null)` placeholder falls back to the Basic credential")
 
-print("test_app.py: %d passed, %d failed" % (PASS, FAIL))
-sys.exit(1 if FAIL else 0)
+
+if __name__ == "__main__":
+    print("test_app.py: %d passed, %d failed" % (PASS, FAIL))
+    sys.exit(1 if FAIL else 0)

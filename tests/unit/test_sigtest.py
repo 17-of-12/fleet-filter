@@ -134,5 +134,7 @@ with tempfile.TemporaryDirectory() as work:
     check("MATCH CVE-TEST/probe_path" in text and "disabled CVE-TEST/framing_only_shapes" in text,
           "the text report renders both the match and the disabled variant")
 
-print("test_sigtest.py: %d passed, %d failed" % (PASS, FAIL))
-sys.exit(1 if FAIL else 0)
+
+if __name__ == "__main__":
+    print("test_sigtest.py: %d passed, %d failed" % (PASS, FAIL))
+    sys.exit(1 if FAIL else 0)
