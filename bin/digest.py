@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+"""Write one page a day that answers "is anything wrong" without reading nine timers' logs.
+
+The loop is now nine timers, a queue, a ledger and a pull-request channel. Watching it by hand means
+opening four places several times a day, which is how a person stops watching. This collects the state
+into one file, in the order a reader should care about it:
+
+  1. anything that failed or is parked - the only section that needs action
+  2. what the last day changed - releases merged, signatures added, verdicts moved
+  3. what is waiting - queue, pull requests, candidates not yet decided
+  4. the loop's own health - timers, drift, disk
+
+It writes the file even when everything is fine, because "no digest today" and "nothing to report" look
+identical to a reader and mean opposite things.
+
+Usage:
+    bin/digest.py                 # write today's digest and print its path
+    bin/digest.py --stdout        # print it instead
+"""
+
+import argparse
+import calendar
+import json
+import os
+import subprocess
+import sys
+import time
+
+REPO = os.environ.get("FLEET_FILTER_REPO", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+STATE = os.environ.get("FLEET_FILTER_STATE", "/var/lib/fleet-filter")
+OUT_DIR = os.environ.get("FLEET_FILTER_DIGEST", os.path.join(STATE, "digest"))
+# Read where the runbook documents them, defaulting to $FLEET_FILTER_STATE: the documented default
+# and the code default have to be the same path, or setting FLEET_FILTER_DECISIONS moves one script
+# and leaves the other reading elsewhere.
+QUEUE = os.environ.get("FLEET_FILTER_QUEUE", os.path.join(STATE, "workqueue"))
+DECISIONS = os.environ.get("FLEET_FILTER_DECISIONS",
+                           os.path.join(STATE, "candidate-decisions.jsonl"))
+WATCH_LOG = os.path.join(STATE, "ops-watch.log")
+# Every timer the runtime installs, the weekly audit included. The tuple used to hold eight of the
+# nine, so `timers: 8/8 active` was the best possible answer even with fleet-filter-github-audit.timer
+# dead - a health check cannot report a unit it does not look at.
+TIMERS = ("fleet-filter-cve-triage.timer", "fleet-filter-cve-worker.timer",
+          "fleet-filter-pr-review.timer", "fleet-filter-policy-publish.timer",
+          "fleet-filter-ops-watch.timer", "fleet-filter-candidate-intake.timer",
+          "fleet-filter-publish-drift.timer", "fleet-filter-github-audit.timer",
+          "fleet-filter-digest.timer")
+
+
+def run(*args, cwd=None):
+    """Run a command and return its stdout, or empty when it fails."""
+    out = subprocess.run(args, capture_output=True, text=True, cwd=cwd or REPO)
+    return out.stdout if out.returncode == 0 else ""
+
+
+def api(path):
+    """One GitHub read with a freshly minted token, or None."""
+    token = run(os.path.join(REPO, "bin", "github-token.py")).strip()
+    if not token:
+        return None
+    import urllib.error
+    import urllib.request
+    request = urllib.request.Request(
+        "https://api.github.com/repos/17-of-12/fleet-filter" + path,
+        headers={"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json",
+                 "User-Agent": "digest"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return json.load(response)
+    except (urllib.error.URLError, ValueError):
+        return None
+
+
+def yesterday():
+    """The cutoff for "changed in the last day", in UTC."""
+    return time.time() - 86400
+
+
+def real_errors(unit):
+    """Error lines from a unit in the last day, with journalctl's empty-result placeholder removed.
+
+    journalctl prints `-- No entries --` and exits 0, which is a non-empty string and made every quiet
+    unit look broken the first time this ran.
+    """
+    out = run("journalctl", "-u", unit, "--since", "-1 day", "--no-pager", "-p", "err")
+    lines = [line for line in out.strip().splitlines()
+             if line.strip() and not line.startswith("--")]
+    return lines
+
+
+def section_failures():
+    """Anything that needs a person: parked work, red checks, a unit that never recovered."""
+    lines = []
+    blocked_dir = os.path.join(QUEUE, "blocked")
+    if os.path.isdir(blocked_dir):
+        for name in sorted(os.listdir(blocked_dir)):
+            if name.endswith(".reason"):
+                with open(os.path.join(blocked_dir, name)) as handle:
+                    lines.append("- **%s** parked: %s" % (name[:-7], handle.read().strip().splitlines()[0]))
+    # A worker session that fails is retried by design, so a failed start is only a finding when the
+    # unit has not succeeded since. Reporting every retry as an incident is how a digest gets ignored.
+    for unit in TIMERS[:3]:
+        errors = real_errors(unit.replace(".timer", ""))
+        if not errors:
+            continue
+        recovered = run("journalctl", "-u", unit.replace(".timer", ""), "--since", "-6 hours",
+                        "--no-pager").find("Deactivated successfully") != -1
+        if recovered:
+            lines.append("- %s: %d error line(s) in 24h, most recent run finished cleanly" % (
+                unit, len(errors)))
+        else:
+            lines.append("- **%s** logged errors and has not recovered:\n```\n%s\n```" % (
+                unit, "\n".join(errors[:5])))
+    pulls = api("/pulls?state=open&per_page=20") or []
+    for pull in pulls:
+        checks = api("/commits/%s/check-runs" % pull["head"]["sha"]) or {}
+        red = [c["name"] for c in checks.get("check_runs", []) if c.get("conclusion") == "failure"]
+        if red:
+            lines.append("- **#%d** has failing checks: %s" % (pull["number"], ", ".join(red)))
+    return lines or ["- nothing failed, nothing parked"]
+
+
+def section_changed():
+    """What moved in the last day: merged releases, new decisions, ledger verdicts."""
+    lines = []
+    pulls = api("/pulls?state=closed&per_page=20&sort=updated&direction=desc") or []
+    # merged_at is UTC (the trailing Z). time.mktime reads its input in the local zone, so on an EST
+    # host a pull merged 28 h ago still counted as "changed in the last day"; the other half of this
+    # section already uses gmtime.
+    merged = [p for p in pulls if p.get("merged_at") and
+              calendar.timegm(time.strptime(p["merged_at"], "%Y-%m-%dT%H:%M:%SZ")) > yesterday()]
+    for pull in merged:
+        lines.append("- merged **#%d** %s" % (pull["number"], pull["title"][:70]))
+    if os.path.exists(DECISIONS):
+        recent = []
+        for line in open(DECISIONS):
+            try:
+                record = json.loads(line)
+            except ValueError:
+                continue
+            when = record.get("at", "")
+            if when >= time.strftime("%Y-%m-%d", time.gmtime(yesterday())):
+                recent.append(record)
+        for record in recent:
+            lines.append("- decision **%s** %s %s" % (
+                record["id"], record["decision"], ("(%s)" % record.get("reason")) if record.get("reason") else ""))
+    if not lines:
+        lines.append("- nothing merged, no decisions taken")
+    return lines
+
+
+def section_waiting():
+    """What is queued or awaiting a decision, so silence is distinguishable from backlog."""
+    lines = []
+    waiting = [f for f in os.listdir(QUEUE) if f.endswith(".json")] if os.path.isdir(QUEUE) else []
+    lines.append("- work queue: %d item(s)%s" % (
+        len(waiting), (": " + ", ".join(sorted(waiting))) if waiting else ""))
+    pulls = api("/pulls?state=open&per_page=20") or []
+    lines.append("- open pull requests: %s" % (
+        ", ".join("#%d" % p["number"] for p in pulls) if pulls else "none"))
+    triage = os.path.join(STATE, "triage")
+    if os.path.isdir(triage):
+        runs = sorted(os.listdir(triage))
+        lines.append("- last triage run: %s" % (runs[-1] if runs else "none"))
+    return lines
+
+
+def section_health():
+    """The loop's own condition: units, drift, disk, ledger consistency."""
+    lines = []
+    inactive = [u for u in TIMERS if run("systemctl", "is-active", u).strip() != "active"]
+    lines.append("- timers: %d/%d active%s" % (
+        len(TIMERS) - len(inactive), len(TIMERS),
+        ("; inactive: " + ", ".join(inactive)) if inactive else ""))
+    drift = run("git", "rev-list", "--count", "origin/main..HEAD").strip()
+    lines.append("- private commits unpushed: %s" % (drift or "?"))
+    lint = subprocess.run([sys.executable, os.path.join(REPO, "bin", "ledger-lint.py")],
+                          capture_output=True, text=True, cwd=REPO)
+    lines.append("- ledger lint: %s" % (lint.stdout.strip().splitlines() or ["-"])[-1])
+    if os.path.exists(WATCH_LOG):
+        with open(WATCH_LOG) as handle:
+            tail = handle.read().strip().splitlines()[-1:]
+        if tail:
+            lines.append("- last ops watch: %s" % tail[0])
+    free = subprocess.run(["df", "-h", STATE if os.path.isdir(STATE) else REPO],
+                          capture_output=True, text=True)
+    if free.returncode == 0:
+        lines.append("- disk: %s free" % free.stdout.splitlines()[-1].split()[3])
+    return lines
+
+
+def build():
+    """The digest as a list of lines, and the number of findings those lines report."""
+    stamp = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())
+    failures = section_failures()
+    lines = (["# fleet-filter digest — %s" % stamp, "", "## Needs a person", ""] + failures +
+             ["", "## Changed in the last day", ""] + section_changed() +
+             ["", "## Waiting", ""] + section_waiting() +
+             ["", "## Loop health", ""] + section_health() + [""])
+    # The count comes from the lines that were written. main() used to call section_failures() a
+    # second time just to count, which doubled the GitHub and journalctl reads and could print a
+    # finding count the page itself disagreed with.
+    return lines, len([line for line in failures if line.startswith("- **")])
+
+
+def main(argv=None):
+    """CLI entry point: write today's digest, or print it."""
+    parser = argparse.ArgumentParser(description="One page a day about the release loop")
+    parser.add_argument("--stdout", action="store_true", help="print instead of writing a file")
+    args = parser.parse_args(argv)
+
+    lines, fails = build()
+    if args.stdout:
+        print("\n".join(lines))
+        return 0
+
+    os.makedirs(OUT_DIR, exist_ok=True)
+    path = os.path.join(OUT_DIR, time.strftime("%Y-%m-%d", time.gmtime()) + ".md")
+    with open(path, "w") as handle:
+        handle.write("\n".join(lines) + "\n")
+    print("%s (%d finding(s))" % (path, fails))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

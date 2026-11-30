@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily digest of the release loop, so watching it is one file
+
+[Timer]
+OnCalendar=*-*-* 07:12:00
+RandomizedDelaySec=600
+Persistent=true
+Unit=fleet-filter-digest.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,69 @@
+#!/bin/bash
+# Turn the latest triage window into candidates, and hand only the new ones to a review session.
+#
+# The gap this closes: everything between "triage found four things with an exploitation signal" and
+# "a worker session is queued" was two commands somebody ran by hand. That is the difference between a
+# pipeline and a toolkit, and it is why nothing happened on days nobody typed them.
+#
+# Two rules it follows:
+#   - the decision ledger is the record of what has been reviewed, so a candidate that already has a
+#     decision is never sent to another session;
+#   - no candidates is a no-op, not an error, because most runs of this will find nothing.
+set -u -o pipefail
+
+REPO="${FLEET_FILTER_REPO:-/home/user/projects/fleet-filter}"
+# Everything below defaults to $FLEET_FILTER_STATE, so that one variable moves the whole install -
+# which is what "path-configurable, a config change rather than a port" in the runbook means - while
+# each path stays overridable on its own.
+STATE="${FLEET_FILTER_STATE:-/var/lib/fleet-filter}"
+TRIAGE_DIR="${FLEET_FILTER_TRIAGE:-$STATE/triage}"
+DECISIONS="${FLEET_FILTER_DECISIONS:-$STATE/candidate-decisions.jsonl}"
+WORK="${FLEET_FILTER_INTAKE_WORK:-$STATE/intake}"
+LOCK="${FLEET_FILTER_INTAKE_LOCK:-$STATE/candidate-intake.lock}"
+DRY_RUN=0
+[ "${1:-}" = "--dry-run" ] && DRY_RUN=1
+
+cd "$REPO" || exit 1
+mkdir -p "$WORK"
+exec 9>"$LOCK" || exit 1
+flock -n 9 || { echo "candidate-intake: another run holds the lock"; exit 0; }
+
+# The newest triage run that has raw inputs on disk: an older window is still a valid window, and a run
+# that failed halfway leaves a directory without raw/.
+LATEST=$(find "$TRIAGE_DIR" -mindepth 1 -maxdepth 2 -type d -name raw -printf '%h\n' 2>/dev/null | sort | tail -1)
+[ -n "$LATEST" ] || { echo "candidate-intake: no triage run with raw inputs under $TRIAGE_DIR"; exit 0; }
+NVD="$LATEST/raw/nvd.json"; KEV="$LATEST/raw/kev.json"; EPSS="$LATEST/raw/epss.csv.gz"
+[ -f "$NVD" ] || { echo "candidate-intake: $NVD is missing; nothing to read"; exit 0; }
+
+ARGS=(--nvd "$NVD" --json "$WORK/candidates.json" --generated "$(basename "$LATEST")")
+[ -f "$KEV" ] && ARGS+=(--kev "$KEV")
+[ -f "$EPSS" ] && ARGS+=(--epss "$EPSS")
+.venv/bin/python bin/web-candidates.py "${ARGS[@]}" >/dev/null || {
+    echo "candidate-intake: web-candidates failed"; exit 1; }
+
+# Review only what has not been decided. The ledger is append-only, so the last line for an id wins.
+.venv/bin/python - "$WORK/candidates.json" "$DECISIONS" "$WORK/new.json" <<'PY'
+import json, os, sys
+candidates, decisions, out = sys.argv[1:4]
+rows = (json.load(open(candidates)).get("queue") or [])
+seen = set()
+if os.path.exists(decisions):
+    for line in open(decisions):
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            seen.add(json.loads(line)["id"])
+        except (ValueError, KeyError):
+            continue
+new = [row for row in rows if row.get("id") not in seen]
+json.dump({"queue": new}, open(out, "w"), indent=2)
+print("candidate-intake: %d candidate(s), %d new" % (len(rows), len(new)))
+PY
+
+NEW=$(.venv/bin/python -c "import json;print(len(json.load(open('$WORK/new.json')).get('queue') or []))")
+[ "$NEW" -eq 0 ] && exit 0
+[ "$DRY_RUN" -eq 1 ] && { echo "candidate-intake: would review ${NEW} candidate(s)"; exit 0; }
+
+echo "candidate-intake: handing ${NEW} candidate(s) to a review session"
+FLEET_FILTER_REPO="$REPO" bash bin/candidate-review.sh "$WORK/new.json" 2>&1 | tail -5

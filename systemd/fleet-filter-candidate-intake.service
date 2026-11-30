@@ -1,0 +1,21 @@
+# Triage finds what has an exploitation signal; this hands the undecided ones to a review session.
+#
+# Separate from the triage timer on purpose: triage is a pull every four hours, this is a judgement
+# that costs a session when there is something new and nothing when there is not.
+[Unit]
+Description=Turn triage output into candidate decisions
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=operator
+Group=operator
+Environment=HOME=/home/operator
+Environment=PATH=/home/operator/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:/bin
+Environment=FLEET_FILTER_REPO=/home/user/projects/fleet-filter
+Environment=FLEET_FILTER_TRIAGE=/var/lib/fleet-filter/triage
+Environment=FLEET_FILTER_DECISIONS=/var/lib/fleet-filter/candidate-decisions.jsonl
+Environment=GIT_TERMINAL_PROMPT=0
+ExecStart=/usr/local/sbin/fleet-filter-candidate-intake
+TimeoutStartSec=3600
