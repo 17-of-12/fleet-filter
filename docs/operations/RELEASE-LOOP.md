@@ -49,6 +49,20 @@ leaves the state for the next run rather than corrupting the pipeline.
 | `digest` | daily 07:12 | one page: what needs a person, what changed, what is waiting, loop health |
 | `github-audit` | weekly | eight repository security settings, read from the API fields that carry them |
 
+## Two intake paths, one ledger
+
+There are two selectors, deliberately, and they answer different questions:
+
+| selector | question | filter |
+|---|---|---|
+| `cve-dispatch.py` | what can be fired at **this estate**? | a declared product, a running version in range, unauthenticated, and reference code exists |
+| `candidate-intake.sh` | what speaks HTTP in **this window**? | an exploitation signal, then an agent decides whether a request shape exists |
+
+They can name the same CVE, so the decision ledger is the single record of what has been considered:
+dispatch skips anything a review rejected and appends its own acceptance; the review leaves an existing
+queue item alone rather than overwriting the provenance another path wrote. Without that shared record
+one path would queue what the other refused, and the other would spend a session re-deciding it.
+
 ## What each stage guarantees
 
 **Triage is a funnel with reasons, not a filter.** Every CVE that enters is either queued or written to

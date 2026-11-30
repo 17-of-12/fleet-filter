@@ -26,6 +26,7 @@ import argparse
 import calendar
 import json
 import os
+import pathlib
 import shutil
 import subprocess
 import sys
@@ -128,6 +129,32 @@ def check_drift():
     return count
 
 
+def check_gateway_binary():
+    """Whether the deployed gateway is older than the signature store it has to parse.
+
+    This is the failure that ran for a day: the store gained a `header_value` predicate, the binary in
+    /usr/local/bin was built before that predicate existed, and every policy render was then refused by
+    the gateway's own validator. The timer went red every fifteen minutes and nothing was watching it.
+    Comparing the binary's mtime with the store's last commit catches it in one run.
+    """
+    binary = pathlib.Path("/usr/local/bin/fleet-filter-gateway")
+    store = pathlib.Path(REPO) / "controller" / "signatures" / "signatures.yaml"
+    if not binary.exists() or not store.exists():
+        return []
+    stamp = subprocess.run(["git", "-C", REPO, "log", "-1", "--format=%ct", "--",
+                            "controller/signatures/signatures.yaml"],
+                           capture_output=True, text=True)
+    if stamp.returncode != 0 or not stamp.stdout.strip():
+        return []
+    store_time = float(stamp.stdout.strip())
+    if binary.stat().st_mtime < store_time:
+        return ["gateway binary predates the signature store (built %s, store changed %s) - rebuild "
+                "and install it, then re-run the policy publish" % (
+                    time.strftime("%Y-%m-%d %H:%M", time.localtime(binary.stat().st_mtime)),
+                    time.strftime("%Y-%m-%d %H:%M", time.localtime(store_time)))]
+    return []
+
+
 def check_disk():
     """Free space where the run directories and logs live."""
     usage = shutil.disk_usage("/var/lib/fleet-filter" if os.path.isdir("/var/lib/fleet-filter") else REPO)
@@ -172,6 +199,14 @@ def main(argv=None):
     except Exception as error:  # the watch must not die because one check could not run
         lines.append("pull requests: check failed (%s)" % error)
         problems.append("could not read pull requests: %s" % error)
+
+    try:
+        binary_findings = check_gateway_binary()
+        lines.append("gateway binary: %s" % (
+            binary_findings[0] if binary_findings else "not older than the store"))
+        problems += binary_findings
+    except Exception as error:
+        lines.append("gateway binary: check failed (%s)" % error)
 
     try:
         drift = check_drift()

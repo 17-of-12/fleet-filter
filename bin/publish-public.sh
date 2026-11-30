@@ -94,6 +94,21 @@ fi
 #    since, the branch conflicts with main, GitHub cannot build the pull-request merge ref, and the
 #    required check never runs - so the review waits for a check that cannot exist until it times out.
 cd "$WORKTREE"
+
+# The clone is shared state and there are three writers: this script called by a release, by the
+# review fix loop, and by the drift timer. They each held their own lock, which serialized nothing -
+# interleaved exports in one worktree can land one writer's tree on another's branch. The lock lives
+# here, at the only place that touches the clone, so every caller is serialized by construction.
+LOCK_DIR="${FLEET_FILTER_STATE:-/var/lib/fleet-filter}"
+mkdir -p "$LOCK_DIR" 2>/dev/null || true
+exec 8>"$LOCK_DIR/publish-public.lock" || die "cannot open the publish lock"
+flock 8 || die "cannot take the publish lock"
+
+# A dry run leaves the worktree dirty by design (it syncs and prints status). The next run then cannot
+# `checkout -B main origin/main` if public main moved on a file that export touches, and it fails the
+# same way every hour afterwards. Reset first: this clone holds no work of its own.
+git reset --quiet --hard || die "could not reset the clone"
+git clean -quiet -fd -e .git || die "could not clean the clone"
 git fetch --quiet origin main || die "could not fetch origin/main"
 git checkout --quiet -B main origin/main || die "could not reset the clone to origin/main"
 note "clone at origin/main $(git rev-parse --short HEAD)"

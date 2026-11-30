@@ -66,7 +66,9 @@ def api(path):
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
             return json.load(response)
-    except (urllib.error.URLError, ValueError):
+    except (urllib.error.URLError, ValueError, OSError):
+        # socket.timeout / TimeoutError are OSErrors, not URLErrors: the exact failure the 30s timeout
+        # was added for used to propagate and kill the digest, so the day's page never existed.
         return None
 
 
@@ -95,15 +97,19 @@ def section_failures():
         for name in sorted(os.listdir(blocked_dir)):
             if name.endswith(".reason"):
                 with open(os.path.join(blocked_dir, name)) as handle:
-                    lines.append("- **%s** parked: %s" % (name[:-7], handle.read().strip().splitlines()[0]))
+                    body = handle.read().strip().splitlines()
+                lines.append("- **%s** parked: %s" % (
+                    name[:-7], body[0] if body else "(no reason recorded yet)"))
     # A worker session that fails is retried by design, so a failed start is only a finding when the
     # unit has not succeeded since. Reporting every retry as an incident is how a digest gets ignored.
-    for unit in TIMERS[:3]:
+    for unit in TIMERS:
         errors = real_errors(unit.replace(".timer", ""))
         if not errors:
             continue
-        recovered = run("journalctl", "-u", unit.replace(".timer", ""), "--since", "-6 hours",
-                        "--no-pager").find("Deactivated successfully") != -1
+        recent = run("journalctl", "-u", unit.replace(".timer", ""), "--since", "-24 hours",
+                     "--no-pager").strip().splitlines()
+        recovered = bool(recent) and ("Deactivated successfully" in recent[-1]
+                                      or "Finished" in recent[-1])
         if recovered:
             lines.append("- %s: %d error line(s) in 24h, most recent run finished cleanly" % (
                 unit, len(errors)))
