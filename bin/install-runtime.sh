@@ -38,6 +38,9 @@ SCRIPTS=(
     "web-candidates.py:fleet-filter-web-candidates"
     "candidate-review.sh:fleet-filter-candidate-review"
     "publish-site.sh:fleet-filter-publish-site"
+    "publish-if-drift.sh:fleet-filter-publish-drift"
+    "candidate-intake.sh:fleet-filter-candidate-intake"
+    "digest.py:fleet-filter-digest"
 )
 UNITS=(
     fleet-filter-cve-triage.service
@@ -50,6 +53,12 @@ UNITS=(
     fleet-filter-pr-review.timer
     fleet-filter-github-audit.service
     fleet-filter-github-audit.timer
+    fleet-filter-candidate-intake.service
+    fleet-filter-candidate-intake.timer
+    fleet-filter-publish-drift.service
+    fleet-filter-publish-drift.timer
+    fleet-filter-digest.service
+    fleet-filter-digest.timer
     fleet-filter-ops-watch.service
     fleet-filter-ops-watch.timer
 )

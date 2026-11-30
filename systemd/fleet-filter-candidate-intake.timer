@@ -1,0 +1,11 @@
+[Unit]
+Description=Hourly: turn the newest triage window into candidates for review
+
+[Timer]
+OnCalendar=*-*-* *:17:00
+RandomizedDelaySec=240
+Persistent=true
+Unit=fleet-filter-candidate-intake.service
+
+[Install]
+WantedBy=timers.target

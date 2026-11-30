@@ -1,0 +1,11 @@
+[Unit]
+Description=Hourly: publish the tree when it has moved ahead of the published one
+
+[Timer]
+OnCalendar=*-*-* *:41:00
+RandomizedDelaySec=240
+Persistent=true
+Unit=fleet-filter-publish-drift.service
+
+[Install]
+WantedBy=timers.target

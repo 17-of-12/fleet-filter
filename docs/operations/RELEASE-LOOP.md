@@ -1,0 +1,169 @@
+# The release loop
+
+How a vulnerability becomes a merged signature without a person in the path, what each stage guarantees,
+and how it fails when it fails.
+
+This document describes what is implemented. Where something is not implemented, it says so in the
+same voice — a runbook that describes an intention as a feature is worse than no runbook.
+
+## Shape
+
+```
+NVD / KEV / EPSS feed
+        │
+        ▼
+   triage ──────────────► excluded.json  (every record, with the rule that removed it)
+        │
+        ▼
+  candidates ───────────► web-candidates.py  (what speaks HTTP, including products we do not run)
+        │
+        ▼
+   decision ────────────► candidate-decisions.jsonl  (accept / reject + reason, per candidate)
+        │
+        ▼
+  work queue ───────────► /var/lib/fleet-filter/workqueue/*.json
+        │
+        ▼
+  worker session ───────► victim built, exploit reproduced, signature written, evidence recorded
+        │
+        ▼
+   release ─────────────► gate → merge to main → pull request → three-role review → merge
+        │
+        ▼
+  published tree ───────► public repository → site
+```
+
+Nine systemd timers drive it, and the table below is that list (an earlier draft said six; the
+`bin/digest.py` health check then tracked eight of them). Each is independent: a stage that fails
+leaves the state for the next run rather than corrupting the pipeline.
+
+| timer | cadence | does |
+|---|---|---|
+| `cve-triage` | 4 h | pulls the feeds, runs the funnel, records every exclusion |
+| `candidate-intake` | 1 h at :17 | builds the candidate list, drops decided ones, hands new ones to a review session |
+| `cve-worker` | 30 min | drains one work item per run through a session, releases on completion |
+| `pr-review` | 10 min | reviews and merges release pull requests |
+| `policy-publish` | 15 min | renders and signs per-host policy bundles |
+| `publish-drift` | 1 h at :41 | publishes the tree when it has drifted ahead of the published one |
+| `ops-watch` | 6 h | records timer, queue, PR and disk state; repairs only an inactive unit it manages |
+| `digest` | daily 07:12 | one page: what needs a person, what changed, what is waiting, loop health |
+| `github-audit` | weekly | eight repository security settings, read from the API fields that carry them |
+
+## What each stage guarantees
+
+**Triage is a funnel with reasons, not a filter.** Every CVE that enters is either queued or written to
+`excluded.json` with the stage and rule that removed it:
+
+| stage | removes |
+|---|---|
+| reachable | no CPE names a declared product, or the version is outside the vulnerable range |
+| unauth | the CVSS vector needs local access, user interaction, or admin privilege |
+| exploited | not in KEV, no indexed PoC, EPSS below the threshold |
+
+`reachable` matches a declared product **by name** when the estate entry sets `any_version`. A version
+list makes the deployed patch level the estate's opinion about every future CVE — a 2.4.71 bug is an
+httpd bug, and the version a host runs next week is not the one it runs now.
+
+**A candidate is a claim, and it gets a decision before it gets a session.** `bin/candidate-review.sh`
+asks one bounded session whether there is an HTTP request this proxy could recognise and refuse. Five
+closed reject reasons — `needs-authentication`, `local-only`, `no-request-shape`, `not-http`,
+`already-covered`. Both outcomes are recorded with a timestamp and a sentence. A candidate the review
+never answered is recorded as `missing`, never as accepted: **silence must not start work.**
+
+**The worker owns the evidence.** Victim, exploit run without the control, the same run through it,
+a verdict, and the evidence directory an export can ship. `bin/exploit-status.py` is the checklist as
+code — eight rows, each printing the command that fixes it.
+
+**The release is gated three ways** before a signature can be published:
+
+1. `exploit-status --require-deploy` — the work is complete, including a confirmed deployment
+2. `bin/check.sh --all` in the worktree — the tree passes its own gate
+3. review — an adversarial reviewer, a verifier that must prove or refute each finding by measuring, and
+   a primary that acts only on verified findings
+
+A pass verdict is refused unless all three role labels are present in the notes. It cannot be proven
+that a subagent ran; making the omission a deliberate falsehood is the available guarantee.
+
+## States, and why they are separate
+
+| state | meaning |
+|---|---|
+| queued | an accepted candidate waiting for a worker session |
+| blocked | the loop tried and could not finish; a reason file says what happened |
+| done | the checklist passes **and** nothing is ahead of `origin/main` |
+| unverified | a ledger verdict with recorded evidence that did not reproduce |
+| uncovered | a known exploit this proxy does not stop, deliberately published |
+
+`bin/work-state.py` answers "is this finished" from the worktree and the remote, never from a session's
+exit status. A session that merges its work and then hits its ceiling exits non-zero; the earlier code
+read that as unfinished, left the item queued, and released the same CVE again — six sessions and nine
+pull requests for one Drupal entry, five of them moving one or two files.
+
+`bin/ledger-lint.py` separates a **contradiction** (a `blocked` verdict with no recorded run — fails the
+gate) from a **decision** (evidence under `unverified`, which is legitimate but must carry an
+`unverified_because` sentence). The exclusion of `uncovered` entries from "success" is the point: a
+ledger that only lists wins is selling.
+
+## Failure modes and what happens next
+
+| failure | what the loop does |
+|---|---|
+| feed pull fails | the triage unit fails; the previous window stays on disk and is reused |
+| no candidates | no-op, logged, no session spent |
+| worker session fails | item stays queued, retried up to three attempts, then parked with a reason |
+| worker hits its ceiling | worktree is kept and the next session resumes it rather than starting over |
+| gate fails in the worktree | release refuses; nothing is merged |
+| stale base on merge | exit 3, routed to `bin/recut-pr.py`, which rebases the PR's own commits and closes the original |
+| review finds defects | fix commits, republish, re-review — same PR where possible |
+| public and private trees differ | `publish-drift` opens a release pull request |
+| unit inactive | `ops-watch` starts it, if it manages that unit; everything else is reported |
+| anything else | the digest lists it under **Needs a person**, and says so in one line |
+
+## Reading the loop without babysitting it
+
+- **Daily:** `/var/lib/fleet-filter/digest/YYYY-MM-DD.md`. Four sections, the first of which is the only
+  one that usually needs action.
+- **On demand:** `bin/ops-watch.py` for the measurements, `bin/ledger-lint.py` for verdict consistency,
+  `bin/exploit-status.py <CVE>` for one entry.
+- **What "healthy" looks like:** all timers active, zero parked, zero open pull requests, ledger lint at
+  `0 contradiction(s)`, nothing queued to publish.
+
+## Running it somewhere else
+
+Everything is path-configurable, which is what makes moving to another host a config change rather than
+a port:
+
+| variable | default |
+|---|---|
+| `FLEET_FILTER_REPO` | the checkout the scripts live in |
+| `FLEET_FILTER_STATE` | `/var/lib/fleet-filter` — queue, triage windows, logs, digest |
+| `FLEET_FILTER_QUEUE` | `$FLEET_FILTER_STATE/workqueue` |
+| `FLEET_FILTER_TRIAGE` | `$FLEET_FILTER_STATE/triage` |
+| `FLEET_FILTER_DECISIONS` | `$FLEET_FILTER_STATE/candidate-decisions.jsonl` |
+| `FLEET_FILTER_INTAKE_WORK` | `$FLEET_FILTER_STATE/intake` — the candidate lists handed to a session |
+| `FLEET_FILTER_INTAKE_LOCK` | `$FLEET_FILTER_STATE/candidate-intake.lock` |
+| `FLEET_FILTER_DIGEST` | `$FLEET_FILTER_STATE/digest` — where the daily page is written |
+| `FLEET_FILTER_CLONE` | `$FLEET_FILTER_REPO/tmp/public-clone` — the persistent export clone |
+| `FLEET_FILTER_PUBLISH_LOCK` | `$FLEET_FILTER_STATE/publish-if-drift.lock` |
+| `FLEET_FILTER_GATE_LOG` | `$FLEET_FILTER_STATE/publish-if-drift-gate.log` |
+| `FLEET_FILTER_TOKEN_FILE` | where an installation token is written (mode 0600) |
+| `FLEET_FILTER_REPO` in `bin/install-runtime.sh` | installs scripts to `/usr/local/sbin`, units to `/etc/systemd/system`, then verifies installed bytes match the repository |
+
+Requirements on a new host: `git`, a Rust toolchain for the gateway, Python 3 with PyYAML and PyJWT,
+`flock`, `systemd`, and a GitHub App installed on the repository with contents, pull-request, checks and
+workflow permissions. The App key is the only durable credential; installation tokens are minted on
+demand and live one hour.
+
+`bin/install-runtime.sh` fails if an installed copy differs from the repository, because the timers
+execute the installed copies — installed runtime equals committed code only while that check passes.
+
+## Limits worth stating
+
+- A virtual patch needs a **detectable attack characteristic**. A race with no request shape is not
+  patchable at the request layer, and the entry says so instead of shipping a rule that matches ordinary
+  traffic.
+- The estate is **declared**, not discovered. Products nobody declared are invisible to the funnel;
+  `web-candidates.py` covers that gap for exploitation-signalled CVEs but does not replace an inventory.
+- Cross-host attacker classification is **not bundled**. Signed policy delivery and local quarantine
+  are; distributing classifications needs your monitoring or orchestration layer.
+- The agent is **not in the request path**. It proposes controls; deterministic code applies them.

@@ -230,6 +230,16 @@ gateway/target/release/fleet-filter-gateway \
 
 These are build and policy-preparation examples, not a complete production installation. Start in an isolated lab or canary environment, verify legitimate application behavior, and test both enforcement and rollback before changing live routing.
 
+## The release loop
+
+A vulnerability becomes a merged signature without a person in the path: a four-hourly triage funnel, an
+hourly candidate review that decides whether a request shape exists at all, a worker session that builds
+a victim and records the evidence, and a three-role review before anything publishes.
+
+`docs/operations/RELEASE-LOOP.md` describes each stage, what it guarantees, how it fails, and what a
+reader should look at once a day instead of watching nine timers. A landing page with the same material
+lives at <https://17-of-12.github.io/fleet-filter/>.
+
 ## Project status and limits
 
 Fleet Filter is under active development. The [exploit corpus](docs/EXPLOIT-CORPUS.md) is the authoritative record of demonstrated mitigations, known gaps and work still awaiting verification.

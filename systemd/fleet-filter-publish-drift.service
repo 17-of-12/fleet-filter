@@ -1,0 +1,17 @@
+# The export step used to depend on somebody remembering it, and the landing page sat unpublished for
+# days because nobody did. A drift that needs a person is not a pipeline.
+[Unit]
+Description=Publish the private tree when it drifts ahead of the public one
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=operator
+Group=operator
+Environment=HOME=/home/operator
+Environment=PATH=/home/operator/.cargo/bin:/home/operator/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:/bin
+Environment=FLEET_FILTER_REPO=/home/user/projects/fleet-filter
+Environment=GIT_TERMINAL_PROMPT=0
+ExecStart=/usr/local/sbin/fleet-filter-publish-drift
+TimeoutStartSec=3600

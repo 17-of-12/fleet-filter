@@ -1,0 +1,16 @@
+# One page a day. The loop has nine timers, a queue, a ledger and a pull-request channel; reading all of
+# them several times a day is how a person stops reading any of them.
+[Unit]
+Description=Write the daily digest of the release loop
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=operator
+Group=operator
+Environment=HOME=/home/operator
+Environment=PATH=/home/operator/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:/bin
+Environment=FLEET_FILTER_REPO=/home/user/projects/fleet-filter
+Environment=FLEET_FILTER_STATE=/var/lib/fleet-filter
+ExecStart=/usr/local/sbin/fleet-filter-digest
