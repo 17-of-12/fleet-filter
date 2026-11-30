@@ -14,4 +14,4 @@ Environment=PATH=/home/operator/.cargo/bin:/home/operator/.local/bin:/usr/local/
 Environment=FLEET_FILTER_REPO=/home/user/projects/fleet-filter
 Environment=GIT_TERMINAL_PROMPT=0
 ExecStart=/usr/local/sbin/fleet-filter-publish-drift
-TimeoutStartSec=3600
+TimeoutStartSec=7200

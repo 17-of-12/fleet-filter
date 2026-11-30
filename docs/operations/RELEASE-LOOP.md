@@ -49,6 +49,20 @@ leaves the state for the next run rather than corrupting the pipeline.
 | `digest` | daily 07:12 | one page: what needs a person, what changed, what is waiting, loop health |
 | `github-audit` | weekly | eight repository security settings, read from the API fields that carry them |
 
+## Two intake paths, one ledger
+
+There are two selectors, deliberately, and they answer different questions:
+
+| selector | question | filter |
+|---|---|---|
+| `cve-dispatch.py` | what can be fired at **this estate**? | a declared product, a running version in range, unauthenticated, and reference code exists or the CVE is KEV-listed |
+| `candidate-intake.sh` | what speaks HTTP in **this window**? | an exploitation signal, then an agent decides whether a request shape exists |
+
+They can name the same CVE, so the decision ledger is the single record of what has been considered:
+dispatch skips anything a review rejected and appends its own acceptance; the review leaves an existing
+queue item alone rather than overwriting the provenance another path wrote. Without that shared record
+one path would queue what the other refused, and the other would spend a session re-deciding it.
+
 ## What each stage guarantees
 
 **Triage is a funnel with reasons, not a filter.** Every CVE that enters is either queued or written to
@@ -89,7 +103,7 @@ that a subagent ran; making the omission a deliberate falsehood is the available
 | state | meaning |
 |---|---|
 | queued | an accepted candidate waiting for a worker session |
-| blocked | the loop tried and could not finish; a reason file says what happened |
+| parked | the loop tried and could not finish; a reason file under `workqueue/blocked/` says what happened. The **directory** is called `blocked/` for historical reasons; a **ledger verdict** of `blocked` is a different thing - it means the control was demonstrated working |
 | done | the checklist passes **and** nothing is ahead of `origin/main` |
 | unverified | a ledger verdict with recorded evidence that did not reproduce |
 | uncovered | a known exploit this proxy does not stop, deliberately published |
@@ -125,8 +139,10 @@ ledger that only lists wins is selling.
   one that usually needs action.
 - **On demand:** `bin/ops-watch.py` for the measurements, `bin/ledger-lint.py` for verdict consistency,
   `bin/exploit-status.py <CVE>` for one entry.
-- **What "healthy" looks like:** all timers active, zero parked, zero open pull requests, ledger lint at
-  `0 contradiction(s)`, nothing queued to publish.
+- **What "healthy" looks like:** all timers active, zero parked, ledger lint at `0 contradiction(s)`,
+  nothing queued to publish, and the digest's first section saying nothing failed. Open pull requests
+  are normal - a release or a drift PR is open for the whole of its review - so the question is whether
+  they are moving, not whether they exist.
 
 ## Running it somewhere else
 
@@ -156,6 +172,19 @@ demand and live one hour.
 
 `bin/install-runtime.sh` fails if an installed copy differs from the repository, because the timers
 execute the installed copies — installed runtime equals committed code only while that check passes.
+
+It does **not** enable anything. On a fresh host, enable the timers explicitly:
+
+```bash
+sudo systemctl enable --now fleet-filter-cve-triage.timer fleet-filter-candidate-intake.timer \
+    fleet-filter-cve-worker.timer fleet-filter-pr-review.timer fleet-filter-policy-publish.timer \
+    fleet-filter-publish-drift.timer fleet-filter-ops-watch.timer fleet-filter-digest.timer \
+    fleet-filter-github-audit.timer
+```
+
+Deployment order matters: the gateway binary that validates rendered policy must be built from the same
+commit as the signature store, or the policy publish fails on a predicate the binary does not know. That
+happened here for a day; `ops-watch` now compares the binary's mtime with the store's last commit.
 
 ## Limits worth stating
 

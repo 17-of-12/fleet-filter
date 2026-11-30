@@ -175,6 +175,14 @@ PROMPT_END
 
 note "log: ${LOG}"
 set +e
+# The review lane has its own daily budget. Without one, a queue of release pull requests can spawn a
+# ninety-minute session every ten minutes for as long as the queue lasts.
+if ! "$REPO/.venv/bin/python" "$REPO/bin/budget.py" --kind review --check; then
+    echo "pr-review-worker: review budget spent for today; exiting" >&2
+    exit 0
+fi
+"$REPO/.venv/bin/python" "$REPO/bin/budget.py" --kind review --spend >/dev/null || true
+
 ( cd "$REPO" && timeout "$TIMEOUT" "$PI_BIN" --print --approve --skill "$SKILL" \
     --append-system-prompt "$PROMPT" "Begin. Review it and finish the release, or fail it honestly." ) \
     >"$LOG" 2>&1

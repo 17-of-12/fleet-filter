@@ -53,7 +53,12 @@ if os.path.exists(decisions):
         if not line:
             continue
         try:
-            seen.add(json.loads(line)["id"])
+            record = json.loads(line)
+            # Only a real disposition counts as decided. A "missing" row means the session never
+            # answered - usually because it timed out - and treating that as permanent is how a
+            # candidate is silently dropped for the life of the project.
+            if record.get("decision") in ("accept", "reject"):
+                seen.add(record["id"])
         except (ValueError, KeyError):
             continue
 new = [row for row in rows if row.get("id") not in seen]

@@ -20,6 +20,7 @@ Usage:
 
 import argparse
 import calendar
+import importlib.util
 import json
 import os
 import subprocess
@@ -39,11 +40,17 @@ WATCH_LOG = os.path.join(STATE, "ops-watch.log")
 # Every timer the runtime installs, the weekly audit included. The tuple used to hold eight of the
 # nine, so `timers: 8/8 active` was the best possible answer even with fleet-filter-github-audit.timer
 # dead - a health check cannot report a unit it does not look at.
-TIMERS = ("fleet-filter-cve-triage.timer", "fleet-filter-cve-worker.timer",
-          "fleet-filter-pr-review.timer", "fleet-filter-policy-publish.timer",
-          "fleet-filter-ops-watch.timer", "fleet-filter-candidate-intake.timer",
-          "fleet-filter-publish-drift.timer", "fleet-filter-github-audit.timer",
-          "fleet-filter-digest.timer")
+# One list, imported: this file's copy and the watch's had drifted to nine and five units, and the ones
+# missing from the watch were the newest stages - the policy publish failed every fifteen minutes for a
+# day while both monitors reported healthy.
+# Resolved from the repository root, not from this file's directory: installed copies live in
+# /usr/local/sbin, where a sibling import fails. Every installed script that needs a helper has to ask
+# the repository where it is, and this is the third time that lesson has been paid for.
+_units_spec = importlib.util.spec_from_file_location(
+    "loop_units", os.path.join(REPO, "bin", "loop-units.py"))
+_loop_units = importlib.util.module_from_spec(_units_spec)
+_units_spec.loader.exec_module(_loop_units)
+TIMERS = _loop_units.units()
 
 
 def run(*args, cwd=None):
@@ -66,7 +73,9 @@ def api(path):
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
             return json.load(response)
-    except (urllib.error.URLError, ValueError):
+    except (urllib.error.URLError, ValueError, OSError):
+        # socket.timeout / TimeoutError are OSErrors, not URLErrors: the exact failure the 30s timeout
+        # was added for used to propagate and kill the digest, so the day's page never existed.
         return None
 
 
@@ -95,15 +104,21 @@ def section_failures():
         for name in sorted(os.listdir(blocked_dir)):
             if name.endswith(".reason"):
                 with open(os.path.join(blocked_dir, name)) as handle:
-                    lines.append("- **%s** parked: %s" % (name[:-7], handle.read().strip().splitlines()[0]))
+                    body = handle.read().strip().splitlines()
+                lines.append("- **%s** parked: %s" % (
+                    name[:-7], body[0] if body else "(no reason recorded yet)"))
     # A worker session that fails is retried by design, so a failed start is only a finding when the
     # unit has not succeeded since. Reporting every retry as an incident is how a digest gets ignored.
-    for unit in TIMERS[:3]:
+    for unit in TIMERS:
         errors = real_errors(unit.replace(".timer", ""))
         if not errors:
             continue
-        recovered = run("journalctl", "-u", unit.replace(".timer", ""), "--since", "-6 hours",
-                        "--no-pager").find("Deactivated successfully") != -1
+        recent = run("journalctl", "-u", unit.replace(".timer", ""), "--since", "-24 hours",
+                     "--no-pager").strip()
+        # Any success marker in the window counts. Reading only the last line made a run that
+        # finished, then logged something from a child process (or failed to start again), read as
+        # an unrecovered incident - the opposite of what this section is for.
+        recovered = "Deactivated successfully" in recent or "Finished" in recent
         if recovered:
             lines.append("- %s: %d error line(s) in 24h, most recent run finished cleanly" % (
                 unit, len(errors)))
@@ -181,6 +196,10 @@ def section_health():
             tail = handle.read().strip().splitlines()[-1:]
         if tail:
             lines.append("- last ops watch: %s" % tail[0])
+    for kind in ("worker", "review"):
+        count = run(sys.executable, os.path.join(REPO, "bin", "budget.py"), "--kind", kind).strip()
+        if count:
+            lines.append("- sessions today (%s): %s" % (kind, count))
     free = subprocess.run(["df", "-h", STATE if os.path.isdir(STATE) else REPO],
                           capture_output=True, text=True)
     if free.returncode == 0:
@@ -192,7 +211,12 @@ def build():
     """The digest as a list of lines, and the number of findings those lines report."""
     stamp = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())
     failures = section_failures()
-    lines = (["# fleet-filter digest — %s" % stamp, "", "## Needs a person", ""] + failures +
+    # Everything below is also what a blind run prints, so say it first: an empty section because
+    # GitHub could not be read is not the same finding as an empty section because nothing happened.
+    blind = api("/pulls?state=open&per_page=1") is None
+    banner = (["", "> **BLIND: GitHub was unreachable for this run.** Merges, open pull requests and",
+               "> decisions below are unknown, not absent.", ""] if blind else [])
+    lines = (["# fleet-filter digest — %s" % stamp, ""] + banner + ["## Needs a person", ""] + failures +
              ["", "## Changed in the last day", ""] + section_changed() +
              ["", "## Waiting", ""] + section_waiting() +
              ["", "## Loop health", ""] + section_health() + [""])

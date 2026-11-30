@@ -126,7 +126,7 @@ fi
 # Parse the decisions out of the transcript and file each one. A line that does not parse is treated
 # as a missing decision, not as an accept: silence must not start work.
 .venv/bin/python - "$LOG" "$QUEUE" "$DECISIONS" "$CANDIDATES" "$REJECT_REASONS" <<'PY'
-import json, pathlib, sys, datetime
+import json, os, pathlib, sys, datetime
 log, queue_dir, decisions_path, candidates_path, reasons_arg = sys.argv[1:6]
 REJECT_REASONS = set(reasons_arg.split())
 raw = pathlib.Path(log).read_text()
@@ -163,8 +163,16 @@ with open(decisions_path, "a") as ledger:
         if record["decision"] != "accept":
             print("  %-16s %-8s %s" % (cve_id, record["decision"], record.get("reason", "")))
             continue
+        # A drain may be reading the item while it is written; truncate-then-write can expose half a
+        # file, which the worker reports as "no cve field" and spends an attempt on.
         target = pathlib.Path(queue_dir) / (cve_id + ".json")
-        target.write_text(json.dumps({
+        if target.exists():
+            # Another intake path got there first. Recording it keeps the ledger honest about what
+            # decided this CVE, and not overwriting keeps that path's provenance intact.
+            print("  %-16s already queued by another intake path; left alone" % cve_id)
+            continue
+        TEMP = target.with_suffix(".json.tmp")
+        TEMP.write_text(json.dumps({
             "cve": cve_id, "product": item.get("product"), "kev": item.get("kev"),
             "epss": item.get("epss"), "matched_via": item.get("matched_via", "candidate-review"),
             "description": item.get("description", ""),
@@ -174,6 +182,7 @@ with open(decisions_path, "a") as ledger:
                 "the exploit is demonstrated working without the control and failing through it, "
                 "the evidence is a session an export can ship, and the ledger entry says which"),
         }, indent=2) + "\n")
+        os.replace(TEMP, target)
         print("  %-16s accepted  %s" % (cve_id, record.get("why", "")))
 PY
 
