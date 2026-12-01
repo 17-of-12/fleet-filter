@@ -59,6 +59,15 @@ CVE-2026-120705 (WFS GetFeatureById stored-query XML injection).
   not on a differential answer. Do not burn hours hunting a built-in-query differential; if a
   future GeoServer CVE names the custom-stored-query path, the differential is there.
 
+- **Wall 5 - the gateway only matches FOLDED prefixes.** `match_detection` (gateway/src/main.rs)
+  folds the request target (lowercase, lowercased percent-hex) but compares the stored prefixes
+  verbatim. A camelCase prefix like `/geoserver/wfs?service=WFS&...` can never match anything; the
+  store must carry the all-lowercase spelling as the effective literal (the `%2E` lesson from
+  CVE-2026-136716 generalised to mixed-case paths). The first live A/B caught exactly this: the
+  spec-spelling (`stored_query_id`) target walked through until the folded prefix was added
+  (`adadb5b`). Check any new GeoServer entry's prefixes against `fold_for_matching` semantics
+  before deploying: every literal must be equal to its own lowercase form.
+
 - **Wall 6 - the advisory's second parameter name does not resolve on the vuln build.**
   The GHSA's examples use `storedQuery_id` *and* the OGC 2.0 spelling `stored_query_id`, and the
   entry claims both - but row `h_spec_sbid_quote` measures the underscore form answered
@@ -82,15 +91,12 @@ CVE-2026-120705 (WFS GetFeatureById stored-query XML injection).
   `%3A` here, and the `%2F` in the xi:include URL (row g's measured request writes
   `http:%2F%2Fwww.w3.org%2F2001%2FXInclude` where the store's fixture writes plain slashes; the
   prefix ends before `id=`, so one fixture covers both, and the store comment says so).
-
-- **Wall 5 - the gateway only matches FOLDED prefixes.** `match_detection` (gateway/src/main.rs)
-  folds the request target (lowercase, lowercased percent-hex) but compares the stored prefixes
-  verbatim. A camelCase prefix like `/geoserver/wfs?service=WFS&...` can never match anything; the
-  store must carry the all-lowercase spelling as the effective literal (the `%2E` lesson from
-  CVE-2026-136716 generalised to mixed-case paths). The first live A/B caught exactly this: the
-  spec-spelling (`stored_query_id`) target walked through until the folded prefix was added
-  (`adadb5b`). Check any new GeoServer entry's prefixes against `fold_for_matching` semantics
-  before deploying: every literal must be equal to its own lowercase form.
+  The same round caught the mirror image of Wall 5: the entry's `uri_regex` had been widened to
+  `urn(?::|%3A)ogc(?::|%3A)...`, which fullmatches 64 per-position colon encodings per spelling
+  while the prefix set can only ever carry the two uniform ones - a regex can claim more than a
+  prefix projection can enforce, so 62 of those spellings (`urn%3Aogc:def:...` and friends) were
+  claimed and unmatched: the app decodes them, the gateway proxies them. The regex now lists the
+  uniform spellings only and the mixed spellings sit in `negative` to keep the claim honest.
 
 - **Wall 8 - a commit hash quoted in prose goes stale on every rebase.** The manifest and the
   corpus cited `cc71865` for the folded-prefix fix; after the branch was rebased that object is
@@ -110,8 +116,17 @@ CVE-2026-120705 (WFS GetFeatureById stored-query XML injection).
   `127.0.0.1:8806` socket - a reload applies the new policy but never rebinds, so nothing broke and
   nothing looked wrong until the next `restart`. Read the whole `policy reload ok:` line, not just
   its `ok`: it prints the bind and the sha of what was loaded on both sides of the arrow. The
-  current policy (sha256 299ea63a..., reloaded 2026-12-01T02:44Z) renders with the bind the
+  current policy (sha256 3e85b58d..., reloaded 2026-12-01T03:28:17Z) renders with the bind the
   manifest records.
+
+- **Wall 11 - the three evidence files describe the same requests from three vantage points.**
+  `matrix-direct.txt` rows a-i were recorded on the victim host (Host: 127.0.0.1:8114/8115), its
+  j/k rows and `ab-direct-vs-through.json` from the gateway host (Host: 10.20.0.226:8114), and
+  GeoServer echoes the origin URL in its bodies - 4 bytes per occurrence, so the same response
+  measured through the longer origin is bigger (f: 1116 vs 1120, a: 98916 vs 99004 = 22 x 4). The
+  a-i block also quotes an XML error body's `<ows:ExceptionText>` where j/k and the A/B quote the
+  document start. The file now carries this provenance in its own header; write it at recording
+  time next time, or the next reviewer reads it as a contradiction (the PR #63 verifier did).
 
 - **Deploy pattern (unchanged from drupal/php precedents):** render with
   `bin/render-topology.py --topology behind-lb-plain --host build01.lab --backend

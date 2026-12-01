@@ -1509,10 +1509,18 @@ signatures:
       # Reordering the query parameters (id= first, or omitting service/version) is
       # beyond the prefix projection's reach and is left measured-but-unclaimed rather
       # than guessed at, the same open-ended-enumeration stance 136716 records.
+      # Colon encodings, same limit: the regex claims only the two *uniform* spellings
+      # per branch (all six colons raw, or all six %3A), because a prefix projection
+      # cannot express more - fold_for_matching lowercases the hex but never decodes,
+      # so `urn%3Aogc:def:...` folds to a string no prefix starts with. Writing the
+      # alternation per position (`urn(?::|%3A)ogc...`, this entry's earlier revision)
+      # fullmatched 64 combinations per spelling while the deployed prefix set matched
+      # 2 of them, and the PR #63 review caught the claim outrunning the enforcement;
+      # one fixture per mixed branch now sits in `negative` to keep the claim honest.
       - name: wfs_getfeaturebyid_kvp
         tier: [1, 2]
         match:
-          uri_regex: '^/geoserver/wfs\?service=WFS&version=2\.0\.0&request=GetFeature&(?:storedQuery_id|stored_query_id)=urn(?::|%3A)ogc(?::|%3A)def(?::|%3A)query(?::|%3A)OGC\-WFS(?::|%3A){2}GetFeatureById(?:&.*)?$|^/geoserver/wfs\?service=wfs&version=2\.0\.0&request=getfeature&(?:storedquery_id|stored_query_id)=urn(?::|%3a)ogc(?::|%3a)def(?::|%3a)query(?::|%3a)ogc\-wfs(?::|%3a){2}getfeaturebyid(?:&.*)?$'
+          uri_regex: '^/geoserver/wfs\?service=WFS&version=2\.0\.0&request=GetFeature&(?:storedQuery_id|stored_query_id)=(?:urn:ogc:def:query:OGC\-WFS::GetFeatureById|urn%3Aogc%3Adef%3Aquery%3AOGC\-WFS%3A%3AGetFeatureById)(?:&.*)?$|^/geoserver/wfs\?service=wfs&version=2\.0\.0&request=getfeature&(?:storedquery_id|stored_query_id)=(?:urn:ogc:def:query:ogc\-wfs::getfeaturebyid|urn%3aogc%3adef%3aquery%3aogc\-wfs%3a%3agetfeaturebyid)(?:&.*)?$'
         gateway_prefixes:
           - /geoserver/wfs?service=WFS&version=2.0.0&request=GetFeature&storedQuery_id=urn:ogc:def:query:OGC-WFS::GetFeatureById
           - /geoserver/wfs?service=WFS&version=2.0.0&request=GetFeature&stored_query_id=urn:ogc:def:query:OGC-WFS::GetFeatureById
@@ -1563,5 +1571,10 @@ signatures:
             - /geoserver/wfs
             - /geoserver/
             - /geoserver/wfs?service=WFS&version=1.1.0&request=GetFeature&maxFeatures=10
+            # partially percent-encoded URN: the app would decode it to the claimed
+            # query, but no declared prefix can match it (see the variant comment), so
+            # the signature does not claim it and the fixture pins that decision
+            - /geoserver/wfs?service=WFS&version=2.0.0&request=GetFeature&storedQuery_id=urn%3Aogc:def:query:OGC-WFS::GetFeatureById&id=x%27
+            - /geoserver/wfs?service=wfs&version=2.0.0&request=getfeature&storedquery_id=urn%3aogc:def:query:ogc-wfs::getfeaturebyid&id=x%27
             - /geoserver/wfs?service=WFS&version=2.0.0&request=GetPropertyValue&valueReference=foo&id=x
             - /geoserver/wms?service=WMS&version=1.1.0&request=GetMap&bbox=0,0,1,1&width=10&height=10&srs=EPSG:4326
