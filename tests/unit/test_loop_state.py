@@ -128,5 +128,47 @@ class Observation(unittest.TestCase):
         self.assertEqual(STATE.load("CVE-3")["state"], "decided")
 
 
+class ReleasedOwnership(unittest.TestCase):
+    """A released CVE belongs to the review lane; the queue must not pull it back into a session."""
+
+    def setUp(self):
+        """Scratch records and a scratch repository root."""
+        self.tmp = tempfile.mkdtemp()
+        self.old = STATE.RECORDS
+        STATE.RECORDS = os.path.join(self.tmp, "lifecycle")
+
+    def tearDown(self):
+        """Restore the record path and remove the scratch tree."""
+        STATE.RECORDS = self.old
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_a_released_item_is_not_observed_into_another_session(self):
+        """Seven releases for two CVEs in a day came from reconciling a released record back to work."""
+        STATE.transition("CVE-9", "decided", "accepted")
+        STATE.transition("CVE-9", "working", "session")
+        STATE.transition("CVE-9", "released", "pull request open")
+        self.assertIsNone(STATE.observe("CVE-9", repo=self.tmp)["suggested"])
+
+    def test_a_reviewing_item_is_left_alone_too(self):
+        """The review lane is the owner from release until the verdict, not only at release."""
+        STATE.transition("CVE-9", "decided", "accepted")
+        STATE.transition("CVE-9", "working", "session")
+        STATE.transition("CVE-9", "released", "pull request open")
+        STATE.transition("CVE-9", "reviewing", "review started")
+        self.assertIsNone(STATE.observe("CVE-9", repo=self.tmp)["suggested"])
+
+    def test_a_failed_review_can_put_the_work_back(self):
+        """Reverting on a failed review is the one path that must return the CVE to a session."""
+        STATE.transition("CVE-9", "decided", "accepted")
+        STATE.transition("CVE-9", "working", "session")
+        STATE.transition("CVE-9", "released", "pull request open")
+        STATE.transition("CVE-9", "reviewing", "review started")
+        record, _ = STATE.transition("CVE-9", "working", "review failed; revert and fix")
+        self.assertEqual(record["state"], "working")
+
+
+# The guard used to sit between Observation and ReleasedOwnership, so running this file directly
+# executed the first eleven tests, reported OK, and never defined the three ReleasedOwnership tests
+# at all. A main guard belongs at the end of the file for exactly that reason.
 if __name__ == "__main__":
     unittest.main()

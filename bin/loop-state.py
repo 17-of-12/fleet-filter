@@ -136,6 +136,14 @@ def observe(cve, repo=None):
     as a proxy for another.
     """
     repo = repo or REPO
+    # A CVE that has been released belongs to the review lane until that review is answered. Reconciling
+    # it back to "decided" because the item is still in the queue is how CVE-2026-120705 and
+    # CVE-2026-129243 were released seven times in one day, each release paying for a full review.
+    state = load(cve).get("state")
+    if state in ("released", "reviewing", "published"):
+        return {"worktree": os.path.isdir(os.path.join(repo, "tmp", "worktrees", cve)),
+                "checklist": None, "ahead": None, "suggested": None, "state": state,
+                "note": "owned by the review lane; the queue entry is stale"}
     worktree = os.path.join(repo, "tmp", "worktrees", cve)
     result = {"worktree": os.path.isdir(worktree), "checklist": False, "ahead": None, "suggested": None}
     if not result["worktree"]:

@@ -188,6 +188,43 @@ def section_waiting():
     return lines
 
 
+def section_friction():
+    """Obstacles the sessions reported, and whether anyone has ruled on them.
+
+    A report nobody reads is worse than no report: it teaches the sessions that the channel is theatre.
+    The items are recorded at the moment a session hits the obstacle (bin/friction.py), so this section
+    is the loop's own account of what its environment gets wrong, not a summary written afterwards.
+    """
+    path = os.path.join(STATE, "friction.jsonl")
+    if not os.path.exists(path):
+        return ["- none recorded"]
+    folded = {}
+    try:
+        with open(path) as handle:
+            for line in handle:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    record = json.loads(line)
+                except ValueError:
+                    continue
+                # Only integer ids fold. The sort below and the "%d" both raise on a string id, and
+                # build() wraps its sections in no try/except, so one hand-typed record used to cost
+                # the entire day's page - the same failure mode as the 30s timeout that once killed the
+                # digest by itself.
+                if isinstance(record.get("id"), int) and not isinstance(record.get("id"), bool):
+                    folded[record["id"]] = record
+    except OSError:
+        return ["- the friction ledger could not be read"]
+    open_items = [folded[i] for i in sorted(folded) if "decision" not in folded[i]]
+    lines = ["- %d awaiting adjudication" % len(open_items)]
+    for item in open_items[:5]:
+        lines.append("- **#%d (%s)** %s%s" % (item["id"], item.get("kind", "?"), item.get("what", ""),
+                                              (" — " + item["where"]) if item.get("where") else ""))
+    return lines
+
+
 def section_health():
     """The loop's own condition: units, drift, disk, ledger consistency."""
     lines = []
@@ -230,6 +267,7 @@ def build():
     lines = (["# fleet-filter digest — %s" % stamp, ""] + banner + ["## Needs a person", ""] + failures +
              ["", "## Changed in the last day", ""] + section_changed() +
              ["", "## Waiting", ""] + section_waiting() +
+             ["", "## Friction reported by sessions", ""] + section_friction() +
              ["", "## Loop health", ""] + section_health() + [""])
     # The count comes from the lines that were written. main() used to call section_failures() a
     # second time just to count, which doubled the GitHub and journalctl reads and could print a

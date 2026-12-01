@@ -181,6 +181,11 @@ if [ -x "$REPO_ROOT/bin/exploit-regress.py" ] && [ -n "${VENV:-}" ] && [ -x "$VE
     # The failure paths, rehearsed against real scripts in a scratch repository: a stale base, a refused
     # release, an exhausted budget, a fresh queue item, a conflicting re-cut. Every incident came from a
     # path nobody had executed, so executing them is part of the gate rather than a thing to remember.
+    # The report's highest-rated defect class is a command that exits 0 having done nothing. The gate
+    # already runs the commands; this checks that they had an effect rather than a status.
+    if [ -x "$REPO_ROOT/bin/liveness.py" ]; then
+        run_step "docs: documented commands do something" "$VENV/bin/python" "$REPO_ROOT/bin/liveness.py"
+    fi
     if [ -x "$REPO_ROOT/bin/rehearse-failures.sh" ]; then
         run_step "rehearsal: the failure paths" bash "$REPO_ROOT/bin/rehearse-failures.sh"
     fi

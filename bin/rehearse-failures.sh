@@ -193,5 +193,22 @@ else
     bad "the review path overwrote an item another path queued"
 fi
 
+# ------------------------- a released CVE must not be handed to a second session
+note "case 7: a queue entry for a released CVE is retired, not worked again"
+Q7="$WORK/queue7"; mkdir -p "$Q7"
+printf '{"cve": "CVE-2099-0007", "product": "x", "definition_of_done": "y"}\n' > "$Q7/CVE-2099-0007.json"
+export FLEET_FILTER_STATE="$WORK/state7"
+for target in decided working released; do
+    "$REPO/.venv/bin/python" "$REPO/bin/loop-state.py" record CVE-2099-0007 --to "$target" \
+        --because "rehearsal" --force >/dev/null 2>&1
+done
+FLEET_FILTER_QUEUE="$Q7" FLEET_FILTER_REPO="$REPO" FLEET_FILTER_STATE="$WORK/state7" \
+    timeout 120 bash "$REPO/bin/cve-worker-drain.sh" >/dev/null 2>&1
+if [ -f "$Q7/CVE-2099-0007.json.done" ]; then
+    ok "the released item was retired from the queue"
+else
+    bad "a released CVE was left queued for another session"
+fi
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

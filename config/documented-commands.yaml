@@ -1,0 +1,41 @@
+# Commands this project tells an agent or an operator to run, and what "it worked" looks like.
+#
+# Why this file exists: Technical Report 001's strongest defect class is a command that exits 0 having
+# done nothing - a script with no __main__ guard, a check that reads no files, a report that prints an
+# empty body. The exit status says success, the agent records success, and nobody sees the invoice until
+# something downstream is wrong for an unexplained reason.
+#
+# bin/liveness.py runs every entry and requires an *effect*, not just a status: output on stdout, or a
+# named file, within a time bound. A command that passes the gate by printing nothing fails here.
+#
+# Rules for adding an entry: read-only, no network, no root, and fast. Anything that mutates state
+# belongs in bin/rehearse-failures.sh, which runs in a scratch tree; this list runs against the real one.
+
+commands:
+  - name: the exploit ledger reports a known entry
+    command: ["bin/exploit-status.py", "CVE-2026-120705"]
+    expect: {exit: 0, stdout_nonempty: true, contains: ["of 8 required complete"]}
+
+  - name: the ledger lint reads every entry
+    command: ["bin/ledger-lint.py"]
+    expect: {exit: 0, stdout_nonempty: true}
+
+  - name: documented links resolve
+    command: ["bin/check-doc-links.py"]
+    expect: {exit: 0, stdout_nonempty: true}
+
+  - name: the digest can be built without GitHub
+    command: ["bin/digest.py", "--stdout"]
+    expect: {exit: 0, stdout_nonempty: true, contains: ["## Needs a person"]}
+
+  - name: the friction channel answers
+    command: ["bin/friction.py", "list"]
+    expect: {exit: 0, stdout_nonempty: true}
+
+  - name: the state record can be read
+    command: ["bin/loop-state.py", "show", "CVE-2026-120705"]
+    expect: {exit: 0, stdout_nonempty: true, contains: ["attempts"]}
+
+  - name: the rehearsal harness still passes
+    command: ["bin/rehearse-failures.sh"]
+    expect: {exit: 0, stdout_nonempty: true, contains: ["0 failed"], timeout_seconds: 300}
