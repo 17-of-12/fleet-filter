@@ -193,9 +193,114 @@ CVE-2026-120705 (WFS GetFeatureById stored-query XML injection).
   `store_sha256`, and a session recorded against the old render is what makes the manifest quote a
   hash the shipped policy no longer has.
 
+## CVE-2026-129243 - the second advisory on the same pair, and the host that fell over
+
+- **The request that proves it** (and the shape of the evidence):
+  `data/lab/poc-runs/CVE-2026-129243-20261201T064104Z/matrix-victims.txt` sends every probe in
+  `lab/exploits/CVE-2026-129243/probes.json` *three* ways - the CVE version, the fix, and the
+  gateway - because this entry's verdict rests on the first two differing. `POST /geoserver/wfs`
+  with `<wfs:CreateStoredQuery service="x/WFS" ... id="ffp001">` answers 200/507
+  `CreateStoredQueryResponse` on 2.28.5 and 401/723 `HTTP Status 401` on 2.28.6; the
+  byte-identical body with `service="WFS"` answers 401/723 on **both**, and through the gateway that
+  control is *proxied* at 401/723 with no deception header - the negative control that keeps the
+  entry from claiming the whole `/geoserver/wfs` surface. `GET ...&service=x/WFS&
+  request=DescribeStoredQueries&storedQuery_id=ffp001` then answers 200/805 on the vuln (the
+  created query is real and readable) for all eight claimed encodings, and the
+  `DropStoredQuery` that follows answers 200/505 on the vuln / 401/723 on the patched twin.
+- **Precondition the advisory assumes and the image does not announce**: the bypass is only
+  observable because the data_dir restricts something. Read it before probing -
+  `sudo -n podman exec <c> grep -E 'wfs.(Create|Drop)StoredQuery' /opt/geoserver/data_dir/security/services.properties`
+  - which on kartoza returns `wfs.CreateStoredQuery=ADMIN,GROUP_ADMIN` and
+  `wfs.DropStoredQuery=ADMIN,GROUP_ADMIN`. On a data_dir with no rules at all the same request is
+  simply legal on both twins and the entry would prove nothing; the same file is what makes
+  `service="WFS"` the negative control.
+
+- **Wall 14 - the victim host went down because of a fourth GeoServer JVM, and "port open, no
+  answer" is what that looks like.** The pair for this CVE was first created on ff-apache02
+  (`:8116`/`:8117`, images already present from 120705, so no pull), answered the differential
+  above, and ~10 minutes later the host stopped answering *everything*: sshd accepted the TCP
+  connection and then timed out in banner exchange, and every HTTP listener on the box (8080,
+  8090, 8114-8117) timed out while `ping` kept answering at 0.37 ms. A listening socket in the
+  kernel's backlog answers `connect()` even when the process behind it never runs, so "it
+  connected" is not "it is alive" - the check is a banner or a response, not a TCP probe. Four
+  kartoza containers on a host that also runs the WordPress/PHP/Drupal victims is what did it:
+  an uncapped kartoza container sizes its JVM from the *host's* RAM, not the container's share.
+  The entry's evidence was therefore recorded on ff-apache01's pair (`10.20.0.225`, same ports,
+  created with `-m 2g -e JAVA_OPTS="-Xms512m -Xmx1g -XX:MaxMetaspaceSize=320m"`), and the
+  ff-apache02 pair is declared in `lab/manifest.json` with its history rather than deleted.
+  Re-check it when the host returns: `gw-ab.py` in the run directory is the check that the two
+  pairs agree.
+
+- **Wall 15 - a rerun from a dirty victim lies about the first row, and a *claimed* create leaves
+  it dirty in the other direction.** The matrix's create probe uses
+  a fixed stored-query id (`ffp001`) so the entry can *name* the effect, and the drop at the end of
+  the probe list is what makes the run re-entrant. The first pass at 06:41Z was run after a manual
+  curl had already created `ffp001`, so the vuln's create answered 400/526 (`stored query ffp001
+  already exists`) instead of 200/507 - still a bypass (an app error, where the role check answers
+  401) but not the row the store quotes. Either drop the id first or trust the harness to have
+  dropped it; the committed pass is the clean one and the artefact is recorded here rather than
+  hidden by a rewrite (the same rule as Wall 12's "say the path anyway").
+  The PR #67 review found the second half of the same trap: the manifest described the *session*
+  (06:46Z) and quoted the *A/B*'s number for the control read - `GET service=WFS
+  ...storedQuery_id=ffp001` 200/801 - when the session's own recorded answer is 400/525
+  (`No such stored query: ffp001`). The A/B had created and then dropped the id; the session's
+  create was claimed by the rule and therefore never forwarded, so nothing re-created it. Two
+  rules fall out. Quote the numbers of the artefact the sentence names, not of the nearest one that
+  has the shape you want. And know what your harness records: `gw-ab.py` keeps the first 300 bytes
+  of each response, so a 200 whose interesting text starts after byte 300 cannot be quoted from it
+  - the id appears in the recorded heads only in bodies short enough to fit it (the 400s), and the
+  200 body has to be read in full to be quoted.
+
+- **Wall 16 - the patched twin answers 400 where you expected 401, on the read only.** For
+  `service=x/WFS&request=DescribeStoredQueries` the 2.28.6 twin answers 400/529
+  `No such stored query: ffp001` - not 401 - because the fix routes the request to the resolved
+  service and *that* service answers the question honestly: the query does not exist there, since
+  the create on that twin was refused by the rule the bypass skips. `DescribeStoredQueries` needs no
+  role on either build (only Create and Drop are restricted), so this row can never be a role
+  answer. Read the row table for which claims are role-backed (create, drop) and which are
+  state-backed (the reads), and say so in the store comment instead of writing "401 on the patched
+  build" for all three shapes - the first draft of this entry's store comment did, and the
+  measurement corrected it.
+
+- **Wall 17 - a body marker with a quote produced a policy the gateway could not parse, and the
+  tests could not see it.** `bin/render-gateway-detection.py` built every `[detection]` array with
+  `'%s'`; `service="x/WFS"` rendered as `"service="x/WFS""`, which is not a TOML string, so the
+  rendered policy for this entry would have been rejected on load. The `body_marker` variant shape is
+  exactly the one that can carry quotes, and 126714's marker (`PHP_SESSION_UPLOAD_PROGRESS`) happened
+  not to have any, so the bug sat under the renderer since then. Fix: `toml_string()` escapes `\` and
+  `"`, verified by rendering the HEAD store with both renderers and diffing (byte-identical apart
+  from the `store:` path line), and the test now `tomllib.loads()` the rendered section instead of
+  grepping for substrings - `check('"%s"' % prefix in rendered)` can never notice a quoting bug,
+  because it asks the same wrong question the renderer answered.
+
+- **Wall 18 - the tracked render and the CLI default disagree about the spool directory.**
+  `tests/unit/test_topologies.py` renders each shipped topology through `render_policy(...)` with
+  the args in its own `EXAMPLE_INPUTS`, whose `spool_dir` default is
+  `/var/lib/fleet-filter-gateway/spool`; the CLI's `--spool-dir` default is
+  `/var/lib/fleet-filter/spool`. Re-rendering `deploy/topologies/behind-lb-plain/policy.toml`
+  without `--spool-dir` therefore changes a line the test compares and fails
+  `test_the_spool_directory_is_one_the_unit_may_write` (the unit's `ReadWritePaths=` is
+  `/var/lib/fleet-filter-gateway`). Same class of wall as Wall 10: render the tracked files with
+  the args the test carries, not with the CLI's defaults, and read which fields a comparison
+  treats as volatile before trusting a "matches" result.
+
+- **Deploy for this entry** (the pattern in the 120705 section, one variable changed):
+  `bin/render-topology.py --topology behind-lb-plain --host build01.lab --backend
+  http://10.20.0.225:8116 --trusted-proxy 10.20.0.0/24 --bind 127.0.0.1:8806 --spool-dir
+  var/deploy/spool --map /etc/fleet-filter/quarantine.map --source-commit $(git rev-parse HEAD)
+  --out var/deploy/policy.toml`, then `sudo -n systemd-run --unit=fleet-filter-gateway ...` onto
+  *this* worktree's policy (the transient unit is shared: pointing it at a new worktree is what
+  moves the listener, and the previous policy hash is in the reload line, so the move is auditable:
+  `sha256=f0650f64... -> sha256=bdfba1f7...`). A gateway started seconds ago answers a SIGHUP with
+  `policy reload: unchanged (...)`, which `gateway-reload.sh` accepts - and Wall 10's rule applies
+  to the `unchanged` form too: read the bind and the backend inside the parentheses before
+  believing it, because that line is the only statement of what the process is now serving.
+
 ## Next GeoServer CVE
 
-Start from this file plus `lab/exploits/CVE-2026-120705/manifest.json`; the kartoza 2.28.5/2.28.6
-pair is already provisioned and the listener currently serves this store's render.
-`CVE-2026-129243` is the other GeoServer advisory from the same October release train; the
-custom-stored-query path is where a patched/vulnerable differential actually exists (Wall 4).
+Start from this file plus `lab/exploits/CVE-2026-120705/manifest.json` and
+`lab/exploits/CVE-2026-129243/manifest.json`; the store's render is deployed on this host's
+listener with `10.20.0.225:8116` as the backend, and the kartoza pair for 129243 exists on both
+victim hosts. Both GeoServer advisories from the October release train are now in the ledger; the
+remaining GeoServer-shaped gap is a CVE whose fix lives in a path the lab's own data_dir exercises
+(120705's Wall 4 is the cautionary case, 129243 the case where the fix is on every request's path).
