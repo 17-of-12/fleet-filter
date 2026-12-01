@@ -94,6 +94,10 @@ run_step() {
     fi
 }
 
+# /tmp on this host is a tmpfs with a per-user quota; accumulated exports have exhausted it and the
+# export step then fails with tar's "Disk quota exceeded", which reads like a broken exporter. The
+# exporter now names the cause itself. Pointing TMPDIR at the repository wholesale is not the fix: the
+# test suite cleans up temporary directories and unrelated tests fail with "Directory not empty".
 echo "== Fleet-Filter check ($(hostnamectl --static 2>/dev/null || hostname)) =="
 
 if [ "$DO_RUST" -eq 1 ]; then
