@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+"""Record what the environment did wrong, where it happened, not when the session ends.
+
+Why this exists
+---------------
+A research report on this programme (17 of 12 Research, Technical Report 001) measured two regimes for
+asking an agent to report friction. Across 73 short dispatched sessions, a required end-of-report
+friction section produced 34 reports, sixteen of which became changes to the environment. In a single
+nine-hour session with the same instruction, it produced none: the reporting boundary is the end of the
+session, and by then the context has been compacted many times over.
+
+This loop is the long-session regime. A worker session holds one CVE for two hours and a review holds
+one pull request for ninety minutes, so an instruction that only fires at the end fires when it is least
+likely to be remembered. The reports go here instead, one line each, at the moment a check fails or a
+default surprises the session - and they are read by the digest, adjudicated by a person, and (when
+accepted) turned into a change on disk before the next session starts.
+
+Record shape
+------------
+    {"id": 1, "at": ..., "lane": "worker", "cve": "CVE-...", "kind": "tool|doc|gate|host|prompt",
+     "what": "one sentence", "where": "path:line or unit or command"}
+
+A decision is a second record with the same id and `decision: accept|reject`, `because: ...`. The fold
+is last-record-wins per id, the same rule the candidate ledger uses, so a decision can be revisited
+without rewriting history.
+
+Exit codes: 0 recorded or read; 1 the record was refused; 2 the ledger is unreadable.
+"""
+
+import argparse
+import fcntl
+import json
+import os
+import sys
+import time
+
+STATE = os.environ.get("FLEET_FILTER_STATE", "/var/lib/fleet-filter")
+KINDS = ("tool", "doc", "gate", "host", "prompt")
+
+
+def ledger_path(state=None):
+    """Where friction records live; one file, appended by every lane."""
+    return os.path.join(state or STATE, "friction.jsonl")
+
+
+def read(path=None):
+    """Every parseable record, in write order; a torn line costs that line, not the file."""
+    path = path or ledger_path()
+    try:
+        with open(path) as handle:
+            lines = handle.read().splitlines()
+    except FileNotFoundError:
+        return []
+    except OSError as exc:
+        # The docstring promises exit 2 for an unreadable ledger. Absent is normal and returns [];
+        # unreadable is not, and a traceback that exits 1 is indistinguishable from "the record was
+        # refused", which is how a bad ledger path reads as a validation problem.
+        print("friction: %s is not readable: %s" % (path, exc), file=sys.stderr)
+        raise SystemExit(2)
+    records = []
+    for line in lines:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            records.append(json.loads(line))
+        except ValueError:
+            continue
+    return records
+
+
+def fold(records):
+    """Last record per id wins, so a rejection can be revisited without editing history."""
+    folded = {}
+    for record in records:
+        if "id" not in record:
+            continue
+        folded[record["id"]] = record
+    return folded
+
+
+def open_items(records=None):
+    """Items with no decision yet, oldest first."""
+    records = records if records is not None else read()
+    folded = fold(records)
+    return [folded[i] for i in sorted(folded) if "decision" not in folded[i]]
+
+
+def append(record, path=None):
+    """Append one record atomically enough that two writers cannot interleave inside a line."""
+    path = path or ledger_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    line = json.dumps(record, sort_keys=True) + "\n"
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+    try:
+        os.write(fd, line.encode())
+    finally:
+        os.close(fd)
+
+
+def add(lane, what, kind="tool", where="", cve="", state=None):
+    """Record one friction item and return it with its assigned id."""
+    if not what.strip():
+        raise SystemExit("friction: --what is required; say what the environment did wrong")
+    if kind not in KINDS:
+        raise SystemExit("friction: kind must be one of %s" % ", ".join(KINDS))
+    path = ledger_path(state)
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    # Read, allocate and append under one exclusive lock. Two lanes (worker and review) run on
+    # separate timers and share this file with nothing between them: append() is atomic per line but
+    # the id is not, so two concurrent adds minted the same id and the last-record-wins fold below
+    # merged two distinct obstacles into one report - the "nobody reads it" failure this ledger exists
+    # to prevent. Measured before the lock: eight concurrent adds produced ids [1, 1, 1, 2, 3, 4, 5, 5]
+    # and `list` showed five items.
+    with open(path + ".lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            existing = fold(read(path))
+            ids = [i for i in existing if isinstance(i, int)]
+            record = {
+                "id": (max(ids) + 1) if ids else 1,
+                "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "lane": lane,
+                "cve": cve,
+                "kind": kind,
+                "what": what.strip(),
+                "where": where.strip(),
+            }
+            append(record, path)
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+    return record
+
+
+def decide(item_id, decision, because, state=None):
+    """Record a decision on an existing item; the item must exist."""
+    folded = fold(read(ledger_path(state)))
+    if item_id not in folded:
+        raise SystemExit("friction: no item %s" % item_id)
+    record = dict(folded[item_id])
+    record.update({"decision": decision, "because": because.strip(),
+                   "decided_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+    append(record, ledger_path(state))
+    return record
+
+
+def main(argv=None):
+    """Command line: add, list, adjudicate, count."""
+    parser = argparse.ArgumentParser(description="Record and adjudicate environmental friction.")
+    parser.add_argument("--state", default=None, help="state directory (default: $FLEET_FILTER_STATE)")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    adder = sub.add_parser("add", help="record one friction item")
+    adder.add_argument("--lane", default=os.environ.get("FLEET_FILTER_LANE", "worker"))
+    adder.add_argument("--kind", default="tool", choices=KINDS)
+    adder.add_argument("--what", required=True)
+    adder.add_argument("--where", default="")
+    adder.add_argument("--cve", default="")
+
+    sub.add_parser("list", help="print items with no decision, oldest first")
+    sub.add_parser("all", help="print every item and its decision")
+
+    judge = sub.add_parser("adjudicate", help="accept or reject an item")
+    judge.add_argument("id", type=int)
+    judge.add_argument("--accept", action="store_true")
+    judge.add_argument("--reject", action="store_true")
+    judge.add_argument("--because", required=True)
+
+    args = parser.parse_args(argv)
+    if args.command == "add":
+        record = add(args.lane, args.what, args.kind, args.where, args.cve, args.state)
+        print("friction %d recorded: %s" % (record["id"], record["what"]))
+        return 0
+    if args.command == "list":
+        items = [i for i in open_items(read(ledger_path(args.state)))]
+        for item in items:
+            print("%-4d %-7s %-6s %s%s" % (item["id"], item["lane"], item["kind"], item["what"],
+                                           (" (%s)" % item["where"]) if item.get("where") else ""))
+        if not items:
+            print("friction: nothing awaiting adjudication")
+        return 0
+    if args.command == "all":
+        for item in sorted(fold(read(ledger_path(args.state))).values(),
+                           key=lambda i: i.get("id", 0)):
+            print("%-4d %-7s %-6s %s%s" % (item["id"], item["lane"], item["kind"], item["what"],
+                                           " -> " + item["decision"] if item.get("decision") else ""))
+        return 0
+    decision = "accept" if args.accept else "reject" if args.reject else None
+    if not decision:
+        parser.error("adjudicate needs --accept or --reject")
+    record = decide(args.id, decision, args.because, args.state)
+    print("friction %d %s" % (record["id"], record["decision"]))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

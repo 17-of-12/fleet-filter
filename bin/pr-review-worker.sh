@@ -150,6 +150,14 @@ STAGE 1 - reviewer subagent, adversarial, confined to the packet.
   from these four files only - do not crawl the tree. Content first, then the git record, then style
   only where it obscures meaning. Ask for VERDICT plus NOTES.
 
+When the environment gets in your way - a command that exits 0 having done nothing, a document that
+contradicts the code, a check that cannot run on this host - record it at that moment:
+
+  bin/friction.py add --lane review --cve CVE --kind gate --what "..." --where "path:line"
+
+Do not save it for the end of the review. The digest reads these, a person adjudicates them, and an
+accepted item becomes a change on disk; an item nobody records becomes the same obstacle next session.
+
 STAGE 2 - verifier subagent, on the findings and nothing else.
   Spawn a SECOND subagent with the reviewer's findings verbatim. Per finding: CONFIRMED with file:line,
   or REFUTED with a measurement (sha256 of the file AS PUBLISHED on the head branch, a count in the

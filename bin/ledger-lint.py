@@ -65,6 +65,26 @@ def problems(entry_id, manifest):
     if status not in STATUSES:
         findings.append(("contradiction", "unknown status %r" % status))
 
+    # A correction is how a claim changes after it was written, and a record that changes without one
+    # is indistinguishable from one that was quietly rewritten. Shape only: what the correction says is
+    # a person's judgement, whether it is there at all is checkable.
+    corrections = manifest.get("corrections")
+    if corrections is not None:
+        if not isinstance(corrections, list):
+            findings.append(("contradiction", "corrections is not a list"))
+        else:
+            for position, item in enumerate(corrections, 1):
+                if not isinstance(item, dict):
+                    findings.append(("contradiction", "correction %d is not an object" % position))
+                    continue
+                missing = [k for k in ("n", "at", "what", "why") if not item.get(k)]
+                if missing:
+                    findings.append(("contradiction", "correction %d is missing %s"
+                                     % (position, ", ".join(missing))))
+                elif item.get("n") != position:
+                    findings.append(("contradiction", "correction numbered %r where %d was expected"
+                                     % (item.get("n"), position)))
+
     if structural and status in PROVEN and not sessions:
         findings.append(("contradiction", "structural %s with no recorded run - the claim rests on a "
                                           "demonstration, not on the layer" % status))

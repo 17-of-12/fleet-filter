@@ -1,0 +1,82 @@
+# The friction channel: what the environment did wrong, recorded where it happened
+
+This loop asks agents to change a system they do not fully understand, unattended, for hours at a time.
+When the environment is wrong - a command that exits 0 having done nothing, a document that contradicts
+the code, a check that cannot run on the host - the session sees it and the loop does not. `bin/friction.py`
+is the channel that carries those observations back, and the digest is the page that surfaces them.
+
+## Why not a paragraph at the end of the report
+
+A research report from this programme ([17-of-12/report-001](https://github.com/17-of-12/report-001))
+measured two regimes. Across 73 short dispatched sessions, requiring a friction section at the end of the
+report produced 34 sections, sixteen of which became changes on disk. In a single nine-hour unattended
+session with the same instruction, it produced none - the reporting boundary is the end of the session,
+and by then the context had been compacted 31 times.
+
+This loop is the long regime: a worker holds one CVE for two hours, a review holds one pull request for
+ninety minutes. The instruction therefore fires **at the obstacle**, not at the boundary:
+
+```
+bin/friction.py add --lane worker --kind tool --what "..." --where "path:line"
+```
+
+`kind` is one of `tool`, `doc`, `gate`, `host`, `prompt`. Both session prompts carry the instruction.
+
+## What happens to a reported item
+
+| step | command | who |
+|---|---|---|
+| record | `bin/friction.py add ...` | the session, at the moment it is blocked |
+| read | `bin/friction.py list` | whoever reads the daily digest |
+| decide | `bin/friction.py adjudicate N --accept\|--reject --because "..."` | a person |
+| act | the change goes on disk before the next session starts | whoever fixes it |
+
+A rejection is a record, not a deletion: the next session sees that the item was considered and why it
+was refused. Decisions are last-record-wins per id, the same fold the candidate ledger uses, so a person
+can revisit one without rewriting history.
+
+## Where this sits among the four mechanisms
+
+The report distinguishes four routes by which an environment improves. This loop has all four, unevenly:
+
+| mechanism | what makes it fire | in this loop |
+|---|---|---|
+| explicit report | a session chooses to write it down | `bin/friction.py`, prompted per obstacle in both session prompts |
+| repair in passing | a session fixes it and says nothing | happens; recorded only when the session also writes a friction line |
+| instrumented | a monitor observes an outcome nobody reported | `bin/ops-watch.py`, `bin/digest.py`, `bin/ledger-lint.py`, the gate, `bin/rehearse-failures.sh` |
+| independent verification | a check is allowed to disagree with the run | `bin/exploit-regress.py` A/B replay, the adversarial review, `bin/revert-release.sh` |
+
+The report's own strongest finding was the fourth one: a verifier found a shipped bound that was false
+for the deployed configuration, and nothing inside the run reported anything, because the code was doing
+exactly what it had been told. The loop's equivalent is a signature that matches benign traffic - every
+check green, the behaviour wrong - which is why a refusal has to be able to revert the release rather
+than only comment on it (`bin/revert-release.sh`).
+
+## The other two mechanisms, and where they live
+
+The report's instrumented mechanism (E3) must not depend on a session choosing to look, and its
+independent-verification mechanism (E4) must be allowed to disagree with the run. This project now
+carries both as code rather than as intentions:
+
+| mechanism | implementation | what it catches |
+|---|---|---|
+| instrumented detection | `bin/liveness.py` and `config/documented-commands.yaml` | a documented command that exits 0 having done nothing - the report's highest-rated defect class |
+| independent verification | `bin/exploit-regress.py` A/B replay, the adversarial review, `bin/revert-release.sh` | a signature that is green everywhere and refuses benign traffic |
+| corrections, numbered | `bin/correction.py`, enforced by `bin/ledger-lint.py` | a claim that changed without saying so |
+
+`bin/liveness.py` runs every command the project tells a session or an operator to run and requires an
+*effect*: output, a named string in that output, or a file. An empty list is an error, because a check
+that iterates over nothing reports all-clear.
+
+Corrections stay in the entry's own manifest, numbered, with the superseded value and the evidence that
+forced the change. The lint accepts the shape the tool writes and refuses anything else, so the log is
+readable by something other than a person reading commit messages.
+
+## Limits worth stating
+
+- **The ledger counts reports, not obstacles.** A session that fixes something in passing and records
+  nothing leaves no trace, so the count is a floor. The report treats its own 1-in-1 record the same way.
+- **Adjudication is a person.** Nothing here decides that a reported obstacle is worth fixing; it
+  decides that a reported obstacle is not lost.
+- **A rejection is a judgement, not a finding.** If the same obstacle is reported three times and
+  rejected three times, the rejections are the evidence that the prompt, not the environment, is wrong.
