@@ -55,6 +55,19 @@ check(rgd.literal_prefix(r"^/a\?b$") == "/a?b",
 check(rgd.literal_prefix("") is None and rgd.literal_prefix("^") is None,
       "empty and anchor-only patterns yield None")
 
+# --- toml_string: the quoting rule for every value placed in a TOML array ----------------------------
+# The `[detection]` lists used to be built with `'%s'`, which is fine until a value contains a
+# double quote: CVE-2026-129243's body marker is `service="x/WFS"`, quotes and all, and it
+# rendered as `"service="x/WFS""` - not a string TOML can read, so the shipped policy would have
+# been rejected by the gateway that loads it.
+check(rgd.toml_string("PHP_SESSION_UPLOAD_PROGRESS") == '"PHP_SESSION_UPLOAD_PROGRESS"',
+      "a quote-free value renders exactly as the unescaped formatter rendered it")
+check(rgd.toml_string('service="x/WFS"') == '"service=\\"x/WFS\\""',
+      "a value containing double quotes has them escaped (the marker CVE-2026-129243 ships)")
+check(rgd.toml_string("a\\b") == '"a\\\\b"', "a backslash is escaped, or TOML reads it as an escape")
+check(rgd.toml_string("a\tb\nc\x01d") == '"a\\tb\\nc\\u0001d"',
+      "control characters are escaped (a raw tab or NUL is not a valid TOML basic-string byte)")
+
 # --- classify_variant: every state the renderer can report ------------------------------------------
 check(rgd.classify_variant("CVE-1", {"name": "off", "enabled": False,
                                      "disabled_reason": "not ready",
@@ -93,6 +106,16 @@ for prefix in (p for _, prefixes in enforced for p in prefixes):
     check('"%s"' % prefix in rendered, "enforced prefix is present: %s" % prefix)
 check(sum(1 for line in rendered.split("\n") if line.strip() == "[detection]") == 1,
       "exactly one [detection] table header is emitted")
+try:
+    import tomllib
+except ImportError:  # Python 3.11 and later; the older interpreters in the matrix skip the parse
+    tomllib = None
+if tomllib is not None:
+    parsed = tomllib.loads(rendered)
+    check(sorted(parsed["detection"]) == ["body_markers", "prefixes", "shapes", "signatures"],
+          "the rendered section parses as TOML (a marker with quotes used to break it)")
+    check('service="x/WFS"' in parsed["detection"]["body_markers"],
+          "the parsed body_markers carry the quoted marker as a literal, not as an escape sequence")
 
 # --- the CLI contract ---------------------------------------------------------------------------------
 work = tempfile.mkdtemp(prefix="pt-render-gw-")

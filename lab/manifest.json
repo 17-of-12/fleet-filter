@@ -16,6 +16,26 @@
       8080,
       8443
      ]
+    },
+    {
+     "container": "ff-geoserver-129243",
+     "image": "docker.io/kartoza/geoserver:2.28.5",
+     "version": "2.28.5",
+     "cve": "CVE-2026-129243",
+     "ports": [
+      8116
+     ],
+     "note": "Added 2026-12-01. The same pair also exists on ff-apache02 (see the entry below); this one is the pair CVE-2026-129243's session and A/B were recorded on, created with -m 2g and an explicit heap because an uncapped kartoza container sizes its JVM from the host's whole RAM (lab/geoserver-129243/provision.sh)."
+    },
+    {
+     "container": "ff-geoserver-129243-patched",
+     "image": "docker.io/kartoza/geoserver:2.28.6",
+     "version": "2.28.6",
+     "cve": "CVE-2026-129243",
+     "ports": [
+      8117
+     ],
+     "note": "the fixed twin, one minor patch apart from the entry above"
     }
    ]
   },
@@ -314,6 +334,26 @@
      "ports": [
       8115
      ]
+    },
+    {
+     "container": "ff-geoserver-129243",
+     "image": "docker.io/kartoza/geoserver:2.28.5",
+     "version": "2.28.5",
+     "cve": "CVE-2026-129243",
+     "ports": [
+      8116
+     ],
+     "note": "Created 2026-12-01T01:05Z from the image CVE-2026-120705 had already pulled, and it answered the differential the store cites. The host then stopped answering every port (~10 minutes later, with four GeoServer JVMs on a box that also runs the WordPress/PHP/Drupal victims) and the CVE's evidence was recorded from the ff-apache01 twin instead - see lab/geoserver-129243/provision.sh and the wall in lab/apps/geoserver.md. Not removed, so the inventory still says what exists."
+    },
+    {
+     "container": "ff-geoserver-129243-patched",
+     "image": "docker.io/kartoza/geoserver:2.28.6",
+     "version": "2.28.6",
+     "cve": "CVE-2026-129243",
+     "ports": [
+      8117
+     ],
+     "note": "the fixed twin of the pair above, same history"
     }
    ]
   },

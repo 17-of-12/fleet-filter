@@ -298,6 +298,37 @@ def body_marker(signature_id, variant):
     return marker
 
 
+# What a TOML basic string has to escape: the two characters that end or start an escape, the six
+# control characters TOML names, and \uXXXX for the rest of U+0000-U+001F. `service="x/WFS"` is the
+# value that exposed the quoting bug; a marker containing a tab or a newline is the next one in
+# line, and a raw control character is not a valid TOML basic-string byte.
+_TOML_ESCAPES = {
+    "\\": "\\\\",
+    '"': '\\"',
+    "\b": "\\b",
+    "\f": "\\f",
+    "\n": "\\n",
+    "\r": "\\r",
+    "\t": "\\t",
+}
+
+
+def toml_string(value):
+    """Render one string as a TOML basic string, escaping what TOML needs escaped.
+
+    Every list in `[detection]` is built with this instead of `'%s'. The plain form was fine while
+    every value happened to be quote-free, and one value that is not - CVE-2026-129243's body
+    marker `service="x/WFS"`, whose quotes are part of the literal it searches - rendered as
+    `"service="x/WFS""`, which is not a string TOML can parse: the renderer produced a policy file
+    the gateway would reject, and only the entry with quotes in a marker could produce it.
+    """
+    escaped = "".join(
+        _TOML_ESCAPES.get(c) or (c if ord(c) >= 0x20 else "\\u%04X" % ord(c))
+        for c in str(value)
+    )
+    return '"%s"' % escaped
+
+
 def render(store_text, store_path, selected=None, excluded=(), generated_at=None):
     """Render the `[detection]` section plus a provenance comment from the store text.
 
@@ -363,7 +394,7 @@ def render(store_text, store_path, selected=None, excluded=(), generated_at=None
     ]
 
     if body_markers:
-        rendered_markers = ",\n".join('  "%s"' % marker for marker in sorted(set(body_markers)))
+        rendered_markers = ",\n".join("  %s" % toml_string(marker) for marker in sorted(set(body_markers)))
         lines.append("#")
         lines.append("# `body_markers` are literal markers searched in the request body, which the")
         lines.append("# gateway already buffers up to max_body_bytes. They exist for the engine")
@@ -374,7 +405,7 @@ def render(store_text, store_path, selected=None, excluded=(), generated_at=None
         lines.append("body_markers = []")
 
     if shape_lines:
-        rendered_shapes = ",\n".join('  "%s"' % line for line in sorted(shape_lines))
+        rendered_shapes = ",\n".join("  %s" % toml_string(line) for line in sorted(shape_lines))
         lines.append("#")
         lines.append("# `shapes` are predicates over request properties the gateway already parses")
         lines.append("# (protocol, method, Content-Type presence, Content-Length state, header-name")
@@ -387,7 +418,7 @@ def render(store_text, store_path, selected=None, excluded=(), generated_at=None
 
     prefix_list = sorted({prefix for _, prefixes in enforced for prefix in prefixes})
     if prefix_list:
-        rendered = ",\n".join('  "%s"' % prefix for prefix in prefix_list)
+        rendered = ",\n".join("  %s" % toml_string(prefix) for prefix in prefix_list)
         lines.append("prefixes = [\n%s,\n]" % rendered)
     else:
         lines.append("prefixes = []")
@@ -396,7 +427,7 @@ def render(store_text, store_path, selected=None, excluded=(), generated_at=None
                         for sig in store.get("signatures", [])
                         for v in (sig.get("variants", []) or []))
     if references:
-        rendered = ",\n".join('  "%s"' % ref for ref in references)
+        rendered = ",\n".join("  %s" % toml_string(ref) for ref in references)
         lines.append("signatures = [\n%s,\n]" % rendered)
     else:
         lines.append("signatures = []")

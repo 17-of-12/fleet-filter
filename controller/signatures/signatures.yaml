@@ -1578,3 +1578,214 @@ signatures:
             - /geoserver/wfs?service=wfs&version=2.0.0&request=getfeature&storedquery_id=urn%3aogc:def:query:ogc-wfs::getfeaturebyid&id=x%27
             - /geoserver/wfs?service=WFS&version=2.0.0&request=GetPropertyValue&valueReference=foo&id=x
             - /geoserver/wms?service=WMS&version=1.1.0&request=GetMap&bbox=0,0,1,1&width=10&height=10&srs=EPSG:4326
+
+  # ------------------------------------------------------------------
+  # CVE-2026-129243 - GeoServer service-security bypass through a prefixed service name
+  # (`service=x/WFS`), disclosed 2026-11-23 (GHSA-rv5g-g2r9-58rj, in the CISA KEV catalog
+  # since 2026-11-27, CERT/CC AV26-1207). The dispatcher and service security disagreed about
+  # which service a request was asking for: `Dispatcher.findService` strips everything up to
+  # the first `/` from the service id to choose the service, while `OperationSecurityCallback`
+  # matched rules against the `service` value the request itself carried, which still held
+  # `x/WFS`. No rule matched `x/WFS`, so operations that service security restricts ran
+  # without a role check. The data_dir GeoServer ships restricts `wfs.CreateStoredQuery` and
+  # `wfs.DropStoredQuery` to ADMIN,GROUP_ADMIN, so an anonymous request could create and
+  # delete WFS stored queries - which is step 2 of the RCE chain GHSA-hgm3-wq4h-8vvq and the
+  # way to reach the stored-query injection this store already carries as CVE-2026-120705
+  # (GHSA-39mw-5chv-jh47). Fixed in gs-ows 2.27.7 / 2.28.6 / 3.0.2, where the dispatcher sets
+  # the request service to the resolved id, so service security checks the service that runs.
+  #
+  # The vendor mitigation is this proxy's own job in one sentence, quoted from the advisory:
+  # "Block requests whose `service` parameter contains `/`, in the query string or in the
+  # `service` attribute of an XML request, at a proxy in front of GeoServer." The two
+  # locations the advisory names need two different projections, so the entry carries two
+  # variants: the query string as uri_regex + gateway_prefixes (the shape CVE-2026-120705 uses
+  # on the same path), and the XML attribute as body_marker - a `POST /geoserver/wfs` with an
+  # XML body has a URI (`/geoserver/wfs`) that every legitimate WFS write shares, so only the
+  # body says anything (the CVE-2026-126714 reasoning for a marker instead of a URI rule).
+  #
+  # `verdict_to_report: vulnerable`, and this is the entry where the store can say it rather
+  # than infer it. CVE-2026-120705 reports `absent` because its twins answer the built-in-query
+  # shapes identically (lab/apps/geoserver.md Wall 4: the fix touches a code path the built-in
+  # query never takes), so the request there identifies the exploit but not the target's patch
+  # state. Here the fix is on the path every request takes, so the same request answers
+  # differently on the two builds, and the two rows that prove it are the two operations the
+  # shipped `security/services.properties` restricts to ADMIN,GROUP_ADMIN: the POST the PoC sends
+  # answers 200/507 `CreateStoredQueryResponse` on 2.28.5 and 401/723 Tomcat `HTTP Status 401`
+  # on 2.28.6, and the DropStoredQuery that cleans up after it answers 200/505 on 2.28.5 and
+  # 401/723 on 2.28.6 - same bytes, same id, the fixed build refusing the operation the bypassed
+  # build performed. The byte-identical request with `service="WFS"` answers 401/723 on *both*
+  # twins, which is what makes the x/WFS answer on 2.28.5 a bypass and not an open instance.
+  # The read this entry also claims, `GET ...&request=DescribeStoredQueries`, answers 200/805 on
+  # 2.28.5 and 400/529 `No such stored query: ffp001` on 2.28.6 - a state answer, not a role
+  # answer, because DescribeStoredQueries needs no role on either build and the query exists only
+  # where the create was allowed; the distinction is recorded in lab/apps/geoserver.md so nobody
+  # reads that row as the fix refusing the read. What the record quotes and what it does not: the
+  # harness keeps the first 300 bytes of each response, and the 805-byte body puts the query id
+  # past them, so the id is quoted verbatim only in the bodies short enough to fit it (the 400s)
+  # and was read from the full body by hand for the 200 one.
+  # Numbers from
+  # data/lab/poc-runs/CVE-2026-129243-20261201T064104Z on ff-apache01's pair (the same pair's
+  # measurement on ff-apache02, whose host then stalled, is in lab/geoserver-129243/provision.sh).
+  #
+  # Cost, stated before it is discovered: a prefixed service value is a legal way to name the
+  # WFS service to this dispatcher (findService accepts it), so a client that spells it that
+  # way is claimed the way 136716's normalisation set claims installer probes. The narrow
+  # literals below - the value the advisory and the PoC publish, in its uniform encodings - are
+  # the reason the store refuses the site-wide `/geoserver/` prefix for single-route CVEs
+  # (DETECTION-INPUTS section 7); ordinary WFS traffic stays proxied and is the negatives set.
+  # ------------------------------------------------------------------
+  - id: CVE-2026-129243
+    cve: CVE-2026-129243
+    title: GeoServer service-security bypass through a prefixed service name - service=x/WFS runs role-restricted WFS operations unauthenticated
+    source: https://github.com/geoserver/geoserver/security/advisories/GHSA-rv5g-g2r9-58rj
+    class: exploit
+    # `app`: the vulnerable code is GeoServer's Java (gs-ows Dispatcher/OperationSecurityCallback),
+    # downstream of any front end, so a gateway match is deception of a request the app would
+    # otherwise execute. The work item's decision is what scoped the entry: "an unauthenticated
+    # pre-auth authz bypass whose exploit request is literally `service=x/WFS` in the query string
+    # (or the service attribute of an XML request), and the vendor mitigation is to block such
+    # requests at a front proxy".
+    vuln_layer: app
+    response_profile_default: slow_404_app_shaped
+    verdict_to_report: vulnerable
+    applies_to: [all]
+    fp_guard: []
+    ttl: 86400
+    added: 2026-12-01
+    review_by: 2027-06-01
+    evidence_max_bytes: 512
+
+    variants:
+
+      # The query-string half of the mitigation. The request the PoC sends
+      # (projectdiscovery/nuclei-templates http/cves/2026/CVE-2026-129243.yaml, request 4, and
+      # the GHSA's own example form) is
+      #   GET /geoserver/wfs?service=x/WFS&version=2.0.0&request=DropStoredQuery&storedQuery_id=<id>
+      # and the same service value in front of any other WFS KVP request behaves the same,
+      # because the bypass happens while choosing the service, before the operation runs.
+      #
+      # Encodings, per the rule CVE-2026-120705's Wall 7 generalised: the application
+      # percent-decodes KVP values (the same fact that makes `id=x%27` injectable there) while
+      # `fold_for_matching` lowercases the target and its percent-hex but never decodes, so
+      # every spelling the entry claims needs its own folded literal. `x/WFS` has four uniform
+      # spellings - `x` or `%78` for the prefix, `/` or `%2f` for the separator, and the fold
+      # collapses the case of the letters - so the variant declares eight prefixes: the four as
+      # written and the four folds. A partially encoded value (`x%2fWfs`... any mix that is not
+      # uniform) folds to a string no declared prefix starts with, and the regex does not claim
+      # it either: a regex can claim more than the prefix set enforces, which is the PR #63
+      # finding on the sibling entry. Here the prefix side is the wider one, and the two ways it
+      # is wider are stated instead of discovered: folding means `service=X/WFS` and
+      # `service=x/Wfs` hit the declared `x/wfs` prefix although the case-sensitive regex names
+      # two spellings (both measured on :8116, both answer `No such stored query: ffp001`, the
+      # same answer the claimed spellings give), and a prefix has no end boundary, so
+      # `/geoserver/wfs?service=x/wfsjunk` is claimed while the application answers it
+      # `No service: ( x/wfsjunk )` with a 200. 136716 documents the same class of asymmetry on
+      # its normalisation set; the reason the entry accepts it is the reason it accepts any
+      # literal-prefix rule - the alternative is a site-wide `/geoserver/` prefix.
+      #
+      # `service=` has to be the first parameter for a prefix to see it; a reordered target
+      # (`request=DropStoredQuery&service=x/WFS`) is beyond a prefix projection and is left
+      # unclaimed rather than guessed at, the same stance 120705 records for its own reordering.
+      - name: wfs_kvp_prefixed_service
+        tier: [1, 2]
+        match:
+          uri_regex: '^/geoserver/wfs\?service=x/WFS(?:&.*)?$|^/geoserver/wfs\?service=x%2fWFS(?:&.*)?$|^/geoserver/wfs\?service=%78/WFS(?:&.*)?$|^/geoserver/wfs\?service=%78%2fWFS(?:&.*)?$|^/geoserver/wfs\?service=x/wfs(?:&.*)?$|^/geoserver/wfs\?service=x%2fwfs(?:&.*)?$|^/geoserver/wfs\?service=%78/wfs(?:&.*)?$|^/geoserver/wfs\?service=%78%2fwfs(?:&.*)?$'
+        gateway_prefixes:
+          # the value as the advisory and the PoC write it, and its fold (match_detection folds
+          # the target but compares stored prefixes verbatim, so the folded spelling is the
+          # effective literal - gateway/src/main.rs, the %2E lesson from CVE-2026-136716). Read
+          # this as four prefixes with the raw spelling of each written beside it, not eight live
+          # strings: `x/WFS`, `x%2fWFS`, `%78/WFS` and `%78%2fWFS` can never match a folded
+          # target, they are declared so every positive fixture has its own literal (the check is
+          # `prefix in fixture` in bin/render-gateway-detection.py), and the corroboration is
+          # that all 26 spool claims this entry produced carry folded keys.
+          - /geoserver/wfs?service=x/WFS
+          - /geoserver/wfs?service=x/wfs
+          # the separator percent-encoded: the app decodes it, the gateway fold never does
+          - /geoserver/wfs?service=x%2fWFS
+          - /geoserver/wfs?service=x%2fwfs
+          # the prefix letter percent-encoded, and both characters encoded
+          - /geoserver/wfs?service=%78/WFS
+          - /geoserver/wfs?service=%78/wfs
+          - /geoserver/wfs?service=%78%2fWFS
+          - /geoserver/wfs?service=%78%2fwfs
+        response_profile: slow_404_app_shaped
+        verdict_to_report: vulnerable
+        tests:
+          positive:
+            # the PoC's own request, twice measured: once while the query exists (Describe...)
+            # and once dropping it (the nuclei template's request 4)
+            - /geoserver/wfs?service=x/WFS&version=2.0.0&request=DescribeStoredQueries&storedQuery_id=ffp001
+            - /geoserver/wfs?service=x/WFS&version=2.0.0&request=DropStoredQuery&storedQuery_id=ffp001
+            # the fold of the spelling above, which is the string the gateway actually compares
+            - /geoserver/wfs?service=x/wfs&version=2.0.0&request=DescribeStoredQueries&storedQuery_id=ffp001
+            # the six other claimed spellings of the same value (the %3A lesson applied to the
+            # two percent-encodable characters of `x/WFS`)
+            - /geoserver/wfs?service=x%2fWFS&version=2.0.0&request=DescribeStoredQueries&storedQuery_id=ffp001
+            - /geoserver/wfs?service=x%2fwfs&version=2.0.0&request=DescribeStoredQueries&storedQuery_id=ffp001
+            - /geoserver/wfs?service=%78/WFS&version=2.0.0&request=DescribeStoredQueries&storedQuery_id=ffp001
+            - /geoserver/wfs?service=%78/wfs&version=2.0.0&request=DescribeStoredQueries&storedQuery_id=ffp001
+            - /geoserver/wfs?service=%78%2fWFS&version=2.0.0&request=DescribeStoredQueries&storedQuery_id=ffp001
+            - /geoserver/wfs?service=%78%2fwfs&version=2.0.0&request=DescribeStoredQueries&storedQuery_id=ffp001
+          negative:
+            # the same operation without the prefix: the request an administrator's client
+            # actually sends, which the fixed build also answers 401 to, and which this rule
+            # must not claim (claiming it would quarantine every WFS write, the site-wide
+            # pattern DETECTION-INPUTS section 7 refuses)
+            - /geoserver/wfs?service=WFS&version=2.0.0&request=DropStoredQuery&storedQuery_id=ffp001
+            - /geoserver/wfs?service=WFS&version=2.0.0&request=DescribeStoredQueries&storedQuery_id=ffp001
+            - /geoserver/wfs?service=WFS&version=2.0.0&request=GetCapabilities
+            - /geoserver/wfs?service=WFS&version=1.1.0&request=GetFeature&maxFeatures=10
+            # the neighbouring service on the same path, spelled without a prefix
+            - /geoserver/wfs?service=WMS&version=1.3.0&request=GetMap&bbox=0,0,1,1&width=10&height=10&srs=EPSG:4326
+            - /geoserver/wfs
+            - /geoserver/
+            # a prefix this rule does not claim, and the gap is named rather than hidden:
+            # `findService` strips everything before the first `/`, so `y/WFS` bypasses exactly
+            # as `x/WFS` does (measured on :8116 after the run: `service=y/WFS` answers
+            # 400/529 `No such stored query: ffp001`, the same answer the claimed spellings
+            # give) and the vendor mitigation - block any `service` containing `/` - would block
+            # it. This entry is scoped to the value the advisory and the PoC publish, so the
+            # first attacker move after `x/WFS` tarpits, changing the prefix letter, is not
+            # claimed until someone adds the literal; the manifest's `scope` field records the
+            # same limit.
+            - /geoserver/wfs?service=y/WFS&version=2.0.0&request=DropStoredQuery&storedQuery_id=ffp001
+            # reordered query string: the app would resolve it, a prefix projection cannot see it
+            - /geoserver/wfs?version=2.0.0&request=DropStoredQuery&service=x/WFS&storedQuery_id=ffp001
+
+      # The XML half of the mitigation: `POST /geoserver/wfs` with a WFS request whose root
+      # element carries service="x/WFS". The URI of that request is `/geoserver/wfs`, the path
+      # every legitimate WFS write uses, so the only place the bypass is visible is the body -
+      # the reason this variant is a body_marker and not a URI rule (CVE-2026-126714's
+      # reasoning: a match block whose trigger is inside the body cannot be projected from a
+      # URI). The literal is the attribute exactly as the GHSA example and the nuclei template
+      # write it.
+      #
+      # What a byte-exact marker cannot claim, written here rather than discovered later: the
+      # marker search is a byte search (gateway/src/main.rs contains_bytes, no case fold -
+      # unlike the URI path, where fold_for_matching makes `WFS` and `wfs` one string), so the
+      # case spellings of the value and the other quoting style XML allows (`service='x/WFS'`)
+      # parse identically at GeoServer but are not this rule. The sibling prefixes get their
+      # case coverage from the fold; a body marker has no fold, and saying so is cheaper than
+      # letting a reviewer find it.
+      - name: wfs_xml_service_attribute
+        tier: [1]
+        match:
+          body_marker: 'service="x/WFS"'
+        response_profile: slow_404_app_shaped
+        verdict_to_report: vulnerable
+        tests:
+          positive:
+            # the request body exactly as projectdiscovery/nuclei-templates sends it for this
+            # CVE (request 2 of 4): the attribute the rule's marker is taken from
+            - '<wfs:CreateStoredQuery service="x/WFS" version="2.0.0" xmlns:wfs="http://www.opengis.net/wfs/2.0">'
+            # and the same attribute on a GetFeature, the operation the RCE chain's created
+            # query is later used with
+            - '<?xml version="1.0" encoding="UTF-8"?><wfs:GetFeature service="x/WFS" version="2.0.0" xmlns:wfs="http://www.opengis.net/wfs/2.0"><wfs:query typeNames="ffp001"/></wfs:GetFeature>'
+          negative:
+            # the same body without the prefix - an ordinary WFS write, and the answer the
+            # patched build gives the bypassed spelling too
+            - '<wfs:CreateStoredQuery service="WFS" version="2.0.0" xmlns:wfs="http://www.opengis.net/wfs/2.0">'
+            - '<?xml version="1.0" encoding="UTF-8"?><wfs:GetFeature service="WFS" version="2.0.0" xmlns:wfs="http://www.opengis.net/wfs/2.0"/>'
+            - 'a=1&b=2'                                            # ordinary urlencoded POST
+            - ''                                                   # GET/HEAD: no body to search
