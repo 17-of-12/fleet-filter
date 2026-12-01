@@ -122,13 +122,14 @@ CVE-2026-120705 (WFS GetFeatureById stored-query XML injection).
 - **Wall 11 - the three evidence files describe the same requests from three vantage points.**
   `matrix-direct.txt` rows a-i were recorded on the victim host (Host: 127.0.0.1:8114/8115), its
   j/k rows and `ab-direct-vs-through.json` from the gateway host (Host: 10.20.0.226:8114), and
-  GeoServer echoes the origin URL in its bodies - 4 bytes per occurrence, so the same response
-  measured through the longer origin is bigger (f: 1116 vs 1120, a: 98916 vs 99004 = 22 x 4). The
-  a-i block also quotes an XML error body's `<ows:ExceptionText>` where j/k and the A/B quote the
-  document start. The file now carries this provenance in its own header; write it at recording
-  time next time, or the next reviewer reads it as a contradiction (the PR #63 verifier did, then
-  the PR #64 verifier found the header itself was wrong - Wall 12 - and the PR #65 reviewer found
-  this sentence break under the export - Wall 13).
+  GeoServer echoes the origin URL in its bodies, so the same response measured through the longer
+  origin is bigger - in the lab 4 bytes per occurrence (f: 1116 vs 1120, a: 98916 vs 99004 = 22 x
+  4); the exported copy renames that origin to a shorter address, where the same arithmetic comes
+  out at 2 (Wall 13). The a-i block also quotes an XML error body's `<ows:ExceptionText>` where j/k
+  and the A/B quote the document start. The file now carries this provenance in its own header;
+  write it at recording time next time, or the next reviewer reads it as a contradiction (the PR
+  #63 verifier did, then the PR #64 verifier found the header itself was wrong - Wall 12 - and the
+  PR #65 reviewer found this sentence break under the export - Wall 13).
 
 - **Wall 12 - a provenance header written by reasoning miscounted the thing it described (PR #64).**
   The header the PR #63 round added credited the session's `bodies/007.body` with "that origin URL
@@ -144,15 +145,19 @@ CVE-2026-120705 (WFS GetFeatureById stored-query XML injection).
   size that agrees by coincidence is not corroboration.
 
 - **Wall 13 - the fix's own sentence broke under the export (PR #65).** The first version of Wall 11
-  explained "4 bytes per occurrence" as "(13 chars of the victim address vs 9 of `127.0.0.1`)", and
-  named the address instead of describing it. `bin/export-public.py` renames lab addresses and
-  touches no numbers, so the published file said 13 characters of an 11-character string and the
-  arithmetic stopped reproducing (the PR #65 reviewer counted it). Two rules fall out of it: write a
-  length-derived claim without the string whose length it depends on in the same sentence, and read
+  explained the per-occurrence constant by character count - 13 characters of the victim address
+  against the 9 of `127.0.0.1`, in the lab's spelling - and the export renames that address to an
+  11-character one, so the published file claimed 13 characters of an 11-character string and the
+  arithmetic stopped reproducing (the PR #65 reviewer counted it; the round-2 fix states both
+  constants, 4 in the lab and 2 as published, instead of one that is true in only one tree).
+  `bin/export-public.py` renames lab addresses and touches no numbers, which is the whole hazard:
+  a length-derived claim must not sit in the same sentence as a string the exporter rewrites. Two
+  rules fall out of it: write such a claim without the string whose length it depends on, and read
   the exported file before calling a doc change done - `bin/publish-review.py --pr N --show-diff`,
   or the same file at the PR's head sha. The same round flagged the private hash quoted in Wall 12:
   hashes are not rewritten by the export either, so name the PR (`PR #64`) and keep the hash where
-  it resolves - the commit message.
+  it resolves - the commit message. The older `adadb5b` and `cc71865` in Walls 5 and 8 predate that
+  rule and stay as they are.
 
 - **Deploy pattern (unchanged from drupal/php precedents):** render with
   `bin/render-topology.py --topology behind-lb-plain --host build01.lab --backend
@@ -170,7 +175,12 @@ CVE-2026-120705 (WFS GetFeatureById stored-query XML injection).
   not persistent aliases and are simply bindable): measured 2026-12-01T04:36Z, `--interface
   127.0.0.91` with the row-f path -> `404` + `X-Fleet-Filter-Deception:
   exploit-probe;drip_ms=2550;chunks=52` + a new spool claim, `--interface 127.0.0.92` with
-  `GetCapabilities` -> `200`/98916 from the app with no deception headers.
+  `GetCapabilities` -> `200`/98916 from the app with no deception headers. Only the .91 half
+  leaves artefacts - `var/deploy/spool/1796099801-127.0.0.91-...json` and a `detection
+  peer=127.0.0.91` line in `var/deploy/gateway.log`, both under `var/`, which `.gitignore`
+  excludes (the gateway logs detections, not proxied 200s, so the .92 half has no line to point
+  at) - so the shipped record stays the recorded session and a doc line is the only trace of the
+  re-check; say the path anyway, per Wall 12's rule.
 
 - **A/B harness:** `data/lab/poc-runs/CVE-2026-120705-20261201T010500Z/gw-ab.py` (the 126714
   pattern). Note: `--interface` binding only works for the local listener; the direct arm against
