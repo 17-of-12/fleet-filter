@@ -50,7 +50,12 @@ def validate(text, binary):
     """Ask the gateway's parser whether this policy is acceptable. Returns (ok, detail)."""
     if not binary.exists():
         return None, "not validated: no gateway binary at %s" % binary
-    with tempfile.NamedTemporaryFile("w", suffix=".toml", delete=False) as handle:
+    # Scratch for the parser lives beside the repository: /tmp on the control node is a tmpfs with a
+    # per-user quota shared with other work, and a policy publish has no business spending it.
+    scratch = Path(os.environ.get("FLEET_FILTER_TMP")
+                   or (Path(__file__).resolve().parent.parent / "tmp"))
+    scratch.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", suffix=".toml", delete=False, dir=scratch) as handle:
         handle.write(text)
         path = handle.name
     try:

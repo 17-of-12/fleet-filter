@@ -314,7 +314,9 @@ class ExportedTreeChecksItsOwnLinksTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         """Build one export for the class; it is the artifact under test, so build it for real."""
-        cls._tmp = tempfile.TemporaryDirectory(prefix="ff-export-")
+        scratch = os.path.join(ROOT, "tmp")
+        os.makedirs(scratch, exist_ok=True)
+        cls._tmp = tempfile.TemporaryDirectory(prefix="ff-export-", dir=scratch)
         cls.dest = os.path.join(cls._tmp.name, "export")
         built = subprocess.run(
             [sys.executable, os.path.join(ROOT, "bin", "export-public.py"), "--out", cls.dest,

@@ -10,7 +10,10 @@
 set -u -o pipefail
 
 REPO="${FLEET_FILTER_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
-WORK=$(mktemp -d /tmp/rehearse.XXXXXX)
+# Scratch lives beside the repository, on the same disk as the work, not in /tmp: the control node's
+# /tmp is a tmpfs with a per-user quota that this project shares with other work.
+mkdir -p "${REPO}/tmp"
+WORK=$(mktemp -d "${REPO}/tmp/rehearse.XXXXXX" 2>/dev/null || mktemp -d "${TMPDIR:-/tmp}/rehearse.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
 # The repository venv when it exists, otherwise the interpreter on PATH. The published tree has no
 # .venv, so a hardcoded path makes these scripts unrehearsable outside this host - CI proved it.
