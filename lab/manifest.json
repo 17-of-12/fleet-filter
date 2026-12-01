@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "updated": "2026-11-29",
+ "updated": "2026-12-01",
  "hosts": [
   {
    "name": "ff-apache01",
@@ -296,6 +296,24 @@
       8113
      ],
      "note": "the version the reference lab (VABISMO/PHPAfterShell-poc) pins, built on the pool host so a run aimed at their version does not need a second host; their own compose service also runs on the control host as phpaftershell-victim-1:8087 (docker, 64m) - that one is their lab, not pool inventory."
+    },
+    {
+     "container": "ff-geoserver-120705",
+     "image": "docker.io/kartoza/geoserver:2.28.5",
+     "version": "2.28.5",
+     "cve": "CVE-2026-120705",
+     "ports": [
+      8114
+     ]
+    },
+    {
+     "container": "ff-geoserver-120705-patched",
+     "image": "docker.io/kartoza/geoserver:2.28.6",
+     "version": "2.28.6",
+     "cve": "CVE-2026-120705",
+     "ports": [
+      8115
+     ]
     }
    ]
   },

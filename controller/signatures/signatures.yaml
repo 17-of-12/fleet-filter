@@ -1433,3 +1433,135 @@ signatures:
           positive:
             - /rest/v0/users/me/authentication_tokens
             - /rest/v0/users/35cf07ff-f521-4a25-ac06-a0f74182fa14/authentication_tokens
+
+  # CVE-2026-120705 - GeoServer WFS stored-query XML injection (GHSA-39mw-5chv-jh47,
+  # KEV-listed, published 2026-11-23): the WFS 2.0 GetFeatureById stored query
+  # substituted the caller's `id` parameter into its XML template without escaping
+  # and parsed the result without GeoServer's entity resolver, so an unauthenticated
+  # GET could inject XML (xi:include, external entities) into the document GeoServer
+  # compiles on every request. Fixed in gs-wfs-core 2.27.7 / 2.28.6 / 3.0.2 and
+  # gt-metadata 33.7 / 34.6 / 35.2 (PR geoserver/geoserver#9928, GEOS-12199,
+  # GEOT-7938, second advisory GHSA-hgm3-wq4h-8vvq).
+  # ------------------------------------------------------------------
+  - id: CVE-2026-120705
+    cve: CVE-2026-120705
+    title: GeoServer WFS GetFeatureById stored-query XML injection - an unauthenticated id parameter becomes parsed XML
+    source: https://github.com/geoserver/geoserver/security/advisories/GHSA-39mw-5chv-jh47
+    class: exploit
+    # `app`: the vulnerable code is GeoServer's Java (gs-wfs-core StoredQuery.compile),
+    # downstream of any front end; the gateway match is deception of a request the app
+    # would otherwise execute. The candidate-review decision is what scoped this entry:
+    # "a single unauthenticated HTTP request to /geoserver/wfs (GetFeature with an
+    # XML-injected ID / xi:include in the WFS 2.0 GetFeatureById stored query), so the
+    # proxy has a matchable URI+query shape" - the GHSA's own request form, kept as the
+    # literal the rule claims rather than a generalised /geoserver/wfs prefix.
+    #
+    # The victims behind the measurement (lab/manifest.json rows, lab/geoserver-120705/
+    # provision.sh, lab/apps/geoserver.md): docker.io/kartoza/geoserver:2.28.5 on
+    # ff-apache02:8114 (the last affected 2.28 release) and :2.28.6 on :8115 (the fix),
+    # chosen because docker.io/osgeo/geoserver does not exist as a registry namespace
+    # and kartoza publishes the exact advisory versions. What that pair measurably
+    # supports is recorded here rather than discovered by the next reviewer: the twins
+    # answer the built-in-query GETs with the same status, size and body (full matrix in the run
+    # directory; row c is the one row whose body differs, and only in the servlet identity hash it
+    # prints - `MonitorServletRequest@69ae44eb` vs `@5fa43b72`),
+    # and that is what upstream's own fix implies - PR #9928's patched compile() reads
+    # `catalog != null ? catalog.getResourcePool().getEntityResolver() : null` and the
+    # built-in DEFAULT query has no catalog, so the fix line cannot change the built-in
+    # query's answer on any instance; the decompiled 2.28.5 class in the image is the
+    # pre-PR upstream code verbatim (the GHSA's "without escaping ... without GeoServer's
+    # entity resolver" quoted off it). The entry therefore reports `absent` - the shape
+    # identifies the CVE's exploit request, not the target's version state, the way
+    # CVE-2026-41773's traversal probes report absent - and the direct arm's evidence is
+    # the vuln twin parsing attacker-controlled XML (the ExceptionText quoting the
+    # spliced template), not a version-differentiated answer.
+    #
+    # Cost, stated before it is discovered: a KVP GetFeatureById GET is also documented
+    # OGC usage - a client fetching one feature by id without a filter - so the rule
+    # claims legitimate by-id lookups on a GeoServer vhost the way 136716's normalisation
+    # set claims installer probes. The narrow form of this literal (full parameter set,
+    # pinned 2.0.0, camel/snake spellings, not the bare /geoserver/wfs path) is the
+    # reason the store refuses the site-wide-prefix pattern for single-route CVEs
+    # (DETECTION-INPUTS section 7); the plain GetFeature and GetCapabilities GETs stay
+    # proxied and are the variant's negatives.
+    vuln_layer: app
+    response_profile_default: generic_slow
+    verdict_to_report: absent
+    applies_to: [all]
+    fp_guard: []
+    ttl: 86400
+    added: 2026-12-01
+    review_by: 2027-06-01
+    evidence_max_bytes: 512
+
+    variants:
+
+      # The request form from the advisory itself, in both parameter spellings the
+      # GHSA names (measured on the 2.28.5 twin, matrix-direct.txt row h: only
+      # storedQuery_id resolves the built-in query - the underscore spelling is
+      # answered `The query should specify either typeName, featureId filter, or a
+      # stored query id` - but the GHSA's own examples use both names and a build
+      # that resolves the other spelling must not walk through):
+      #   /geoserver/wfs?service=WFS&version=2.0.0&request=GetFeature&storedQuery_id=urn:ogc:def:query:OGC-WFS::GetFeatureById&id=<injected>
+      # The folded lowercase spelling is a fixture because the gateway lowercases the
+      # whole target before comparing (gateway/src/main.rs fold_for_matching) while the
+      # store's prefix check compares literals - the 136716 pair-of-fixtures reasoning.
+      # Reordering the query parameters (id= first, or omitting service/version) is
+      # beyond the prefix projection's reach and is left measured-but-unclaimed rather
+      # than guessed at, the same open-ended-enumeration stance 136716 records.
+      - name: wfs_getfeaturebyid_kvp
+        tier: [1, 2]
+        match:
+          uri_regex: '^/geoserver/wfs\?service=WFS&version=2\.0\.0&request=GetFeature&(?:storedQuery_id|stored_query_id)=urn(?::|%3A)ogc(?::|%3A)def(?::|%3A)query(?::|%3A)OGC\-WFS(?::|%3A){2}GetFeatureById(?:&.*)?$|^/geoserver/wfs\?service=wfs&version=2\.0\.0&request=getfeature&(?:storedquery_id|stored_query_id)=urn(?::|%3a)ogc(?::|%3a)def(?::|%3a)query(?::|%3a)ogc\-wfs(?::|%3a){2}getfeaturebyid(?:&.*)?$'
+        gateway_prefixes:
+          - /geoserver/wfs?service=WFS&version=2.0.0&request=GetFeature&storedQuery_id=urn:ogc:def:query:OGC-WFS::GetFeatureById
+          - /geoserver/wfs?service=WFS&version=2.0.0&request=GetFeature&stored_query_id=urn:ogc:def:query:OGC-WFS::GetFeatureById
+          - /geoserver/wfs?service=wfs&version=2.0.0&request=getfeature&storedquery_id=urn:ogc:def:query:ogc-wfs::getfeaturebyid
+          - /geoserver/wfs?service=wfs&version=2.0.0&request=getfeature&stored_query_id=urn:ogc:def:query:ogc-wfs::getfeaturebyid
+          # percent-encoded colons in the URN (the app percent-decodes KVP values - the
+          # same fact that makes id=x%27 injectable - while the gateway never decodes,
+          # so the encoded spelling needs its own folded prefix; %2E lesson applied to
+          # %3A, found in the PR #63 review)
+          - /geoserver/wfs?service=wfs&version=2.0.0&request=getfeature&storedquery_id=urn%3aogc%3adef%3aquery%3aogc-wfs%3a%3agetfeaturebyid
+          - /geoserver/wfs?service=wfs&version=2.0.0&request=getfeature&stored_query_id=urn%3aogc%3adef%3aquery%3aogc-wfs%3a%3agetfeaturebyid
+        response_profile: generic_slow
+        verdict_to_report: absent
+        tests:
+          positive:
+            # id=x' - closes the template's rid attribute; the vuln twin's ExceptionText
+            # quotes the spliced document (`Element type "fes:ResourceId" must be
+            # followed by either attribute specifications, > or />` at column 135),
+            # which is the direct-arm evidence of the unescaped substitution.
+            - /geoserver/wfs?service=WFS&version=2.0.0&request=GetFeature&storedQuery_id=urn:ogc:def:query:OGC-WFS::GetFeatureById&id=x%27
+            # the xi:include spelling from the advisory's own example (row g of the
+            # provisioned-victim matrix, which percent-encodes the slashes as
+            # `http:%2F%2Fwww.w3.org%2F2001%2FXInclude`; the prefix ends before `id=`, so the
+            # literal here and the encoded one measured in the run are both covered)
+            - /geoserver/wfs?service=WFS&version=2.0.0&request=GetFeature&storedQuery_id=urn:ogc:def:query:OGC-WFS::GetFeatureById&id=x%27/%3E%3Cx%20xmlns:xi=%22http://www.w3.org/2001/XInclude%22%20href=%22file:///etc/passwd%22%3E%3C/x%3E
+            # the OGC 2.0 spec spelling the GHSA also names
+            - /geoserver/wfs?service=WFS&version=2.0.0&request=GetFeature&stored_query_id=urn:ogc:def:query:OGC-WFS::GetFeatureById&id=x%27
+            # the folded-lowercase targets the gateway actually compares, both spellings:
+            # match_detection folds the target (lowercase + lowercased percent-hex) but
+            # compares the stored prefixes verbatim (gateway/src/main.rs), so the folded
+            # spelling is the effective literal for every mixed-case prefix - the
+            # generalisation of the %2E/%2e lesson recorded on CVE-2026-136716. Measured
+            # 2026-12-01: with only the camelCase spellings declared, the all-lowercase
+            # target was claimed and the camelCase-plus-snake target walked through
+            # (data/lab/poc-runs/CVE-2026-120705-20261201T010500Z/ab-direct-vs-through.json,
+            # row 3 before this fixture existed).
+            - /geoserver/wfs?service=wfs&version=2.0.0&request=getfeature&storedquery_id=urn:ogc:def:query:ogc-wfs::getfeaturebyid&id=x%27
+            - /geoserver/wfs?service=wfs&version=2.0.0&request=getfeature&stored_query_id=urn:ogc:def:query:ogc-wfs::getfeaturebyid&id=x%27
+            # the %3A-encoded URN (row measured directly on :8114 after the PR #63
+            # review: the app decodes it and answers the same 400 SAX/NotFound family as
+            # the raw spelling; the gateway fold lowercases %3A but never decodes, so
+            # without these fixtures every %3a spelling was proxied unseen)
+            - /geoserver/wfs?service=wfs&version=2.0.0&request=getfeature&storedquery_id=urn%3aogc%3adef%3aquery%3aogc-wfs%3a%3agetfeaturebyid&id=x%27
+            - /geoserver/wfs?service=wfs&version=2.0.0&request=getfeature&stored_query_id=urn%3aogc%3adef%3aquery%3aogc-wfs%3a%3agetfeaturebyid&id=x%27
+          negative:
+            - /geoserver/wfs?service=WFS&version=2.0.0&request=GetFeature
+            - /geoserver/wfs?service=WFS&version=2.0.0&request=GetCapabilities
+            - /geoserver/wfs
+            - /geoserver/
+            - /geoserver/wfs?service=WFS&version=1.1.0&request=GetFeature&maxFeatures=10
+            - /geoserver/wfs?service=WFS&version=2.0.0&request=GetPropertyValue&valueReference=foo&id=x
+            - /geoserver/wms?service=WMS&version=1.1.0&request=GetMap&bbox=0,0,1,1&width=10&height=10&srs=EPSG:4326
