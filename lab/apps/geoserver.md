@@ -126,7 +126,33 @@ CVE-2026-120705 (WFS GetFeatureById stored-query XML injection).
   measured through the longer origin is bigger (f: 1116 vs 1120, a: 98916 vs 99004 = 22 x 4). The
   a-i block also quotes an XML error body's `<ows:ExceptionText>` where j/k and the A/B quote the
   document start. The file now carries this provenance in its own header; write it at recording
-  time next time, or the next reviewer reads it as a contradiction (the PR #63 verifier did).
+  time next time, or the next reviewer reads it as a contradiction (the PR #63 verifier did, then
+  the PR #64 verifier found the header itself was wrong - Wall 12 - and the PR #65 reviewer found
+  this sentence break under the export - Wall 13).
+
+- **Wall 12 - a provenance header written by reasoning miscounted the thing it described (PR #64).**
+  The header the PR #63 round added credited the session's `bodies/007.body` with "that origin URL
+  exactly 22 times", meaning `127.0.0.1:8114` - the a row's origin. The file holds 0 occurrences of
+  that and 22 of `127.0.0.1:8806`, because the recorded response is the *proxied* one, so GeoServer
+  echoed the listener address. The size argument survived the error because those two addresses are
+  the same length - which is exactly how a wrong attribution hides: that body is 98916 bytes like
+  the a row either way. The PR #64 fix corrected it; this session re-counted the three addresses in
+  that file (22 / 0 / 0) and re-measured the live row-f pair on the victim (400/1116 with the matrix
+  row's own request form, 400/1120 with the A/B's), so Wall 11's numbers stand even though the
+  sentence about them did not. The rule for writing such a header: when the claim is a count, run
+  `grep -o -F <string> file | wc -l` at the moment of writing and name the file it was run in; a
+  size that agrees by coincidence is not corroboration.
+
+- **Wall 13 - the fix's own sentence broke under the export (PR #65).** The first version of Wall 11
+  explained "4 bytes per occurrence" as "(13 chars of the victim address vs 9 of `127.0.0.1`)", and
+  named the address instead of describing it. `bin/export-public.py` renames lab addresses and
+  touches no numbers, so the published file said 13 characters of an 11-character string and the
+  arithmetic stopped reproducing (the PR #65 reviewer counted it). Two rules fall out of it: write a
+  length-derived claim without the string whose length it depends on in the same sentence, and read
+  the exported file before calling a doc change done - `bin/publish-review.py --pr N --show-diff`,
+  or the same file at the PR's head sha. The same round flagged the private hash quoted in Wall 12:
+  hashes are not rewritten by the export either, so name the PR (`PR #64`) and keep the hash where
+  it resolves - the commit message.
 
 - **Deploy pattern (unchanged from drupal/php precedents):** render with
   `bin/render-topology.py --topology behind-lb-plain --host build01.lab --backend
@@ -139,6 +165,12 @@ CVE-2026-120705 (WFS GetFeatureById stored-query XML injection).
   with `systemctl show -p MainPID --value` (never `$!`), and prove the reload with
   `bin/gateway-reload.sh --pid var/deploy/gateway.pid --log var/deploy/gateway.log`. Also re-render
   `deploy/topologies/*/policy.toml` (tracked) from any store edit or `check.sh` fails "stale".
+  Re-checking a deployment that is already recorded costs two curls, and the whole 127.0.0.0/8 is
+  local on `lo` so a fresh source costs nothing (no `ip addr add` needed - the A/B's `.70-.78` are
+  not persistent aliases and are simply bindable): measured 2026-12-01T04:36Z, `--interface
+  127.0.0.91` with the row-f path -> `404` + `X-Fleet-Filter-Deception:
+  exploit-probe;drip_ms=2550;chunks=52` + a new spool claim, `--interface 127.0.0.92` with
+  `GetCapabilities` -> `200`/98916 from the app with no deception headers.
 
 - **A/B harness:** `data/lab/poc-runs/CVE-2026-120705-20261201T010500Z/gw-ab.py` (the 126714
   pattern). Note: `--interface` binding only works for the local listener; the direct arm against
