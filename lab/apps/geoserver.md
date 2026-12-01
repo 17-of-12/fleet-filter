@@ -307,8 +307,12 @@ CVE-2026-120705 (WFS GetFeatureById stored-query XML injection).
   `commits/314f5941.../check-runs` -> one run, `gate` `success` at 07:54:11Z, no `agent-review`.
   Three minutes later that PR carried `agent-review` `success` (posted 08:03:13Z) and was merged
   (`merged_at: 2026-12-01T08:03:17Z`) - not by this session. It was merged by
-  `fleet-filter-pr-review.service`, the review lane's own timer (~8 min), whose journal line for
-  that run reads `pr-review-worker: pull request #67 has a verdict`. Two rules fall out of it.
+  `fleet-filter-pr-review.service`, the review lane's own timer. Its unit declares
+  `OnCalendar=*:0/10` with `RandomizedDelaySec=60`, so ten minutes, not the "~8 min" this line first
+  carried, which was an interval read off `systemctl list-timers` instead of the unit the same rule
+  tells you to open; the firings measured now are 06:30:14Z, 06:40:41Z, 06:50:39Z and 07:00:25Z,
+  10m27s, 9m58s and 9m46s apart. That service's journal line for the 07:00:25Z run reads
+  `pr-review-worker: pull request #67 has a verdict`; two rules fall out of it.
   (a) A verdict on a release PR is another process's product as much as the worker session's: read
   `journalctl -u fleet-filter-pr-review.service` and the PR's check-runs before writing "nobody
   reviewed it", and re-read them at the moment you act - Wall 12's "run the count at the moment of
