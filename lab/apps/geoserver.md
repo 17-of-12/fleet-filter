@@ -296,6 +296,63 @@ CVE-2026-120705 (WFS GetFeatureById stored-query XML injection).
   to the `unchanged` form too: read the bind and the backend inside the parentheses before
   believing it, because that line is the only statement of what the process is now serving.
 
+- **Wall 19 - the pull request is reviewed and merged by a different timer than the one that made
+  the release, so "open, with no verdict" is a snapshot and not a fact.** Attempt 2 of this item
+  (lifecycle `working` at 2026-12-01T07:55:44Z) opened on a worktree whose content already equalled
+  main: `exploit-status.py --require-deploy` printed 9 of 9 and `work-state.py` answered
+  `merged (ahead=0)` - correctly, since that question is asked of the local worktree and the local
+  `origin/main` (`/home/user/git/fleet-filter.git`) and never of GitHub. GitHub said the release
+  was still in flight: at 08:00:40Z `pulls/67` -> `state: open`, `merged: false`, head
+  `release/cve-2026-129243` at `314f59413392`, base `main` at `990f33ad0b2d`, and
+  `commits/314f5941.../check-runs` -> one run, `gate` `success` at 07:54:11Z, no `agent-review`.
+  Three minutes later that PR carried `agent-review` `success` (posted 08:03:13Z) and was merged
+  (`merged_at: 2026-12-01T08:03:17Z`) - not by this session. It was merged by
+  `fleet-filter-pr-review.service`, the review lane's own timer (~8 min), whose journal line for
+  that run reads `pr-review-worker: pull request #67 has a verdict`. Two rules fall out of it.
+  (a) A verdict on a release PR is another process's product as much as the worker session's: read
+  `journalctl -u fleet-filter-pr-review.service` and the PR's check-runs before writing "nobody
+  reviewed it", and re-read them at the moment you act - Wall 12's "run the count at the moment of
+  writing" applies to a mutable remote exactly as it does to a file, and a three-minute-old `open`
+  became `merged` mid-sentence. (b) A *merged* PR is not reused: `release-cve.sh` reuses the branch
+  and prints "an existing one for this CVE is reused, not duplicated", but
+  `bin/publish-open-pr.py` reuses an *open* PR, so this session's publish opened **PR #68** (head
+  `389556c1d5c7`, base `d1639f54fc6a`, one file, +47/-0) - the number the script prints is the
+  truth, the sentence beside it is not. Same run, same log: `publish-public.sh`'s
+  `--force-with-lease` push failed with `! [rejected] ... (stale info)` and its documented fallback
+  push succeeded (`bin/publish-public.sh` documents a clone that fetched only `main` holding a stale
+  tracking ref), so the branch moved anyway - `git ls-remote` over the file's `ls`, per Wall 12.
+
+- **Wall 20 - a branch left behind by a merge commit will not fast-forward, and the hashes in that
+  merge's own message are the pre-rebase twins.** The same commit `f2ea58b` has parents
+  `9034b66` and `d19ed1e` and its tree *is* `d19ed1e`'s tree, so the branch tip sat one merge behind
+  main: a new commit made on `d19ed1e` is not a fast-forward of `f2ea58b`, so
+  `release-cve.sh`'s `merge --ff-only` would refuse it - "not a fast-forward; rebase the branch on
+  main first", the error message that names the fix, for the case where the branch is *behind*
+  rather than ahead. `git rebase origin/main` moves the tip to `f2ea58b` with nothing to replay;
+  this session rebased before running the release, and the merge then fast-forwarded clean (local
+  main `f2ea58b` -> `d1dc9cb`). The same commit is Wall 8 again, this time inside a commit message
+  rather than in prose: its subject cites `837943a` and `6c62697`, and measuring the objects shows
+  why those are not the branch's commits - `tree(837943a) == tree(e8cea1b) == 71b5652...` and
+  `tree(6c62697) == tree(d19ed1e) == 149b8fb...`, with each subject identical to its twin's. The
+  branch carries the rebased pair; the message remembers the pre-rebase one. Check a cited hash
+  against `git cat-file -t` and `git rev-parse <obj>^{tree}` before repeating it, which is the same
+  rule as Wall 12's "run the count, name the file".
+
+- **Re-check, this attempt, 2026-12-01T08:00:00Z** (the two-curl form above, on the same listener,
+  and it is worth the two curls because the manifest's `reload_confirmed` is only a quotation until
+  someone re-reads the socket): `sha256sum var/deploy/policy.toml` is still the
+  `8ac43757...` the manifest quotes as the policy the process loaded, and
+  `controller/signatures/signatures.yaml` is the `011d7425...` the 07:35:39Z session records, so the
+  file the unit points at and the store the entry ships are the same pair the session was recorded
+  against. `--interface 127.0.0.101` with the claimed KVP shape -> `404`
+  `X-Fleet-Filter-Deception: exploit-probe;drip_ms=2550;chunks=52`, spool claim
+  `1796112000-127.0.0.101-prefix__geoserver_wfs_service_x_wfs.json`, log line
+  `detection peer=127.0.0.101 ... claim=prefix:/geoserver/wfs?service=x/wfs spool=written`;
+  `--interface 127.0.0.102` with `service=WFS&request=GetCapabilities` -> `200` / 98916 bytes from
+  the app with no `X-Fleet-Filter-*` header. The addresses here survive the export unchanged - the
+  exporter rewrites only the lab-victim and estate ranges, never `127.0.0.0/8`, so unlike Wall
+  13's length claim this sentence says the same thing in both trees.
+
 ## Next GeoServer CVE
 
 Start from this file plus `lab/exploits/CVE-2026-120705/manifest.json` and
