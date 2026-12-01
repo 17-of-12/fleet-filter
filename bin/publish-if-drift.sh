@@ -11,12 +11,15 @@
 # source.
 set -u -o pipefail
 
-REPO="${FLEET_FILTER_REPO:-/home/user/projects/fleet-filter}"
+REPO="${FLEET_FILTER_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 STATE="${FLEET_FILTER_STATE:-/var/lib/fleet-filter}"
 CLONE="${FLEET_FILTER_CLONE:-$REPO/tmp/public-clone}"
 TOKEN_FILE="${FLEET_FILTER_TOKEN_FILE:-/var/lib/fleet-filter/installation-token}"
 LOCK="${FLEET_FILTER_PUBLISH_LOCK:-$STATE/publish-if-drift.lock}"
 GATE_LOG="${FLEET_FILTER_GATE_LOG:-$STATE/publish-if-drift-gate.log}"
+# The private checkout is written by three timers; this script is one of them. Sourced, so the
+# locked section can be a function of this script and its exits behave exactly as they do unwrapped.
+. "${REPO}/bin/worktree-lock.sh"
 DRY_RUN=0
 [ "${1:-}" = "--dry-run" ] && DRY_RUN=1
 
@@ -24,6 +27,15 @@ cd "$REPO" || exit 1
 exec 9>"$LOCK" || exit 1
 flock -n 9 || { echo "publish-if-drift: another run holds the lock"; exit 0; }
 
+# The worktree lock, across the whole gate-and-export section and nothing outside it: the gate
+# judges a tree and the export ships it, so a commit landing in between would publish a tree the
+# gate never saw, and an export reading a file while a writer is mid-commit would ship half of it.
+# That is the shared-checkout failure this lock exists for: an agent session's edit replaced the
+# primary's edit to the same file twice before any writer could know the other was mid-write. The
+# PR opening below is an API call and does not touch the checkout, so it stays outside the lock,
+# and the hold is at most one gate run plus the export. A busy lock exits 75: a drift run that
+# skips its turn fires again in an hour.
+gate_and_export() {
 # HEAD is what gets exported, so a dirty working tree means the gate would judge a different tree than
 # the one it publishes: uncommitted fixes make it green while HEAD is broken, and an uncommitted
 # experiment blocks publishing that HEAD does not need. release-cve.sh already refuses a dirty worktree;
@@ -119,6 +131,9 @@ bin/publish-public.sh --worktree "$CLONE" --pr --branch "$BRANCH" --token-file "
 The private tree has moved ahead of the published one and the drift check found ${FILES} differing
 path(s). This is the timer doing what used to depend on somebody remembering the export step." 2>&1 | tail -3 \
     || { echo "publish-if-drift: the publish failed"; exit 1; }
+}
+
+worktree_lock "publish-if-drift: gate and export" -- gate_and_export || exit "$?"
 
 PR=$(bin/publish-open-pr.py --branch "$BRANCH" \
     --title "Publish drift: ${FILES} path(s) behind the private tree" \

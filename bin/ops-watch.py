@@ -10,6 +10,9 @@ What it checks, per run:
   queue         work items waiting, and items parked in blocked/ (a park is the loop admitting it
                 could not finish something)
   pull requests open PRs, how long each has had no verdict, and whether its gate went red
+  gateway       the installed binary is the recorded build of the current gateway source - the
+                source fingerprint and the binary's own hash, not an mtime, because a stale rebuild
+                passes an mtime check and a store edit that changes no compiled source fails one
   drift         private tree vs published tree (an unpushed commit means a release is owed)
   disk          the run directories and logs are not filling the disk
 
@@ -25,9 +28,9 @@ Usage:
 import argparse
 import importlib.util
 import calendar
+import hashlib
 import json
 import os
-import pathlib
 import shutil
 import subprocess
 import sys
@@ -54,6 +57,12 @@ QUEUE = "/var/lib/fleet-filter/workqueue"
 # A pull request with a green gate and no verdict for longer than this means the review loop is behind
 # or stuck; the session budget is 90 minutes, so two hours is "something is wrong".
 WEDGED_MINUTES = 120
+# The installed binary the watch verifies, and the message a run prints when it has no artifact
+# record to compare against. The message is a constant because the caller filters exactly this
+# string out of the problems list: unverified is printed so the log says what was not checked, but
+# it must not light ATTENTION.
+GATEWAY_BINARY = "/usr/local/bin/fleet-filter-gateway"
+GATEWAY_UNVERIFIED = "no artifact record to compare"
 
 
 def api(path):
@@ -133,30 +142,218 @@ def check_drift():
     return count
 
 
-def check_gateway_binary():
-    """Whether the deployed gateway is older than the signature store it has to parse.
+def gateway_findings(expected, recorded, fingerprint_error=None):
+    """Compare the source fingerprint against the fingerprint the newest artifact record holds.
 
-    This is the failure that ran for a day: the store gained a `header_value` predicate, the binary in
-    /usr/local/bin was built before that predicate existed, and every policy render was then refused by
-    the gateway's own validator. The timer went red every fifteen minutes and nothing was watching it.
-    Comparing the binary's mtime with the store's last commit catches it in one run.
+    Pure on purpose: the watch's gateway check is only a subprocess and a directory walk around
+    this comparison, so the comparison itself is testable without a binary or an artifact tree.
+    Returns the list of problem strings, empty when the two fingerprints agree. A mismatch is one
+    finding naming both short hashes; a missing record is the unverified marker the caller prints
+    but does not count as a problem; a fingerprint that could not be computed is a finding that
+    says so, with the tool's own reason when it has one.
     """
-    binary = pathlib.Path("/usr/local/bin/fleet-filter-gateway")
-    store = pathlib.Path(REPO) / "controller" / "signatures" / "signatures.yaml"
-    if not binary.exists() or not store.exists():
+    if expected is None:
+        message = "the gateway source fingerprint could not be computed, so the installed binary cannot be verified"
+        if fingerprint_error:
+            message += " (%s)" % fingerprint_error
+        return [message]
+    if recorded is None:
+        return [GATEWAY_UNVERIFIED]
+    if expected == recorded:
         return []
-    stamp = subprocess.run(["git", "-C", REPO, "log", "-1", "--format=%ct", "--",
-                            "controller/signatures/signatures.yaml"],
-                           capture_output=True, text=True)
-    if stamp.returncode != 0 or not stamp.stdout.strip():
+    return ["installed gateway was built from source %s, current source is %s - run "
+            "bin/rebuild-gateway.sh and reinstall" % (recorded[:8], expected[:8])]
+
+
+# Two record shapes exist: bin/build-gateway.sh writes `source_sha256` into flat artifact files, and a
+# per-build directory layout would write `fingerprint`. Both are read, because a check that recognises
+# only the shape nobody writes reports "unverified" for ever and looks healthy doing it.
+FINGERPRINT_KEYS = ("fingerprint", "source_sha256")
+# The hash of the installed file itself, recorded next to the source fingerprint by bin/
+# record-gateway-install.sh. Written since then and never read until now: the fingerprint proves
+# which source a build came from, only the hash proves the file on disk is the recorded file.
+BINARY_HASH_KEYS = ("binary_sha256",)
+
+
+def _record_json_field(path, keys):
+    """The first non-empty string field among keys in the JSON object at path, or None.
+
+    One loader behind every artifact read: a file that is unreadable, is not JSON, or is not an
+    object returns None instead of raising, so one bad file cannot stop a check.
+    """
+    try:
+        with open(path, "r") as handle:
+            record = json.load(handle)
+    except (IOError, OSError, ValueError):
+        return None
+    if not isinstance(record, dict):
+        return None
+    for key in keys:
+        value = record.get(key)
+        if isinstance(value, str) and value:
+            return value
+    return None
+
+
+def _artifact_record_fingerprint_file(path):
+    """The fingerprint in one artifact JSON file, or None when it has none of the known fields."""
+    return _record_json_field(path, FINGERPRINT_KEYS)
+
+
+def _newest_json_field(directory, keys):
+    """The field among keys held by the newest .json file inside one directory, or None.
+
+    An artifact record is a .json file holding a non-empty string field; files that are unreadable,
+    not JSON objects, or missing the field are skipped rather than raised, so one bad file in the
+    directory cannot stop the watch.
+    """
+    newest = None  # (mtime, value)
+    try:
+        names = sorted(os.listdir(directory))
+    except OSError:
+        return None
+    for name in names:
+        path = os.path.join(directory, name)
+        if not name.endswith(".json") or not os.path.isfile(path):
+            continue
+        value = _record_json_field(path, keys)
+        if not value:
+            continue
+        stamp = os.stat(path).st_mtime
+        if newest is None or stamp > newest[0]:
+            newest = (stamp, value)
+    return newest[1] if newest is not None else None
+
+
+def _artifact_record_fingerprint(directory):
+    """Return the fingerprint field of the newest artifact JSON in one build directory, or None."""
+    return _newest_json_field(directory, FINGERPRINT_KEYS)
+
+
+def _recorded_gateway_field(artifacts_dir, keys):
+    """The field among keys held by the newest artifact record under artifacts_dir, or None.
+
+    Both record layouts are read from here: the flat .json files at the top level, which are the
+    shape bin/build-gateway.sh and bin/record-gateway-install.sh actually write, and one directory
+    per build with the JSON inside it, ranked by directory mtime. Skipping the flat files was why
+    this reported "no artifact record" on a tree full of them, and a check that only recognises the
+    shape nobody writes looks healthy while doing nothing.
+    """
+    if not os.path.isdir(artifacts_dir):
+        return None
+    newest = None  # (mtime, value)
+    for name in sorted(os.listdir(artifacts_dir)):
+        path = os.path.join(artifacts_dir, name)
+        if os.path.isdir(path):
+            value = _newest_json_field(path, keys)
+        elif name.endswith(".json"):
+            value = _record_json_field(path, keys)
+        else:
+            continue
+        if not value:
+            continue
+        stamp = os.stat(path).st_mtime
+        if newest is None or stamp > newest[0]:
+            newest = (stamp, value)
+    return newest[1] if newest is not None else None
+
+
+def _recorded_gateway_fingerprint(artifacts_dir=None):
+    """Return the fingerprint the newest artifact record under data/artifacts/ holds, or None.
+
+    The newest record is the newest directory that contains an artifact JSON with a `fingerprint`
+    field, newest by directory mtime - that is the build the current deployment came from,
+    whatever its name. No such directory means the repo has nothing to compare against, which the
+    caller reports as unverified rather than as a failure.
+    """
+    return _recorded_gateway_field(
+        os.path.join(REPO, "data", "artifacts") if artifacts_dir is None else artifacts_dir,
+        FINGERPRINT_KEYS)
+
+
+def _recorded_gateway_binary_hash(artifacts_dir=None):
+    """Return the binary_sha256 the newest artifact record under data/artifacts/ holds, or None.
+
+    A record written before bin/record-gateway-install.sh began recording a hash has no such field;
+    that is nothing to compare rather than a mismatch, so it produces no finding.
+    """
+    return _recorded_gateway_field(
+        os.path.join(REPO, "data", "artifacts") if artifacts_dir is None else artifacts_dir,
+        BINARY_HASH_KEYS)
+
+
+def _file_sha256(path):
+    """The sha256 hex of a file's contents, or None when it cannot be read."""
+    try:
+        digest = hashlib.sha256()
+        with open(path, "rb") as handle:
+            for chunk in iter(lambda: handle.read(1 << 16), b""):
+                digest.update(chunk)
+    except (IOError, OSError):
+        return None
+    return digest.hexdigest()
+
+
+def binary_hash_findings(actual, recorded):
+    """Compare the installed binary's hash with the hash its artifact record holds. Pure.
+
+    The fingerprint answers "which source was this built from"; only the hash answers "is the file
+    on disk the file that was recorded". Without it, a binary swapped or reinstalled under an
+    unchanged source tree reads as a match. A record with no hash is nothing to compare, so it is
+    not a finding; a recorded file that cannot be read is.
+    """
+    if recorded is None:
         return []
-    store_time = float(stamp.stdout.strip())
-    if binary.stat().st_mtime < store_time:
-        return ["gateway binary predates the signature store (built %s, store changed %s) - rebuild "
-                "and install it, then re-run the policy publish" % (
-                    time.strftime("%Y-%m-%d %H:%M", time.localtime(binary.stat().st_mtime)),
-                    time.strftime("%Y-%m-%d %H:%M", time.localtime(store_time)))]
-    return []
+    if actual is None:
+        return ["the installed gateway at %s cannot be read, so its recorded hash cannot be checked"
+                % GATEWAY_BINARY]
+    if actual == recorded:
+        return []
+    return ["the installed gateway hashes %s but its artifact record says %s - the file was replaced "
+            "without being re-recorded; run bin/rebuild-gateway.sh and then "
+            "bin/record-gateway-install.sh" % (actual[:8], recorded[:8])]
+
+
+def _current_gateway_fingerprint():
+    """Return (fingerprint, reason): the fingerprint of the gateway source now, or why it failed.
+
+    Runs bin/gateway-source-fingerprint.py against this repo's gateway tree and captures its
+    stdout. The pair is (None, reason) when the tool cannot run, times out, or prints nothing:
+    the caller reports that as a check failure, because a source that cannot be fingerprinted
+    leaves the installed binary unverifiable, and an unverifiable check must not read as a pass.
+    """
+    tool = os.path.join(REPO, "bin", "gateway-source-fingerprint.py")
+    try:
+        out = subprocess.run([sys.executable, tool, os.path.join(REPO, "gateway")],
+                             capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.SubprocessError) as error:
+        return None, "the fingerprint tool did not run: %s" % error
+    if out.returncode != 0 or not out.stdout.strip():
+        return None, (out.stderr or out.stdout or "exited %d" % out.returncode).strip()
+    return out.stdout.strip(), None
+
+
+def check_gateway_binary(artifacts_dir=None, binary_path=None):
+    """Whether the installed gateway is the recorded build of the current gateway source.
+
+    The mtime comparison this used to do answered the wrong question: a binary rebuilt today from
+    a stale checkout passed it, and a store edit that changed no compiled source failed it. Both
+    halves of the right question are content - the fingerprint of the source now (bin/
+    gateway-source-fingerprint.py) and the fingerprint the newest artifact record under
+    data/artifacts/ recorded for the installed build - and the record also names the hash of the
+    binary it was written for, so the installed file is hashed against it too. Checking only the
+    source left the installed file unchecked: any binary under an unchanged source passed.
+    Returns the list of problem strings, empty when everything agrees or nothing is installed.
+    """
+    binary_path = binary_path or GATEWAY_BINARY
+    if not os.path.exists(binary_path):
+        return []
+    artifacts_dir = artifacts_dir or os.path.join(REPO, "data", "artifacts")
+    expected, error = _current_gateway_fingerprint()
+    findings = gateway_findings(expected, _recorded_gateway_fingerprint(artifacts_dir), error)
+    findings += binary_hash_findings(_file_sha256(binary_path),
+                                     _recorded_gateway_binary_hash(artifacts_dir))
+    return findings
 
 
 def check_disk():
@@ -205,10 +402,16 @@ def main(argv=None):
         problems.append("could not read pull requests: %s" % error)
 
     try:
-        binary_findings = check_gateway_binary()
-        lines.append("gateway binary: %s" % (
-            binary_findings[0] if binary_findings else "not older than the store"))
-        problems += binary_findings
+        if not os.path.exists(GATEWAY_BINARY):
+            lines.append("gateway binary: not installed, nothing to verify")
+        else:
+            binary_findings = check_gateway_binary()
+            lines.append("gateway binary: %s" % (
+                binary_findings[0] if binary_findings else
+                "fingerprint matches the newest artifact record"))
+            for finding in binary_findings:
+                if finding != GATEWAY_UNVERIFIED:
+                    problems.append(finding)
     except Exception as error:
         lines.append("gateway binary: check failed (%s)" % error)
 

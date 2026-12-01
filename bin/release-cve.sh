@@ -29,6 +29,12 @@ TOKEN_FILE="${FLEET_FILTER_TOKEN_FILE:-$HOME/.config/fleet-filter/installation-t
 WORKTREE=""
 CLONE="${REPO}/tmp/public-clone"
 
+# The private checkout is written by three timers (the merge and export below, the review fix loop
+# in pr-review-worker.sh, the drift export in publish-if-drift.sh). Sourced rather than wrapped,
+# so the locked commands can be functions of this script and their exits behave exactly as they
+# do unwrapped.
+. "${REPO}/bin/worktree-lock.sh"
+
 die() { echo "release-cve: $*" >&2; exit 1; }
 note() { echo "release-cve: $*" >&2; }
 
@@ -95,9 +101,20 @@ note "gate in the worktree"
 git -C "$WORKTREE" rev-parse --verify --quiet "cve/${CVE}" >/dev/null || die "expected branch cve/${CVE}"
 
 note "merging cve/${CVE} into main (fast-forward only)"
-git -C "$REPO" fetch -q origin
-git -C "$REPO" merge --ff-only "cve/${CVE}" || die "not a fast-forward; rebase the branch on main first"
-git -C "$REPO" push -q origin main || die "could not push main"
+# The worktree lock, around the merge only: the gate and the checklist above read the worktree and
+# can run while someone else holds the lock, but moving main is a write, and two writers moving it
+# at once is how one session's commit replaced the other's on the same file. A busy lock refuses
+# (exit 75) rather than queues: this is a timer, and a release that skips its turn fires again on
+# the next one.
+merge_cve_into_main() {
+    # Explicit failure clauses inside the locked function: the lock call runs the function in a
+    # context where set -e is ignored, so a bare `git fetch` would fall through to the merge on a
+    # stale origin instead of aborting.
+    git -C "$REPO" fetch -q origin || die "could not fetch origin"
+    git -C "$REPO" merge --ff-only "cve/${CVE}" || die "not a fast-forward; rebase the branch on main first"
+    git -C "$REPO" push -q origin main || die "could not push main"
+}
+worktree_lock "release-cve ${CVE}: merge to main" -- merge_cve_into_main
 
 note "publishing through a pull request"
 # One branch per CVE, reused: a second release of the same CVE updates that pull request rather than
@@ -108,7 +125,12 @@ RELEASE_BRANCH="release/$(echo "$CVE" | tr 'A-Z' 'a-z')"
 RELEASE_MESSAGE="signatures: ${CVE}
 
 ${CVE} signature, ledger verdict and the evidence the verdict cites."
-BRANCH=$(bin/publish-public.sh --worktree "$CLONE" --token-file "$TOKEN_FILE" --pr --branch "$RELEASE_BRANCH" \
+# The export reads the private tree and writes the clone: without the lock it reads the tree in
+# whatever state a merge above, or the review fix loop, is leaving it in - a file mid-write, or a
+# half-merged tree, exported as a release. publish-public.sh already holds the clone lock; this is
+# the half that covers the private checkout.
+BRANCH=$(worktree_lock "release-cve ${CVE}: publish" -- \
+    bin/publish-public.sh --worktree "$CLONE" --token-file "$TOKEN_FILE" --pr --branch "$RELEASE_BRANCH" \
     --message "$RELEASE_MESSAGE" 2>&1 | tee /dev/stderr |
     sed -n -e 's/^publish-public: release branch: \([^ ]*\).*/\1/p' \
            -e 's/^publish-public: pushed branch \([^ ]*\).*/\1/p' \

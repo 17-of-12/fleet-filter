@@ -21,7 +21,7 @@
 # in a comment is not an enforcement.
 set -u -e -o pipefail
 
-REPO="${FLEET_FILTER_REPO:-/home/user/projects/fleet-filter}"
+REPO="${FLEET_FILTER_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 QUEUE="${FLEET_FILTER_QUEUE:-/var/lib/fleet-filter/workqueue}"
 DECISIONS="${FLEET_FILTER_DECISIONS:-/var/lib/fleet-filter/candidate-decisions.jsonl}"
 LOG_DIR="${FLEET_FILTER_REVIEW_LOG:-/var/lib/fleet-filter/candidate-review}"

@@ -101,6 +101,10 @@ if [ "$DO_RUST" -eq 1 ]; then
         echo "rust:    $(rustc --version) / $(cargo --version)"
         export CARGO_TARGET_DIR
         cd "$GATEWAY_DIR"
+        # One cargo at a time per target directory. The loop now runs this gate from several actors at
+        # once - a release, the drift publisher, an agent session - and two cargo invocations sharing a
+        # target dir produced intermittent test failures that looked like flaky code. They were ours.
+        exec 7>"${CARGO_TARGET_DIR}/.check.lock" && flock -w 900 7 || echo "rust:    waiting for another cargo run" >&2
         if [ "$FIX" -eq 1 ]; then
             run_step "rust: cargo fmt (apply)" cargo fmt --all
         fi
@@ -169,6 +173,12 @@ if [ -x "$REPO_ROOT/bin/exploit-regress.py" ] && [ -n "${VENV:-}" ] && [ -x "$VE
     if [ -x "$REPO_ROOT/bin/exploit-upstream.py" ]; then
         run_step "ledger: contributable upstream" "$VENV/bin/python" \
             "$REPO_ROOT/bin/exploit-upstream.py" --quiet
+    fi
+    # The failure paths, rehearsed against real scripts in a scratch repository: a stale base, a refused
+    # release, an exhausted budget, a fresh queue item, a conflicting re-cut. Every incident came from a
+    # path nobody had executed, so executing them is part of the gate rather than a thing to remember.
+    if [ -x "$REPO_ROOT/bin/rehearse-failures.sh" ]; then
+        run_step "rehearsal: the failure paths" bash "$REPO_ROOT/bin/rehearse-failures.sh"
     fi
     if [ -x "$REPO_ROOT/bin/ledger-lint.py" ]; then
         # --strict, because the contract is that a decision carries a written reason; reporting a

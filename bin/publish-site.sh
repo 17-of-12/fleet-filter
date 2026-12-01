@@ -9,7 +9,7 @@
 # site/, or the next publish silently reverts it.
 set -u -o pipefail
 
-REPO="${FLEET_FILTER_REPO:-/home/user/projects/fleet-filter}"
+REPO="${FLEET_FILTER_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 BRANCH="${FLEET_FILTER_PAGES_BRANCH:-gh-pages}"
 WORK="${FLEET_FILTER_PAGES_WORK:-$REPO/tmp/pages-work}"
 
