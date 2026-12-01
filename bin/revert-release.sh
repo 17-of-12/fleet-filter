@@ -12,8 +12,14 @@
 # Usage: bin/revert-release.sh --cve CVE-2026-123456 --because "review found the marker matches benign traffic"
 set -u -o pipefail
 
-REPO="${FLEET_FILTER_REPO:-/home/user/projects/fleet-filter}"
+REPO="${FLEET_FILTER_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 CVE=""; BECAUSE=""; DRY_RUN=0
+
+# The repository venv when it exists, otherwise the interpreter on PATH. The published tree has no
+# .venv, so a hardcoded path makes these scripts unrehearsable outside this host - CI proved it.
+repo_python() {
+    if [ -x "${REPO:-.}/.venv/bin/python" ]; then printf '%s' "${REPO:-.}/.venv/bin/python"; else printf 'python3'; fi
+}
 
 die() { echo "revert-release: $*" >&2; exit 1; }
 note() { echo "revert-release: $*" >&2; }

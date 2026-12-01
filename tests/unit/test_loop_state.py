@@ -88,9 +88,44 @@ class Records(unittest.TestCase):
             handle.write(json.dumps({"id": "CVE-8", "decision": "accept"}) + "\n")
         self.assertEqual(list(STATE.fold()), ["CVE-8"])
 
-    def test_observation_says_parked_when_the_worktree_is_gone(self):
-        """The measured answer for a vanished worktree, rather than a guess from a queue file."""
-        self.assertEqual(STATE.observe("CVE-9", repo=self.tmp)["suggested"], "parked")
+    def test_observation_reports_a_missing_worktree_without_a_verdict(self):
+        """Absence is measured here; whether it means "parked" depends on the attempt ceiling."""
+        observation = STATE.observe("CVE-9", repo=self.tmp)
+        self.assertFalse(observation["worktree"])
+        self.assertIsNone(observation["suggested"])
+
+
+class Observation(unittest.TestCase):
+    """The measurement must not confuse "not started" with "gave up" - a rehearsal caught that."""
+
+    def setUp(self):
+        """A scratch state directory and an empty repository root."""
+        self.tmp = tempfile.mkdtemp()
+        self.old_records = STATE.RECORDS
+        STATE.RECORDS = os.path.join(self.tmp, "lifecycle")
+
+    def tearDown(self):
+        """Restore the record path and remove the scratch tree."""
+        STATE.RECORDS = self.old_records
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_a_queued_item_with_no_worktree_is_not_parked(self):
+        """The worker creates the worktree when the session starts, so absence is not a verdict."""
+        self.assertIsNone(STATE.observe("CVE-1", repo=self.tmp)["suggested"])
+
+    def test_an_item_past_its_attempt_ceiling_with_no_worktree_is_parked(self):
+        """Without this the loop retries a worktree it cannot build for ever, one attempt at a time."""
+        for _ in range(3):
+            STATE.transition("CVE-2", "decided", "accepted", force=True)
+            STATE.transition("CVE-2", "working", "attempt", force=True)
+        self.assertEqual(STATE.observe("CVE-2", repo=self.tmp)["suggested"], "parked")
+
+    def test_a_person_can_reset_a_working_item_to_the_queue(self):
+        """Otherwise the only way to retry a broken worktree is to forge the record by hand."""
+        STATE.transition("CVE-3", "decided", "accepted")
+        STATE.transition("CVE-3", "working", "session")
+        STATE.transition("CVE-3", "decided", "a person fixed the worktree")
+        self.assertEqual(STATE.load("CVE-3")["state"], "decided")
 
 
 if __name__ == "__main__":

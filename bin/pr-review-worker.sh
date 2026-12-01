@@ -157,7 +157,14 @@ STAGE 2 - verifier subagent, on the findings and nothing else.
   reviewer here twice reported a hash mismatch by hashing the private tree.
 
 STAGE 3 - act, on verified findings only.
-  CONFIRMED: fix in ${REPO} on main, commit, re-publish the SAME branch:
+  CONFIRMED: fix in ${REPO} on main, and commit the fix under the worktree lock - the checkout is
+  shared with the release and drift timers, and an unwrapped commit is how one session's edit
+  replaced another's on the same file. One locked command, the add and the commit inside it:
+    bin/worktree-lock.sh "pr-review #${PR}: commit fixes" -- \
+        bash -c 'cd ${REPO} && git add <the files you fixed> && git commit -m "<what changed>"'
+  Exit 75 means a writer holds the lock: wait sixty seconds and retry once, and if it is refused
+  again, do not commit without the lock - record the refusal in the notes and fail the pull request.
+  Then re-publish the SAME branch:
     bin/publish-public.sh --worktree tmp/public-clone --pr --branch <head branch> \
         --token-file <file with a fresh token from bin/github-token.py> --message "<what changed>"
     bin/publish-open-pr.py --branch <branch> --title "<same title>"      # reuses the open PR
@@ -183,6 +190,11 @@ if ! "$REPO/.venv/bin/python" "$REPO/bin/budget.py" --kind review --check; then
 fi
 "$REPO/.venv/bin/python" "$REPO/bin/budget.py" --kind review --spend >/dev/null || true
 
+# The session itself is not wrapped in the worktree lock: it runs up to ${TIMEOUT} seconds, and
+# holding the lock across the whole review would refuse the release and drift timers for the entire
+# session - the lock serializes writes to the checkout, not a ninety-minute review. The write this
+# session makes to the checkout is the fix commit, and STAGE 3 above commits it through
+# bin/worktree-lock.sh, which is where the lock belongs.
 ( cd "$REPO" && timeout "$TIMEOUT" "$PI_BIN" --print --approve --skill "$SKILL" \
     --append-system-prompt "$PROMPT" "Begin. Review it and finish the release, or fail it honestly." ) \
     >"$LOG" 2>&1

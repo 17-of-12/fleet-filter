@@ -11,7 +11,7 @@
 #   - no candidates is a no-op, not an error, because most runs of this will find nothing.
 set -u -o pipefail
 
-REPO="${FLEET_FILTER_REPO:-/home/user/projects/fleet-filter}"
+REPO="${FLEET_FILTER_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 # Everything below defaults to $FLEET_FILTER_STATE, so that one variable moves the whole install -
 # which is what "path-configurable, a config change rather than a port" in the runbook means - while
 # each path stays overridable on its own.

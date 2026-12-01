@@ -96,8 +96,17 @@ def real_errors(unit):
     return lines
 
 
+RECOVERED = []
+
+
 def section_failures():
-    """Anything that needs a person: parked work, red checks, a unit that never recovered."""
+    """Anything that needs a person: parked work, red checks, a unit that never recovered.
+
+    A unit that failed and has since finished cleanly is not a finding. It is reported under the loop's
+    health instead, because a section headed "needs a person" that lists something already healthy is
+    how a reader learns to skip the only section that should stop them.
+    """
+    RECOVERED.clear()  # this function is the list's only writer; a second call must not re-emit the last run
     lines = []
     blocked_dir = os.path.join(QUEUE, "blocked")
     if os.path.isdir(blocked_dir):
@@ -120,7 +129,7 @@ def section_failures():
         # an unrecovered incident - the opposite of what this section is for.
         recovered = "Deactivated successfully" in recent or "Finished" in recent
         if recovered:
-            lines.append("- %s: %d error line(s) in 24h, most recent run finished cleanly" % (
+            RECOVERED.append("%s: %d error line(s) in 24h, most recent run finished cleanly" % (
                 unit, len(errors)))
         else:
             lines.append("- **%s** logged errors and has not recovered:\n```\n%s\n```" % (
@@ -183,6 +192,8 @@ def section_health():
     """The loop's own condition: units, drift, disk, ledger consistency."""
     lines = []
     inactive = [u for u in TIMERS if run("systemctl", "is-active", u).strip() != "active"]
+    for note in RECOVERED:
+        lines.append("- recovered: %s" % note)
     lines.append("- timers: %d/%d active%s" % (
         len(TIMERS) - len(inactive), len(TIMERS),
         ("; inactive: " + ", ".join(inactive)) if inactive else ""))

@@ -56,7 +56,10 @@ STATES = ("candidate", "decided", "working", "released", "reviewing", "published
 LEGAL = {
     "candidate": {"decided", "rejected", "parked"},
     "decided": {"working", "parked", "rejected"},
-    "working": {"working", "released", "parked", "rejected"},
+    # `decided` is reachable from `working` on purpose: a person who unsticks a parked item, or fixes a
+    # worktree a session left broken, is putting it back in the queue, and refusing that would mean the
+    # only way to retry is to forge a record by hand.
+    "working": {"working", "released", "parked", "rejected", "decided"},
     "released": {"reviewing", "published", "working"},
     "reviewing": {"published", "released", "working", "parked"},
     "published": {"reviewing", "released"},
@@ -136,7 +139,18 @@ def observe(cve, repo=None):
     worktree = os.path.join(repo, "tmp", "worktrees", cve)
     result = {"worktree": os.path.isdir(worktree), "checklist": False, "ahead": None, "suggested": None}
     if not result["worktree"]:
-        result["suggested"] = "parked"
+        # A queued item has no worktree: the worker creates it when the session starts. Reporting that as
+        # "parked" parked every candidate the moment it was accepted, which a rehearsal caught before a
+        # timer did. Absence of a worktree is only a verdict once the attempt ceiling has been reached.
+        try:
+            attempts = int(load(cve).get("attempts") or 0)
+            ceiling = int(os.environ.get("FLEET_FILTER_MAX_ATTEMPTS", "3"))
+        except (TypeError, ValueError):
+            # The ceiling is a default and the count starts at zero; neither is allowed to raise
+            # out of observe(), which every caller reaches before it can report anything.
+            attempts, ceiling = 0, 3
+        result["attempts"] = attempts
+        result["suggested"] = "parked" if attempts >= ceiling else None
         return result
 
     python = os.path.join(worktree, ".venv", "bin", "python")
