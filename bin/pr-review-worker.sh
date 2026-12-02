@@ -143,7 +143,10 @@ not review. Hold to this:
 STAGE 0 - the packet, once.
   bin/review-packet.sh --pr ${PR} --out tmp/review-${PR}   (skip if it exists)
   meta.json is what the author claims; commits.txt is what the commits claim; files.txt is scope;
-  diff.patch is the content. These four are the whole repository view you need.
+  diff.patch is the content; structure.txt is where each definition sits; published.txt says how to
+  read the head exactly as published (the head commit is not in the private checkout). These six are
+  the whole repository view you need - a finding about placement is settled from structure.txt, not by
+  crawling the tree.
 
 STAGE 1 - reviewer subagent, adversarial, confined to the packet.
   Spawn qwen-reviewer with the packet directory and: assume the change is wrong and try to prove it,

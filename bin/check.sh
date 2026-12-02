@@ -189,6 +189,10 @@ if [ -x "$REPO_ROOT/bin/exploit-regress.py" ] && [ -n "${VENV:-}" ] && [ -x "$VE
     if [ -x "$REPO_ROOT/bin/rehearse-failures.sh" ]; then
         run_step "rehearsal: the failure paths" bash "$REPO_ROOT/bin/rehearse-failures.sh"
     fi
+    if [ -x "$REPO_ROOT/bin/render-site-ticker.py" ]; then
+        run_step "site: the coverage ticker matches the ledger" \
+            "$VENV/bin/python" "$REPO_ROOT/bin/render-site-ticker.py" --check
+    fi
     if [ -x "$REPO_ROOT/bin/ledger-lint.py" ]; then
         # --strict, because the contract is that a decision carries a written reason; reporting a
         # missing one without failing it is how the field goes missing anyway.

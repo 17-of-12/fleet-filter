@@ -50,6 +50,7 @@ SCRIPTS=(
     "friction.py:fleet-filter-friction"
     "liveness.py:fleet-filter-liveness"
     "correction.py:fleet-filter-correction"
+    "render-site-ticker.py:fleet-filter-render-site-ticker"
     "revert-release.sh:fleet-filter-revert-release"
 )
 UNITS=(

@@ -16,6 +16,14 @@ WORK="${FLEET_FILTER_PAGES_WORK:-$REPO/tmp/pages-work}"
 cd "$REPO" || exit 1
 [ -d site ] || { echo "publish-site: no site/ directory" >&2; exit 1; }
 
+# The landing page carries a coverage ticker rendered from the ledger. Rendering it here means a new
+# entry reaches the page in the same publish that carries it, rather than waiting for someone to
+# remember to re-render.
+if [ -x "$REPO/bin/render-site-ticker.py" ]; then
+    "${PYTHON:-$( [ -x "$REPO/.venv/bin/python" ] && printf '%s' "$REPO/.venv/bin/python" || printf python3 )}" \
+        "$REPO/bin/render-site-ticker.py" || { echo "publish-site: the ticker could not be rendered" >&2; exit 1; }
+fi
+
 rm -rf "$WORK"
 git clone -q --branch "$BRANCH" --depth 1 "https://github.com/17-of-12/fleet-filter.git" "$WORK" 2>/dev/null \
   || { git clone -q "https://github.com/17-of-12/fleet-filter.git" "$WORK" && git -C "$WORK" checkout -q --orphan "$BRANCH"; }

@@ -44,7 +44,7 @@ api() { curl -sS -H "Authorization: Bearer ${TOKEN}" -H "Accept: application/vnd
 
 api "pulls/${PR}" > "$OUT/meta.json"
 
-python3 - "$OUT" "$TOKEN" <<'PY'
+python3 - "$OUT" "$TOKEN" "$REPO" <<'PY'
 """Write files.txt, commits.txt and the summary meta.json for one pull request.
 
 Two defects this replaces, both of which quietly gutted the git record:
@@ -60,12 +60,14 @@ Two defects this replaces, both of which quietly gutted the git record:
   the private commit behind the export is appended by the shell below, which is the only place that
   knows which commit was exported.
 """
+import ast
 import json
+import re
 import sys
 import urllib.request
 from pathlib import Path
 
-out, token = Path(sys.argv[1]), sys.argv[2]
+out, token, repo = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3])
 meta = json.loads((out / "meta.json").read_text())
 
 
@@ -108,6 +110,73 @@ for commit in commits:
     if body:
         lines.extend("  " + line if line else "" for line in body.splitlines())
 (out / "commits.txt").write_text("\n".join(lines) + "\n")
+
+# A diff shows hunks; a finding about where a definition sits needs the file's shape. A review filed
+# exactly that as friction: it could see a class in a hunk, not that the class came after the
+# `if __name__ == "__main__"` guard. The outline is cheap and settles the question from the packet.
+def outline(path):
+    """Top-level definitions with line numbers, or the headings of a document."""
+    try:
+        text = path.read_text(errors="replace")
+    except OSError:
+        return ["(not present in the private checkout)"]
+    if path.suffix == ".py":
+        try:
+            tree = ast.parse(text)
+        except SyntaxError as problem:
+            return ["(does not parse: %s)" % problem]
+        rows = []
+        for node in tree.body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                rows.append("%5d  %s %s" % (node.lineno, type(node).__name__.replace("Def", ""),
+                                            node.name))
+            elif isinstance(node, ast.If):
+                test = ast.get_source_segment(text, node.test) or ""
+                rows.append("%5d  if %s:" % (node.lineno, test))
+        return rows or ["(no top-level definitions)"]
+    if path.suffix in (".sh", ".bash"):
+        rows = ["%5d  %s" % (number, line.strip())
+                for number, line in enumerate(text.splitlines(), 1)
+                if re.match(r"^[A-Za-z_][\w-]*\s*\(\)\s*\{", line)]
+        return rows or ["(no functions)"]
+    if path.suffix == ".md":
+        rows = ["%5d  %s" % (number, line)
+                for number, line in enumerate(text.splitlines(), 1)
+                if line.startswith("#")]
+        return rows or ["(no headings)"]
+    return ["(no outline for this file type)"]
+
+
+outline_lines = ["# outline of every changed file, as it stands in the private checkout",
+                 "# a diff shows hunks; this answers \"where does this definition sit\"", ""]
+for entry in files:
+    name = entry["filename"]
+    outline_lines.append("== %s" % name)
+    outline_lines.extend(outline(repo / name) if (repo / name).exists() else ["(not in this checkout)"])
+    outline_lines.append("")
+(out / "structure.txt").write_text("\n".join(outline_lines) + "\n")
+
+# The pull request's head commit does not exist in the private checkout - a release branch is exported,
+# not merged - so a reviewer that wants to hash a file "as published" has to fetch it. Say so, with the
+# command, instead of leaving the reviewer to discover it (friction item 4).
+head = meta["head"]["sha"]
+(out / "published.txt").write_text("\n".join([
+    "# reading this pull request as published",
+    "",
+    "head commit: %s" % head,
+    "base commit: %s" % meta["base"]["sha"],
+    "",
+    "The head commit is not in the private checkout: the export is built from a tree and pushed to the",
+    "release branch, so `git cat-file` fails for it here. To read a file exactly as published:",
+    "",
+    "  git -C %s fetch --quiet origin pull/%d/head" % (repo, meta["number"]),
+    "  git -C %s show FETCH_HEAD:path/to/file" % repo,
+    "",
+    "or, without a fetch:",
+    "",
+    "  curl -sS https://raw.githubusercontent.com/17-of-12/fleet-filter/%s/path/to/file" % head,
+    "",
+]) + "\n")
 
 summary = {
     "number": meta["number"],
