@@ -438,6 +438,7 @@ def main(argv=None):
 
     text = "\n".join(lines)
     print(text)
+    could_run = True
     if not args.no_log:
         try:
             os.makedirs(os.path.dirname(LOG), exist_ok=True)
@@ -445,7 +446,13 @@ def main(argv=None):
                 handle.write(text + "\n")
         except OSError as error:
             print("ops-watch: could not write %s: %s" % (LOG, error), file=sys.stderr)
-    return 0 if not problems else 1
+            could_run = False
+    # The exit status says whether the watch could do its job, not what it found. Exiting 1 for a
+    # finding made systemd record "Failed to start" every six hours, and the digest then reported the
+    # monitor's own report as an unrecovered failure - the finding and the failure were the same line.
+    # A finding still exits 0; a watch that cannot write its own log exits 1, because that is the one
+    # failure systemd is meant to report. A constant 0 would have hidden it.
+    return 0 if could_run else 1
 
 
 if __name__ == "__main__":
