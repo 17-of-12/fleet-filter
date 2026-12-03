@@ -921,7 +921,7 @@ class Console(object):
 
         Owner ask (2026-11-16): "these are the types of things and finding i want in the web gui." The
         reason column is the point of the page - a verdict without a stated reason is a number the
-        operator has to go and re-derive by hand, which is exactly how the `ungoliant/api.php`
+        operator has to go and re-derive by hand, which is exactly how the `bastion/api.php`
         false positive ended up being read by hand anyway. Clean files are not listed; the summary
         line says how many there were.
         """

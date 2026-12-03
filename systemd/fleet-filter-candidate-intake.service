@@ -13,7 +13,7 @@ User=operator
 Group=operator
 Environment=HOME=/home/operator
 Environment=PATH=/home/operator/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:/bin
-Environment=FLEET_FILTER_REPO=/home/user/projects/fleet-filter
+Environment=FLEET_FILTER_REPO=<repository>
 Environment=FLEET_FILTER_TRIAGE=/var/lib/fleet-filter/triage
 Environment=FLEET_FILTER_DECISIONS=/var/lib/fleet-filter/candidate-decisions.jsonl
 Environment=GIT_TERMINAL_PROMPT=0

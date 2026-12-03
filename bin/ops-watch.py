@@ -42,8 +42,6 @@ import urllib.request
 # it is wrong - the same mistake that broke the CVE worker. The unit sets FLEET_FILTER_REPO; the fallback
 # is for running it from a checkout.
 REPO = os.environ.get("FLEET_FILTER_REPO") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if not os.path.exists(os.path.join(REPO, "bin", "github-token.py")):
-    sys.exit("ops-watch: no bin/github-token.py under %s; set FLEET_FILTER_REPO" % REPO)
 LOG = os.environ.get("FLEET_FILTER_WATCH_LOG", "/var/lib/fleet-filter/ops-watch.log")
 # Imported, not copied. This list and the digest's had drifted to five and nine units respectively, and
 # the units missing from both were the newest stages - so the watch reported "4/4 active" while the
@@ -67,7 +65,12 @@ GATEWAY_UNVERIFIED = "no artifact record to compare"
 
 def api(path):
     """One GitHub API call with a freshly minted token."""
-    out = subprocess.run([os.path.join(REPO, "bin", "github-token.py")], capture_output=True, text=True)
+    minter = os.path.join(REPO, "bin", "github-token.py")
+    if not os.path.exists(minter):
+        # The minter is not published (it carries the App's identifiers). Absence is "cannot ask", which
+        # the caller already reports as an unknown rather than as an empty result.
+        raise RuntimeError("no token minter at %s" % minter)
+    out = subprocess.run([minter], capture_output=True, text=True)
     if out.returncode != 0:
         raise RuntimeError("cannot mint a token: " + out.stderr.strip())
     request = urllib.request.Request(

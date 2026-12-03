@@ -11,10 +11,10 @@
     "signature"
   ],
   "name": "",
-  "policy_path": "/home/user/projects/fleet-filter/var/ab/with/policy.toml",
+  "policy_path": "<repository>/var/ab/with/policy.toml",
   "policy_sha256": "1ce2fc96fa2451301023344862f5ca66b66e2a755b4b5e819da9f98dfe2c03e2",
   "recorded_at": "2026-11-24T18:08:32.445013+00:00",
-  "replayed_from": "/home/user/projects/fleet-filter/data/lab/sessions/wp2shell-baseline",
+  "replayed_from": "<repository>/data/lab/sessions/wp2shell-baseline",
   "requests": 8,
   "store_sha256": "56ea1206cc0a8bf7b05257e071ffd9d253d7b9d359becff4f4c1f0b5b3a90d72",
   "tool_versions": {

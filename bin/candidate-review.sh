@@ -22,6 +22,14 @@
 set -u -e -o pipefail
 
 REPO="${FLEET_FILTER_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+
+# The repository venv when it exists, otherwise the interpreter on PATH. The published tree has no
+# .venv, and a relative path is also wrong for any caller whose cwd is not the repository.
+repo_python() {
+    if [ -x "${REPO}/.venv/bin/python" ]; then printf '%s' "${REPO}/.venv/bin/python"; else printf 'python3'; fi
+}
+
+
 QUEUE="${FLEET_FILTER_QUEUE:-/var/lib/fleet-filter/workqueue}"
 DECISIONS="${FLEET_FILTER_DECISIONS:-/var/lib/fleet-filter/candidate-decisions.jsonl}"
 LOG_DIR="${FLEET_FILTER_REVIEW_LOG:-/var/lib/fleet-filter/candidate-review}"
@@ -66,7 +74,7 @@ cd "$REPO" || exit 1
 
 # The candidate list is small by construction; the prompt carries it inline so the session does not
 # spend its budget rediscovering what the funnel already computed.
-BRIEF=$(.venv/bin/python - "$CANDIDATES" <<'PY'
+BRIEF=$("$(repo_python)" - "$CANDIDATES" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1]))
 items = data.get("queue", data) if isinstance(data, dict) else data
@@ -125,7 +133,7 @@ fi
 
 # Parse the decisions out of the transcript and file each one. A line that does not parse is treated
 # as a missing decision, not as an accept: silence must not start work.
-.venv/bin/python - "$LOG" "$QUEUE" "$DECISIONS" "$CANDIDATES" "$REJECT_REASONS" <<'PY'
+"$(repo_python)" - "$LOG" "$QUEUE" "$DECISIONS" "$CANDIDATES" "$REJECT_REASONS" <<'PY'
 import json, os, pathlib, sys, datetime
 log, queue_dir, decisions_path, candidates_path, reasons_arg = sys.argv[1:6]
 REJECT_REASONS = set(reasons_arg.split())

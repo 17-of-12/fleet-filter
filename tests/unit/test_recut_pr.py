@@ -58,7 +58,7 @@ class RecutBranch(unittest.TestCase):
                 return {"number": 24}
             return None
 
-        def fake_run(args, cwd=None, check=True):
+        def fake_run(args, cwd=None, check=True, env=None):
             """Record every git command instead of running it, so the command list is the assertion."""
             commands.append(list(args))
             return ""
@@ -78,7 +78,13 @@ class RecutBranch(unittest.TestCase):
         self.assertIn(["git", "checkout", "--quiet", "-B", "release/recut-23", HEAD], commands)
         self.assertNotIn(["git", "checkout", "--quiet", "-B", "release/recut-23", "FETCH_HEAD"], commands)
         self.assertIn(["git", "fetch", "--quiet", "origin", "main", "pull/23/head"], commands)
-        self.assertIn(["git", "push", "--quiet", "origin", "release/recut-23"], commands)
+        # The push authenticates now: a bare push on an anonymous clone is what failed in production
+        # and left a pull request open for seventeen hours. The credential itself travels in the
+        # environment (GIT_CONFIG_VALUE_0, asserted by tests/unit/test_recut_writes.py), so here the
+        # shape of the command is the assertion.
+        pushes = [c for c in commands if "push" in c and "release/recut-23" in c]
+        self.assertEqual(len(pushes), 1, commands)
+        self.assertEqual(["git", "push", "--quiet", "origin", "release/recut-23"], pushes[0])
 
     def test_a_conflicting_rebase_leaves_the_branch_alone(self):
         """A conflict is exit 1 with the branch never pushed, not a half-rebased release."""

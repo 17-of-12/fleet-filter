@@ -17,6 +17,7 @@ import argparse
 import json
 import os
 import subprocess
+import base64
 import sys
 
 REPO = "https://github.com/17-of-12/fleet-filter.git"
@@ -43,6 +44,23 @@ def api(path, method="GET", body=None):
     with urllib.request.urlopen(request, timeout=30) as response:
         raw = response.read()
         return json.loads(raw) if raw else None
+
+
+def auth_push(clone, branch):
+    """Push a branch, authenticating with the App token as a one-shot config value.
+
+    The clone is anonymous - the repository is public - so a bare `git push` reached the server with no
+    credentials and died with "Invalid username or token". The token goes in the environment rather
+    than in argv or in the clone's config: argv is world-readable in `ps` on a host that runs agent
+    sessions and a victim lab as children of the same account (the reason bin/publish-site.sh uses
+    GIT_CONFIG_COUNT instead of `-c`, and review-packet.sh passes curl a file descriptor), and the
+    config file would leave the token on disk in tmp/recut-clone.
+    """
+    token = run([os.path.join(os.path.dirname(os.path.abspath(__file__)), "github-token.py")])
+    basic = base64.b64encode(("x-access-token:" + token).encode()).decode()
+    run(["git", "push", "--quiet", "origin", branch], cwd=clone,
+        env=dict(os.environ, GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="http.extraheader",
+                 GIT_CONFIG_VALUE_0="Authorization: basic " + basic))
 
 
 def rebase_onto(clone, head_sha, branch):
@@ -96,7 +114,7 @@ def main(argv=None):
     if not ok:
         print("recut: the branch conflicts with main; a person has to resolve it:\n" + message[:500])
         return 1
-    run(["git", "push", "--quiet", "origin", branch], cwd=clone)
+    auth_push(clone, branch)
 
     new = api("/pulls", "POST", {"title": title, "head": branch, "base": "main",
                                  "body": (pull.get("body") or "")

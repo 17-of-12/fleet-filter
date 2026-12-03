@@ -39,12 +39,15 @@ python3 "$REPO/bin/publish-review.py" --pr "$PR" --show-diff > "$OUT/diff.patch"
 [ -s "$OUT/diff.patch" ] || die "the diff is empty"
 
 TOKEN=$("$REPO/bin/github-token.py") || die "could not mint a GitHub token"
-api() { curl -sS -H "Authorization: Bearer ${TOKEN}" -H "Accept: application/vnd.github+json" \
+# The token reaches curl through a config file descriptor rather than argv: `ps` is readable by every
+# process this account runs, including the agent sessions and the lab.
+api() { printf 'header = "Authorization: Bearer %s"\nheader = "Accept: application/vnd.github+json"\n' \
+        "${TOKEN}" | curl -sS --config - \
         "https://api.github.com/repos/17-of-12/fleet-filter/$1"; }
 
 api "pulls/${PR}" > "$OUT/meta.json"
 
-python3 - "$OUT" "$TOKEN" "$REPO" <<'PY'
+TOKEN="$TOKEN" python3 - "$OUT" "$REPO" <<'PY'
 """Write files.txt, commits.txt and the summary meta.json for one pull request.
 
 Two defects this replaces, both of which quietly gutted the git record:
@@ -62,12 +65,13 @@ Two defects this replaces, both of which quietly gutted the git record:
 """
 import ast
 import json
+import os
 import re
 import sys
 import urllib.request
 from pathlib import Path
 
-out, token, repo = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3])
+out, repo, token = Path(sys.argv[1]), Path(sys.argv[2]), os.environ["TOKEN"]
 meta = json.loads((out / "meta.json").read_text())
 
 

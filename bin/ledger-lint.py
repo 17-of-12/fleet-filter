@@ -31,7 +31,20 @@ import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LEDGER = os.path.join(REPO, "lab", "exploits")
-STATUSES = ("blocked", "neutralized", "unverified", "uncovered")
+# Imported rather than restated: this list used to be a second copy, and it was missing `unblockable`
+# and `pending`, so an entry that honestly recorded "no control exists" failed the gate and stopped
+# every release in the queue. One list, one owner.
+try:
+    import importlib.util as _importlib
+    import os as _os
+    _spec = _importlib.spec_from_file_location(
+        "exploit_regress", _os.path.join(_os.path.dirname(_os.path.abspath(__file__)),
+                                         "exploit-regress.py"))
+    _regress = _importlib.module_from_spec(_spec)
+    _spec.loader.exec_module(_regress)
+    STATUSES = tuple(_regress.STATUSES)
+except Exception:  # pragma: no cover - the fallback is for a tree missing its sibling
+    STATUSES = ("blocked", "neutralized", "unblockable", "unverified", "uncovered", "pending")
 # A verdict that claims the control worked needs a run that shows it. These are the ones that can be
 # contradicted by absence, because they assert an outcome rather than an intention.
 PROVEN = ("blocked", "neutralized")

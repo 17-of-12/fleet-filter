@@ -20,7 +20,10 @@ import os
 import sys
 import time
 
-LEDGER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lab", "exploits")
+# The repository, by environment first: bin/install-runtime.sh copies this to /usr/local/sbin, where
+# resolving the ledger relative to __file__ looks in /usr/local/lab and every entry appears missing.
+REPO = os.environ.get("FLEET_FILTER_REPO") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+LEDGER = os.path.join(REPO, "lab", "exploits")
 
 
 def manifest_path(cve, ledger=None):

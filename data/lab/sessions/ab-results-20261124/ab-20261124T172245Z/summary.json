@@ -6,10 +6,10 @@
     "4": "control: a probe with no signature in the store"
   },
   "recorded_at": "2026-11-24T17:22:45Z",
-  "session": "/home/user/projects/fleet-filter/data/lab/sessions/ab-baseline",
+  "session": "<repository>/data/lab/sessions/ab-baseline",
   "variants": {
     "baseline": {
-      "policy": "/home/user/projects/fleet-filter/var/lab-gw/policy-baseline.toml",
+      "policy": "<repository>/var/lab-gw/policy-baseline.toml",
       "rows": {
         "1": "500/none",
         "10": "403/generic",
@@ -27,10 +27,10 @@
         "8": "404/exploit-probe",
         "9": "404/exploit-probe"
       },
-      "sessions": "/home/user/projects/fleet-filter/data/lab/sessions/ab-baseline-replay-20261124T172205Z"
+      "sessions": "<repository>/data/lab/sessions/ab-baseline-replay-20261124T172205Z"
     },
     "with-traversal": {
-      "policy": "/home/user/projects/fleet-filter/var/lab-gw/policy-traversal.toml",
+      "policy": "<repository>/var/lab-gw/policy-traversal.toml",
       "rows": {
         "1": "404/exploit-probe",
         "10": "403/generic",
@@ -48,7 +48,7 @@
         "8": "404/exploit-probe",
         "9": "404/exploit-probe"
       },
-      "sessions": "/home/user/projects/fleet-filter/data/lab/sessions/ab-baseline-replay-20261124T172220Z"
+      "sessions": "<repository>/data/lab/sessions/ab-baseline-replay-20261124T172220Z"
     }
   }
 }

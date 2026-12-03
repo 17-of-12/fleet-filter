@@ -23,6 +23,17 @@
 set -euo pipefail
 
 REPO=${FLEET_FILTER_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
+
+# The venv of a checkout - the repository by default, or pass the path of one - otherwise the
+# interpreter on PATH. The published tree has no .venv, and a relative path is also wrong for any
+# caller whose cwd is not the repository. The work below happens in a worktree, so its callers pass
+# $WORKTREE rather than the repository's own venv.
+repo_python() {
+    local root="${1:-$REPO}"
+    if [ -x "${root}/.venv/bin/python" ]; then printf '%s' "${root}/.venv/bin/python"; else printf 'python3'; fi
+}
+
+
 CVE=""
 OPEN_ONLY=0
 TOKEN_FILE="${FLEET_FILTER_TOKEN_FILE:-$HOME/.config/fleet-filter/installation-token}"
@@ -90,11 +101,11 @@ if [ -n "$AHEAD" ] && [ "$AHEAD" -eq 0 ]; then
 fi
 
 note "checklist: ${CVE}"
-"$WORKTREE/.venv/bin/python" "$WORKTREE/bin/exploit-status.py" "$CVE" --require-deploy || \
+"$(repo_python "$WORKTREE")" "$WORKTREE/bin/exploit-status.py" "$CVE" --require-deploy || \
     die "the checklist is incomplete; a release is not the step that fixes that"
 
 note "gate in the worktree"
-( cd "$WORKTREE" && VENV="$WORKTREE/.venv" PYTHONS="${PYTHONS:-$WORKTREE/.venv/bin/python}" \
+( cd "$WORKTREE" && VENV="$WORKTREE/.venv" PYTHONS="${PYTHONS:-$(repo_python "$WORKTREE")}" \
     TIMEOUT=900 bin/check.sh --all ) || die "the gate failed in the worktree"
 
 [ -z "$(git -C "$WORKTREE" status --porcelain)" ] || die "the worktree has uncommitted changes"

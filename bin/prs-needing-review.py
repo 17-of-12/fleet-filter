@@ -40,10 +40,20 @@ API = "https://api.github.com/repos/" + REPO
 
 def token():
     """Mint a fresh installation token; a stale file is the failure this avoids."""
-    out = subprocess.run([os.path.join(os.path.dirname(os.path.abspath(__file__)), "github-token.py")],
-                         capture_output=True, text=True)
+    minter = os.path.join(os.path.dirname(os.path.abspath(__file__)), "github-token.py")
+    if not os.path.exists(minter):
+        # The minter is excluded from the published tree, so its absence is the normal state there and
+        # must not fall through as a FileNotFoundError with exit 1 - which means "no pull request is
+        # eligible". Same exit 2 as a mint that fails, like bin/digest.py and bin/ops-watch.py do.
+        print("prs-needing-review: cannot mint a token: no minter at " + minter, file=sys.stderr)
+        sys.exit(2)
+    out = subprocess.run([minter], capture_output=True, text=True)
     if out.returncode != 0:
-        sys.exit("prs-needing-review: cannot mint a token: " + out.stderr.strip())
+        # Exit 2, not 1: exit 1 means "no pull request is eligible", which the caller treats as a
+        # quiet tick. A token that cannot be minted is the opposite of quiet, and conflating the two
+        # let a day-long credential outage read as an empty queue.
+        print("prs-needing-review: cannot mint a token: " + out.stderr.strip(), file=sys.stderr)
+        sys.exit(2)
     return out.stdout.strip()
 
 
@@ -157,11 +167,21 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     value = token()
-    pulls = get_all_pages("/pulls?state=open&per_page=100", value)
+    try:
+        pulls = get_all_pages("/pulls?state=open&per_page=100", value)
+    except Exception as problem:
+        # Same rule as the token: a network or API failure is "could not look", never "nothing found".
+        print("prs-needing-review: cannot list pull requests: %s" % problem, file=sys.stderr)
+        return 2
     examined = []
     for pull in sorted(pulls, key=lambda p: p["number"]):
         branch = pull["head"]["ref"]
-        state = checks(pull["head"]["sha"], value)
+        try:
+            state = checks(pull["head"]["sha"], value)
+        except Exception as problem:
+            print("prs-needing-review: cannot read checks for #%d: %s" % (pull["number"], problem),
+                  file=sys.stderr)
+            return 2
         eligible, why = classify(pull, state)
         entry = {"number": pull["number"], "branch": branch,
                  "gate": (state.get("gate") or (None, None))[0],

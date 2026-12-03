@@ -5,10 +5,10 @@
   "git_head": "72943769fe8a33f7f8e1d54de15d45de0f54b1f2",
   "git_short": "7294376",
   "name": "",
-  "policy_path": "/home/user/projects/fleet-filter/var/lab-gw/policy.toml",
+  "policy_path": "<repository>/var/lab-gw/policy.toml",
   "policy_sha256": "30b55a5bf208c7235f978344903a3b5f064dd20a967a74ef4e44571eb59b7e02",
   "recorded_at": "2026-11-24T14:59:56.581231+00:00",
-  "replayed_from": "/home/user/projects/fleet-filter/data/lab/sessions/b-with-map",
+  "replayed_from": "<repository>/data/lab/sessions/b-with-map",
   "requests": 12,
   "store_sha256": "860ad0b5a052d8a8816b7384478926ff1a35e8d871a36583718f688160941b93",
   "tool_versions": {

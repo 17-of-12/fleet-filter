@@ -12,13 +12,21 @@
 set -euo pipefail
 
 REPO="${FLEET_FILTER_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+
+# The repository venv when it exists, otherwise the interpreter on PATH. The published tree has no
+# .venv, and a relative path is also wrong for any caller whose cwd is not the repository.
+repo_python() {
+    if [ -x "${REPO}/.venv/bin/python" ]; then printf '%s' "${REPO}/.venv/bin/python"; else printf 'python3'; fi
+}
+
+
 BINARY="${1:-/usr/local/bin/fleet-filter-gateway}"
 OUT="${REPO}/data/artifacts"
 
 [ -x "$BINARY" ] || { echo "record-gateway-install: no binary at $BINARY" >&2; exit 1; }
 mkdir -p "$OUT"
 
-FINGERPRINT=$("$REPO/.venv/bin/python" "$REPO/bin/gateway-source-fingerprint.py" "$REPO/gateway")
+FINGERPRINT=$("$(repo_python)" "$REPO/bin/gateway-source-fingerprint.py" "$REPO/gateway")
 HASH=$(sha256sum "$BINARY" | cut -d' ' -f1)
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 NAME="fleet-filter-gateway-native-$(echo "$FINGERPRINT" | cut -c1-12)-${STAMP}"
@@ -30,7 +38,7 @@ TARGET="$OUT/${NAME}.json"
 # into a failure.
 TMP="${TARGET}.tmp.$$"
 
-"$REPO/.venv/bin/python" - "$TMP" "$FINGERPRINT" "$HASH" "$BINARY" <<'PY'
+"$(repo_python)" - "$TMP" "$FINGERPRINT" "$HASH" "$BINARY" <<'PY'
 import json, sys, datetime, socket
 target, fingerprint, binary_hash, binary = sys.argv[1:5]
 json.dump({

@@ -12,6 +12,14 @@
 set -u -o pipefail
 
 REPO="${FLEET_FILTER_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+
+# The repository venv when it exists, otherwise the interpreter on PATH. The published tree has no
+# .venv, and a relative path is also wrong for any caller whose cwd is not the repository.
+repo_python() {
+    if [ -x "${REPO}/.venv/bin/python" ]; then printf '%s' "${REPO}/.venv/bin/python"; else printf 'python3'; fi
+}
+
+
 # Everything below defaults to $FLEET_FILTER_STATE, so that one variable moves the whole install -
 # which is what "path-configurable, a config change rather than a port" in the runbook means - while
 # each path stays overridable on its own.
@@ -38,14 +46,14 @@ NVD="$LATEST/raw/nvd.json"; KEV="$LATEST/raw/kev.json"; EPSS="$LATEST/raw/epss.c
 ARGS=(--nvd "$NVD" --json "$WORK/candidates.json" --generated "$(basename "$LATEST")")
 [ -f "$KEV" ] && ARGS+=(--kev "$KEV")
 [ -f "$EPSS" ] && ARGS+=(--epss "$EPSS")
-.venv/bin/python bin/web-candidates.py "${ARGS[@]}" >/dev/null || {
+"$(repo_python)" bin/web-candidates.py "${ARGS[@]}" >/dev/null || {
     echo "candidate-intake: web-candidates failed"; exit 1; }
 
 # Review only what has not been decided. The ledger is append-only and bin/loop-state.py fold() is the
 # only read of it, so this selector and the dispatcher ask the same function and a retraction moves both
 # their answers or neither. The revision before this one kept a second, inline fold here - a `try:`
 # without an `except`, which did not parse - and the two folds disagreed about malformed rows.
-.venv/bin/python - "$WORK/candidates.json" "$DECISIONS" "$WORK/new.json" "${REPO}/bin/loop-state.py" <<'PY'
+"$(repo_python)" - "$WORK/candidates.json" "$DECISIONS" "$WORK/new.json" "${REPO}/bin/loop-state.py" <<'PY'
 import importlib.util
 import json
 import sys
@@ -66,7 +74,7 @@ json.dump({"queue": new}, open(out, "w"), indent=2)
 print("candidate-intake: %d candidate(s), %d new" % (len(rows), len(new)))
 PY
 
-NEW=$(.venv/bin/python -c "import json;print(len(json.load(open('$WORK/new.json')).get('queue') or []))")
+NEW=$("$(repo_python)" -c "import json;print(len(json.load(open('$WORK/new.json')).get('queue') or []))")
 [ "$NEW" -eq 0 ] && exit 0
 [ "$DRY_RUN" -eq 1 ] && { echo "candidate-intake: would review ${NEW} candidate(s)"; exit 0; }
 
