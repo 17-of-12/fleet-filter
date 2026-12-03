@@ -122,6 +122,16 @@ if [ "$DRY_RUN" = 1 ]; then
   exit 0
 fi
 
+# This lane spawns real sessions - up to 24 a day at an hourly timer - and it was the only spender with
+# no counter. Same check-and-spend as the worker and review lanes, so the day's ceiling covers it.
+if [ -z "$REPLAY" ]; then
+    if ! "$(repo_python)" "${REPO}/bin/budget.py" --kind candidate --check; then
+        echo "candidate-review: today's candidate-session budget is spent; not starting a session" >&2
+        exit 0
+    fi
+    "$(repo_python)" "${REPO}/bin/budget.py" --kind candidate --spend >/dev/null || true
+fi
+
 if [ -n "$REPLAY" ]; then
   cp "$REPLAY" "$LOG"
   echo "== replayed decisions from $REPLAY" >> "$LOG"

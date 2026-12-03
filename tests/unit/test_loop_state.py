@@ -59,7 +59,9 @@ class Records(unittest.TestCase):
         STATE.transition("CVE-3", "parked", "gave up")
         record = STATE.load("CVE-3")
         self.assertEqual(record["attempts"], 2)
-        STATE.transition("CVE-3", "decided", "a person unstuck it")
+        # A person unsticks it: the move out of parked needs --force, which is the point of OA3 - the
+        # loop parked it for a reason the loop cannot resolve, so re-entry is a human decision.
+        STATE.transition("CVE-3", "decided", "a person unstuck it", force=True)
         STATE.transition("CVE-3", "working", "attempt 3")
         self.assertEqual(STATE.load("CVE-3")["attempts"], 3)
 
@@ -119,6 +121,14 @@ class Observation(unittest.TestCase):
             STATE.transition("CVE-2", "decided", "accepted", force=True)
             STATE.transition("CVE-2", "working", "attempt", force=True)
         self.assertEqual(STATE.observe("CVE-2", repo=self.tmp)["suggested"], "parked")
+
+    def test_the_loop_cannot_unpark_what_it_parked(self):
+        """Parking is the one state a session cannot talk its way out of."""
+        STATE.transition("CVE-8", "decided", "accepted")
+        STATE.transition("CVE-8", "working", "attempt")
+        STATE.transition("CVE-8", "parked", "three attempts")
+        with self.assertRaises(SystemExit):
+            STATE.transition("CVE-8", "decided", "the queue file is still there")
 
     def test_a_person_can_reset_a_working_item_to_the_queue(self):
         """Otherwise the only way to retry a broken worktree is to forge the record by hand."""

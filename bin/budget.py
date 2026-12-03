@@ -57,7 +57,8 @@ def spend(kind, day=None, ceiling=None):
 def main(argv=None):
     """CLI entry point."""
     parser = argparse.ArgumentParser(description="Daily agent-session budget")
-    parser.add_argument("--kind", default="worker", help="worker or review - separate lanes")
+    parser.add_argument("--kind", default="worker",
+                        help="worker, review or candidate - the three lanes that spend sessions")
     parser.add_argument("--check", action="store_true", help="exit 1 when the day is spent")
     parser.add_argument("--spend", action="store_true", help="record one session")
     parser.add_argument("--ceiling", type=int, default=None)

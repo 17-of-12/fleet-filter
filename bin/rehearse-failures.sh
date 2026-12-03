@@ -210,5 +210,20 @@ else
     bad "a released CVE was left queued for another session"
 fi
 
+# ------------------- a rejected candidate is not worked, however it got queued (OA1)
+note "case 8: a queue entry the decision ledger rejects is not spawned"
+Q8="$WORK/queue8"; mkdir -p "$Q8"
+printf '{"cve": "CVE-2099-0008", "product": "x", "definition_of_done": "y"}\n' > "$Q8/CVE-2099-0008.json"
+printf '{"id": "CVE-2099-0008", "decision": "reject", "reason": "not-http", "why": "rehearsal"}\n' \
+    > "$WORK/decisions8.jsonl"
+FLEET_FILTER_QUEUE="$Q8" FLEET_FILTER_REPO="$REPO" FLEET_FILTER_STATE="$WORK/state8" \
+    FLEET_FILTER_DECISIONS="$WORK/decisions8.jsonl" \
+    timeout 60 bash "$REPO/bin/cve-worker-drain.sh" >/dev/null 2>&1
+if [ -f "$Q8/blocked/CVE-2099-0008.json" ]; then
+    ok "the rejected item was moved to blocked/ without a session"
+else
+    bad "a CVE the ledger rejected was left queued for a session"
+fi
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

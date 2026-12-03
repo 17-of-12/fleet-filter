@@ -46,7 +46,12 @@ import sys
 STATE = os.environ.get("FLEET_FILTER_STATE", "/var/lib/fleet-filter")
 REPO = os.environ.get("FLEET_FILTER_REPO", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 RECORDS = os.path.join(STATE, "lifecycle")
-DECISIONS = os.path.join(STATE, "candidate-decisions.jsonl")
+# The writers (cve-dispatch.py, candidate-review.sh) take the ledger from FLEET_FILTER_DECISIONS and
+# fall back to $STATE/candidate-decisions.jsonl; this reader ignored the variable and always used the
+# fallback, so a host that sets it - which the rehearsal does, and any deployment that keeps the ledger
+# elsewhere - had the drain fold a different ledger than the one the review wrote, and every queued CVE
+# read as `missing`. Identical to the old value when the variable is unset.
+DECISIONS = os.environ.get("FLEET_FILTER_DECISIONS", os.path.join(STATE, "candidate-decisions.jsonl"))
 
 STATES = ("candidate", "decided", "working", "released", "reviewing", "published", "parked", "rejected")
 
@@ -111,6 +116,12 @@ def transition(cve, target, because, owner="loop", force=False):
     if target not in STATES:
         raise SystemExit("loop-state: %r is not a state" % target)
     record = load(cve)
+    if record["state"] == "parked" and target in ("decided", "working") and not force:
+        # Parking means "this needs a person": the loop parked it for a reason the loop cannot resolve,
+        # and re-entering it would spend another session on the same wall. A person re-queues with
+        # --force, which is recorded like any other transition.
+        raise SystemExit("loop-state: refusing %s -> %s for %s (%s); a parked CVE needs --force from a "
+                         "person" % (record["state"], target, cve, because))
     if not legal(record["state"], target) and not force:
         raise SystemExit("loop-state: refusing %s -> %s for %s (%s)" % (
             record["state"], target, cve, because))
@@ -279,6 +290,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="The state of record for one CVE")
     parser.add_argument("command", choices=("show", "record", "observe", "fold", "reconcile",
                                             "retract", "import-legacy"))
+    parser.add_argument("--cve", dest="fold_cve", default=None,
+                        help="fold: print one CVE's verdict, or 'missing'")
     parser.add_argument("cve", nargs="?")
     parser.add_argument("--to", dest="target", help="the state to move to")
     parser.add_argument("--because", default="", help="why - recorded in the history")
@@ -299,7 +312,17 @@ def main(argv=None):
         print("loop-state: imported %d record(s)" % import_legacy(args.queue))
         return 0
     if args.command == "fold":
-        print(json.dumps(fold(), indent=2))
+        verdicts = fold()
+        if getattr(args, "fold_cve", None):
+            # One answer, for the caller that is about to spend a session: `missing` says no path decided
+            # this yet, which is different from a rejection and must not be printed as an empty line.
+            record = verdicts.get(args.fold_cve)
+            # A ledger row with an id and no decision field folds to a dict whose get() is None, and
+            # printing "None" matched neither `reject` nor `missing` in the drain's case statement, so
+            # the malformed row silently bought a session. An empty verdict word is a missing verdict.
+            print((record.get("decision") or "missing") if isinstance(record, dict) else "missing")
+            return 0
+        print(json.dumps(verdicts, indent=2))
         return 0
     if args.command == "observe":
         print(json.dumps(observe(args.cve, args.repo), indent=2))
