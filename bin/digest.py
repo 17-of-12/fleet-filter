@@ -54,14 +54,27 @@ TIMERS = _loop_units.units()
 
 
 def run(*args, cwd=None):
-    """Run a command and return its stdout, or empty when it fails."""
-    out = subprocess.run(args, capture_output=True, text=True, cwd=cwd or REPO)
+    """Run a command and return its stdout, or empty when it fails or is not there.
+
+    A missing command is a failure, not a crash: the digest's job is to report what it could not read,
+    and a traceback from a documented command is neither a report nor a failure it can describe.
+    """
+    try:
+        out = subprocess.run(args, capture_output=True, text=True, cwd=cwd or REPO)
+    except OSError:
+        return ""
     return out.stdout if out.returncode == 0 else ""
 
 
 def api(path):
-    """One GitHub read with a freshly minted token, or None."""
-    token = run(os.path.join(REPO, "bin", "github-token.py")).strip()
+    """One GitHub read with a freshly minted token, or None.
+
+    None means "could not look", and the caller prints the BLIND banner for it. The minter itself is
+    not published (it carries the App's identifiers), so in the public tree this is the normal path -
+    a crash there would be a documented command that fails for a reason unrelated to the document.
+    """
+    minter = os.path.join(REPO, "bin", "github-token.py")
+    token = run(minter).strip() if os.path.exists(minter) else ""
     if not token:
         return None
     import urllib.error

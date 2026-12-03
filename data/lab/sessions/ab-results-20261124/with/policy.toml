@@ -5,7 +5,7 @@
 # ports and directory names. Keeping them as placeholders means `bin/exploit-replay.py` can reproduce
 # an arm exactly, and a policy that leaks a developer's /home path into a commit cannot happen.
 #
-# Placeholders: 127.0.0.1:8703 http://10.20.0.226:8090 /home/user/projects/fleet-filter/var/replay/20261124T180838Z/CVE-2026-63030/tarpit-ips.map /home/user/projects/fleet-filter/var/replay/20261124T180838Z/CVE-2026-63030/spool /home/user/projects/fleet-filter/var/replay/20261124T180838Z/CVE-2026-63030/gw.crt /home/user/projects/fleet-filter/var/replay/20261124T180838Z/CVE-2026-63030/gw.key 2026-11-24T18:09:17.389826+00:00
+# Placeholders: 127.0.0.1:8703 http://10.20.0.226:8090 <repository>/var/replay/20261124T180838Z/CVE-2026-63030/tarpit-ips.map <repository>/var/replay/20261124T180838Z/CVE-2026-63030/spool <repository>/var/replay/20261124T180838Z/CVE-2026-63030/gw.crt <repository>/var/replay/20261124T180838Z/CVE-2026-63030/gw.key 2026-11-24T18:09:17.389826+00:00
 # The [detection] table is appended by the caller, rendered from the store with --only/--exclude.
 
 [policy]
@@ -17,8 +17,8 @@ mode = "serve"
 
 [listener]
 bind = "127.0.0.1:8703"
-tls_cert = "/home/user/projects/fleet-filter/var/replay/20261124T180838Z/CVE-2026-63030/gw.crt"
-tls_key = "/home/user/projects/fleet-filter/var/replay/20261124T180838Z/CVE-2026-63030/gw.key"
+tls_cert = "<repository>/var/replay/20261124T180838Z/CVE-2026-63030/gw.crt"
+tls_key = "<repository>/var/replay/20261124T180838Z/CVE-2026-63030/gw.key"
 alpn = ["h2", "http/1.1"]
 
 [limits]
@@ -33,7 +33,7 @@ default_backend = "http://10.20.0.226:8090"
 forward_headers = true
 
 [quarantine]
-map = "/home/user/projects/fleet-filter/var/ab/with/tarpit-ips.map"
+map = "<repository>/var/ab/with/tarpit-ips.map"
 map_ttl = 60
 map_memo_ttl = 300
 fallback = "allow"
@@ -58,7 +58,7 @@ max_drip_ms = 8000
 per_connection_max_bytes = 65536
 
 [spool]
-dir = "/home/user/projects/fleet-filter/var/ab/with/spool"
+dir = "<repository>/var/ab/with/spool"
 min_interval = 0
 max_entries = 10000
 

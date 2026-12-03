@@ -28,7 +28,9 @@ import sys
 
 import yaml
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Environment first, for the same reason as bin/correction.py: the installed copy lives in
+# /usr/local/sbin, where the command list is not beside it.
+REPO = os.environ.get("FLEET_FILTER_REPO") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIST = os.path.join(REPO, "config", "documented-commands.yaml")
 
 

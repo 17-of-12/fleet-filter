@@ -14,7 +14,7 @@ User=operator
 Group=operator
 Environment=HOME=/home/operator
 Environment=PATH=/home/operator/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:/bin
-Environment=FLEET_FILTER_REPO=/home/user/projects/fleet-filter
+Environment=FLEET_FILTER_REPO=<repository>
 Environment=FLEET_FILTER_WATCH_LOG=/var/lib/fleet-filter/ops-watch.log
 # ops-watch reads the journal and the pull-request API on every pass; the 90s default stopped a pass
 # that was still working, and the run left no log line behind.

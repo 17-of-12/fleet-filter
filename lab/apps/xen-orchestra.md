@@ -125,12 +125,12 @@ The listener this CVE's signature runs behind on the deployment host is a *trans
 so its truth is in `systemctl show`, not in a unit file on disk:
 
     systemctl show fleet-filter-gateway -p ExecStart -p MainPID -p StandardOutput
-    # ExecStart=... --policy /home/user/projects/fleet-filter/tmp/worktrees/CVE-2026-136716/var/deploy/policy.toml
-    # WorkingDirectory=/home/user/projects/fleet-filter/tmp/worktrees/CVE-2026-136716
+    # ExecStart=... --policy <repository>/tmp/worktrees/CVE-2026-136716/var/deploy/policy.toml
+    # WorkingDirectory=<repository>/tmp/worktrees/CVE-2026-136716
     # MainPID=2790222   StandardOutput=append
     # (the *path* is not in that property here - read it from the transient fragment,
     #  /run/systemd/transient/fleet-filter-gateway.service:
-    #  StandardOutput=append:/home/user/projects/fleet-filter/tmp/worktrees/CVE-2026-136716/var/deploy/gateway.log)
+    #  StandardOutput=append:<repository>/tmp/worktrees/CVE-2026-136716/var/deploy/gateway.log)
 
 Three things follow from that, each of which cost time in an earlier session:
 

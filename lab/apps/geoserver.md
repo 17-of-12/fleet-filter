@@ -106,7 +106,7 @@ CVE-2026-120705 (WFS GetFeatureById stored-query XML injection).
 - **Wall 9 - two sessions wrote two versions of the same entry.** The PR #63 fix round landed in
   the *private checkout*'s working tree (uncommitted) while this CVE's worktree held a different,
   later version of the same three files plus the %3A evidence. Diff the worktree against
-  `/home/user/projects/fleet-filter`'s working tree before committing - and stash rather than
+  `<repository>`'s working tree before committing - and stash rather than
   discard whatever only exists there - because `release-cve.sh` refuses a dirty private checkout
   at the `merge --ff-only` step and a `checkout --` silently deletes the other half of the work.
 
@@ -301,7 +301,7 @@ CVE-2026-120705 (WFS GetFeatureById stored-query XML injection).
   (lifecycle `working` at 2026-12-01T07:55:44Z) opened on a worktree whose content already equalled
   main: `exploit-status.py --require-deploy` printed 9 of 9 and `work-state.py` answered
   `merged (ahead=0)` - correctly, since that question is asked of the local worktree and the local
-  `origin/main` (`/home/user/git/fleet-filter.git`) and never of GitHub. GitHub said the release
+  `origin/main` (`<private-remote>`) and never of GitHub. GitHub said the release
   was still in flight: at 08:00:40Z `pulls/67` -> `state: open`, `merged: false`, head
   `release/cve-2026-129243` at `314f59413392`, base `main` at `990f33ad0b2d`, and
   `commits/314f5941.../check-runs` -> one run, `gate` `success` at 07:54:11Z, no `agent-review`.

@@ -67,7 +67,7 @@ CASES=(
     "root               GET  /"
     "static-html        GET  /googleapi/index.html"
     "php-as-source      GET  /gv.php"
-    "json               GET  /ungoliant/api.php"
+    "json               GET  /bastion/api.php"
     "not-found          GET  /definitely-not-here-$$"
     "head-static        HEAD /googleapi/index.html"
     "range-first-100    GET  /googleapi/index.html -H Range:bytes=0-99"

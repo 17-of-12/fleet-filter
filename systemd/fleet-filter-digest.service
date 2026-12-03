@@ -11,7 +11,7 @@ User=operator
 Group=operator
 Environment=HOME=/home/operator
 Environment=PATH=/home/operator/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:/bin
-Environment=FLEET_FILTER_REPO=/home/user/projects/fleet-filter
+Environment=FLEET_FILTER_REPO=<repository>
 Environment=FLEET_FILTER_STATE=/var/lib/fleet-filter
 # The digest makes several API calls with a 30s timeout each; systemd's 90s default killed it
 # mid-run and the page simply did not exist.

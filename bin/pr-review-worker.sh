@@ -12,6 +12,14 @@
 set -euo pipefail
 
 REPO=${FLEET_FILTER_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
+
+# The repository venv when it exists, otherwise the interpreter on PATH: the installed copies run from
+# /usr/local/sbin and the published tree has no .venv at all.
+repo_python() {
+    if [ -x "${REPO}/.venv/bin/python" ]; then printf '%s' "${REPO}/.venv/bin/python"; else printf 'python3'; fi
+}
+
+
 # Ninety minutes: reviewer, verifier, fixes, a re-publish and a CI wait in one session. The
 # ceiling is a backstop for a hang, not a budget for the work.
 TIMEOUT="${PR_REVIEW_TIMEOUT:-5400}"
@@ -195,11 +203,11 @@ note "log: ${LOG}"
 set +e
 # The review lane has its own daily budget. Without one, a queue of release pull requests can spawn a
 # ninety-minute session every ten minutes for as long as the queue lasts.
-if ! "$REPO/.venv/bin/python" "$REPO/bin/budget.py" --kind review --check; then
+if ! "$(repo_python)" "$REPO/bin/budget.py" --kind review --check; then
     echo "pr-review-worker: review budget spent for today; exiting" >&2
     exit 0
 fi
-"$REPO/.venv/bin/python" "$REPO/bin/budget.py" --kind review --spend >/dev/null || true
+"$(repo_python)" "$REPO/bin/budget.py" --kind review --spend >/dev/null || true
 
 # The session itself is not wrapped in the worktree lock: it runs up to ${TIMEOUT} seconds, and
 # holding the lock across the whole review would refuse the release and drift timers for the entire

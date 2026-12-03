@@ -8,10 +8,10 @@
     "6": "control: GET on the batch route - the store says POST only, the gateway prefix match is method-blind"
   },
   "recorded_at": "2026-11-24T18:06:52Z",
-  "session": "/home/user/projects/fleet-filter/data/lab/sessions/wp2shell-baseline",
+  "session": "<repository>/data/lab/sessions/wp2shell-baseline",
   "variants": {
     "with-wp2shell": {
-      "policy": "/home/user/projects/fleet-filter/var/lab-gw/policy-wp-full.toml",
+      "policy": "<repository>/var/lab-gw/policy-wp-full.toml",
       "rows": {
         "1": "404/exploit-probe",
         "2": "404/exploit-probe",
@@ -22,10 +22,10 @@
         "7": "302/none",
         "8": "302/none"
       },
-      "sessions": "/home/user/projects/fleet-filter/data/lab/sessions/wp2shell-baseline-replay-20261124T180636Z"
+      "sessions": "<repository>/data/lab/sessions/wp2shell-baseline-replay-20261124T180636Z"
     },
     "without-wp2shell": {
-      "policy": "/home/user/projects/fleet-filter/var/lab-gw/policy-wp-baseline.toml",
+      "policy": "<repository>/var/lab-gw/policy-wp-baseline.toml",
       "rows": {
         "1": "302/none",
         "2": "302/none",
@@ -36,7 +36,7 @@
         "7": "302/none",
         "8": "302/none"
       },
-      "sessions": "/home/user/projects/fleet-filter/data/lab/sessions/wp2shell-baseline-replay-20261124T180635Z"
+      "sessions": "<repository>/data/lab/sessions/wp2shell-baseline-replay-20261124T180635Z"
     }
   }
 }

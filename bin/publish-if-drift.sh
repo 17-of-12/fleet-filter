@@ -92,20 +92,26 @@ TOKEN=$(bin/github-token.py) || { echo "publish-if-drift: cannot mint a token"; 
 # while one is open means a signature the review has not passed yet reaches the public tree on a branch
 # nobody is reviewing - the release path merges private main *before* the public review by design, so
 # the drift path is the way an unreviewed change escapes. Wait for the release PR.
-OPEN_RELEASE=$(curl -s -m 30 -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
-    -H "User-Agent: publish-if-drift" \
-    "https://api.github.com/repos/17-of-12/fleet-filter/pulls?state=open&per_page=100" \
-    2>/dev/null | python3 -c '
+# Fails closed. The previous version swallowed an API error into an empty list, which turned "I could
+# not see the open pull requests" into "there are none" and published past a review in progress. An
+# unknown answer is not permission.
+if ! OPEN_RELEASE_JSON=$(curl -sS -m 30 -H "Authorization: Bearer $TOKEN" \
+        -H "Accept: application/vnd.github+json" -H "User-Agent: publish-if-drift" \
+        "https://api.github.com/repos/17-of-12/fleet-filter/pulls?state=open&per_page=100"); then
+    echo "publish-if-drift: could not list open pull requests; refusing to publish blind" >&2
+    exit 1
+fi
+OPEN_RELEASE=$(printf '%s' "$OPEN_RELEASE_JSON" | python3 -c '
 import json, sys
-try:
-    pulls = json.load(sys.stdin)
-    # An error payload is valid JSON too, but it is a dict: iterating it yields its keys and .get
-    # raises AttributeError outside the try, which lost the lookup entirely the last time.
-    refs = [p.get("head", {}).get("ref", "") for p in pulls if isinstance(p, dict)]
-except Exception:
-    refs = []
+pulls = json.load(sys.stdin)
+if not isinstance(pulls, list):
+    raise SystemExit(1)
+refs = [p.get("head", {}).get("ref", "") for p in pulls if isinstance(p, dict)]
 release = sorted(r for r in refs if r.startswith("release/cve-"))
-print(release[0] if release else "")' 2>/dev/null)
+print(release[0] if release else "")') || {
+    echo "publish-if-drift: the pull request list was not a list; refusing to publish blind" >&2
+    exit 1
+}
 if [ -n "$OPEN_RELEASE" ]; then
     echo "publish-if-drift: ${OPEN_RELEASE} is open; not publishing the same content past its review"
     exit 0

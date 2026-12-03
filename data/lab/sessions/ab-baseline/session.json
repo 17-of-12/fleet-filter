@@ -14,7 +14,7 @@
     "signature"
   ],
   "name": "ab-baseline",
-  "policy_path": "/home/user/projects/fleet-filter/var/lab-gw/policy.toml",
+  "policy_path": "<repository>/var/lab-gw/policy.toml",
   "policy_sha256": "30b55a5bf208c7235f978344903a3b5f064dd20a967a74ef4e44571eb59b7e02",
   "recorded_at": "2026-11-24T17:21:57.125060+00:00",
   "requests": 15,
