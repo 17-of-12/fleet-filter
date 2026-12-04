@@ -1,0 +1,11 @@
+USER=bob
+DOMAIN=example.net
+CONTACTEMAIL=bob@example.net
+UID=1002
+STARTDOMAINS=example.net
+DOMAINDOMAINS=example.net
+DT=2
+LANG=en
+MAXPOP=10
+MAXSUB=10
+FEATURES=default

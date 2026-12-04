@@ -1,0 +1,128 @@
+{
+  "_comment": "Seeded answers for app/fake-srv.php. Every value is data the lab supplies; the code that turns it into a page is the vendor's. Field names are the ones the vendor's own models read: Account (uid, user, domain) in lib/Srv/Models/Account.php, SystemInfo (backupAgentExists, backupAgentRegistered, isContainer, isVirtualMachine, isSupportedForBackupAgent, linuxDistr, backupAgentRequiredPackages, needConfigureApparmorForMySql) in Models/SystemInfo.php, and the methods named in lib/Srv/Client.php / lib/Srv/BaseClient.php.",
+  "getSystemInfo": {
+    "backupAgentExists": true,
+    "backupAgentRegistered": true,
+    "isContainer": true,
+    "isVirtualMachine": false,
+    "isSupportedForBackupAgent": true,
+    "linuxDistr": "almalinux",
+    "needConfigureApparmorForMySql": false,
+    "backupAgentRequiredPackages": []
+  },
+  "getSettings": {
+    "downloadsPath": "/root/backup_cloud",
+    "storageLocation": "cloud",
+    "trustedResellers": [],
+    "backupPlanName": "cPanel-server-plan",
+    "retention": "30"
+  },
+  "getPermissions": {
+    "backup": {
+      "configure": true,
+      "run": true,
+      "recover": true
+    },
+    "files": {
+      "browse": true
+    },
+    "databases": {
+      "browse": true
+    },
+    "mailboxes": {
+      "browse": true
+    },
+    "domains": {
+      "browse": true
+    }
+  },
+  "getSecFileInfo": {
+    "exists": true,
+    "checksum": "9f2c0b4d7a1e4b8f9d3c5a6e7f8091a2"
+  },
+  "getBackupAgentCredentials": {
+    "access_token": "eyJhbGciOiJub25lIn0.eyJzcCI6ImxhYiJ9.lab",
+    "token_type": "bearer"
+  },
+  "checkForResourceIdInToken": false,
+  "getPolicy": {},
+  "getOperationsCount": 3,
+  "getOperations": [],
+  "getBackupPlanInfo": {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "name": "cPanel-server-plan",
+    "enabled": true
+  },
+  "getBackupProgress": {
+    "progress": 0,
+    "status": "idle"
+  },
+  "getCloudArchivesTotalSize": 8589934592,
+  "getCPanelAccounts": [
+    {
+      "uid": 1001,
+      "user": "alice",
+      "domain": "example.com"
+    },
+    {
+      "uid": 1002,
+      "user": "bob",
+      "domain": "example.net"
+    },
+    {
+      "uid": 1003,
+      "user": "carol",
+      "domain": "shop-inside.de"
+    }
+  ],
+  "getCPanelUserDomains": [
+    {
+      "domain": "example.com",
+      "user": "alice",
+      "type": "sub"
+    },
+    {
+      "domain": "example.net",
+      "user": "bob",
+      "type": "sub"
+    },
+    {
+      "domain": "shop-inside.de",
+      "user": "carol",
+      "type": "sub"
+    }
+  ],
+  "getCPanelIPs": [
+    "203.0.113.10"
+  ],
+  "getCPanelUserFeatures": {
+    "acronisbackup": true,
+    "acronisbackup_30": true
+  },
+  "getCPanelResellerStatus": false,
+  "getCPanelResellerUsers": [],
+  "getAAVBMetadata": {},
+  "getCPanelMetaData": {},
+  "getRecoveryPoints": [],
+  "getIncompatiblePlans": [],
+  "getIgnoredIncompatiblePlans": [],
+  "isRightAfterInstall": false,
+  "getDADomainMailboxes": [],
+  "isMaria": false,
+  "getCPanelUserRetentionLimit": 30,
+  "getPolicies": [],
+  "getOperationsCustomersIds": [],
+  "getBackupAgentOperationByGuid": {},
+  "getCPanelUserFiles": {},
+  "getCPanelUserMailboxes": [],
+  "getCPanelUserDatabases": [],
+  "getCPanelUserMainDomain": {
+    "domain": "example.com",
+    "user": "alice"
+  },
+  "getBackupInfo": {
+    "nextBackup": "2026-12-04T03:00:00+00:00",
+    "lastBackup": "2026-12-03T03:00:00+00:00",
+    "status": 0
+  }
+}

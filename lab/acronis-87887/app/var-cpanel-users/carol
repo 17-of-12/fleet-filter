@@ -1,0 +1,11 @@
+USER=carol
+DOMAIN=shop-inside.de
+CONTACTEMAIL=carol@shop-inside.de
+UID=1003
+STARTDOMAINS=shop-inside.de
+DOMAINDOMAINS=shop-inside.de
+DT=2
+LANG=en
+MAXPOP=10
+MAXSUB=10
+FEATURES=default
