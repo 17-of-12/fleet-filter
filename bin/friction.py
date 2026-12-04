@@ -151,6 +151,26 @@ def action(item_id, what, commit="", state=None):
     return record
 
 
+def status(item_id, records=None):
+    """One word for what state an item is in: undecided, rejected, actionable, attempt, done, gave-up.
+
+    The worker closes on this, so it must be the folded record's own answer rather than a grep over a
+    human report - the first version grepped the printed decision column and re-opened a fixed item.
+    """
+    records = records if records is not None else read()
+    item = fold(records).get(item_id)
+    if not item:
+        return "unknown"
+    if item.get("action"):
+        return item["action"]
+    decision = item.get("decision")
+    if decision == "reject":
+        return "rejected"
+    if decision == "accept":
+        return "actionable"
+    return "undecided"
+
+
 def actionable(records=None):
     """Accepted items with no recorded attempt or closure, oldest first."""
     records = records if records is not None else read()
@@ -193,6 +213,8 @@ def main(argv=None):
     actor.add_argument("--commit", default="")
 
     sub.add_parser("actionable", help="accepted items with no attempt or closure yet")
+    stat = sub.add_parser("status", help="one word: undecided, rejected, actionable, attempt, done, gave-up")
+    stat.add_argument("id", type=int)
 
     judge = sub.add_parser("adjudicate", help="accept or reject an item")
     judge.add_argument("id", type=int)
@@ -216,11 +238,19 @@ def main(argv=None):
     if args.command == "all":
         for item in sorted(fold(read(ledger_path(args.state))).values(),
                            key=lambda i: i.get("id", 0)):
-            print("%-4d %-7s %-6s %s%s" % (item["id"], item["lane"], item["kind"], item["what"],
-                                           " -> " + item["decision"] if item.get("decision") else ""))
+            decision = " -> " + item["decision"] if item.get("decision") else ""
+            # `action_label`, not `action`: main() calls the function of that name a few lines below,
+            # and a local of the same name would shadow it for the rest of main(). The name says what
+            # this value is - a column of the table, not the verb.
+            action_label = (" [" + item["action"] + "]") if item.get("action") else ""
+            print("%-4d %-7s %-6s %s%s%s" % (item["id"], item["lane"], item["kind"], item["what"],
+                                             decision, action_label))
         return 0
     if args.command == "action":
         print(json.dumps(action(args.id, args.what, args.commit, args.state)))
+        return 0
+    if args.command == "status":
+        print(status(args.id, read(ledger_path(args.state))))
         return 0
     if args.command == "actionable":
         for item in actionable(read(ledger_path(args.state))):

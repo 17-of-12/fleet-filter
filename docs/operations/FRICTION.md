@@ -27,9 +27,17 @@ bin/friction.py add --lane worker --kind tool --what "..." --where "path:line"
 | step | command | who |
 |---|---|---|
 | record | `bin/friction.py add ...` | the session, at the moment it is blocked |
-| read | `bin/friction.py list` | whoever reads the daily digest |
-| decide | `bin/friction.py adjudicate N --accept\|--reject --because "..."` | a person |
-| act | the change goes on disk before the next session starts | whoever fixes it |
+| read | `bin/friction.py list`, `bin/friction-report.py --recurring` | the digest, and the decision lane |
+| decide | `bin/friction-review.sh` | a bounded agent session, once every two hours |
+| queue | `bin/friction-dispatch.py` | the timer, from whatever was accepted |
+| fix | `bin/friction-worker.sh` | one budgeted session per item, two attempts |
+| close | `bin/friction.py action N --what done --commit SHA` | the session that made the change |
+
+**No person in that path.** A first version had one - adjudicate by hand, then somebody's afternoon to
+fix it - and the ledger grew to 38 items while the tree did not change. The design rule this project
+already applied to CVEs applies here too: a bounded session decides, deterministic code queues, a budgeted
+session fixes, and the ledger is the record of all three. A person can still decide (the `adjudicate`
+subcommand stayed, and its decisions are honoured) but nothing waits for one.
 
 A rejection is a record, not a deletion: the next session sees that the item was considered and why it
 was refused. Decisions are last-record-wins per id, the same fold the candidate ledger uses, so a person
@@ -76,7 +84,9 @@ readable by something other than a person reading commit messages.
 
 - **The ledger counts reports, not obstacles.** A session that fixes something in passing and records
   nothing leaves no trace, so the count is a floor. The report treats its own 1-in-1 record the same way.
-- **Adjudication is a person.** Nothing here decides that a reported obstacle is worth fixing; it
-  decides that a reported obstacle is not lost.
+- **The decision is a judgement, and it is recorded as one.** `bin/friction-review.sh` accepts or
+  rejects from a closed set of reasons, and every decision names itself (`decided_by`) so a bad run can
+  be found later. `needs-owner-decision` is the one reject that is really an escalation: the defect is
+  real and the choice is the owner's.
 - **A rejection is a judgement, not a finding.** If the same obstacle is reported three times and
   rejected three times, the rejections are the evidence that the prompt, not the environment, is wrong.

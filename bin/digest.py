@@ -250,6 +250,19 @@ def section_friction():
         return ["- the friction ledger could not be read"]
     open_items = [folded[i] for i in sorted(folded) if "decision" not in folded[i]]
     lines = ["- %d awaiting adjudication" % len(open_items)]
+    report = os.path.join(REPO, "bin", "friction-report.py")
+    if os.path.exists(report):
+        fixed, total = 0, 0
+        try:
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("friction_report", report)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            _, fixed, total = module.rate()
+            lines.append("- of %d rejected, %d were already fixed (%.0f%%)"
+                         % (total, fixed, (100.0 * fixed / total) if total else 0.0))
+        except Exception:
+            lines.append("- the rejection rate could not be read")
     for item in open_items[:5]:
         lines.append("- **#%d (%s)** %s%s" % (item["id"], item.get("kind", "?"), item.get("what", ""),
                                               (" — " + item["where"]) if item.get("where") else ""))

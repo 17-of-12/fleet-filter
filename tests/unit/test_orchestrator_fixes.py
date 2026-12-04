@@ -95,11 +95,12 @@ class CandidateLaneIsBudgeted(unittest.TestCase):
 class ParkingIsTerminal(unittest.TestCase):
     """OA3: the loop parked it because the loop could not get past it."""
 
-    def test_the_loop_cannot_move_a_parked_record(self):
-        """A refusal, not a comment: the table allowed the move and the drain performed it."""
+    def test_the_drain_cannot_move_a_parked_record(self):
+        """A refusal, not a comment - and scoped to the drain, which is the component that keeps hitting
+        the same wall. A decision lane may reopen a park with its reason recorded."""
         source = read("bin", "loop-state.py")
         self.assertIn('record["state"] == "parked"', source)
-        self.assertIn("needs --force from a", source)
+        self.assertIn('owner == "drain"', source)
 
     def test_the_drain_retires_a_parked_item_instead_of_working_it(self):
         """A parked item left queued is a session spent hitting the same wall on every tick."""

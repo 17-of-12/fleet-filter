@@ -5,12 +5,14 @@ The rule this enforces: `docs/` is default-deny. A design record, a handoff or a
 internal unless someone deliberately lists it as public, because the failure mode of the other
 direction - exclude what must not ship - is that the next document created in a hurry gets published.
 
-Two things are checked, because either alone is insufficient:
+Three things are checked, because either alone is insufficient:
 
 1. the exporter keeps exactly the allowlisted documents and removes the directories that held the
    rest, so the public tree does not advertise that `handoffs/` ever existed;
 2. no public document links to an internal one, because a link to something unpublished is a 404 a
-   reader finds instead of an answer.
+   reader finds instead of an answer;
+3. every command a published document prints is runnable in the published tree - the venv and the
+   `bin/` scripts it names have to be files the export actually contains (friction item 15).
 """
 
 import importlib.util
@@ -53,6 +55,43 @@ def load_exporter():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def tracked_paths():
+    """Every tracked path in this checkout, from the index.
+
+    The index rather than the working tree: an untracked draft is not a file the export would publish,
+    and the same rule is what `bin/check-doc-links.py` applies for the same reason.
+    """
+    out = subprocess.run(["git", "-C", ROOT, "ls-files"], capture_output=True, text=True,
+                         check=True).stdout
+    return [os.path.normpath(line) for line in out.split() if line]
+
+
+def published_paths():
+    """Every path the export publishes, derived from the exporter's own tables.
+
+    `prune_docs()` and `prune()` apply exactly these rules to a real tree; building one takes about
+    23 seconds and needs the Rust toolchain, so membership is derived here from PUBLIC_DOCS, EXCLUDED,
+    KEPT and RENAMES. `ExportedTreeChecksItsOwnLinksTest` in this file builds the real export, so this
+    derivation and the tool cannot drift apart unnoticed - a wrong set here would be caught by a test
+    that already ships the artifact.
+    """
+    module = load_exporter()
+    excluded = {os.path.normpath(p) for p in module.EXCLUDED}
+    kept = {os.path.normpath(p) for p in module.KEPT}
+    renamed = {os.path.normpath(old): os.path.normpath(new) for old, new in module.RENAMES.items()}
+    public_docs = {os.path.normpath(p) for p in module.PUBLIC_DOCS}
+    published = set()
+    for path in tracked_paths():
+        hidden = any(path == e or path.startswith(e + "/") for e in excluded)
+        if hidden and not any(path == k or path.startswith(k + "/") for k in kept):
+            continue
+        # `docs/` is default-deny: only allowlisted documents are published from that directory.
+        if path.startswith("docs/") and path not in public_docs:
+            continue
+        published.add(renamed.get(path, path))
+    return published
 
 
 @unittest.skipUnless(exporter_present(), "the exporter is not published; this test covers it only")
@@ -114,6 +153,95 @@ class InternalBookkeepingTest(unittest.TestCase):
                 for path in re.findall(r"`((?:data/|var/|docs/design/|docs/handoffs/)[^`]*)`", line):
                     offenders.append((doc, lineno, path))
         self.assertEqual(offenders, [], "published documents cite unpublished paths: %s" % offenders)
+
+
+@unittest.skipUnless(exporter_present(), "the exporter is not published; this test covers it only")
+class PublishedLayoutReferenceTest(unittest.TestCase):
+    """A command printed in a published document has to run in the published tree (friction item 15).
+
+    The export rewrites *identifiers* - hostnames, addresses, account names, this checkout's path - and
+    nothing else, so prose that names a file can only be fixed at the source. Two shipped examples:
+    `docs/EXPLOIT-CORPUS.md` told readers to run `.venv/bin/python bin/exploit-replay.py` although
+    `.venv` is gitignored and no export has ever contained that interpreter, and `requirements-dev.txt`
+    cited `bin/publish-review.py` and `bin/github-token.py`, both excluded from the export. Both read
+    as instructions for a tree the reader does not have.
+
+    The scope is a decision and is stated as one: the covered set is the documents the export's
+    allowlist publishes (PUBLIC_DOCS) plus `requirements-dev.txt`. The root-level documents (README,
+    CONTRIBUTING, CHANGELOG) and `skills/*.md` ship through the archive rather than the allowlist and
+    carry the same two patterns - README's `source .venv/bin/activate` is legitimate, CONTRIBUTING's and
+    CHANGELOG's `bin/export-public.py` are not - so widening the set moves four more files and is left
+    to the item that names them instead of folded in here.
+    """
+
+    # A relative `.venv/bin/python` used as a command prefix. The forms a published document may use
+    # are excluded instead of matched: `[ -x .venv/bin/python ]` and `echo .venv/bin/python` *resolve*
+    # the interpreter the way the scripts in bin/ do, and `source .venv/bin/activate` activates a venv
+    # the reader made. `${REPO}/.venv/bin/python` is the absolute form `repo_python()` prints.
+    VENV_PREFIX = re.compile(r"(?<![\w$/.])\.venv/bin/python\s+(?![\]);|])(\S+)")
+    # Any `bin/<script>` on a line, backticked or inside a code block: a reader copies what is inside a
+    # fenced block, so it counts as much as prose does.
+    BIN_SCRIPT = re.compile(r"(?<![\w/.-])(bin/[A-Za-z0-9._-]+\.(?:py|sh))")
+
+    @classmethod
+    def setUpClass(cls):
+        """Load the exporter once and build the two sets the checks need."""
+        cls.mod = load_exporter()
+        cls.published = published_paths()
+        cls.docs = sorted(p for p in cls.mod.PUBLIC_DOCS if p.endswith(".md")) + ["requirements-dev.txt"]
+
+    def lines(self, doc):
+        """The lines of one covered document, so a failure can name a line number."""
+        with open(os.path.join(ROOT, doc), errors="replace") as handle:
+            return handle.read().splitlines()
+
+    def test_no_document_runs_a_script_with_the_checkout_venv(self):
+        """`.venv` is never published, so `.venv/bin/python script.py` is a private-tree command."""
+        offenders = []
+        for doc in self.docs:
+            for lineno, line in enumerate(self.lines(doc), 1):
+                for match in self.VENV_PREFIX.finditer(line):
+                    offenders.append((doc, lineno, match.group(0).strip()))
+        self.assertEqual(offenders, [], "published docs invoke a script through the private venv: %s"
+                         % offenders)
+
+    def test_every_bin_script_a_document_names_is_published(self):
+        """Naming `bin/x.py` promises a file; an excluded script is a promise the tree cannot keep."""
+        offenders = []
+        for doc in self.docs:
+            for lineno, line in enumerate(self.lines(doc), 1):
+                for script in self.BIN_SCRIPT.findall(line):
+                    if os.path.normpath(script) not in self.published:
+                        offenders.append((doc, lineno, script))
+        self.assertEqual(offenders, [], "published docs name scripts the export does not publish: %s"
+                         % offenders)
+
+    def test_the_venv_pattern_rejects_the_broken_form_and_accepts_the_resolved_one(self):
+        """A regex that matches nothing also passes everything, so pin both of its sides.
+
+        The shipped defect was wording, and wording is what this pins: the broken invocation matches,
+        the resolved one does not, and neither the venv-creation nor the activation line does.
+        """
+        broken = "0 4 * * 1  cd <repository> && .venv/bin/python bin/x.py"
+        resolved = "  PYTHON=$([ -x .venv/bin/python ] && echo .venv/bin/python || echo python3)"
+        self.assertEqual([m.group(1) for m in self.VENV_PREFIX.finditer(broken)], ["bin/x.py"])
+        self.assertEqual(list(self.VENV_PREFIX.finditer(resolved)), [])
+        for fine in ("python3 -m venv .venv", ". .venv/bin/activate", "${REPO}/.venv/bin/python -c ''",
+                     "`.venv/bin/pip` installs nothing here"):
+            self.assertEqual(list(self.VENV_PREFIX.finditer(fine)), [], "legitimate form flagged: %s" % fine)
+
+    def test_the_bin_pattern_separates_a_published_script_from_an_excluded_one(self):
+        """Two names on one line, one offender: `bin/check.sh` ships, `bin/publish-review.py` does not.
+
+        That pair is the exact mistake `requirements-dev.txt` shipped with - it cited two scripts and
+        only one of them reaches the published tree - so the pattern has to separate them, not just
+        exist.
+        """
+        found = self.BIN_SCRIPT.findall("run `bin/check.sh` or `bin/publish-review.py`")
+        self.assertEqual(found, ["bin/check.sh", "bin/publish-review.py"])
+        self.assertIn("bin/check.sh", self.published)
+        self.assertNotIn("bin/publish-review.py", self.published,
+                         "bin/publish-review.py is excluded; if that changes, this test must change")
 
 
 @unittest.skipUnless(exporter_present(), "the exporter is not published; this test covers it only")

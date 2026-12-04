@@ -4,7 +4,7 @@
 # oldest one and closes it through the ledger. It is deliberately separate from the CVE worker: a
 # friction fix touches tooling, needs no victim, and must not queue behind a two-hour exploit session.
 [Unit]
-Description=Work one accepted friction item
+Description=Decide and work the friction queue
 After=network-online.target
 Wants=network-online.target
 
@@ -18,6 +18,11 @@ Environment=FLEET_FILTER_REPO=<repository>
 Environment=FLEET_FILTER_STATE=/var/lib/fleet-filter
 Environment=FLEET_FILTER_FRICTION_QUEUE=/var/lib/fleet-filter/friction-queue
 Environment=GIT_TERMINAL_PROMPT=0
+# Decide first, then work: a report nobody has ruled on is not a task, and a person ruling on it is the
+# gate that stopped the lane before it started.
+ExecStart=/usr/local/sbin/fleet-filter-friction-gate --apply
+ExecStart=/usr/local/sbin/fleet-filter-friction-gate --audit-queue /var/lib/fleet-filter/friction-queue --apply
+ExecStart=/usr/local/sbin/fleet-filter-friction-review
 ExecStart=/usr/local/sbin/fleet-filter-friction-dispatch
 ExecStart=/usr/local/sbin/fleet-filter-friction-worker
 Nice=10

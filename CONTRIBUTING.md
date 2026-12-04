@@ -43,9 +43,29 @@ that is exactly the kind of feedback that should change a process.
 
 ## Conventions
 
-- **Commit messages** follow [Conventional Commits](https://www.conventionalcommits.org/):
-  `type(scope): summary`, where type is `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `chore`
-  or `security`. The body explains the reasoning and names what was measured.
+- **Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/):**
+  `type(scope): summary`. Types: `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `chore`, `security`.
+  The rules are enforced by `bin/commit-lint.py`, which runs in the gate over the commits a branch adds.
+
+  ```
+  fix(friction): close items on the ledger's status, not the decision column
+
+  The worker grepped the printed decision, which says `accept`, so a session that
+  recorded `done` had it overwritten with `attempt` and the item reopened.
+  `friction.py status` answers from the folded record; the worker reads that.
+
+  Verified: bin/check.sh --all (gate=0); tests/unit/test_friction_lane.py 9 passed.
+  ```
+
+  - **Subject**: imperative mood, no leading capital, no trailing period, 72 characters or fewer,
+    `type(scope):` prefix. It states what the commit does, not what was thought about it.
+  - **Body**: why the change was needed, what it changes, and the command whose output proved it.
+    Wrap at 100. Skip the narrative, the metaphor and the adjectives - a reviewer six months from now
+    wants the cause and the evidence, and a shorter message is a message that gets read.
+  - **Do not** write a subject that is a sentence about the work ("The lane's own close check, tested
+    rather than assumed"), a story in the body, or a claim with no command behind it.
+  - Reference an issue or a friction item id in the body when one exists; that is the link between the
+    change and the report that asked for it.
 - **One logical change per commit.** Squash noise before you open the PR.
 - **No generated artifacts in a commit** unless the repository tracks them deliberately
   (the rendered topology policies are tracked; build output is not).
