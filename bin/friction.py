@@ -28,12 +28,15 @@ Exit codes: 0 recorded or read; 1 the record was refused; 2 the ledger is unread
 """
 
 import argparse
+import datetime
 import fcntl
 import json
 import os
+import subprocess
 import sys
 import time
 
+REPO = os.environ.get("FLEET_FILTER_REPO") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATE = os.environ.get("FLEET_FILTER_STATE", "/var/lib/fleet-filter")
 KINDS = ("tool", "doc", "gate", "host", "prompt")
 
@@ -98,12 +101,48 @@ def append(record, path=None):
         os.close(fd)
 
 
-def add(lane, what, kind="tool", where="", cve="", state=None):
+BURST_LIMIT = int(os.environ.get("FLEET_FILTER_FRICTION_BURST", "3"))
+BURST_WINDOW = 7200  # two hours
+
+
+def burst(lane, records, now=None):
+    """How many reports this lane filed in the last two hours, for the burst cap.
+
+    A lane filed 29 reports in one minute and 85% of everything rejected named something already fixed:
+    a session that describes what it read is not a session that hit a wall. One obstacle per report, and
+    the cap forces the session to pick the one that actually cost it time.
+    """
+    now = now or time.time()
+    return sum(1 for r in records
+               if r.get("lane") == lane and "what" in r
+               and now - _stamp(r.get("at", "")) < BURST_WINDOW)
+
+
+def _stamp(text):
+    """Seconds for an ISO timestamp, or 0 when it cannot be read."""
+    try:
+        return datetime.datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def add(lane, what, kind="tool", where="", cve="", state=None, repro=None):
     """Record one friction item and return it with its assigned id."""
     if not what.strip():
         raise SystemExit("friction: --what is required; say what the environment did wrong")
     if kind not in KINDS:
         raise SystemExit("friction: kind must be one of %s" % ", ".join(KINDS))
+    # Evidence, taken at the moment of the report rather than trusted later. A report whose command
+    # succeeds describes something that is not in the way.
+    proof = {}
+    if repro:
+        done = subprocess.run(repro, shell=True, capture_output=True, text=True, timeout=120)
+        proof = {"repro": repro, "exit": done.returncode,
+                 "output": (done.stdout + done.stderr).strip().splitlines()[:2]}
+        if done.returncode == 0 and not os.environ.get("FLEET_FILTER_FRICTION_FORCE"):
+            raise SystemExit(
+                "friction: the reproduction command exited 0, so nothing failed - do not file this.\n"
+                "  command: %s\n  output:  %s" % (repro, " / ".join(proof["output"])[:200]))
     path = ledger_path(state)
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     # Read, allocate and append under one exclusive lock. Two lanes (worker and review) run on
@@ -116,6 +155,12 @@ def add(lane, what, kind="tool", where="", cve="", state=None):
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
             existing = fold(read(path))
+            if burst(lane, existing.values()) >= BURST_LIMIT and not os.environ.get(
+                    "FLEET_FILTER_FRICTION_FORCE"):
+                raise SystemExit(
+                    "friction: %s filed %d reports in the last two hours; report the one obstacle that "
+                    "cost you the most time, not every one you noticed"
+                    % (lane, burst(lane, existing.values())))
             ids = [i for i in existing if isinstance(i, int)]
             record = {
                 "id": (max(ids) + 1) if ids else 1,
@@ -125,6 +170,9 @@ def add(lane, what, kind="tool", where="", cve="", state=None):
                 "kind": kind,
                 "what": what.strip(),
                 "where": where.strip(),
+                "proof": proof,
+                "head": subprocess.run(["git", "-C", REPO, "rev-parse", "--short", "HEAD"],
+                                       capture_output=True, text=True).stdout.strip(),
             }
             append(record, path)
         finally:
@@ -171,6 +219,11 @@ def status(item_id, records=None):
     return "undecided"
 
 
+def everything(records=None):
+    """Every folded item, whatever its state - what the priority order counts reports against."""
+    return list(fold(records if records is not None else read()).values())
+
+
 def actionable(records=None):
     """Accepted items with no recorded attempt or closure, oldest first."""
     records = records if records is not None else read()
@@ -202,6 +255,8 @@ def main(argv=None):
     adder.add_argument("--kind", default="tool", choices=KINDS)
     adder.add_argument("--what", required=True)
     adder.add_argument("--where", default="")
+    adder.add_argument("--repro", default=None,
+                       help="the command that fails; recorded with its exit status and refused if it passes")
     adder.add_argument("--cve", default="")
 
     sub.add_parser("list", help="print items with no decision, oldest first")
@@ -224,7 +279,8 @@ def main(argv=None):
 
     args = parser.parse_args(argv)
     if args.command == "add":
-        record = add(args.lane, args.what, args.kind, args.where, args.cve, args.state)
+        record = add(args.lane, args.what, args.kind, args.where, args.cve, args.state,
+                     repro=args.repro)
         print("friction %d recorded: %s" % (record["id"], record["what"]))
         return 0
     if args.command == "list":
