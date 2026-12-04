@@ -1,0 +1,132 @@
+#!/bin/bash
+# friction-worker.sh - one session per accepted friction item, until the environment stops being wrong.
+#
+# The loop had lanes for CVEs, for pull requests and for candidates, and none for its own defects: an
+# accepted friction item was a paragraph in the digest and then somebody's afternoon. This is the work
+# half of that lane; bin/friction-dispatch.py is the intake half.
+#
+# Same discipline as the other lanes, deliberately: a lane lock, the day's session budget, an attempt
+# ceiling per item, a prompt that names the destination and the prohibition, and a report back into the
+# ledger through bin/friction.py action.
+#
+# Usage: friction-worker.sh [--dry-run] [--queue DIR] [--timeout SECONDS]
+# Exit status: 0 nothing to do or the item is closed; 1 the session failed or the item was parked.
+set -u -o pipefail -e
+
+REPO="${FLEET_FILTER_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+STATE="${FLEET_FILTER_STATE:-/var/lib/fleet-filter}"
+QUEUE="${FLEET_FILTER_FRICTION_QUEUE:-$STATE/friction-queue}"
+LOCK="${FLEET_FILTER_FRICTION_LOCK:-$REPO/tmp/run/friction.lock}"
+TIMEOUT="${FLEET_FILTER_FRICTION_TIMEOUT:-3600}"
+MAX_ATTEMPTS="${FLEET_FILTER_FRICTION_ATTEMPTS:-2}"
+DRY_RUN=0
+
+# The repository venv when it exists, otherwise the interpreter on PATH.
+repo_python() {
+    if [ -x "${REPO}/.venv/bin/python" ]; then printf '%s' "${REPO}/.venv/bin/python"; else printf 'python3'; fi
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --dry-run) DRY_RUN=1; shift ;;
+        --queue) QUEUE=${2:?--queue needs a directory}; shift 2 ;;
+        --timeout) TIMEOUT=${2:?--timeout needs seconds}; shift 2 ;;
+        --help|-h) sed -n '3,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) echo "friction-worker: unknown argument: $1" >&2; exit 2 ;;
+    esac
+done
+
+[ -d "$QUEUE" ] || { echo "friction-worker: no friction queue at $QUEUE" >&2; exit 0; }
+
+mkdir -p "$(dirname "$LOCK")"
+exec 9>"$LOCK"
+flock -n 9 || { echo "friction-worker: a friction session is already running" >&2; exit 0; }
+
+# The session works in the shared checkout, so it must not start on top of somebody else's in-flight
+# work: the first real run found the tree holding another session's staged changes and could not commit
+# its own fix. Refusing is the correct outcome, and it costs nothing but a tick.
+if [ -n "$(git -C "$REPO" status --porcelain 2>/dev/null)" ]; then
+    echo "friction-worker: the checkout has uncommitted work; not starting a session on top of it" >&2
+    exit 0
+fi
+
+ITEM=$(ls -1 "$QUEUE"/*.json 2>/dev/null | head -1)
+[ -n "$ITEM" ] || { echo "friction-worker: friction queue is empty"; exit 0; }
+ID=$(basename "$ITEM" .json)
+FRICTION_ID=$(sed -n 's/.*"friction_id": *\([0-9]*\).*/\1/p' "$ITEM" | head -1)
+[ -n "$FRICTION_ID" ] || { echo "friction-worker: $ITEM has no friction_id" >&2; exit 1; }
+ATTEMPTS_FILE="${ITEM%.json}.attempts"
+ATTEMPTS=$(( $(cat "$ATTEMPTS_FILE" 2>/dev/null || echo 0) + 1 ))
+
+if [ "$DRY_RUN" = 1 ]; then
+    echo "friction-worker: would work ${ID} (attempt ${ATTEMPTS} of ${MAX_ATTEMPTS})"
+    exit 0
+fi
+
+if [ "$ATTEMPTS" -gt "$MAX_ATTEMPTS" ]; then
+    mkdir -p "$QUEUE/blocked"
+    printf '%s\n' "gave up after ${MAX_ATTEMPTS} attempt(s); a person has to look" > "${ITEM%.json}.reason"
+    mv "$ITEM" "$QUEUE/blocked/" 2>/dev/null || true
+    "$(repo_python)" "$REPO/bin/friction.py" action "$FRICTION_ID" --what gave-up >/dev/null 2>&1 || true
+    echo "friction-worker: ${ID} hit its attempt ceiling; moved to the blocked queue" >&2
+    exit 1
+fi
+
+if ! "$(repo_python)" "$REPO/bin/budget.py" --kind friction --check; then
+    echo "friction-worker: today's friction-session budget is spent" >&2
+    exit 0
+fi
+"$(repo_python)" "$REPO/bin/budget.py" --kind friction --spend >/dev/null || true
+echo "$ATTEMPTS" > "$ATTEMPTS_FILE"
+
+WHAT=$(sed -n 's/.*"what": *"\(.*\)".*/\1/p' "$ITEM" | head -1)
+WHERE=$(sed -n 's/.*"where": *"\(.*\)".*/\1/p' "$ITEM" | head -1)
+KIND=$(sed -n 's/.*"kind": *"\(.*\)".*/\1/p' "$ITEM" | head -1)
+
+PROMPT=$(cat <<PROMPT_END
+Fix one defect in this project's own tooling. The report below was written by a session that hit the
+defect while working, and a person accepted it as real. That is the whole task.
+
+  item:     ${ID} (friction ledger entry ${FRICTION_ID})
+  kind:     ${KIND}
+  what:     ${WHAT}
+  where:    ${WHERE}
+
+Work in ${REPO}. The defect is in the tooling, not in the product: the fix belongs in the script, doc or
+gate named above, and the test that would have caught it belongs beside it.
+
+Rules:
+- Do not weaken a gate or a test to make it pass, and do not edit an unrelated file to bundle a cleanup.
+- If you cannot fix it without a decision only the owner can make, STOP, say which decision, and leave
+  the code alone. That is a successful outcome, recorded as such.
+- Run the checks that matter for what you changed, not the whole suite: one test file plus
+  bin/check.sh --all if the change touches the gate itself.
+- When the fix is staged, commit it with a body that names friction item ${FRICTION_ID} and run:
+    bin/friction.py action ${FRICTION_ID} --what done --commit <sha>
+  If work is needed but unfinished, run the same command with --what attempt instead.
+- Report at the end: what you changed, the commands you ran and their output, what you did not do and
+  why, and anything the environment did that surprised you - a surprise is a new friction item, filed
+  with bin/friction.py add --lane worker --kind <tool|doc|gate|host|prompt> --what '...' --where 'path:line'.
+PROMPT_END
+)
+
+LOG="${FLEET_FILTER_LOG_DIR:-$REPO/tmp/worker-logs}/friction-${FRICTION_ID}-$(date -u +%Y%m%dT%H%M%SZ).log"
+mkdir -p "$(dirname "$LOG")"
+echo "friction-worker: ${ID} attempt ${ATTEMPTS}; log ${LOG}"
+
+STATUS=0
+timeout "$TIMEOUT" pi -p "$PROMPT" 2>&1 | tee -a "$LOG" >/dev/null || STATUS=$?
+
+# The item is closed only on the ledger's word: an agent that says it fixed something has not recorded
+# a fix, and the fold is what the next dispatch run reads.
+if [ "$STATUS" -eq 0 ] && "$(repo_python)" "$REPO/bin/friction.py" all 2>/dev/null |
+        grep -qE "^${FRICTION_ID} .*-> done"; then
+    mv "$ITEM" "$ITEM.done"
+    rm -f "$ATTEMPTS_FILE"
+    echo "friction-worker: ${ID} closed"
+    exit 0
+fi
+
+"$(repo_python)" "$REPO/bin/friction.py" action "$FRICTION_ID" --what attempt >/dev/null 2>&1 || true
+echo "friction-worker: ${ID} is not closed (exit ${STATUS}); the next tick retries it" >&2
+exit 1

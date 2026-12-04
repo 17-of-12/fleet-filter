@@ -1,0 +1,120 @@
+"""The friction work lane: accepted items become work, and work is closed by the ledger, not by a claim.
+
+The channel recorded obstacles and the digest surfaced them, and then a person did the fixing. This lane
+is the missing actuator: dispatch writes a queue file per accepted item, the worker spends one budgeted
+session on the oldest, and an item is closed only when the ledger says so.
+"""
+
+import importlib.util
+import json
+import os
+import shutil
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def load(name, filename):
+    """Import a bin/ script that is not a module."""
+    spec = importlib.util.spec_from_file_location(name, os.path.join(ROOT, "bin", filename))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def read(*parts):
+    """One file from the repository."""
+    with open(os.path.join(ROOT, *parts)) as handle:
+        return handle.read()
+
+
+class Dispatch(unittest.TestCase):
+    """Which items become work, and which are already spoken for."""
+
+    def setUp(self):
+        """A scratch state directory holding one ledger for the imported module to fold."""
+        self.tmp = tempfile.mkdtemp()
+        os.makedirs(os.path.join(self.tmp, "lifecycle"), exist_ok=True)
+        os.environ["FLEET_FILTER_STATE"] = self.tmp
+        self.dispatch = load("friction_dispatch", "friction-dispatch.py")
+        self.ledger = self.dispatch.friction()
+        self.queue = os.path.join(self.tmp, "friction-queue")
+
+    def tearDown(self):
+        """Restore the environment and remove the scratch tree."""
+        os.environ.pop("FLEET_FILTER_STATE", None)
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def accepted(self, item_id, what="a defect"):
+        """Record one accepted item."""
+        self.ledger.add("worker", what, "tool", "bin/x.py:1", "", self.tmp)
+        self.ledger.decide(item_id, "accept", "worth fixing", self.tmp)
+
+    def test_an_accepted_item_becomes_a_work_item(self):
+        """The report and the definition of done travel together, so the session cannot satisfy one."""
+        self.accepted(1)
+        written = self.dispatch.dispatch(self.queue)
+        self.assertEqual(written, [1])
+        item = json.load(open(os.path.join(self.queue, "friction-1.json")))
+        self.assertEqual(item["id"], "friction-1")
+        self.assertIn("gate is green", item["definition_of_done"])
+        self.assertEqual(item["what"], "a defect")
+
+    def test_an_undecided_item_is_not_work(self):
+        """A report nobody has accepted is a report, not a task; that is the adjudication step."""
+        self.ledger.add("worker", "undecided", "tool", "", "", self.tmp)
+        self.assertEqual(self.dispatch.dispatch(self.queue), [])
+
+    def test_a_rejected_item_is_not_work(self):
+        """Rejection is a decision about the environment, and the lane must honour it."""
+        self.ledger.add("worker", "rejected", "tool", "", "", self.tmp)
+        self.ledger.decide(1, "reject", "the prompt was unclear, not the code", self.tmp)
+        self.assertEqual(self.dispatch.dispatch(self.queue), [])
+
+    def test_dispatch_is_idempotent(self):
+        """Two timer ticks must not queue the same item twice."""
+        self.accepted(1)
+        self.dispatch.dispatch(self.queue)
+        self.assertEqual(self.dispatch.dispatch(self.queue), [])
+
+    def test_a_closed_item_is_not_requeued(self):
+        """Work that is done stays done, whatever the tick count."""
+        self.accepted(1)
+        self.dispatch.dispatch(self.queue)
+        self.ledger.action(1, "done", "abc1234", self.tmp)
+        os.unlink(os.path.join(self.queue, "friction-1.json"))
+        self.assertEqual(self.dispatch.dispatch(self.queue), [])
+
+
+class TheLane(unittest.TestCase):
+    """The parts of the worker that can be checked without spending a session."""
+
+    def test_the_worker_is_budgeted_and_locked(self):
+        """An unbudgeted lane is how the day's ceiling stopped being a ceiling before."""
+        script = read("bin", "friction-worker.sh")
+        self.assertIn("--kind friction --check", script)
+        self.assertIn("--kind friction --spend", script)
+        self.assertIn("flock -n 9", script)
+
+    def test_the_worker_closes_only_on_the_ledgers_word(self):
+        """An agent's report is not a fix; the fold is what the next dispatch reads."""
+        script = read("bin", "friction-worker.sh")
+        self.assertIn("-> done", script)
+        self.assertIn("--what attempt", script)
+
+    def test_the_prompt_forbids_weakening_the_gate(self):
+        """The cheapest way to close an item is to weaken what found it."""
+        script = read("bin", "friction-worker.sh")
+        self.assertIn("Do not weaken a gate or a test", script)
+
+    def test_the_units_are_installed_and_watched(self):
+        """A lane no timer starts and no monitor counts is a script, not a lane."""
+        self.assertIn("fleet-filter-friction.timer", read("bin", "loop-units.py"))
+        self.assertIn("friction-worker.sh:fleet-filter-friction-worker",
+                      read("bin", "install-runtime.sh"))
+        self.assertTrue(os.path.exists(os.path.join(ROOT, "systemd", "fleet-filter-friction.timer")))
+
+
+if __name__ == "__main__":
+    unittest.main()

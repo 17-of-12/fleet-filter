@@ -132,6 +132,33 @@ def add(lane, what, kind="tool", where="", cve="", state=None):
     return record
 
 
+def action(item_id, what, commit="", state=None):
+    """Record that work happened on an item: an attempt, or the commit that closed it.
+
+    A reported obstacle is not closed by a decision to fix it - a decision is a judgement, and this is
+    the trace of the work. The fold keeps the latest record per id, so `actioned` is the last write.
+    """
+    folded = fold(read(ledger_path(state)))
+    if item_id not in folded:
+        raise SystemExit("friction: no item %s" % item_id)
+    if what not in ("attempt", "done", "gave-up"):
+        raise SystemExit("friction: action must be attempt, done or gave-up")
+    record = dict(folded[item_id])
+    record.update({"action": what, "actioned_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+    if commit.strip():
+        record["commit"] = commit.strip()
+    append(record, ledger_path(state))
+    return record
+
+
+def actionable(records=None):
+    """Accepted items with no recorded attempt or closure, oldest first."""
+    records = records if records is not None else read()
+    folded = fold(records)
+    return [folded[i] for i in sorted(folded)
+            if folded[i].get("decision") == "accept" and not folded[i].get("action")]
+
+
 def decide(item_id, decision, because, state=None):
     """Record a decision on an existing item; the item must exist."""
     folded = fold(read(ledger_path(state)))
@@ -160,6 +187,13 @@ def main(argv=None):
     sub.add_parser("list", help="print items with no decision, oldest first")
     sub.add_parser("all", help="print every item and its decision")
 
+    actor = sub.add_parser("action", help="record work on an item: attempt, done or gave-up")
+    actor.add_argument("id", type=int)
+    actor.add_argument("--what", required=True, choices=("attempt", "done", "gave-up"))
+    actor.add_argument("--commit", default="")
+
+    sub.add_parser("actionable", help="accepted items with no attempt or closure yet")
+
     judge = sub.add_parser("adjudicate", help="accept or reject an item")
     judge.add_argument("id", type=int)
     judge.add_argument("--accept", action="store_true")
@@ -184,6 +218,13 @@ def main(argv=None):
                            key=lambda i: i.get("id", 0)):
             print("%-4d %-7s %-6s %s%s" % (item["id"], item["lane"], item["kind"], item["what"],
                                            " -> " + item["decision"] if item.get("decision") else ""))
+        return 0
+    if args.command == "action":
+        print(json.dumps(action(args.id, args.what, args.commit, args.state)))
+        return 0
+    if args.command == "actionable":
+        for item in actionable(read(ledger_path(args.state))):
+            print("%-4d %-6s %s" % (item["id"], item["kind"], item["what"]))
         return 0
     decision = "accept" if args.accept else "reject" if args.reject else None
     if not decision:

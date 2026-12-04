@@ -48,6 +48,8 @@ SCRIPTS=(
     "loop-units.py:fleet-filter-loop-units"
     "loop-state.py:fleet-filter-loop-state"
     "friction.py:fleet-filter-friction"
+    "friction-dispatch.py:fleet-filter-friction-dispatch"
+    "friction-worker.sh:fleet-filter-friction-worker"
     "liveness.py:fleet-filter-liveness"
     "correction.py:fleet-filter-correction"
     "render-site-ticker.py:fleet-filter-render-site-ticker"
@@ -72,6 +74,8 @@ UNITS=(
     fleet-filter-digest.timer
     fleet-filter-ops-watch.service
     fleet-filter-ops-watch.timer
+    fleet-filter-friction.service
+    fleet-filter-friction.timer
 )
 
 install_one() {
