@@ -66,6 +66,30 @@ that is exactly the kind of feedback that should change a process.
     rather than assumed"), a story in the body, or a claim with no command behind it.
   - Reference an issue or a friction item id in the body when one exists; that is the link between the
     change and the report that asked for it.
+- **Every function states its purpose** (operating rule 14). Enforced by
+  [`tests/unit/test_docstrings.py`](tests/unit/test_docstrings.py), which `bin/check.sh` runs under
+  every interpreter it finds. The rule in full, because the parts of its scope are what people get
+  caught by:
+
+  - every `def` and `async def` in a checked file needs a docstring, **including functions nested
+    inside another function or method** - a test-local `fake_run()` written inside a test method is a
+    function and needs one;
+  - every file needs a module docstring saying what the file exists to do;
+  - a docstring that restates only the function's own name is refused - `def now(): "now"` states
+    nothing. The floor is `MIN_CONTENT_BEYOND_NAME = 8`: a docstring must be at least the
+    function's name plus eight characters long, so `def now(): "the time"` (8, `now` needs 11) is
+    refused too. The check compares the docstring's length against the name rather than
+    subtracting the name from it, so a longer name demands a longer docstring and a short name
+    repeated enough times can still pass - stated here because the code does not announce it.
+  - the checked directories are `controller/`, `tarpit/`, `tests/`, `bin/` and `web/`; `archive/` is
+    skipped because archived scripts are frozen history, and `lab/` and `detector/` are outside the
+    gate's declared scope;
+  - shell scripts are not covered by it: they carry `#` header comments, checked by their own tests.
+
+  One line is enough for a trivial helper; several lines belong where the behaviour has a trap. Say
+  why the function exists - the failure it prevents, the invariant it keeps - not what the next line
+  of code executes.
+
 - **One logical change per commit.** Squash noise before you open the PR.
 - **No generated artifacts in a commit** unless the repository tracks them deliberately
   (the rendered topology policies are tracked; build output is not).
