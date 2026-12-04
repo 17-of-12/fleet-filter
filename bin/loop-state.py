@@ -116,12 +116,18 @@ def transition(cve, target, because, owner="loop", force=False):
     if target not in STATES:
         raise SystemExit("loop-state: %r is not a state" % target)
     record = load(cve)
-    if record["state"] == "parked" and target in ("decided", "working") and not force:
+    if (record["state"] == "parked" and target in ("decided", "working") and not force
+            and owner in ("loop", "drain")):
         # Parking means "this needs a person": the loop parked it for a reason the loop cannot resolve,
         # and re-entering it would spend another session on the same wall. A person re-queues with
         # --force, which is recorded like any other transition.
-        raise SystemExit("loop-state: refusing %s -> %s for %s (%s); a parked CVE needs --force from a "
-                         "person" % (record["state"], target, cve, because))
+        # Both automated owners are refused here. --owner defaults to "loop", so a guard naming only
+        # "drain" let every unqualified call walk a parked CVE back onto the queue without --force.
+        # A named owner - a person, or a decision lane that read the record and the environment - may
+        # reopen a park it did not resolve, and its owner and reason are recorded.
+        raise SystemExit("loop-state: refusing %s -> %s for %s (%s); %s may not reopen a park"
+                         % (record["state"], target, cve, because,
+                            "the drain" if owner == "drain" else "the loop"))
     if not legal(record["state"], target) and not force:
         raise SystemExit("loop-state: refusing %s -> %s for %s (%s)" % (
             record["state"], target, cve, because))

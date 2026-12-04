@@ -98,9 +98,14 @@ class TheLane(unittest.TestCase):
         self.assertIn("flock -n 9", script)
 
     def test_the_worker_closes_only_on_the_ledgers_word(self):
-        """An agent's report is not a fix; the fold is what the next dispatch reads."""
+        """An agent's report is not a fix; the fold is what the next dispatch reads.
+
+        The first version grepped the printed decision column, which says 'accept', so a session that
+        correctly recorded `done` had it overwritten with `attempt` and the item reopened.
+        """
         script = read("bin", "friction-worker.sh")
-        self.assertIn("-> done", script)
+        self.assertIn('status "$FRICTION_ID"', script)
+        self.assertIn('= "done"', script)
         self.assertIn("--what attempt", script)
 
     def test_the_prompt_forbids_weakening_the_gate(self):

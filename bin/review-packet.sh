@@ -6,11 +6,17 @@
 # main - none of that is visible in a patch. A reviewer that only sees the diff can pass all three.
 #
 # Produces, under --out:
-#   diff.patch    the content, as before
-#   commits.txt   the pull request's commits with their bodies, plus the private commit the export
-#                 was built from - what the merge actually brings in
-#   files.txt     per-file change counts, every page of them
-#   meta.json     base/head SHAs, ahead/behind counts, file count, mergeability
+#   diff.patch      the content, as before
+#   commits.txt     the pull request's commits with their bodies, plus the private commit the export
+#                   was built from - what the merge actually brings in
+#   commits.json    the same commits as data: sha, author, message
+#   files.txt       per-file change counts, every page of them
+#   files.json      the same file list as data, straight from the API
+#   meta.json       base/head SHAs, the head branch, ahead/behind counts, file count, mergeability
+#   structure.txt   top-level definitions with line numbers for every changed file, so a finding
+#                   about where a definition sits is settled from the packet (friction item 2)
+#   published.txt   the head sha and the head branch, plus the two commands that read a file exactly
+#                   as published - the branch is the value stage 3 republishes with --branch
 #
 # Usage: review-packet.sh --pr 12 --out tmp/review-12
 
@@ -26,7 +32,10 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --pr) PR=${2:?--pr needs a number}; shift 2 ;;
         --out) OUT=${2:?--out needs a directory}; shift 2 ;;
-        --help|-h) sed -n '3,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        # The whole comment block, from the title line to the blank line that closes it: a fixed line
+        # range (`3,16p`) silently truncated the help the moment the header grew, which is how the
+        # header still advertised four files after the packet had grown to eight.
+        --help|-h) sed -n '2,/^[[:space:]]*$/p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "unknown argument: $1" ;;
     esac
 done
@@ -177,11 +186,20 @@ for entry in files:
 # The pull request's head commit does not exist in the private checkout - a release branch is exported,
 # not merged - so a reviewer that wants to hash a file "as published" has to fetch it. Say so, with the
 # command, instead of leaving the reviewer to discover it (friction item 4).
+#
+# The *branch name* belongs in this file too, and its absence was a second defect (friction item 28):
+# the export is pushed to a `release/...` branch that exists only on the public remote, so the private
+# checkout - whose `origin` lists nothing but `refs/heads/main` - cannot name it, and stage 3 needs
+# exactly that string for `bin/publish-public.sh --branch` / `bin/publish-open-pr.py --branch`. A
+# session reviewing PR 77 had to query the API to learn the head branch was `release/drift-20261204`;
+# the packet carried the sha and not the branch, so the git record was only half usable.
 head = meta["head"]["sha"]
+head_ref = (meta["head"].get("ref") or "").strip()
 (out / "published.txt").write_text("\n".join([
     "# reading this pull request as published",
     "",
     "head commit: %s" % head,
+    "head branch: %s" % head_ref,
     "base commit: %s" % meta["base"]["sha"],
     "",
     "The head commit is not in the private checkout: the export is built from a tree and pushed to the",
@@ -196,6 +214,10 @@ head = meta["head"]["sha"]
     "",
     "  curl -sS https://raw.githubusercontent.com/17-of-12/fleet-filter/%s/path/to/file" % head,
     "",
+    "The head branch above is also what stage 3 republishes: bin/publish-public.sh and",
+    "bin/publish-open-pr.py both take it as --branch, and meta.json carries the same value as",
+    "\"head_ref\" so a script can read it without parsing this file.",
+    "",
 ]) + "\n")
 
 summary = {
@@ -203,6 +225,8 @@ summary = {
     "title": meta.get("title"),
     "base": meta["base"]["sha"][:12],
     "head": meta["head"]["sha"][:12],
+    # published.txt names the branch for a human; a caller (stage 3, `--branch`) reads it from here.
+    "head_ref": head_ref,
     "commits": meta.get("commits"),
     "changed_files": meta.get("changed_files"),
     "files_listed": len(files),

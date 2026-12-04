@@ -210,8 +210,9 @@ contradicts the code, a check that cannot run on this host - record it at that m
 
   bin/friction.py add --lane review --cve CVE --kind gate --what "..." --where "path:line"
 
-Do not save it for the end of the review. The digest reads these, a person adjudicates them, and an
-accepted item becomes a change on disk; an item nobody records becomes the same obstacle next session.
+Do not save it for the end of the review. This loop runs unattended: a decision session rules on these
+within two hours, an accepted item becomes a queued fix, and a budgeted session works it. An item nobody
+records is the obstacle the next session pays for again.
 
 STAGE 2 - verifier subagent, on the findings and nothing else.
   Spawn a SECOND subagent with the reviewer's findings verbatim. Per finding: CONFIRMED with file:line,

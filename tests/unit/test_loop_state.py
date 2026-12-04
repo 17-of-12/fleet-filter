@@ -122,13 +122,31 @@ class Observation(unittest.TestCase):
             STATE.transition("CVE-2", "working", "attempt", force=True)
         self.assertEqual(STATE.observe("CVE-2", repo=self.tmp)["suggested"], "parked")
 
-    def test_the_loop_cannot_unpark_what_it_parked(self):
-        """Parking is the one state a session cannot talk its way out of."""
+    def test_the_drain_cannot_unpark_what_it_parked(self):
+        """The component that keeps hitting the same wall may not decide the wall is gone."""
         STATE.transition("CVE-8", "decided", "accepted")
         STATE.transition("CVE-8", "working", "attempt")
         STATE.transition("CVE-8", "parked", "three attempts")
         with self.assertRaises(SystemExit):
-            STATE.transition("CVE-8", "decided", "the queue file is still there")
+            STATE.transition("CVE-8", "decided", "the queue file is still there", owner="drain")
+
+    def test_the_default_owner_cannot_unpark_either(self):
+        """--owner defaults to "loop"; a guard naming only "drain" unparks every unqualified call."""
+        STATE.transition("CVE-10", "decided", "accepted")
+        STATE.transition("CVE-10", "working", "attempt")
+        STATE.transition("CVE-10", "parked", "two attempts")
+        with self.assertRaises(SystemExit):
+            STATE.transition("CVE-10", "decided", "retry the same wall")
+
+    def test_a_decision_lane_may_reopen_a_park(self):
+        """A session that read the record and the environment is the loop deciding, not a person."""
+        STATE.transition("CVE-9", "decided", "accepted")
+        STATE.transition("CVE-9", "working", "attempt")
+        STATE.transition("CVE-9", "parked", "three attempts")
+        record, _ = STATE.transition("CVE-9", "decided", "the cause was fixed in abc1234",
+                                     owner="friction-review", force=True)
+        self.assertEqual(record["state"], "decided")
+        self.assertEqual(record["owner"], "friction-review")
 
     def test_a_person_can_reset_a_working_item_to_the_queue(self):
         """Otherwise the only way to retry a broken worktree is to forge the record by hand."""

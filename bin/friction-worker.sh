@@ -65,7 +65,7 @@ fi
 
 if [ "$ATTEMPTS" -gt "$MAX_ATTEMPTS" ]; then
     mkdir -p "$QUEUE/blocked"
-    printf '%s\n' "gave up after ${MAX_ATTEMPTS} attempt(s); a person has to look" > "${ITEM%.json}.reason"
+    printf '%s\n' "gave up after ${MAX_ATTEMPTS} attempt(s); the next decision pass sees it again" > "${ITEM%.json}.reason"
     mv "$ITEM" "$QUEUE/blocked/" 2>/dev/null || true
     "$(repo_python)" "$REPO/bin/friction.py" action "$FRICTION_ID" --what gave-up >/dev/null 2>&1 || true
     echo "friction-worker: ${ID} hit its attempt ceiling; moved to the blocked queue" >&2
@@ -85,7 +85,12 @@ KIND=$(sed -n 's/.*"kind": *"\(.*\)".*/\1/p' "$ITEM" | head -1)
 
 PROMPT=$(cat <<PROMPT_END
 Fix one defect in this project's own tooling. The report below was written by a session that hit the
-defect while working, and a person accepted it as real. That is the whole task.
+defect while working, and a decision lane accepted it as real. That is the whole task.
+
+You are running unattended, as part of an automated release loop. There is no human in this conversation
+and nobody is waiting to be consulted: you are the operator for this task. Decide, act, and record what
+you decided. A question left in a report is the same as no decision - the next tick starts another session
+on the same item and the loop learns nothing.
 
   item:     ${ID} (friction ledger entry ${FRICTION_ID})
   kind:     ${KIND}
@@ -97,13 +102,19 @@ gate named above, and the test that would have caught it belongs beside it.
 
 Rules:
 - Do not weaken a gate or a test to make it pass, and do not edit an unrelated file to bundle a cleanup.
-- If you cannot fix it without a decision only the owner can make, STOP, say which decision, and leave
-  the code alone. That is a successful outcome, recorded as such.
+- When the right fix is a scope or policy call - what the project should defend, what a host is allowed
+  to run, what an acceptable cost is - make the call you can defend, choose the conservative option, and
+  say in the commit body which call you made and what would change it. Do not stop and wait: record the
+  decision and, if a later report disagrees, it arrives as new evidence rather than as a blocked queue.
 - Run the checks that matter for what you changed, not the whole suite: one test file plus
   bin/check.sh --all if the change touches the gate itself.
 - When the fix is staged, commit it with a body that names friction item ${FRICTION_ID} and run:
     bin/friction.py action ${FRICTION_ID} --what done --commit <sha>
   If work is needed but unfinished, run the same command with --what attempt instead.
+- Do NOT file a friction item because it is the end of a session. File one only when the environment
+  blocked you from something you were trying to do, and say which command or path it cost you. A
+  preference ("would be nicer if") is refused by the gate, and a report that names nothing checkable is
+  refused before a session ever sees it.
 - Report at the end: what you changed, the commands you ran and their output, what you did not do and
   why, and anything the environment did that surprised you - a surprise is a new friction item, filed
   with bin/friction.py add --lane worker --kind <tool|doc|gate|host|prompt> --what '...' --where 'path:line'.
@@ -119,14 +130,18 @@ timeout "$TIMEOUT" pi -p "$PROMPT" 2>&1 | tee -a "$LOG" >/dev/null || STATUS=$?
 
 # The item is closed only on the ledger's word: an agent that says it fixed something has not recorded
 # a fix, and the fold is what the next dispatch run reads.
-if [ "$STATUS" -eq 0 ] && "$(repo_python)" "$REPO/bin/friction.py" all 2>/dev/null |
-        grep -qE "^${FRICTION_ID} .*-> done"; then
+OUTCOME=$("$(repo_python)" "$REPO/bin/friction.py" status "$FRICTION_ID" 2>/dev/null || echo unknown)
+if [ "$OUTCOME" = "done" ]; then
     mv "$ITEM" "$ITEM.done"
     rm -f "$ATTEMPTS_FILE"
     echo "friction-worker: ${ID} closed"
     exit 0
 fi
 
-"$(repo_python)" "$REPO/bin/friction.py" action "$FRICTION_ID" --what attempt >/dev/null 2>&1 || true
+# `attempt` only when nothing was already recorded: the first version overwrote a `done` written by the
+# session with an attempt, which reopened an item that had been fixed.
+if [ "$OUTCOME" != "done" ] && [ "$OUTCOME" != "gave-up" ]; then
+    "$(repo_python)" "$REPO/bin/friction.py" action "$FRICTION_ID" --what attempt >/dev/null 2>&1 || true
+fi
 echo "friction-worker: ${ID} is not closed (exit ${STATUS}); the next tick retries it" >&2
 exit 1

@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
-"""Turn accepted friction items into work items, so the loop can fix its own environment.
+"""Turn decided friction items into work items, so the loop can fix its own environment.
 
 Why this exists
 ---------------
-The friction channel records what the environment did wrong, the digest surfaces it, and a person
-adjudicates it. That is where the workflow stopped: an accepted item became a paragraph in a page and
-then somebody's afternoon. Every other kind of work in this repository has a lane - intake, a budgeted
-session, attempts, a release, a review - and the loop's own defects had none.
+The friction channel records what the environment did wrong and the digest surfaces it. The first
+version of this lane waited for a person to accept each report, and that gate is why 38 reports
+accumulated: a person is not available at machine speed. The decision stage is a bounded session
+(bin/friction-review.sh) and this lane queues whatever it accepted.
 
-This is the intake half: an accepted item with no recorded work becomes one file in the friction queue,
-carrying the report verbatim and a definition of done the worker can be held to. It does not decide that
-the item is worth fixing - the decision is already in the ledger - and it does not fix anything.
+Every other kind of work here has a lane - intake, a budgeted session, attempts, a release, a review -
+and the loop's own defects had none.
+
+This is the intake half: a decided item with no recorded work becomes one file in the friction queue,
+carrying the report verbatim and a definition of done the worker can be held to. It does not decide and
+it does not fix.
 
 Exit codes: 0 ran (queued or nothing to queue); 1 the ledger or queue could not be read.
 """

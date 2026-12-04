@@ -189,6 +189,12 @@ if [ -x "$REPO_ROOT/bin/exploit-regress.py" ] && [ -n "${VENV:-}" ] && [ -x "$VE
     if [ -x "$REPO_ROOT/bin/rehearse-failures.sh" ]; then
         run_step "rehearsal: the failure paths" bash "$REPO_ROOT/bin/rehearse-failures.sh"
     fi
+    # The commit convention, over the commits this branch adds. Existing history is not rewritten by a
+    # new rule; a branch that adds a narrative subject is refused here.
+    if [ -x "$REPO_ROOT/bin/commit-lint.py" ]; then
+        run_step "git: commit subjects follow the convention" \
+            "$VENV/bin/python" "$REPO_ROOT/bin/commit-lint.py"
+    fi
     if [ -x "$REPO_ROOT/bin/render-site-ticker.py" ]; then
         run_step "site: the coverage ticker matches the ledger" \
             "$VENV/bin/python" "$REPO_ROOT/bin/render-site-ticker.py" --check

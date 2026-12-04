@@ -5,7 +5,9 @@ short dispatches and 0 of 1 long ones. This ledger exists because this loop is t
 report has to happen where the obstacle is, not where the session ends.
 """
 
+import contextlib
 import importlib.util
+import io
 import os
 import shutil
 import tempfile
@@ -88,6 +90,51 @@ class Recording(unittest.TestCase):
         """A blank line would record compliance without saying what went wrong."""
         with self.assertRaises(SystemExit):
             FRICTION.add("worker", "   ", "tool", "", "", self.tmp)
+
+
+class CommandLine(unittest.TestCase):
+    """The subcommands themselves, because calling a function is not the same as calling the command.
+
+    The suites above import and call the functions, so a command line that fails to parse - or a local
+    in main() that shadows the function it calls - ships green. Running the command is the only way to
+    catch that, and a fix the lane cannot close reads as a fix that never happened.
+    """
+
+    def setUp(self):
+        """A scratch state directory, so the command writes a ledger this test owns and discards."""
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def run_cli(self, *argv):
+        """Run one subcommand against the scratch ledger and return its exit code and its stdout."""
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = FRICTION.main(["--state", self.tmp] + list(argv))
+        return code, buffer.getvalue()
+
+    def test_the_close_command_the_runbook_shows_is_the_one_that_works(self):
+        """`action <id> --what done --commit <sha>` is how every fix gets closed, so run it, don't import it."""
+        FRICTION.add("worker", "gateway-reload.sh exits 0 when systemctl needs sudo", "tool",
+                     "bin/gateway-reload.sh:1", "CVE-1", self.tmp)
+        code, printed = self.run_cli("action", "1", "--what", "done", "--commit", "abc1234")
+        self.assertEqual(code, 0, printed)
+        code, printed = self.run_cli("status", "1")
+        self.assertEqual((code, printed.strip()), (0, "done"))
+
+    def test_all_prints_the_decision_and_the_action_it_stands_on(self):
+        """The printed line is what other tooling greps; it once showed the decision in both columns."""
+        FRICTION.add("worker", "an item worth fixing", "tool", "bin/x.py:1", "", self.tmp)
+        FRICTION.decide(1, "accept", "reproduced", self.tmp)
+        FRICTION.action(1, "done", "abc1234", self.tmp)
+        code, printed = self.run_cli("all")
+        self.assertEqual(code, 0, printed)
+        self.assertIn("1    worker  tool   an item worth fixing -> accept [done]", printed)
+
+    def test_list_and_status_answer_on_an_empty_ledger(self):
+        """An empty ledger is the normal state of a fresh host; the commands answer instead of raising."""
+        self.assertEqual((self.run_cli("list")[0], self.run_cli("list")[1].strip()),
+                         (0, "friction: nothing awaiting adjudication"))
+        self.assertEqual(self.run_cli("status", "1"), (0, "unknown\n"))
 
 
 class Wiring(unittest.TestCase):
