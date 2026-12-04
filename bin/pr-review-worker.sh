@@ -208,7 +208,11 @@ STAGE 1 - reviewer subagent, adversarial, confined to the packet.
 When the environment gets in your way - a command that exits 0 having done nothing, a document that
 contradicts the code, a check that cannot run on this host - record it at that moment:
 
-  bin/friction.py add --lane review --cve CVE --kind gate --what "..." --where "path:line"
+  bin/friction.py add --lane review --cve CVE --kind gate --what "..." --where "path:line" \
+    --repro "<the command that fails>"
+
+The adder runs --repro and refuses the report unless it fails, so a report carries its evidence. Report
+the obstacle that cost you the most time, once, when it happens; the cap is three per two hours.
 
 Do not save it for the end of the review. This loop runs unattended: a decision session rules on these
 within two hours, an accepted item becomes a queued fix, and a budgeted session works it. An item nobody
