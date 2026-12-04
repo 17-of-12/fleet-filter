@@ -23,6 +23,15 @@ GATE_LOG="${FLEET_FILTER_GATE_LOG:-$STATE/publish-if-drift-gate.log}"
 DRY_RUN=0
 [ "${1:-}" = "--dry-run" ] && DRY_RUN=1
 
+# The repository venv when it exists, otherwise the interpreter on PATH: the published tree has no
+# .venv at all. Every script that shells out to python carries its own copy (pr-review-worker.sh:18,
+# release-cve.sh:31); this one was missing it, so the two `$(repo_python)` calls added for the
+# stale-release guard died with "command not found" behind `2>/dev/null || true` and the guard never
+# ran - the run exited 0 having measured nothing.
+repo_python() {
+    if [ -x "${REPO}/.venv/bin/python" ]; then printf '%s' "${REPO}/.venv/bin/python"; else printf 'python3'; fi
+}
+
 cd "$REPO" || exit 1
 exec 9>"$LOCK" || exit 1
 flock -n 9 || { echo "publish-if-drift: another run holds the lock"; exit 0; }
@@ -113,8 +122,47 @@ print(release[0] if release else "")') || {
     exit 1
 }
 if [ -n "$OPEN_RELEASE" ]; then
-    echo "publish-if-drift: ${OPEN_RELEASE} is open; not publishing the same content past its review"
-    exit 0
+    # A release PR that never goes green would otherwise block publishing for ever: the review lane does
+    # not select a red PR, nothing ages it out, and this guard defers to every open release branch. So a
+    # release branch older than the limit is closed with the reason and its CVE is parked for a person;
+    # the work stays on the branch, which is where a person will look.
+    LIMIT_HOURS="${FLEET_FILTER_RELEASE_STALE_HOURS:-24}"
+    # Keep the stderr. With `2>/dev/null || true` there was no way to tell "could not measure the age"
+    # (no token, API unreachable, helper crash) from "that pull request is not open" (exit 1, no
+    # output): both printed the same deferral line and the guard silently did nothing.
+    AGE_ERR=$(mktemp) || { echo "publish-if-drift: cannot create a temporary file for the age probe" >&2; exit 1; }
+    AGE=$("$(repo_python)" "${REPO}/bin/release-pr-age.py" --branch "$OPEN_RELEASE" 2>"$AGE_ERR" || true)
+    [ -n "$AGE" ] || [ ! -s "$AGE_ERR" ] || \
+        echo "publish-if-drift: could not measure the age of ${OPEN_RELEASE}: $(head -n 1 "$AGE_ERR")" >&2
+    rm -f "$AGE_ERR"
+    AGE_HOURS=${AGE%% *}
+    STALE_PR=${AGE##* }
+    if [ -n "$AGE_HOURS" ] && awk -v age="$AGE_HOURS" -v limit="$LIMIT_HOURS" 'BEGIN { exit (age >= limit) ? 0 : 1 }'; then
+        echo "publish-if-drift: ${OPEN_RELEASE} has been open ${AGE_HOURS}h without passing; parking it" >&2
+        # Close first, and believe the answer. Commenting before the close - with both calls `|| true`
+        # - let a failed close leave the pull request open, so every later run re-posted the same
+        # comment and re-recorded the same park, and the run carried on publishing over a review that
+        # had not actually been closed.
+        CLOSED=$(curl -sS -o /dev/null -w '%{http_code}' -X PATCH -H "Authorization: Bearer $TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/17-of-12/fleet-filter/pulls/${STALE_PR}" \
+            -d '{"state":"closed"}' 2>/dev/null || true)
+        if [ "${CLOSED:0:1}" != "2" ]; then
+            echo "publish-if-drift: could not close #${STALE_PR} (HTTP ${CLOSED:-none}); not parking or publishing" >&2
+            exit 0
+        fi
+        curl -sS -X POST -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/17-of-12/fleet-filter/issues/${STALE_PR}/comments" \
+            -d '{"body":"Closed automatically: open past the stale-release limit without a green gate. The branch is kept; a person has to requeue the CVE."}' >/dev/null || true
+        for cve in $(printf '%s' "$OPEN_RELEASE" | sed -n 's#release/\(cve-[0-9]*-[0-9]*\)$#\1#p' | tr 'a-z' 'A-Z'); do
+            "$(repo_python)" bin/loop-state.py record "$cve" --to parked --force \
+                --because "release pull request #${STALE_PR} was open ${AGE_HOURS}h without a green gate" \
+                --owner drift >/dev/null 2>&1 || true
+        done
+    else
+        echo "publish-if-drift: ${OPEN_RELEASE} is open; not publishing the same content past its review"
+        exit 0
+    fi
 fi
 
 BRANCH=$(curl -s -m 30 -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \

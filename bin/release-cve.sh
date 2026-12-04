@@ -150,6 +150,8 @@ BRANCH=$(worktree_lock "release-cve ${CVE}: publish" -- \
 
 PR=$(bin/publish-open-pr.py --branch "$BRANCH" --title "signatures: ${CVE}" \
     --body "Automated release for ${CVE}; checklist and gate passed in the worktree.") || die "could not open the PR"
+"$(repo_python)" bin/loop-state.py record "$CVE" --to reviewing --force \
+    --because "release pull request #${PR} open" --owner release >/dev/null 2>&1 || true
 note "pull request #${PR} (an existing one for this CVE is reused, not duplicated)"
 note "pull request #${PR}"
 
