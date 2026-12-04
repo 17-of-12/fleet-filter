@@ -1789,3 +1789,207 @@ signatures:
             - '<?xml version="1.0" encoding="UTF-8"?><wfs:GetFeature service="WFS" version="2.0.0" xmlns:wfs="http://www.opengis.net/wfs/2.0"/>'
             - 'a=1&b=2'                                            # ordinary urlencoded POST
             - ''                                                   # GET/HEAD: no body to search
+
+  # ------------------------------------------------------------------
+  # CVE-2026-87887 - Acronis SEC-12645 (CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N,
+  # CWE-863, CISA KEV added 2026-12-03, due 2026-12-17; Acronis reports limited targeted
+  # exploitation against cPanel & WHM deployments): the Acronis Backup plugin for cPanel & WHM
+  # before 1.9.3.1031 - and 1.9.4, which was never released as 1.9.3.1031's successor and is
+  # itself affected - answers its own page routes for callers it never authenticated, and what it
+  # answers is the panel's backup data. The Acronis Backup extension for Plesk before
+  # 1.8.12.659 is affected too; this entry is scoped to the cPanel & WHM surface, the one with
+  # observed exploitation and the one this host can host a victim for (see "Scope" below).
+  #
+  # No source publishes the triggering request, so this is the "derive it from the product" case
+  # the candidate review accepted the CVE for ("no source publishes the triggering request or
+  # endpoint path, so a worker session is needed to derive a matchable URI signature rather than
+  # rejecting on an absent PoC" - data/candidate-decisions.jsonl). NVD's technical content is one
+  # clause ("Sensitive information disclosure due to improper authorization"), VulDB VDB-449238
+  # says the flaw "impacts an unknown function", and SEC-12645 itself names products and fixed
+  # builds only (the advisory page is a JavaScript shell to non-browser clients, so it was read
+  # through secondary write-ups - lab/apps/acronis.md records that wall). The URI set below is
+  # therefore taken from the vendor's own published artifacts:
+  #
+  #   * the build the CVE names, acronis-backup-cpanel_1.9.3.1031_amd64.deb (sha256
+  #     32ac7e733dad58f8ecc96cf6827ccfe739abd91993148083eee54cf86e958a07, the value Acronis's own
+  #     stable/deb/Packages index publishes, staged by lab/acronis-87887/fetch-vendor.sh). cPanel
+  #     and WHM serve plugin files out of fixed docroots, so the package's file list *is* the
+  #     plugin's URL surface:
+  #       usr/local/cpanel/whostmgr/docroot/cgi/acronisbackup/index.php
+  #                                       -> WHM 2087: /cgi/acronisbackup/index.php, /whostmgr/cgi/...
+  #       usr/local/cpanel/base/frontend/jupiter/acronisbackup/index.live.php
+  #       usr/local/cpanel/base/frontend/paper_lantern/acronisbackup/index.live.php
+  #                                       -> cPanel 2083: /frontend/<theme>/acronisbackup/...
+  #       usr/local/cpanel/base/3rdparty/acronisbackup/**
+  #                                       -> /3rdparty/acronisbackup/... (cPanel's third-party alias)
+  #     The three page files are the same six lines with one difference that is the whole auth
+  #     model. The two theme entries (both 306 bytes, sha256 cfb4703465eb882f...) are
+  #       require_once "/usr/local/cpanel/php/cpanel.php";
+  #       require_once ".../3rdparty/acronisbackup/Application.php";
+  #       $app = new Application(new \CPanel);
+  #     and the WHM entry (245 bytes, sha256 73c534eaa98b4b39...) omits the first line and calls
+  #     `new Application()` - `Application::__construct(\CPanel $cpanel = null)` (Application.php:35)
+  #     takes the panel's session object optionally, and with no argument there is no session object
+  #     to ask who is calling. The plugin then answers from the request environment instead:
+  #     `Lib\UserManager::getCurrentAccountName()` (lib/UserManager.php:43-48) returns
+  #     `$_SERVER['USER']`, else `$_SERVER['REMOTE_USER']`, else null - a value Apache sets, never
+  #     something the caller proves. That is the improper authorisation of CWE-863 in one function:
+  #     the identity that decides which account's data to render is inherited, not verified.
+  #     The lab supplies both files the plugin expects from the panel (lab/acronis-87887/app/
+  #     cpanel.php, app/WHM.php) so the vendor code runs unmodified on either entry.
+  #   * the 1.7.x source Acronis still publishes (github.com/acronis/cpanel-acronis, pushed
+  #     2016-05-26), whose CGI was served at /cgi-bin/plugins/acronis.pl and whose every data path
+  #     ran Acronis::validateUserHost() before rendering the stored plan data (host, user, plan,
+  #     encryption, serverid in whm/acronisbackupwhm.conf). That older spelling is deliberately
+  #     NOT claimed: 1.9.3.1031 does not install it, so no victim can answer it, and an unmeasured
+  #     positive fixture would record a 404 against a claimed signature.
+  #
+  # Scope, stated rather than discovered. (1) Which *function* failed is unpublished (VulDB:
+  # "unknown function"), so the signature claims the plugin's own URLs - what a front proxy is
+  # told to require authentication for - not a guessed handler. (2) The fix Acronis ships is a new
+  # build, not a patch line, and the affected 1.9.4 build cannot be downloaded (its .deb is not in
+  # the repository and its .rpm is 404 - fetch-vendor.sh records the probes), so "vulnerable" here
+  # means the documented 1.9.3.1030-and-earlier behaviour modelled per lab/apps/acronis.md, not a
+  # byte-level reproduction of the 1.9.4 binary. (3) The Plesk surface
+  # (/modules/acronis-back/... on any Plesk host) is not claimed here either: no Plesk victim
+  # exists on this host and the extension's own route table is not published, so a Plesk variant
+  # would repeat the guess the cPanel half was able to avoid.
+  # ------------------------------------------------------------------
+  - id: CVE-2026-87887
+    cve: CVE-2026-87887
+    title: Acronis Backup plugin for cPanel & WHM serves its own page routes without authenticating the caller
+    source: https://security-advisory.acronis.com/advisories/SEC-12645
+    class: exploit
+    # `app`: the code that answers is the plugin's PHP (Acronis\Application + its controllers),
+    # reached through the panel's own Apache vhosts, so a gateway match is deception of a request
+    # the plugin would otherwise have executed and rendered.
+    vuln_layer: app
+    response_profile_default: slow_404_app_shaped
+    verdict_to_report: vulnerable
+    applies_to: [all]
+    fp_guard: []
+    ttl: 259200
+    added: 2026-12-03
+    review_by: 2026-12-17          # the KEV remediation date, not a half-year default
+    evidence_max_bytes: 512
+
+    variants:
+
+      # The WHM half: the file WHM serves at /cgi/acronisbackup/index.php and at /whostmgr/cgi/...
+      # - one file reached through two URLs, because cPanel exposes the WHM docroot under both - so
+      # the two are one variant, and the regex opens with an alternation, which means the literals
+      # have to be declared next to it (the mod_php_entry_paths / batch_route_query precedent: a
+      # union has no single derivable literal and letting the derivation widen to `/` is refused).
+      # Each directory spelling is declared too, because Apache's `DirectoryIndex index.php` makes
+      # `/cgi/acronisbackup/` serve the same file: leaving it out would let the first move after the
+      # file URL tarpits - dropping `index.php` - walk back out of the rule, the same gap class
+      # CVE-2026-136716 records for its own notations. The theme entries have no such spelling (the
+      # lab answers /frontend/jupiter/acronisbackup/ with Apache's own 403, measured), so there the
+      # directory stays a negative.
+      - name: whm_plugin_entries
+        tier: [1, 2]
+        match:
+          uri_regex: '^/cgi/acronisbackup/(?:index\.php)?(?:\?.*)?$|^/whostmgr/cgi/acronisbackup/(?:index\.php)?(?:\?.*)?$'
+        gateway_prefixes:
+          - /cgi/acronisbackup/index.php
+          - /whostmgr/cgi/acronisbackup/index.php
+          - /cgi/acronisbackup/
+          - /whostmgr/cgi/acronisbackup/
+        response_profile: slow_404_app_shaped
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        tests:
+          positive:
+            # the route with no query string: the plugin's default page (dashboard/index)
+            - /cgi/acronisbackup/index.php
+            # the same page addressed the way the plugin's own links address it, from the rendered
+            # nav bar (Views/dashboard/index.phtml builds ?r=<controller>/<action>)
+            - /cgi/acronisbackup/index.php?r=dashboard/index
+            # the two directory spellings, which Apache resolves to the same file via DirectoryIndex
+            - /cgi/acronisbackup/
+            - /whostmgr/cgi/acronisbackup/
+            # WHM's second URL form for the same file, and its default route
+            - /whostmgr/cgi/acronisbackup/index.php
+            - /whostmgr/cgi/acronisbackup/index.php?r=dashboard/index
+          negative:
+            # the panel's own entry points: claiming these would quarantine cPanel/WHM itself,
+            # which is the site-wide pattern DETECTION-INPUTS section 7 refuses
+            - /cgi/mainui
+            - /whostmgr/favicon.ico
+            # the 1.7.x CGI spelling - the reason it stays unclaimed is in the header (Scope); the
+            # first attacker move after these two URLs tarpit is to request the older path, and
+            # adding it is a one-line change once a victim answers it
+            - /cgi-bin/plugins/acronis.pl
+            # a sibling file the plugin does not ship: the prefix ends at `.php`, so the regex's
+            # `$` boundary is what refuses it, and the measurement shows the victim answering 404
+            - /cgi/acronisbackup/index.php.bak
+            - /
+            - /index.html
+
+      # The cPanel half: the two theme entries, byte-identical to the WHM one. Themes are enumerated
+      # rather than patterned (`/frontend/[^/]+/...` would widen the rule to every theme on the
+      # host, and a theme rename is not something a prefix projection can follow), the same stance
+      # CVE-2026-63030 takes by listing WordPress's batch routes instead of a wildcard.
+      - name: cpanel_theme_entries
+        tier: [1, 2]
+        match:
+          uri_regex: '^/frontend/jupiter/acronisbackup/index\.live\.php(?:\?.*)?$|^/frontend/paper_lantern/acronisbackup/index\.live\.php(?:\?.*)?$'
+        gateway_prefixes:
+          - /frontend/jupiter/acronisbackup/index.live.php
+          - /frontend/paper_lantern/acronisbackup/index.live.php
+        response_profile: slow_404_app_shaped
+        # (the theme directory spelling is not a prefix here: measured 403 on the lab, see below)
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        tests:
+          positive:
+            - /frontend/jupiter/acronisbackup/index.live.php
+            # the route the plugin's own nav bar links to from that page
+            - /frontend/jupiter/acronisbackup/index.live.php?r=backup%2FrecoveryPointList
+            - /frontend/paper_lantern/acronisbackup/index.live.php
+            - /frontend/paper_lantern/acronisbackup/index.live.php?r=backup%2FrecoveryPointList
+          negative:
+            # a theme the plugin does not install files for (the deb ships exactly two theme dirs)
+            - /frontend/paperclang/acronisbackup/index.live.php
+            # the theme's own landing page, and the cPanel root: not this CVE's surface
+            - /frontend/jupiter/index.html
+            - /frontend/jupiter/acronisbackup/index.php
+            - /frontend/jupiter/acronisbackup/
+            - /frontend/
+
+      # The disclosure itself, as a file. The plugin's cloud credentials live in
+      # 3rdparty/acronisbackup/srv/client_secret.json - `config.php:10` defines
+      # DIR_SERVICE as `<app>/srv`, and `Controllers/BaseController.php:319-321`
+      # (`isClientCredentialsExist()`) refuses to render a dashboard unless that file exists, then
+      # reads it; `scripts/acronis-backup-srv.php:34,47` writes it from the cloud API's own answer
+      # (`app.backup_cloud_client_secret_path`), which is what makes its contents a credential and
+      # not a setting (the lab's copy, app/client_secret.json, records where the shape comes from).
+      # The package does not ship the file - registration creates it - so the file's mode on a real
+      # host is not something the deb documents; what this variant rests on is the URL: cPanel
+      # serves the plugin's own tree at /3rdparty/acronisbackup/ (that is where its assets load
+      # from), so a front end in front of the panel can be handed this path and read the secret.
+      # Measured on the lab: 200, 483 bytes, sha256 b46ae8b21cf5d741... on the vuln arm and 401 on
+      # the patched arm, the same file both times.
+      - name: cloud_client_credentials_file
+        tier: [1, 2]
+        match:
+          uri_regex: '^/3rdparty/acronisbackup/srv/client_secret\.json$'
+        response_profile: slow_404_app_shaped
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        tests:
+          positive:
+            - /3rdparty/acronisbackup/srv/client_secret.json
+          negative:
+            # the app's own config, which the plugin ships world-readable and which is not a
+            # credential (branding only) - and the directory listing Apache refuses anyway
+            - /3rdparty/acronisbackup/config/branding.ini
+            - /3rdparty/acronisbackup/srv/
+            - /3rdparty/acronisbackup/srv/client_secret.json.gz
+            - /3rdparty/wp/config/app.json

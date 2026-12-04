@@ -1,0 +1,11 @@
+USER=root
+DOMAIN=lab.example.com
+CONTACTEMAIL=root@lab.example.com
+UID=0
+STARTDOMAINS=lab.example.com
+DOMAINDOMAINS=lab.example.com
+DT=2
+LANG=en
+MAXPOP=10
+MAXSUB=10
+FEATURES=default

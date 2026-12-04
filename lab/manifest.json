@@ -354,6 +354,26 @@
       8117
      ],
      "note": "the fixed twin of the pair above, same history"
+    },
+    {
+     "container": "ff-acronis-87887",
+     "image": "localhost/ff-acronis-87887:1.9.3.1031-vuln",
+     "version": "1.9.3.1031",
+     "cve": "CVE-2026-87887",
+     "ports": [
+      8118
+     ],
+     "note": "Acronis Backup plugin for cPanel & WHM 1.9.3.1031, built by lab/acronis-87887/provision.sh from the vendor deb (sha256 32ac7e733dad58f8ecc96cf6827ccfe739abd91993148083eee54cf86e958a07) on php:8.4.27-apache, vuln arm: the vhost answers the plugin's routes without authenticating, which is the state CVE-2026-87887 describes. config/estate.yaml lists no cPanel/Acronis product, which the work item overrides (accepted by candidate review, KEV-listed) - the same situation CVE-2026-133469 recorded for xen-orchestra rather than editing the estate inventory from an exploit session."
+    },
+    {
+     "container": "ff-acronis-87887-patched",
+     "image": "localhost/ff-acronis-87887:1.9.3.1031-patched",
+     "version": "1.9.3.1031-patched",
+     "cve": "CVE-2026-87887",
+     "ports": [
+      8119
+     ],
+     "note": "the same image with conf/patched.conf, the fixed deployment's behaviour (the panel authenticates and hands the plugin a real REMOTE_USER): every route in this entry answers 401 instead of the page, which is what makes the vuln twin's 200 an exploit and not a plain 200. Naming follows the php victims' -vuln/-mit convention because Acronis ships one build and the difference is the front end, not a version we can download."
     }
    ]
   },

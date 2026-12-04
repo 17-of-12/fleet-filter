@@ -1,0 +1,90 @@
+# CVE-2026-87887 victim: the Acronis Backup plugin for cPanel & WHM, served by Apache.
+#
+# The plugin's own PHP tree is the vendor's, byte-for-byte: it is extracted from
+#   https://dl.acronis.com/u/ci/cpanel/stable/deb/acronis-backup-cpanel_1.9.3.1031_amd64.deb
+#   sha256 32ac7e733dad58f8ecc96cf6827ccfe739abd91993148083eee54cf86e958a07   (the sha256 the
+#   repo's own Packages index publishes for Version: 1.9.3.1031, verified by fetch-vendor.sh)
+# which is the build the advisory names as the fix. See lab/apps/acronis.md for why the affected
+# builds (1.9.3.1030 and 1.9.4.1022) cannot be downloaded and what this image therefore is.
+#
+# ARM picks the one thing that differs between the two victims: how the front end authenticates
+# the caller. conf/vuln.conf reproduces the pre-fix behaviour the CVE describes (no
+# authentication of the request; the identity the plugin reads is the process user, exactly the
+# value cPanel's own AppConfig gives it: `user=root`); conf/patched.conf is what the fixed
+# deployment does, the panel authenticates and hands the plugin the real REMOTE_USER.
+#
+# Build context: lab/acronis-87887/tmp (assembled by provision.sh; `tmp/` is gitignored), which
+# holds usr/ from the deb plus this file, entrypoint.sh, app/ and conf/.
+FROM php:8.4.27-apache
+
+ARG ARM=vuln
+LABEL org.opencontainers.image.title="ff-acronis-87887-${ARM}" \
+      org.opencontainers.image.description="Acronis Backup plugin for cPanel & WHM 1.9.3.1031, ${ARM} front end (CVE-2026-87887 lab victim)" \
+      ff.victim="ff-acronis-87887-${ARM}" \
+      ff.product="acronis-backup-cpanel-1.9.3.1031" \
+      ff.cve="CVE-2026-87887" \
+      ff.arm="${ARM}"
+
+# 1. The plugin as the vendor ships it (python/, the bundled acronis-backup-srv runtime, is
+#    replaced by the stub in step 3 and therefore pruned by fetch-vendor.sh).
+COPY usr/local/cpanel/base/ /usr/local/cpanel/base/
+COPY usr/local/cpanel/whostmgr/ /usr/local/cpanel/whostmgr/
+
+# 2. cPanel's own API classes. The plugin requires /usr/local/cpanel/php/cpanel.php (the session
+#    object) and /usr/local/cpanel/php/WHM.php (the WHM page chrome) from the panel, not from its
+#    own package, so the image has to provide them: app/cpanel.php and app/WHM.php implement
+#    exactly the methods the vendor tree calls (grep the tree for `cpanel->` and `WHM::`), and
+#    they report the identity Apache authenticated, which is the same contract the real
+#    classes have.
+COPY app/cpanel.php /usr/local/cpanel/php/cpanel.php
+COPY app/WHM.php /usr/local/cpanel/php/WHM.php
+
+# 3. The plugin's backend service. The real one is a Python daemon listening on
+#    unix:.../acronis-backup-srv.sock and speaking length-prefixed JSON-RPC (see
+#    lib/Srv/SocketClient.php); app/fake-srv.php speaks that same framing and answers from
+#    app/srv-seed.json, so every byte of HTTP response the lab shows comes from the vendor's PHP
+#    rendering code and only the data behind it is the lab's. conf/srv-config.ini points
+#    srv/config.ini at /run, which is writable (the packaged socket/ directory is root-owned).
+COPY app/fake-srv.php /opt/ff-acronis-srv/server.php
+COPY app/srv-seed.json /opt/ff-acronis-srv/seed.json
+COPY conf/srv-config.ini /usr/local/cpanel/base/3rdparty/acronisbackup/srv/config.ini
+# The cloud client credentials the install generates (BaseController::isClientCredentialsExist()
+# requires srv/client_secret.json to exist, and its contents are the thing a reader must not see).
+COPY app/client_secret.json /usr/local/cpanel/base/3rdparty/acronisbackup/srv/client_secret.json
+
+# 4. cPanel keeps one file per account in /var/cpanel/users; UserManager::getAccountInfo()
+#    refuses any account whose file does not exist, so the accounts the lab names must exist.
+COPY app/var-cpanel-users/ /var/cpanel/users/
+
+# 5. The arm's vhost (the only difference between vuln and patched) and the entrypoint.
+COPY conf/htpasswd.users /etc/ff-lab/htpasswd
+COPY conf/${ARM}.conf /etc/apache2/sites-enabled/000-default.conf
+COPY entrypoint.sh /usr/local/bin/ff-entrypoint.sh
+
+RUN set -eux; \
+    chmod 0755 /usr/local/bin/ff-entrypoint.sh; \
+    chmod 0644 /etc/ff-lab/htpasswd; \
+    # cPanel runs this plugin as root (AppConfig `user=root`), so its log/, storage/ and
+    # update/ are root-writable; under mod_php the writer is www-data, so the writable parts of
+    # the tree are given to it. Everything else stays root-owned, as the package ships it.
+    chown -R www-data:www-data \
+        /usr/local/cpanel/base/3rdparty/acronisbackup/log \
+        /usr/local/cpanel/base/3rdparty/acronisbackup/storage \
+        /usr/local/cpanel/base/3rdparty/acronisbackup/update; \
+    # smoke test baked into the image: the plugin's own entry points exist where the AppConfig
+    # says they are served from, and the app's PHP parses under the image's PHP.
+    test -f /usr/local/cpanel/whostmgr/docroot/cgi/acronisbackup/index.php; \
+    test -f /usr/local/cpanel/base/frontend/jupiter/acronisbackup/index.live.php; \
+    test -f /usr/local/cpanel/base/frontend/paper_lantern/acronisbackup/index.live.php; \
+    test -f /usr/local/cpanel/base/3rdparty/acronisbackup/version; \
+    grep -q 'PLUGIN_VERSION., .1.9.3.1031' /usr/local/cpanel/base/3rdparty/acronisbackup/config.php; \
+    php -l /usr/local/cpanel/base/3rdparty/acronisbackup/Application.php; \
+    php -l /usr/local/cpanel/base/frontend/jupiter/acronisbackup/index.live.php; \
+    php -l /usr/local/cpanel/php/cpanel.php; \
+    php -l /usr/local/cpanel/php/WHM.php; \
+    php -l /opt/ff-acronis-srv/server.php
+
+ENV FF_ARM=${ARM}
+
+ENTRYPOINT ["/usr/local/bin/ff-entrypoint.sh"]
+CMD ["apache2-foreground"]

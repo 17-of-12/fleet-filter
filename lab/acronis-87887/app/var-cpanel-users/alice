@@ -1,0 +1,11 @@
+USER=alice
+DOMAIN=example.com
+CONTACTEMAIL=alice@example.com
+UID=1001
+STARTDOMAINS=example.com
+DOMAINDOMAINS=example.com
+DT=2
+LANG=en
+MAXPOP=10
+MAXSUB=10
+FEATURES=default
