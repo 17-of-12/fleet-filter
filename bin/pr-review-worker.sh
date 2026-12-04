@@ -31,6 +31,20 @@ LOCK="${FLEET_FILTER_PR_LOCK:-${REPO}/tmp/run/pr-review.lock}"
 die() { echo "pr-review-worker: $*" >&2; exit 1; }
 note() { echo "pr-review-worker: $*" >&2; }
 
+# The release branch is named release/cve-2026-1234, so the CVE is the branch. Reading it from the API
+# rather than from the diff keeps the record honest when a release carries tooling as well.
+cve_of_pr() {
+    local pr=$1 token head
+    token=$("${REPO}/bin/github-token.py" 2>/dev/null) || return 0
+    head=$(curl -sS -m 20 -H "Authorization: Bearer ${token}" \
+        -H "Accept: application/vnd.github+json" \
+        "https://api.github.com/repos/17-of-12/fleet-filter/pulls/${pr}" 2>/dev/null |
+        "$(repo_python)" -c 'import json,sys
+try: print(json.load(sys.stdin).get("head", {}).get("ref", ""))
+except Exception: pass' 2>/dev/null)
+    printf '%s' "$head" | sed -n 's#^release/\(cve-[0-9]*-[0-9]*\)$#\1#p' | tr 'a-z' 'A-Z'
+}
+
 merge_or_recut() {
     # Merge a pass that is already posted. Exit 3 from publish-review is not a refusal: it means the
     # base moved, so the pull request is re-cut from its own commits instead of being retried while
@@ -44,6 +58,17 @@ merge_or_recut() {
         return 0
     fi
     [ "$rc" -eq 0 ] || die "merge refused for #${pr}"
+    # The merge is the moment the claim becomes true in public. Recording it here is what makes
+    # `published` reachable at all: nothing wrote it, so every finished CVE sat at `released` for ever.
+    local cve
+    cve=$(cve_of_pr "$pr")
+    if [ -n "${cve}" ]; then
+        "$(repo_python)" "${REPO}/bin/loop-state.py" record "$cve" --to published --force \
+            --because "pull request #${pr} merged" --owner review >/dev/null 2>&1 \
+            || note "#${pr}: could not record ${cve} as published"
+    else
+        note "#${pr}: no CVE in the head branch; nothing to record as published"
+    fi
 }
 
 while [ $# -gt 0 ]; do
@@ -59,9 +84,28 @@ mkdir -p "$(dirname "$LOCK")" || die "cannot create $(dirname "$LOCK")"
 exec 9>"$LOCK" || die "cannot open ${LOCK}"
 flock -n 9 || { note "a review session is already running"; exit 0; }
 
-SELECTED=$("${REPO}/bin/prs-needing-review.py") || { note "no pull request needs attention"; exit 0; }
+# The selector has three answers: a pull request, 'nothing eligible', and 'could not look'. The third
+# is a credential or network failure and must fail the unit - reading it as an empty queue is how a
+# day-long outage stays invisible. Re-applied after a concurrent commit dropped it.
+SELECTED=$("$(repo_python)" "${REPO}/bin/prs-needing-review.py" --claim)
+QUEUE_STATUS=$?
+if [ "$QUEUE_STATUS" -eq 2 ]; then
+    die "could not determine which pull request needs review (see above)"
+elif [ "$QUEUE_STATUS" -ne 0 ]; then
+    note "no pull request needs attention"; exit 0
+fi
 PR=${SELECTED%% *}
 MODE=${SELECTED##* }
+
+# Whatever happens below, this lane's claim on the pull request ends with the session. A claim left
+# behind is only removed once it is 90 minutes old (pr-needing-review.py), so a killed worker would
+# keep its pull request unselectable for an hour and a half; releasing it here is what keeps the
+# window honest.
+release_claim() {
+    [ -n "${PR:-}" ] || return 0
+    rm -f "${FLEET_FILTER_STATE:-/var/lib/fleet-filter}/review-claims/${PR}"
+}
+trap release_claim EXIT
 note "pull request #${PR}: ${MODE}"
 
 if [ "$DRY_RUN" -eq 1 ]; then

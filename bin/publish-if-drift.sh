@@ -113,8 +113,40 @@ print(release[0] if release else "")') || {
     exit 1
 }
 if [ -n "$OPEN_RELEASE" ]; then
-    echo "publish-if-drift: ${OPEN_RELEASE} is open; not publishing the same content past its review"
-    exit 0
+    # A release PR that never goes green would otherwise block publishing for ever: the review lane does
+    # not select a red PR, nothing ages it out, and this guard defers to every open release branch. So a
+    # release branch older than the limit is closed with the reason and its CVE is parked for a person;
+    # the work stays on the branch, which is where a person will look.
+    LIMIT_HOURS="${FLEET_FILTER_RELEASE_STALE_HOURS:-24}"
+    AGE=$("$(repo_python)" "${REPO}/bin/release-pr-age.py" --branch "$OPEN_RELEASE" 2>/dev/null || true)
+    AGE_HOURS=${AGE%% *}
+    STALE_PR=${AGE##* }
+    if [ -n "$AGE_HOURS" ] && awk -v age="$AGE_HOURS" -v limit="$LIMIT_HOURS" 'BEGIN { exit (age >= limit) ? 0 : 1 }'; then
+        echo "publish-if-drift: ${OPEN_RELEASE} has been open ${AGE_HOURS}h without passing; parking it" >&2
+        # Close first, and believe the answer. Commenting before the close - with both calls `|| true`
+        # - let a failed close leave the pull request open, so every later run re-posted the same
+        # comment and re-recorded the same park, and the run carried on publishing over a review that
+        # had not actually been closed.
+        CLOSED=$(curl -sS -o /dev/null -w '%{http_code}' -X PATCH -H "Authorization: Bearer $TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/17-of-12/fleet-filter/pulls/${STALE_PR}" \
+            -d '{"state":"closed"}' 2>/dev/null || true)
+        if [ "${CLOSED:0:1}" != "2" ]; then
+            echo "publish-if-drift: could not close #${STALE_PR} (HTTP ${CLOSED:-none}); not parking or publishing" >&2
+            exit 0
+        fi
+        curl -sS -X POST -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/17-of-12/fleet-filter/issues/${STALE_PR}/comments" \
+            -d '{"body":"Closed automatically: open past the stale-release limit without a green gate. The branch is kept; a person has to requeue the CVE."}' >/dev/null || true
+        for cve in $(printf '%s' "$OPEN_RELEASE" | sed -n 's#release/\(cve-[0-9]*-[0-9]*\)$#\1#p' | tr 'a-z' 'A-Z'); do
+            "$(repo_python)" bin/loop-state.py record "$cve" --to parked --force \
+                --because "release pull request #${STALE_PR} was open ${AGE_HOURS}h without a green gate" \
+                --owner drift >/dev/null 2>&1 || true
+        done
+    else
+        echo "publish-if-drift: ${OPEN_RELEASE} is open; not publishing the same content past its review"
+        exit 0
+    fi
 fi
 
 BRANCH=$(curl -s -m 30 -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
