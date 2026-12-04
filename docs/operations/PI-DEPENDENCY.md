@@ -12,10 +12,16 @@ document says exactly what is depended on so the dependency can be pinned, repla
 | `pi` coding agent | 1.5.0 or later on `PATH` | Every stage of the loop is a `pi` invocation |
 | the `subagent` extension | `~/.pi/agent/extensions/subagent/index.ts` | The review stage dispatches a read-only reviewer; without it the release cannot be reviewed |
 | a local model provider | configured in `~/.pi/agent/settings.json` | The loop must not depend on a remote API |
+| the agent roster | `~/.pi/agent/agents/*.md`; this project dispatches `qwen-reviewer`, with `review` as its fallback | A definition whose `model:` pi refuses cannot be spawned, so the session loses its reviewer without anything else reporting it |
 | the project skill | `skills/exploit-signature-pipeline.md` in this repository | Loaded into the agent's system prompt; the workflow itself |
 
 `bin/pi-preflight.sh` checks each of the above, plus the completion checklist, and exits non-zero
-naming the missing item. The worker runs it before dispatching, so a broken runtime fails as a broken
+naming the missing item. For the roster it goes further than an existence test: for each name in
+`PI_AGENTS` it reads the definition's front matter and asks the installed `pi` whether the declared
+`model:` resolves (`pi --model X --list-models`, which costs no tokens), because the extension
+registers an agent under its `name` and passes `model` through verbatim - friction-20 was a roster entry
+whose model no authenticated provider served, and the session reported a review it never ran.
+The worker runs it before dispatching, so a broken runtime fails as a broken
 runtime rather than as an agent that quietly does nothing. It cannot prove the provider answers - only
 that one is configured - which is why a session that reaches the model and fails is still the test that
 matters.
