@@ -30,6 +30,7 @@ import argparse
 import datetime
 import json
 import os
+import time
 import subprocess
 import sys
 import urllib.request
@@ -58,12 +59,21 @@ def token():
 
 
 def get(path, value):
-    """GET a JSON endpoint with the installation token."""
+    """GET a JSON endpoint with the installation token; exit 2 when the read itself cannot be answered.
+
+    A read that failed is not a read that returned nothing. Exit 1 is what pr-review-worker.sh reads
+    as "no pull request needs attention", so an unhandled URLError here let an API outage pass for an
+    empty queue - the invisibility the --claim contract added in the same change exists to end. token()
+    already exits 2 for the credential half; this is the network half of the same contract.
+    """
     request = urllib.request.Request(API + path, headers={
         "Authorization": "Bearer " + value, "Accept": "application/vnd.github+json",
         "User-Agent": "fleet-filter"})
-    with urllib.request.urlopen(request, timeout=30) as response:
-        return json.load(response)
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return json.load(response)
+    except Exception as problem:
+        raise RuntimeError("cannot read %s: %s" % (path, problem))
 
 
 def get_all_pages(path, value, limit=5):
@@ -158,12 +168,74 @@ def recent_failure(verdict, backoff_minutes):
     return age < backoff_minutes * 60
 
 
+def age_minutes(sha, token):
+    """Minutes since a commit was authored, or None when it cannot be read.
+
+    This read is optional: the caller treats None as "not young" and moves on. get() exits 2 when the
+    API cannot be answered, and SystemExit is not an Exception, so catching Exception alone would turn
+    an unknown age into a failed run - which is exactly how the first re-publish of #79 turned the gate
+    red. The run fails on the reads that decide something (the pull request list, the token), not on a
+    timestamp used only to skip a pull request that is still being worked.
+    """
+    try:
+        commit = get("/commits/" + sha, token)
+        return (time.time() - parse(commit["commit"]["author"]["date"])) / 60.0
+    except (Exception, SystemExit):
+        return None
+
+
+def parse(iso):
+    """Parse an ISO-8601 timestamp with a trailing Z."""
+    import datetime
+    return datetime.datetime.strptime(iso.replace("Z", "+0000"), "%Y-%m-%dT%H:%M:%S%z").timestamp()
+
+
+def claim(pull_number, take):
+    """Whether this lane may work the pull request; with `take`, record the claim.
+
+    A file per pull request under the state directory, removed by the review worker when it finishes.
+    Not a distributed lock: this loop has two lanes on one host, and a claim that goes stale is removed
+    by age rather than by an owner who may never come back.
+    """
+    directory = (os.environ.get("FLEET_FILTER_STATE") or "/var/lib/fleet-filter") + "/review-claims"
+    path = os.path.join(directory, str(pull_number))
+    fresh = 90 * 60
+    try:
+        if os.path.exists(path) and (time.time() - os.path.getmtime(path)) < fresh:
+            return False
+        if take:
+            os.makedirs(directory, exist_ok=True)
+            # exists() and the write are two calls, so two lanes on this host could both see no file
+            # and both claim the same pull request - and the first to finish rm -f's a claim the other
+            # just wrote. O_EXCL makes the loser fail instead of overwriting, and losing is what
+            # "claimed" means.
+            try:
+                handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            except FileExistsError:
+                return False
+            with os.fdopen(handle, "w") as writer:
+                writer.write(str(os.getpid()))
+    except OSError as problem:
+        # A state directory we cannot write is "could not look", not "nothing to do": exit 1 is what
+        # the worker reads as an empty queue, so the lane would go quiet without ever saying why.
+        if not take:
+            return True
+        print("prs-needing-review: cannot claim pull request %s: %s" % (pull_number, problem),
+              file=sys.stderr)
+        sys.exit(2)
+    return True
+
+
 def main(argv=None):
     """CLI entry point: print a pull request number, and why, or nothing."""
     parser = argparse.ArgumentParser(description="Print the oldest release PR needing a verdict")
     parser.add_argument("--json", action="store_true", help="print what was examined, for debugging")
     parser.add_argument("--backoff-minutes", type=int, default=30,
                         help="do not re-review a pull request whose last verdict failed this recently")
+    parser.add_argument("--grace-minutes", type=int, default=25,
+                        help="leave a release PR alone while the session that opened it is still live")
+    parser.add_argument("--claim", action="store_true",
+                        help="claim the chosen pull request so a second lane cannot take it too")
     args = parser.parse_args(argv)
 
     value = token()
@@ -190,10 +262,24 @@ def main(argv=None):
         examined.append(entry)
         if not eligible:
             continue
+        # The worker session reviews and merges its own release. A timer that selects the same PR
+        # before that session finishes spends a second full review, and its re-cut can close a PR that
+        # already merged. Younger than the grace period means "the session that opened it is still
+        # around"; the claim file covers the rest of the window.
+        head_age = age_minutes(pull["head"]["sha"], value)
+        if why != "merge" and head_age is not None and head_age < args.grace_minutes:
+            entry["why"] = "young"
+            continue
         # `merge` is exempt: there is nothing to redo there, only the merge to finish. Every mode that
         # would spend work again - a session or the machine check - honours the timer.
         if why != "merge" and recent_failure(state.get("agent-review"), args.backoff_minutes):
             entry["why"] = "separate"
+            continue
+        # Claim last, once the pull request is actually chosen. Claiming before the backoff rule wrote
+        # a claim file for every rejected candidate, and only the selected one is ever released, so a
+        # rejected pull request stayed unselectable for the whole 90-minute stale window.
+        if not claim(pull["number"], args.claim):
+            entry["why"] = "claimed"
             continue
         if args.json:
             print(json.dumps(entry))

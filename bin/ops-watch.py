@@ -138,11 +138,18 @@ def check_pulls():
 
 
 def check_drift():
-    """Commits in the private tree that the published tree does not have."""
+    """Commits in the private tree that the published tree does not have, or None if unmeasurable."""
+    fetch = subprocess.run(["git", "-C", REPO, "fetch", "--quiet", "origin"],
+                           capture_output=True, text=True)
+    if fetch.returncode != 0:
+        # A failed fetch leaves origin/main where it was, so rev-list still succeeds and returns a
+        # plausible count for a remote we never read. An old number is not a measurement either.
+        return None
     out = subprocess.run(["git", "-C", REPO, "rev-list", "--count", "origin/main..HEAD"],
                          capture_output=True, text=True)
-    count = int(out.stdout.strip() or 0) if out.returncode == 0 else 0
-    return count
+    if out.returncode != 0 or not out.stdout.strip().isdigit():
+        return None
+    return int(out.stdout.strip())
 
 
 def gateway_findings(expected, recorded, fingerprint_error=None):
@@ -417,10 +424,15 @@ def main(argv=None):
                     problems.append(finding)
     except Exception as error:
         lines.append("gateway binary: check failed (%s)" % error)
+        problems.append("could not check the gateway binary: %s" % error)
 
     try:
         drift = check_drift()
-        lines.append("unpublished commits: %d" % drift)
+        if drift is None:
+            lines.append("unpublished commits: unknown (the measurement failed)")
+            problems.append("could not measure unpublished commits")
+        else:
+            lines.append("unpublished commits: %d" % drift)
     except Exception as error:
         lines.append("unpublished commits: check failed (%s)" % error)
         problems.append("could not measure drift: %s" % error)

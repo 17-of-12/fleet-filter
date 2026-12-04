@@ -53,6 +53,16 @@ _units_spec.loader.exec_module(_loop_units)
 TIMERS = _loop_units.units()
 
 
+# Reads that failed during this run. The banner used to be decided by a single probe, so a run whose
+# per-pull-request reads failed could still print a sighted page.
+BLIND = []
+
+
+def note_blind(what):
+    """Record that a read failed, so the page can say what it could not see."""
+    BLIND.append(what)
+
+
 def run(*args, cwd=None):
     """Run a command and return its stdout, or empty when it fails or is not there.
 
@@ -61,9 +71,13 @@ def run(*args, cwd=None):
     """
     try:
         out = subprocess.run(args, capture_output=True, text=True, cwd=cwd or REPO)
-    except OSError:
+    except OSError as problem:
+        note_blind("%s (%s)" % (args[0], problem.strerror or "cannot run"))
         return ""
-    return out.stdout if out.returncode == 0 else ""
+    if out.returncode != 0:
+        note_blind("%s exited %d" % (args[0], out.returncode))
+        return ""
+    return out.stdout
 
 
 def api(path):
@@ -76,6 +90,7 @@ def api(path):
     minter = os.path.join(REPO, "bin", "github-token.py")
     token = run(minter).strip() if os.path.exists(minter) else ""
     if not token:
+        note_blind("no GitHub token")
         return None
     import urllib.error
     import urllib.request
@@ -86,9 +101,12 @@ def api(path):
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
             return json.load(response)
-    except (urllib.error.URLError, ValueError, OSError):
+    except (urllib.error.URLError, ValueError, OSError) as problem:
         # socket.timeout / TimeoutError are OSErrors, not URLErrors: the exact failure the 30s timeout
         # was added for used to propagate and kill the digest, so the day's page never existed.
+        # Returning None without recording it is how a run with a minted token and an unreachable
+        # GitHub still printed a sighted page: build() can only ask BLIND, it cannot see this return.
+        note_blind("github api %s (%s)" % (path, problem))
         return None
 
 
@@ -271,17 +289,32 @@ def section_health():
 def build():
     """The digest as a list of lines, and the number of findings those lines report."""
     stamp = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())
+    # Every read happens before the banner is decided. BLIND used to be read right after the GitHub
+    # probe while section_changed(), section_waiting(), section_friction() and section_health() still
+    # ran afterwards and appended to it, so a run whose later sections were blind still printed a
+    # sighted page - the same claim the BLIND list exists to stop.
     failures = section_failures()
-    # Everything below is also what a blind run prints, so say it first: an empty section because
-    # GitHub could not be read is not the same finding as an empty section because nothing happened.
-    blind = api("/pulls?state=open&per_page=1") is None
-    banner = (["", "> **BLIND: GitHub was unreachable for this run.** Merges, open pull requests and",
-               "> decisions below are unknown, not absent.", ""] if blind else [])
+    api("/pulls?state=open&per_page=1")
+    changed = section_changed()
+    waiting = section_waiting()
+    friction = section_friction()
+    health = section_health()
+    # An empty section because a source could not be read is not the finding of an empty section
+    # because nothing happened, and the page has to say which one the reader is looking at.
+    blind = bool(BLIND)
+    banner = []
+    if blind:
+        banner = ["",
+                  "> **BLIND: this run could not read %d source(s).** Anything below that depends on them "
+                  "is unknown," % len(set(BLIND)),
+                  "> not absent - merges, open pull requests and decisions in particular. Could not read: "
+                  + "; ".join(sorted(set(BLIND))[:6]),
+                  ""]
     lines = (["# fleet-filter digest — %s" % stamp, ""] + banner + ["## Needs a person", ""] + failures +
-             ["", "## Changed in the last day", ""] + section_changed() +
-             ["", "## Waiting", ""] + section_waiting() +
-             ["", "## Friction reported by sessions", ""] + section_friction() +
-             ["", "## Loop health", ""] + section_health() + [""])
+             ["", "## Changed in the last day", ""] + changed +
+             ["", "## Waiting", ""] + waiting +
+             ["", "## Friction reported by sessions", ""] + friction +
+             ["", "## Loop health", ""] + health + [""])
     # The count comes from the lines that were written. main() used to call section_failures() a
     # second time just to count, which doubled the GitHub and journalctl reads and could print a
     # finding count the page itself disagreed with.
