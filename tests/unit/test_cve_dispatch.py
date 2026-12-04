@@ -1,17 +1,38 @@
 """Both intake paths write the same queue, so both must read the same decisions."""
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import pathlib
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("cve_dispatch", REPO / "bin" / "cve-dispatch.py")
 DISPATCH = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(DISPATCH)
+
+
+def make_run(triage_dir, name, cves, complete=True):
+    """Write one triage run directory and return its path.
+
+    `queue.json` carries the queued CVEs and `poc.json` the reference code for them; `complete=False`
+    writes only the queue, which is what a daily pass killed mid-write leaves behind.
+    """
+    run = os.path.join(triage_dir, name)
+    os.makedirs(run)
+    with open(os.path.join(run, "queue.json"), "w") as handle:
+        json.dump({"queue": [{"id": cve, "product": "proxy", "kev": True, "epss": 0.9}
+                             for cve in cves]}, handle)
+    if complete:
+        with open(os.path.join(run, "poc.json"), "w") as handle:
+            json.dump({"cves": {cve: {"sources": {"nvd": ["https://example.test/" + cve]}}
+                                for cve in cves}}, handle)
+    return run
 
 
 class SharedLedger(unittest.TestCase):
@@ -83,6 +104,69 @@ class SharedLedger(unittest.TestCase):
             handle.write('{"id": "CVE-5", "decision": "acc\n')
             handle.write(json.dumps({"id": "CVE-6", "decision": "reject"}) + "\n")
         self.assertEqual(list(DISPATCH.decisions(self.ledger)), ["CVE-6"])
+
+
+class TheRunArgument(unittest.TestCase):
+    """The runbook shows `bin/cve-dispatch.py` with no arguments; that call used to exit 2.
+
+    `--run` was `required=True`, so the documented bare invocation failed in argparse before reading a
+    single file - the "command that cannot be run the way it is documented" class. The contract pinned
+    here: an empty argv is valid, and it means "the newest complete run under $TRIAGE_DIR".
+    """
+
+    def setUp(self):
+        """A scratch triage directory holding two runs, plus a scratch queue and ledger."""
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.triage = os.path.join(self.tmp, "triage")
+        self.queue = os.path.join(self.tmp, "workqueue")
+        os.makedirs(self.queue)
+        self.older = make_run(self.triage, "2026-11-30", ["CVE-2026-111111"])
+        self.newer = make_run(self.triage, "2026-12-01T09:00", ["CVE-2026-222222"])
+
+    def dispatch(self, argv, triage=None):
+        """Run main() against the scratch tree and return (exit code, stdout)."""
+        env = {"TRIAGE_DIR": triage or self.triage,
+               "FLEET_FILTER_DECISIONS": os.path.join(self.tmp, "decisions.jsonl")}
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, env), contextlib.redirect_stdout(out):
+            code = DISPATCH.main(argv)
+        return code, out.getvalue()
+
+    def test_an_empty_argv_is_not_an_argument_error(self):
+        """The call the runbook shows parses, with --run left unset rather than demanded."""
+        self.assertIsNone(DISPATCH.build_parser().parse_args([]).run)
+
+    def test_an_omitted_run_resolves_to_the_newest_one(self):
+        """Two runs on disk: the tool reads the newer, and says which run that was."""
+        self.assertEqual(DISPATCH.latest_run(self.triage), self.newer)
+        code, text = self.dispatch(["--dry-run", "--queue-dir", self.queue])
+        self.assertEqual(code, 0)
+        self.assertIn("Run: %s" % self.newer, text)
+        self.assertIn("CVE-2026-222222", text)
+        self.assertNotIn("CVE-2026-111111", text)
+
+    def test_a_run_still_being_written_is_not_a_run(self):
+        """A queue with no PoC index is an unfinished pass, so the last finished one is used."""
+        half = make_run(self.triage, "2026-12-02T04:00", ["CVE-2026-333333"], complete=False)
+        self.assertEqual(DISPATCH.latest_run(self.triage), self.newer)
+        self.assertNotIn(half, self.dispatch(["--dry-run", "--queue-dir", self.queue])[1])
+
+    def test_an_explicit_run_beats_the_triage_directory(self):
+        """Naming a run still dispatches that run, not the newest one beside it."""
+        code, text = self.dispatch(["--run", self.older, "--dry-run", "--queue-dir", self.queue])
+        self.assertEqual(code, 0)
+        self.assertIn("CVE-2026-111111", text)
+        self.assertNotIn("Run:", text)  # only a resolved run is announced as such
+
+    def test_nothing_to_read_exits_one_and_names_the_flag(self):
+        """With no run to resolve, the failure says what to pass instead of exiting 2 on argparse."""
+        empty = os.path.join(self.tmp, "empty-triage")
+        os.makedirs(empty)
+        with self.assertRaises(SystemExit) as raised:
+            self.dispatch(["--dry-run", "--queue-dir", self.queue], triage=empty)
+        self.assertIn("--run", str(raised.exception))
+        self.assertIn(empty, str(raised.exception))
 
 
 if __name__ == "__main__":

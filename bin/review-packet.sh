@@ -148,6 +148,20 @@ def outline(path):
                 for number, line in enumerate(text.splitlines(), 1)
                 if line.startswith("#")]
         return rows or ["(no headings)"]
+    if path.suffix in (".toml", ".yaml", ".yml", ".json"):
+        # A dependency bump is a table edit, so "where does this key sit" is answered by the keys - but
+        # a key is spelled per format (`k = v` in TOML, `k: v` in YAML, `"k": v` in JSON), so the
+        # pattern follows the suffix instead of assuming "=", which found no key in a YAML or JSON file
+        # and, on `image: nginx=latest`, reported the bogus key "image: nginx".
+        if path.suffix == ".toml":
+            key_re = re.compile(r"^\s*([A-Za-z0-9_.\-]+)\s*=")
+        elif path.suffix in (".yaml", ".yml"):
+            key_re = re.compile(r"^\s*(?:-\s+)?([A-Za-z0-9_.\-]+)\s*:")
+        else:
+            key_re = re.compile(r'^\s*"([^"]+)"\s*:')
+        rows = ["%5d  %s" % (number, key_re.match(line).group(1))
+                for number, line in enumerate(text.splitlines(), 1) if key_re.match(line)]
+        return rows or ["(no keys)"]
     return ["(no outline for this file type)"]
 
 
@@ -171,9 +185,11 @@ head = meta["head"]["sha"]
     "base commit: %s" % meta["base"]["sha"],
     "",
     "The head commit is not in the private checkout: the export is built from a tree and pushed to the",
-    "release branch, so `git cat-file` fails for it here. To read a file exactly as published:",
+    "release branch, so `git cat-file` fails for it here. `origin` is the private bare repository and",
+    "carries no refs/pull/*, so the fetch names the public remote explicitly. To read a file as published:",
     "",
-    "  git -C %s fetch --quiet origin pull/%d/head" % (repo, meta["number"]),
+    "  git -C %s fetch --quiet https://github.com/17-of-12/fleet-filter.git pull/%d/head"
+    % (repo, meta["number"]),
     "  git -C %s show FETCH_HEAD:path/to/file" % repo,
     "",
     "or, without a fetch:",

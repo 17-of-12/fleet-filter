@@ -29,3 +29,10 @@ secrets/
 # Runtime caches and tool logs produced while running the pipeline locally.
 data/cache/
 toolkit.log
+# Screenshots taken while checking a page by hand are not artifacts, so they are ignored where the
+# tooling leaves them: the repo root. Root-anchored on purpose - an image inside a tracked directory
+# is a fixture and still ships (the published tree holds exactly one, tests/fixtures/webtree/logo.png,
+# and no root images, so nothing already published is dropped by these three lines).
+/*.png
+/*.jpeg
+/*.jpg
