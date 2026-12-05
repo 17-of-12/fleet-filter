@@ -17,7 +17,8 @@ This loop is the long regime: a worker holds one CVE for two hours, a review hol
 ninety minutes. The instruction therefore fires **at the obstacle**, not at the boundary:
 
 ```
-bin/friction.py add --lane worker --kind tool --what "..." --where "path:line"
+bin/friction.py add --lane worker --kind tool --what "..." --where "path:line" \
+  --repro "the command that fails"
 ```
 
 `kind` is one of `tool`, `doc`, `gate`, `host`, `prompt`. Both session prompts carry the instruction.
@@ -26,7 +27,12 @@ bin/friction.py add --lane worker --kind tool --what "..." --where "path:line"
 
 | step | command | who |
 |---|---|---|
-| record | `bin/friction.py add ...` | the session, at the moment it is blocked |
+| record | `bin/friction.py add ... --repro "<failing command>"` | the session, at the moment it is blocked |
+
+`--repro` is not decoration: the adder runs it, stores the exit status and the first two output lines,
+and refuses the report if it exits 0. The first day of this channel produced 41 reports in one minute, of
+which 85% described something the tree had already fixed - a session reporting what it read rather than
+what stopped it. A report whose command now passes is not a defect, so it never enters the ledger.
 | read | `bin/friction.py list`, `bin/friction-report.py --recurring` | the digest, and the decision lane |
 | decide | `bin/friction-review.sh` | a bounded agent session, once every two hours |
 | queue | `bin/friction-dispatch.py` | the timer, from whatever was accepted |

@@ -117,7 +117,9 @@ Rules:
   refused before a session ever sees it.
 - Report at the end: what you changed, the commands you ran and their output, what you did not do and
   why, and anything the environment did that surprised you - a surprise is a new friction item, filed
-  with bin/friction.py add --lane worker --kind <tool|doc|gate|host|prompt> --what '...' --where 'path:line'.
+  with bin/friction.py add --lane worker --kind <tool|doc|gate|host|prompt> --what '...' --where 'path:line'
+  --repro '<the command that fails>'. The adder runs the command and refuses the report if it exits 0,
+  so what you file is a failure you saw, not one you inferred.
 PROMPT_END
 )
 
