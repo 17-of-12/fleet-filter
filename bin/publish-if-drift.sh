@@ -69,6 +69,30 @@ OUT=$(bin/publish-public.sh --worktree "$CLONE" --dry-run --message "drift check
     echo "publish-if-drift: the export check failed:"; echo "$OUT" | tail -5; exit 1; }
 if echo "$OUT" | grep -q "nothing to publish"; then
     echo "publish-if-drift: public tree is current"
+    # A drift pull request that is still open now describes content the published tree already has -
+    # usually because a release merged into public main past it. Leaving it open is a merge bait that
+    # would revert the release, and the review lane keeps selecting it. Close the ones we opened.
+    STALE_DRIFT=$(curl -sS -m 30 -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
+        "https://api.github.com/repos/17-of-12/fleet-filter/pulls?state=open&per_page=100" 2>/dev/null \
+        | python3 -c 'import json, sys
+try:
+    pulls = json.load(sys.stdin)
+except Exception:
+    pulls = []
+print(" ".join(str(p["number"]) for p in pulls
+                if isinstance(p, dict) and (p.get("head") or {}).get("ref", "").startswith("release/drift-")))' 2>/dev/null)
+    for stale in $STALE_DRIFT; do
+        CLOSED=$(curl -sS -o /dev/null -w '%{http_code}' -X PATCH -H "Authorization: Bearer $TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/17-of-12/fleet-filter/pulls/${stale}" \
+            -d '{"state":"closed"}' 2>/dev/null || true)
+        [ "${CLOSED:0:1}" = "2" ] || continue
+        curl -sS -X POST -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/17-of-12/fleet-filter/issues/${stale}/comments" \
+            -d '{"body":"Closed automatically: the published tree already contains this content, so the pull request describes a revert rather than a publish."}' \
+            >/dev/null 2>&1 || true
+        echo "publish-if-drift: closed stale drift pull request #${stale}"
+    done
     exit 0
 fi
 

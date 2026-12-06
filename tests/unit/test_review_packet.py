@@ -53,6 +53,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 SCRIPT = os.path.join(ROOT, "bin", "review-packet.sh")
 PUBLISH_IF_DRIFT = os.path.join(ROOT, "bin", "publish-if-drift.sh")
 PRIVATE_COMMITS = os.path.join(ROOT, "bin", "private-commits.py")
+# The exporter, asked as the source of "is this path published?". It is itself excluded from the
+# export, so a public checkout has none and the suites that need it skip rather than invent one.
+EXPORT_PUBLIC = os.path.join(ROOT, "bin", "export-public.py")
 SKILL = os.path.join(ROOT, "skills", "exploit-signature-pipeline.md")
 
 # The repository whose files the packet describes. bin/review-packet.sh:25 takes $FLEET_FILTER_REPO when
@@ -95,6 +98,24 @@ def commit_file(repo, path, subject, body=""):
     return full, git(repo, "rev-parse", "--short", "HEAD").stdout.strip()
 
 
+def commit_paths(repo, paths, subject, body=""):
+    """Write several files and put them in one commit; returns (full, short) the way `commit_file` does.
+
+    `commit_file` commits one path, which is what `PrivateCommitRecord` wants. The shape
+    `ExcludedPathsMarked` needs is a single commit that changes a published path and an excluded one
+    together, because that is where a careless implementation names both files or neither.
+    """
+    for path, content in sorted(paths.items()):
+        target = os.path.join(repo, path)
+        os.makedirs(os.path.dirname(target) or repo, exist_ok=True)
+        with open(target, "w") as handle:
+            handle.write("%s\n" % content)
+        git(repo, "add", path)
+    git(repo, *["commit", "-q", "-m", subject] + (["-m", body] if body else []))
+    full = git(repo, "rev-parse", "HEAD").stdout.strip()
+    return full, git(repo, "rev-parse", "--short", "HEAD").stdout.strip()
+
+
 # The line bin/review-packet.sh's annotation starts with, and the shape of one commit line inside it.
 # The body lines an annotation prints are indented by two spaces, so anchoring on the sha cannot read a
 # body line as a commit.
@@ -114,10 +135,37 @@ def private_shas(text):
     return {match.group(1) for line in private_section(text) for match in [COMMIT_LINE.match(line)] if match}
 
 
-def private_commits(repo, paths_file, head="HEAD"):
-    """Run bin/private-commits.py and return its output; a non-zero exit is a failure, not a skip."""
-    done = subprocess.run([sys.executable, PRIVATE_COMMITS, "--repo", repo,
-                           "--paths-file", paths_file, "--head", head], capture_output=True, text=True)
+# The note `bin/private-commits.py` prints under a commit whose paths the export does not publish.
+EXCLUSION_NOTE = re.compile(r"^#\s+excluded from the export by (\S+) \((\d+) of (\d+) paths\): (.*)$")
+
+
+def exclusion_note(text, short):
+    """The exclusion note attached to one commit line, or '' when that commit has none.
+
+    The note is the line directly beneath the commit it describes, so anchoring on the sha - the same
+    anchor `private_shas` uses - reports the note belonging to that commit rather than any note in the
+    file, and a note printed for the wrong commit fails instead of passing on luck.
+    """
+    lines = private_section(text)
+    for index, line in enumerate(lines):
+        if line.startswith(short + " ") and index + 1 < len(lines):
+            match = EXCLUSION_NOTE.match(lines[index + 1])
+            if match:
+                return lines[index + 1].strip()
+    return ""
+
+
+def private_commits(repo, paths_file, head="HEAD", export_public=None):
+    """Run bin/private-commits.py and return its output; a non-zero exit is a failure, not a skip.
+
+    `export_public` names the exporter the annotation asks about exclusions. Left out, the script looks
+    beside itself - `<repo>/bin/export-public.py` - which a throwaway repository does not have.
+    """
+    command = [sys.executable, PRIVATE_COMMITS, "--repo", repo, "--paths-file", paths_file,
+               "--head", head]
+    if export_public:
+        command += ["--export-public", export_public]
+    done = subprocess.run(command, capture_output=True, text=True)
     if done.returncode != 0:
         raise AssertionError("bin/private-commits.py exited %d: %s"
                              % (done.returncode, done.stderr.strip()[:300]))
@@ -505,6 +553,90 @@ class PrivateCommitRecord(unittest.TestCase):
                          "--head was ignored while resolving paths, so the answer came from HEAD's history")
 
 
+class ExcludedPathsMarked(unittest.TestCase):
+    """A named commit whose paths the export does not publish has to say so (friction item 40).
+
+    PR 80's `commits.txt` named private commit 57b93b2 - `bin/publish-review.py` and its tests, every one
+    of them excluded from the export by `bin/export-public.py` - and said nothing about it, so the only
+    reading available to a reviewer was that the change had been dropped on the way out. The annotation now
+    asks the exporter's own `published_name()` and prints what it answers, rather than restating an
+    exclusion list here (the same reason `tests/unit/test_export_policy.py` pins that predicate: a second
+    copy of the list is the defect friction item 12 recorded).
+
+    Like the suites around it, this one needs no pull request. It builds a throwaway repository, points the
+    script at this checkout's exporter with `--export-public`, and so cannot report green by running
+    nothing - the failure mode friction item 46 was about.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        """Two commits: one that mixes a published, an excluded and a kept path, and one all published."""
+        if not os.path.isfile(EXPORT_PUBLIC):
+            raise unittest.SkipTest("bin/export-public.py is not in this tree, so nothing here can say "
+                                    "what the export publishes")
+        cls.tmp = scratch()
+        cls.repo = os.path.join(cls.tmp, "repo")
+        os.makedirs(os.path.join(cls.repo, "bin"))
+        subprocess.run(["git", "init", "-q", "-b", "main", cls.repo], capture_output=True, text=True,
+                       check=True)
+        # `bin/check.sh` is published, `bin/publish-review.py` is excluded, and `data/lab/sessions/x.json`
+        # sits under the excluded `data` root but is kept by KEPT - the case a prefix match gets wrong.
+        cls.mixed = commit_paths(cls.repo, {"bin/check.sh": "published", "bin/publish-review.py": "excluded",
+                                            "data/lab/sessions/x.json": "kept"},
+                                 "feat: one published path, one excluded, one kept", "The mixed body.")
+        cls.clean = commit_paths(cls.repo, {"bin/review-packet.sh": "published"},
+                                 "feat: a path the export publishes")
+        cls.paths = os.path.join(cls.tmp, "files.txt")
+        with open(cls.paths, "w") as handle:
+            handle.write("bin/check.sh\nbin/publish-review.py\ndata/lab/sessions/x.json\n"
+                         "bin/review-packet.sh\n")
+        cls.out = private_commits(cls.repo, cls.paths, export_public=EXPORT_PUBLIC)
+
+    @classmethod
+    def tearDownClass(cls):
+        """Remove the throwaway repository."""
+        import shutil
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def test_the_excluded_path_is_named_and_the_published_ones_are_not(self):
+        """The defect in one assertion: the annotation named the commit but not the reason its files are
+        nowhere in the pull request, which reads as a lost change."""
+        note = exclusion_note(self.out, self.mixed[1])
+        self.assertTrue(note, "the commit that changed bin/publish-review.py carries no exclusion note")
+        self.assertIn("bin/publish-review.py", note, "the excluded path is not named in its own note")
+        self.assertIn("(1 of 3 paths)", note,
+                      "the note does not say how many of the commit's paths were excluded")
+        self.assertNotIn("bin/check.sh", note, "a published path is reported as excluded")
+        self.assertNotIn("data/lab/sessions", note,
+                         "a path KEPT inside the excluded `data` root is reported as excluded")
+        self.assertIn("bin/export-public.py", note,
+                      "the note does not name where the claim comes from, so it reads as an opinion")
+        self.assertIsNone(COMMIT_LINE.match(note),
+                          "a note shaped like a commit line would be counted as another sha")
+
+    def test_a_commit_the_export_publishes_in_full_carries_no_note(self):
+        """Marking everything would tell a reviewer nothing; only a commit with hidden paths gets a note."""
+        self.assertEqual("", exclusion_note(self.out, self.clean[1]),
+                         "a commit whose paths are all published was given an exclusion note")
+
+    def test_the_header_announces_the_marker_it_writes(self):
+        """The rule belongs on the same lines a reader reads before the commits, as the other rules are."""
+        self.assertIn("# a commit whose paths the export does not publish says so on the line beneath it.",
+                      self.out)
+
+    def test_no_export_rules_means_no_claim(self):
+        """With nothing to ask, the annotation stays silent about exclusions but keeps naming commits.
+
+        The fallback matters in the public tree, where `bin/export-public.py` is not published: guessing
+        there would put a wrong "excluded" next to a commit whose files are perfectly readable.
+        """
+        without = private_commits(self.repo, self.paths)
+        self.assertNotIn("excluded from the export", without,
+                         "the annotation made an exclusion claim with no exporter to ask")
+        self.assertEqual({self.mixed[1], self.clean[1]}, private_shas(without),
+                         "asking about exclusions changed which commits get named")
+
+
 class PacketShape(unittest.TestCase):
     """What a packet must contain for a review to be answerable."""
 
@@ -549,6 +681,11 @@ class PacketShape(unittest.TestCase):
         The finding this file exists to keep fixed was a class placed after the `if __name__ ==
         "__main__":` guard: readable only if the section carries the real top-level definitions with the
         real line numbers, so that is what is compared here, for every changed .py file in the checkout.
+
+        A pull request that changes no .py file has nothing to compare, so it skips - the same way this
+        class skips when there is no pull request or the packet cannot be built - instead of failing for
+        a reason that has nothing to do with the change under review (friction 63: PR 83 ships only
+        bin/publish-if-drift.sh, so the guard failed every shell-only release).
         """
         sections = outline_sections(self.read("structure.txt"))
         checked = 0
@@ -561,6 +698,9 @@ class PacketShape(unittest.TestCase):
                     if match]
             self.assertEqual(python_rows(path), rows, "structure.txt does not match %s" % name)
             checked += 1
+        if not any(candidate.endswith(".py") for candidate in self.changed_files()):
+            raise unittest.SkipTest(
+                "the pull request changes no .py file, so there is no python outline to check")
         self.assertGreater(checked, 0, "no changed .py file in the checkout to check the outline against")
 
     def test_no_file_type_the_outline_can_read_says_it_has_none(self):

@@ -20,7 +20,9 @@ The rule, stated here because every caller depends on it being one rule:
   * for every path the caller names - normally the pull request's `files.json` - the newest commit that
     touched that path is named. That is the half that accounts for paths which landed before HEAD;
   * a path with no commit in this checkout's history is reported as such instead of going quiet, which
-    is how a published file that was renamed, or never tracked here, looks to a reviewer.
+    is how a published file that was renamed, or never tracked here, looks to a reviewer;
+  * a commit whose changed paths the export does not publish is marked under its line, because a named
+    commit whose files are nowhere in the pull request otherwise reads as a change that went missing.
 
 What it cannot know is which commit *was* exported: `bin/export-public.py` records no source sha (its
 only stamp is the signature store's date), so a path that moved again after the export is attributed to
@@ -28,9 +30,17 @@ its current newest commit - the same limitation `structure.txt` has, and the rea
 recorded by the exporter would replace the second and third bullets with an exact range. Until then the
 conservative choice is to name every commit that could account for a published path rather than guess
 which ones to drop.
+
+The new bullet needs its source named, because "excluded" is a fact about the export and not an
+opinion: it is read from `bin/export-public.py`'s own `published_name()` (or from `--export-public`),
+never restated here. PR 80's `commits.txt` named 57b93b2, which changed `bin/publish-review.py` and
+`tests/unit/test_publish_review_base.py`, both excluded from the export, and said nothing about it, so a
+reviewer could only conclude the change had been lost on the way out (friction item 40). With no exporter
+to ask, the annotation makes no claim about paths it cannot classify.
 """
 
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -111,6 +121,58 @@ def unmerged(repo, exported):
     return commits(repo, "%s..%s" % (origin_main.strip(), exported["sha"]))
 
 
+def export_rules(path):
+    """The exporter module at `path`, or None when there is no exporter to ask about exclusions.
+
+    `bin/export-public.py` is the only thing that knows what a publication contains, and importing it is
+    how the answer stays one answer - the same way that script imports `bin/render-topology.py` instead
+    of copying it. Its CLI sits behind `if __name__ == "__main__"`, so importing reads tables rather
+    than running an export. The exporter is not itself published, so the public tree has no path to
+    load and the caller gets None: no rules, no claims.
+    """
+    if not os.path.isfile(path):
+        return None
+    try:
+        spec = importlib.util.spec_from_file_location("ff_export_public", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    except Exception as problem:  # an unloadable exporter must not cost the whole annotation
+        print("private-commits: %s is not importable (%s); annotating without exclusion notes"
+              % (path, problem), file=sys.stderr)
+        return None
+    return module if hasattr(module, "published_name") else None
+
+
+def paths_touched(repo, sha):
+    """Every path the commit touched, from git; [] when git cannot say (a merge, or no object here).
+
+    A merge prints no paths without `-m`, and that is answered with silence rather than a guess: a commit
+    whose paths cannot be listed gets no exclusion note instead of claiming none of it was published.
+    """
+    output = git(repo, "show", "--pretty=format:", "--name-only", "--no-ext-diff", "--find-renames", sha)
+    if output is None:
+        return []
+    return [os.path.normpath(line) for line in output.splitlines() if line.strip()]
+
+
+def publication_note(repo, commit, rules):
+    """The line under a commit naming the paths it changed that the export does not publish, or ''.
+
+    Saying "excluded" needs the exporter's own answer (friction item 40), so three cases produce no line
+    at all rather than a guess: no rules loaded, no paths listed, and every path actually published.
+    """
+    if rules is None:
+        return ""
+    touched = paths_touched(repo, commit["sha"])
+    if not touched:
+        return ""
+    hidden = sorted(path for path in touched if rules.published_name(path) is None)
+    if not hidden:
+        return ""
+    return "#   excluded from the export by bin/export-public.py (%d of %d paths): %s" % (
+        len(hidden), len(touched), ", ".join(hidden))
+
+
 def collect(repo, head, paths):
     """(commits to name, paths with no history here), per the rule in the module docstring."""
     exported = newest_commit(repo, head)
@@ -131,14 +193,23 @@ def collect(repo, head, paths):
     return ordered, missing
 
 
-def render(repo, head, commits_named, missing):
-    """The commits.txt section: a header that states the rule, then each commit, newest first."""
+def render(repo, head, commits_named, missing, rules=None):
+    """The commits.txt section: a header that states the rule, then each commit, newest first.
+
+    A commit whose changed paths the export drops carries the note `publication_note()` builds on the
+    line under it, before its body, so the note cannot be read as a commit line, nor attached to the
+    commit below it by accident.
+    """
     lines = ["# private commits this export was built from, in %s" % repo,
              "# rule (bin/private-commits.py): the exported commit (%s), every commit ahead of" % head,
              "# origin/main, and the newest commit that touched each path of the export - so every path",
-             "# in files.txt is attributable to a commit. PR 79 named one commit for eight paths.", ""]
+             "# in files.txt is attributable to a commit. PR 79 named one commit for eight paths.",
+             "# a commit whose paths the export does not publish says so on the line beneath it.", ""]
     for commit in commits_named:
         lines.append("%s %s: %s" % (commit["short"], commit["author"], commit["subject"]))
+        note = publication_note(repo, commit, rules)
+        if note:
+            lines.append(note)
         body = commit["body"].strip()
         if body:
             lines.extend("  " + line if line else "" for line in body.splitlines())
@@ -157,11 +228,15 @@ def main(argv=None):
     parser.add_argument("--head", default="HEAD", help="the commit that was exported (default: HEAD)")
     parser.add_argument("--paths-file", required=True,
                         help="the exported paths to account for: files.json or files.txt from a packet")
+    parser.add_argument("--export-public", default="",
+                        help="the exporter to ask what it publishes"
+                             " (default: <repo>/bin/export-public.py; absent means no claims)")
     args = parser.parse_args(argv)
     if git(args.repo, "rev-parse", "--git-dir") is None:
         raise SystemExit("private-commits: %s is not a git repository" % args.repo)
+    rules = export_rules(args.export_public or os.path.join(args.repo, "bin", "export-public.py"))
     named, missing = collect(args.repo, args.head, read_paths(args.paths_file))
-    print(render(args.repo, args.head, named, missing), end="")
+    print(render(args.repo, args.head, named, missing, rules), end="")
     return 0
 
 
