@@ -116,7 +116,7 @@ pulls = json.load(sys.stdin)
 if not isinstance(pulls, list):
     raise SystemExit(1)
 refs = [p.get("head", {}).get("ref", "") for p in pulls if isinstance(p, dict)]
-release = sorted(r for r in refs if r.startswith("release/cve-"))
+release = sorted(r for r in refs if r.startswith("release/cve-") or r.startswith("release/2026-"))
 print(release[0] if release else "")') || {
     echo "publish-if-drift: the pull request list was not a list; refusing to publish blind" >&2
     exit 1
@@ -151,11 +151,42 @@ if [ -n "$OPEN_RELEASE" ]; then
             echo "publish-if-drift: could not close #${STALE_PR} (HTTP ${CLOSED:-none}); not parking or publishing" >&2
             exit 0
         fi
+        # The CVE id is in the title now, not in the branch name, so read it from the pull request.
+        STALE_CVE=$(curl -sS -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/17-of-12/fleet-filter/pulls/${STALE_PR}" 2>/dev/null \
+            | python3 -c 'import json, re, sys
+try:
+    text = json.load(sys.stdin).get("title", "")
+except Exception:
+    text = ""
+found = re.search(r"CVE-\d{4}-\d+", text, re.I)
+print(found.group(0).upper() if found else "")' 2>/dev/null || true)
+        REQUEUE_MSG="the branch is kept and the CVE was returned to the work queue, so a fresh session re-cuts it from current main"
+        [ -n "$STALE_CVE" ] || REQUEUE_MSG="the branch is kept; the CVE could not be read from the title, so nothing was requeued"
         curl -sS -X POST -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
             "https://api.github.com/repos/17-of-12/fleet-filter/issues/${STALE_PR}/comments" \
-            -d '{"body":"Closed automatically: open past the stale-release limit without a green gate. The branch is kept; a person has to requeue the CVE."}' >/dev/null || true
+            -d "{\"body\":\"Closed automatically: open past the stale-release limit without a green gate; ${REQUEUE_MSG}.\"}" >/dev/null || true
+        # A red release PR is usually red because of a defect in the lane, not in the CVE - the gate it
+        # ran was the gate of a tree that has since been fixed. Returning the work to the queue is the
+        # repair; parking it hands a person a queue entry the loop can clear itself.
+        if [ -n "$STALE_CVE" ]; then
+            "$(repo_python)" bin/loop-state.py record "$STALE_CVE" --to decided --force \
+                --because "release pull request #${STALE_PR} closed after ${AGE_HOURS}h without a green gate; re-cut from current main" \
+                --owner drift >/dev/null 2>&1 || true
+            # The item is written by the one definition of a work item, bin/queue-item.py. This block used
+            # to printf five fields of its own ({id, cve, reason, source, queued_at}), and the worker
+            # builds its prompt from the item's definition-of-done sentence, which is not one of those five. The
+            # KeyError landed inside a command substitution, so the session prompt printed truncated and
+            # the worker exited 0: a requeued CVE cost a full session for nothing. A requeue that cannot
+            # be written is said out loud rather than swallowed, and the drift run carries on - the
+            # release pull request is already closed, and failing here would lose the publish.
+            QUEUE_DIR=${FLEET_FILTER_QUEUE:-/var/lib/fleet-filter/workqueue}
+            "$(repo_python)" "${REPO}/bin/queue-item.py" --cve "$STALE_CVE" --source drift \
+                --reason "re-cut after stale release #${STALE_PR}" --queue-dir "$QUEUE_DIR" \
+                || echo "publish-if-drift: could not queue ${STALE_CVE} for a re-cut; it needs a person" >&2
+        fi
         for cve in $(printf '%s' "$OPEN_RELEASE" | sed -n 's#release/\(cve-[0-9]*-[0-9]*\)$#\1#p' | tr 'a-z' 'A-Z'); do
-            "$(repo_python)" bin/loop-state.py record "$cve" --to parked --force \
+            "$(repo_python)" bin/loop-state.py record "$cve" --to decided --force \
                 --because "release pull request #${STALE_PR} was open ${AGE_HOURS}h without a green gate" \
                 --owner drift >/dev/null 2>&1 || true
         done

@@ -29,6 +29,14 @@ import urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SCRIPT = os.path.join(ROOT, "bin", "review-packet.sh")
 
+# The repository whose files the packet describes. bin/review-packet.sh:25 takes $FLEET_FILTER_REPO when
+# it is set and only falls back to its own directory, so a gate run inside a CVE worktree while the
+# environment names the main checkout builds its packet from the main checkout - and this suite then
+# compared those outlines against the worktree's copies and failed for any file the worktree had changed
+# (measured on CVE-2026-139934's worktree, 2026-12-06: one red suite, nothing wrong with the tree it ran
+# in). The assertion has to read the same repository the packet was built from, which is this expression.
+PACKET_REPO = os.environ.get("FLEET_FILTER_REPO") or ROOT
+
 # The extensions `outline()` in the script knows how to summarise. Anything else may legitimately say
 # "(no outline for this file type)"; one of these saying it means a type the script is supposed to read
 # went quiet, which is how a YAML and JSON packet came back with no keys at all.
@@ -230,7 +238,7 @@ class PacketShape(unittest.TestCase):
         sections = outline_sections(self.read("structure.txt"))
         checked = 0
         for name in self.changed_files():
-            path = os.path.join(ROOT, name)
+            path = os.path.join(PACKET_REPO, name)
             if not name.endswith(".py") or not os.path.isfile(path):
                 continue
             rows = [(int(match.group(1)), match.group(2).strip())

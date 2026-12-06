@@ -87,8 +87,11 @@ flock -n 9 || { note "a review session is already running"; exit 0; }
 # The selector has three answers: a pull request, 'nothing eligible', and 'could not look'. The third
 # is a credential or network failure and must fail the unit - reading it as an empty queue is how a
 # day-long outage stays invisible. Re-applied after a concurrent commit dropped it.
-SELECTED=$("$(repo_python)" "${REPO}/bin/prs-needing-review.py" --claim)
-QUEUE_STATUS=$?
+# `|| QUEUE_STATUS=$?` is load-bearing under `set -e`: an assignment from a failing command aborts the
+# script before the status is read, so "nothing eligible" (exit 1) killed the unit every ten minutes and
+# the review lane stopped reviewing for a day. Measured 2026-12-05.
+QUEUE_STATUS=0
+SELECTED=$("$(repo_python)" "${REPO}/bin/prs-needing-review.py" --claim) || QUEUE_STATUS=$?
 if [ "$QUEUE_STATUS" -eq 2 ]; then
     die "could not determine which pull request needs review (see above)"
 elif [ "$QUEUE_STATUS" -ne 0 ]; then
@@ -208,7 +211,11 @@ STAGE 1 - reviewer subagent, adversarial, confined to the packet.
 When the environment gets in your way - a command that exits 0 having done nothing, a document that
 contradicts the code, a check that cannot run on this host - record it at that moment:
 
-  bin/friction.py add --lane review --cve CVE --kind gate --what "..." --where "path:line"
+  bin/friction.py add --lane review --cve CVE --kind gate --what "..." --where "path:line" \
+    --repro "<the command that fails>"
+
+The adder runs --repro and refuses the report unless it fails, so a report carries its evidence. Report
+the obstacle that cost you the most time, once, when it happens; the cap is three per two hours.
 
 Do not save it for the end of the review. This loop runs unattended: a decision session rules on these
 within two hours, an accepted item becomes a queued fix, and a budgeted session works it. An item nobody

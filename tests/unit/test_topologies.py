@@ -16,6 +16,7 @@ Three things are checked, and each has already been the failure mode somewhere i
 import importlib.util
 import re
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -191,6 +192,66 @@ class TopologyTest(unittest.TestCase):
                 self.assertIn("[detection]", text)
                 self.assertIn("prefixes = [", text)
                 self.assertIn("body_markers = [", text)
+
+
+class CLIOutTest(unittest.TestCase):
+    """The --out path is the deployment path, and a fresh checkout has no var/deploy.
+
+    friction-21: `bin/render-topology.py --out var/deploy/policy.toml` exited 1 with
+    FileNotFoundError on a fresh worktree, because the parent directory was never created -
+    unlike render-gateway-detection.py, which has always makedirs the --out parent. Calling
+    render_policy() directly (as TopologyTest does) never exercised the write path at all.
+    """
+
+    def setUp(self):
+        """Load the renderer, so the write-path tests exercise the module the CLI runs."""
+        self.renderer = load_renderer()
+
+    def test_out_to_a_missing_directory_creates_the_parent(self):
+        """The renderer must create the parent directory it writes into."""
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "var" / "deploy" / "policy.toml"
+            rc = self.renderer.main(
+                [
+                    "--topology", "edge-tls",
+                    "--host", "gateway.example.edu",
+                    "--cert", "/etc/fleet-filter/tls/gateway.crt",
+                    "--key", "/etc/fleet-filter/tls/gateway.key",
+                    "--source-commit", "test",
+                    "--spool-dir", "/var/lib/fleet-filter-gateway/spool",
+                    "--out", str(out),
+                ]
+            )
+            self.assertEqual(rc, 0, "main(--out) must exit 0 when the parent directory is absent")
+            self.assertTrue(out.exists(), "--out %s was not written" % out)
+            self.assertEqual(
+                without_volatile_fields(out.read_text()),
+                without_volatile_fields(self.renderer.render_policy(
+                    "edge-tls", "gateway.example.edu", "http://127.0.0.1:8080",
+                    cert="/etc/fleet-filter/tls/gateway.crt",
+                    key="/etc/fleet-filter/tls/gateway.key",
+                    trusted_proxies=(),
+                    source_commit="test",
+                )),
+            )
+
+    def test_out_to_an_existing_directory_still_writes(self):
+        """The makedirs must not break (or silently skip) the case where the parent exists."""
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "policy.toml"
+            out.write_text("stale\n")
+            rc = self.renderer.main(
+                [
+                    "--topology", "edge-tls",
+                    "--host", "gateway.example.edu",
+                    "--cert", "/etc/fleet-filter/tls/gateway.crt",
+                    "--key", "/etc/fleet-filter/tls/gateway.key",
+                    "--source-commit", "test",
+                    "--out", str(out),
+                ]
+            )
+            self.assertEqual(rc, 0)
+            self.assertIn("[detection]", out.read_text())
 
 
 if __name__ == "__main__":

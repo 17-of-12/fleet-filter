@@ -49,6 +49,24 @@ leaves the state for the next run rather than corrupting the pipeline.
 | `digest` | daily 07:12 | one page: what needs a person, what changed, what is waiting, loop health |
 | `github-audit` | weekly | eight repository security settings, read from the API fields that carry them |
 
+## One work item
+
+A queue file is what four producers write and one consumer reads, so it has exactly one
+definition: `bin/queue-item.py`. It holds the schema (`FIELDS`, and the `REQUIRED` subset a worker
+cannot run without), the builder every producer calls, and an atomic write that refuses to put an
+item on disk the worker would refuse to read. The sources are `dispatch` (the estate funnel),
+`backlog` (a deferred CVE that became actionable), `candidate-review` (an accepted candidate) and
+`drift` (a CVE returned to the queue after a stale release); the consumer is
+`bin/cve-worker.sh`.
+
+This is not tidiness. Each producer used to spell the item itself, and the drift requeue wrote five
+fields - none of them the definition of done the worker builds its prompt from. The worker read that
+field with an unguarded `python3 -c` inside a command substitution, so the prompt printed without
+that paragraph and the script exited 0: one of the day's sessions spent, nothing done. The worker and
+the drain now validate the item first (`bin/cve-worker.sh --validate`) and refuse it non-zero with
+the reasons; the drain parks it in `blocked/` with those reasons rather than retrying a file that
+will never repair itself.
+
 ## Two intake paths, one ledger
 
 There are two selectors, deliberately, and they answer different questions:
@@ -62,6 +80,22 @@ They can name the same CVE, so the decision ledger is the single record of what 
 dispatch skips anything a review rejected and appends its own acceptance; the review leaves an existing
 queue item alone rather than overwriting the provenance another path wrote. Without that shared record
 one path would queue what the other refused, and the other would spend a session re-deciding it.
+
+## Run state never lives in the tree
+
+Four of the timers write while nobody watches, and one of them used to write a **tracked** file: the
+deferred-CVE ledger. A single `last_checked` bump from the four-hourly triage pass made the checkout
+dirty, and every lane that publishes or releases refuses a dirty tree — the drift and review lanes failed
+for 29 hours on 2026-12-05. Committing the file from the pass did not fix it: it made a timer an
+unguarded fourth writer to a checkout `bin/worktree-lock.sh` exists to protect.
+
+The rule is now: **a run writes only under `$FLEET_FILTER_STATE`**, or under the scratch directory
+`FLEET_FILTER_TMP` names. The deferred ledger is `$FLEET_FILTER_STATE/intake/deferred.jsonl`
+(`FLEET_FILTER_DEFERRED` overrides it), and nothing on that path runs git. A checkout that still carries
+the old in-tree copy seeds the state file once on the first run, after which that copy is read only;
+a fresh clone simply starts with an empty ledger. `tests/unit/test_state_is_out_of_tree.py` holds the
+invariant: it runs both intake write paths against a scratch state directory and requires
+`git status --porcelain` — and `HEAD` — in the repository to be unchanged afterwards.
 
 ## What each stage guarantees
 
@@ -200,6 +234,7 @@ a port:
 | `FLEET_FILTER_QUEUE` | `$FLEET_FILTER_STATE/workqueue` |
 | `FLEET_FILTER_TRIAGE` | `$FLEET_FILTER_STATE/triage` |
 | `FLEET_FILTER_DECISIONS` | `$FLEET_FILTER_STATE/candidate-decisions.jsonl` |
+| `FLEET_FILTER_DEFERRED` | `$FLEET_FILTER_STATE/intake/deferred.jsonl` — the deferred-CVE ledger; state, never a tracked path |
 | `FLEET_FILTER_INTAKE_WORK` | `$FLEET_FILTER_STATE/intake` — the candidate lists handed to a session |
 | `FLEET_FILTER_INTAKE_LOCK` | `$FLEET_FILTER_STATE/candidate-intake.lock` |
 | `FLEET_FILTER_DIGEST` | `$FLEET_FILTER_STATE/digest` — where the daily page is written |

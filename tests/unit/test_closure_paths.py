@@ -71,7 +71,11 @@ class AStuckReleaseDoesNotBlockPublishing(unittest.TestCase):
         self.assertIn("repo_python() {", source)
         self.assertIn("release-pr-age.py", source)
         self.assertIn("FLEET_FILTER_RELEASE_STALE_HOURS", source)
-        self.assertIn("--to parked", source)
+        # Requeued rather than parked: a red release PR is usually red from a lane defect that has since
+        # been fixed, and the loop can re-cut its own work. Park stays for the case where the CVE cannot
+        # be identified at all, so nothing is requeued into the wrong item.
+        self.assertIn("--to decided --force", source)
+        self.assertIn("re-cut after stale release", source)
         self.assertIn("could not measure the age of", source)
 
     def test_the_age_helper_reports_hours_and_number(self):
@@ -79,11 +83,12 @@ class AStuckReleaseDoesNotBlockPublishing(unittest.TestCase):
         source = read("bin", "release-pr-age.py")
         self.assertIn("%.1f %d", source)
 
-    def test_the_guard_believes_the_close_before_it_parks(self):
-        """Parking a pull request that is still open re-parked it on every later run."""
+    def test_the_guard_believes_the_close_before_it_acts(self):
+        """Acting on a pull request that is still open re-recorded the same decision on every later run."""
         source = read("bin", "publish-if-drift.sh")
         self.assertIn("${CLOSED:0:1}", source)
-        self.assertLess(source.index("-o /dev/null -w '%{http_code}' -X PATCH"), source.index('--to parked'),
+        self.assertLess(source.index("-o /dev/null -w '%{http_code}' -X PATCH"),
+                        source.index("--to decided --force"),
                         "the close has to be confirmed before the record is written")
 
     def test_a_failed_drift_measurement_is_not_reported_as_a_number(self):

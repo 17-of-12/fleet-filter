@@ -12,6 +12,11 @@
 # discovering that a minor release changed a rendered rule or a lint verdict.
 PyYAML==6.0.4
 ruff==0.17.6
+# tests/unit/test_gh_token_broker.py is written in the pytest API. The gate runs each test module
+# under every interpreter in PYTHONS, and the CI venv is built from this file alone - so a test that
+# imports pytest is only collected where pytest is declared. Pinned like the rest, because the set of
+# tests an interpreter collects should not depend on what someone installed by hand.
+pytest==9.2.0
 # App authentication for the GitHub publishing scripts: PyJWT signs the App request token, and the
 # cryptography line below is what signs it with RS256. Development-only - nothing the gateway or the
 # detector imports needs either - pinned so a token minted next month validates like one minted today.
