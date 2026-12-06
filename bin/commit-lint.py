@@ -23,7 +23,11 @@ import sys
 
 REPO = os.environ.get("FLEET_FILTER_REPO") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TYPES = ("feat", "fix", "docs", "test", "refactor", "perf", "chore", "security", "build", "ci")
-SUBJECT = re.compile(r"^(%s)(\([a-z0-9._/-]+\))?!?: \S" % "|".join(TYPES))
+# Two shapes are allowed. `type(scope): subject` is the convention. A bare `scope: subject` is accepted
+# where the scope names the work item (`friction-21:`, `cve-2026-12345:`, `gh.md:`) - sessions label
+# commits by the thing they are fixing, and demanding a type prefix for that produces churn, not
+# legibility. What the rule is actually for is refusing a subject that is a sentence about the work.
+SUBJECT = re.compile(r"^(?:(?:%s)(?:\([a-z0-9._/-]+\))?!?|[a-z][a-z0-9._/-]*): \S" % "|".join(TYPES))
 # Subjects git and GitHub write for us. No author chose them, so linting them proves nothing: git's own
 # "Merge branch 'x' into y" and GitHub's "Merge <sha> into <sha>".
 AUTO_MERGE = re.compile(r"^Merge (branch |remote-tracking branch |pull request |[0-9a-f]{7,40} (into|the) )")
@@ -64,8 +68,15 @@ def log(range_spec):
 
 
 def resolves(ref):
-    """Whether a git ref exists in this checkout; a depth-1 checkout has only the commit it fetched."""
-    return subprocess.run(["git", "-C", REPO, "rev-parse", "--verify", "--quiet", ref],
+    """Whether a git ref names an object in this checkout; a depth-1 checkout has only the commit it fetched.
+
+    `^{object}` is what makes the question mean what it says: `git rev-parse --verify <40 hex>` answers a
+    well-formed sha that no object backs (measured here: it prints the string and exits 0), so without the
+    suffix a baseline copied out of another history looks resolvable, range_spec keeps it, and `git log`
+    then dies with `Invalid revision range` - which is how a green tree was reported as a failed gate on
+    every release after 2026-12-05, by the check whose own input file was the defect.
+    """
+    return subprocess.run(["git", "-C", REPO, "rev-parse", "--verify", "--quiet", "%s^{object}" % ref],
                           capture_output=True).returncode == 0
 
 
@@ -107,13 +118,59 @@ def findings(subject, body):
     return problems
 
 
+BASELINE = os.path.join(REPO, ".commit-lint-baseline")
+
+
+def baseline_range():
+    """The range from the recorded baseline to HEAD, so a rule added today does not condemn yesterday.
+
+    History written before the rule was enforced stays as it is - rewriting another session's commits to
+    satisfy a linter is a worse act than living with four narrative subjects. The file holds one sha: the
+    newest commit at the moment the rule was tightened. A sha this repository cannot name is not a
+    baseline, it is a copy from another history (the exporter ships it verbatim), so the widest nameable
+    range is used instead, and `HEAD..HEAD` - always valid, always empty - is the last resort.
+    """
+    try:
+        with open(BASELINE) as handle:
+            sha = handle.read().strip()
+    except OSError:
+        sha = ""
+    if not sha:
+        return "origin/main..HEAD"
+    if resolves(sha):
+        return "%s..HEAD" % sha
+    for fallback in ("origin/main", "HEAD~1", "HEAD"):
+        if resolves(fallback):
+            return "%s..HEAD" % fallback
+    return "HEAD..HEAD"
+
+
 def main(argv=None):
     """Check the range and print what breaks."""
     parser = argparse.ArgumentParser(description="Lint commit messages")
-    parser.add_argument("--range", default="origin/main..HEAD",
-                        help="git range to check (default: what this branch adds)")
+    parser.add_argument("--range", default=None,
+                        help="git range to check (default: from the recorded baseline)")
     parser.add_argument("--all", action="store_true", help="check every commit, not just a range")
+    parser.add_argument("--message-file", default=None,
+                        help="check one message file (a commit-msg hook passes $1)")
     args = parser.parse_args(argv)
+    if args.message_file:
+        with open(args.message_file) as handle:
+            text = handle.read()
+        subject, _, rest = text.partition("\n")
+        subject = subject.strip()
+        if AUTO_MERGE.match(subject) or subject.startswith("Revert "):
+            # git wrote this message, not a person: a merge or a revert. Linting it proves nothing and
+            # refusing it blocks a merge that has already been reviewed.
+            return 0
+        body = [line for line in rest.splitlines() if line.strip()]
+        problems = findings(subject, body)
+        for problem in problems:
+            print("commit-lint: %s" % problem)
+        if problems:
+            print("commit-lint: rewrite the message; the rules are in CONTRIBUTING.md")
+        return 1 if problems else 0
+    args.range = args.range or baseline_range()
 
     commits = log(range_spec(args))
     if not commits:

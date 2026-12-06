@@ -62,7 +62,10 @@ def dispatch(queue=None, state=None):
     ledger = friction()
     os.makedirs(queue, exist_ok=True)
     written = []
-    for item in ledger.actionable():
+    # Repeated pain first, then the oldest report. Id order is arrival order, which puts a report filed
+    # once yesterday ahead of the same wall seven sessions have hit - the wrong order for a queue that
+    # spends a session per item.
+    for item in priority(ledger, ledger.actionable()):
         path = os.path.join(queue, "friction-%d.json" % item["id"])
         if os.path.exists(path) or os.path.exists(path + ".done"):
             # Already queued or already finished: the ledger says so, and re-queueing would spend a
@@ -73,6 +76,21 @@ def dispatch(queue=None, state=None):
             handle.write("\n")
         written.append(item["id"])
     return written
+
+
+def priority(ledger, items):
+    """Sort work by how often its path was reported, then by age.
+
+    Repetition is the evidence this project can measure, so it is also the order of work; the id breaks
+    ties so the queue is deterministic.
+    """
+    counts = {}
+    for item in ledger.everything():  # noqa: E501 - every report, so a repeat sighting counts even once decided
+        where = (item.get("where") or "").split(":")[0].strip()
+        if where:
+            counts[where] = counts.get(where, 0) + 1
+    return sorted(items, key=lambda i: (-counts.get((i.get("where") or "").split(":")[0].strip(), 0),
+                                        i.get("at", ""), i["id"]))
 
 
 def main(argv=None):

@@ -106,8 +106,13 @@ Rules:
   to run, what an acceptable cost is - make the call you can defend, choose the conservative option, and
   say in the commit body which call you made and what would change it. Do not stop and wait: record the
   decision and, if a later report disagrees, it arrives as new evidence rather than as a blocked queue.
-- Run the checks that matter for what you changed, not the whole suite: one test file plus
-  bin/check.sh --all if the change touches the gate itself.
+- Run the checks that matter for what you changed, not the whole suite. The set is every test file that
+  names a file you changed, looked up by file name and not by path - a test holds the string
+  prs-needing-review.py, not bin/prs-needing-review.py:
+      grep -rl --include='test_*.py' -- "prs-needing-review.py" "${REPO}/tests"
+  plus bin/check.sh --all if the change touches the gate itself. Friction-35 is the reason: a fix
+  changed get()'s exit code, its own new test passed, and the test that pins that contract went red in
+  CI. One grep names it, and one test file was the answer before that.
 - When the fix is staged, commit it with a body that names friction item ${FRICTION_ID} and run:
     bin/friction.py action ${FRICTION_ID} --what done --commit <sha>
   If work is needed but unfinished, run the same command with --what attempt instead.
@@ -117,7 +122,9 @@ Rules:
   refused before a session ever sees it.
 - Report at the end: what you changed, the commands you ran and their output, what you did not do and
   why, and anything the environment did that surprised you - a surprise is a new friction item, filed
-  with bin/friction.py add --lane worker --kind <tool|doc|gate|host|prompt> --what '...' --where 'path:line'.
+  with bin/friction.py add --lane worker --kind <tool|doc|gate|host|prompt> --what '...' --where 'path:line'
+  --repro '<the command that fails>'. The adder runs the command and refuses the report if it exits 0,
+  so what you file is a failure you saw, not one you inferred.
 PROMPT_END
 )
 

@@ -71,19 +71,38 @@ class AStuckReleaseDoesNotBlockPublishing(unittest.TestCase):
         self.assertIn("repo_python() {", source)
         self.assertIn("release-pr-age.py", source)
         self.assertIn("FLEET_FILTER_RELEASE_STALE_HOURS", source)
-        self.assertIn("--to parked", source)
+        # Requeued rather than parked: a red release PR is usually red from a lane defect that has since
+        # been fixed, and the loop can re-cut its own work. When no CVE can be read from the branch or
+        # the title, the pull request is closed with a comment and no loop-state record is written -
+        # there is no key to park, so nothing is requeued into the wrong item either.
+        self.assertIn("--to decided --force", source)
+        self.assertIn("re-cut after stale release", source)
         self.assertIn("could not measure the age of", source)
+
+    def test_finished_work_is_reconciled_by_the_ledger(self):
+        """A `.json.done` queue entry and a `working` record is a record nobody closed.
+
+        CVE-2026-87887 sat at `working` for three days after its release merged, because reconcile only
+        walked `.json` entries and never saw the retired one; the dispatcher then ordered a session to
+        finish work that was already finished. The ledger is the evidence of record, so the reconciler
+        reads it rather than inferring from a queue file any lane could have written.
+        """
+        source = read("bin", "loop-state.py")
+        self.assertIn('.json.done', source)
+        self.assertIn("def ledger_status(", source)
+        self.assertIn('record["state"] == "working"', source)
 
     def test_the_age_helper_reports_hours_and_number(self):
         """The guard needs two numbers: how long, and which pull request to close."""
         source = read("bin", "release-pr-age.py")
         self.assertIn("%.1f %d", source)
 
-    def test_the_guard_believes_the_close_before_it_parks(self):
-        """Parking a pull request that is still open re-parked it on every later run."""
+    def test_the_guard_believes_the_close_before_it_acts(self):
+        """Acting on a pull request that is still open re-recorded the same decision on every later run."""
         source = read("bin", "publish-if-drift.sh")
         self.assertIn("${CLOSED:0:1}", source)
-        self.assertLess(source.index("-o /dev/null -w '%{http_code}' -X PATCH"), source.index('--to parked'),
+        self.assertLess(source.index("-o /dev/null -w '%{http_code}' -X PATCH"),
+                        source.index("--to decided --force"),
                         "the close has to be confirmed before the record is written")
 
     def test_a_failed_drift_measurement_is_not_reported_as_a_number(self):

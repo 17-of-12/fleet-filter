@@ -36,6 +36,17 @@ commands:
     command: ["bin/loop-state.py", "show", "CVE-2026-120705"]
     expect: {exit: 0, stdout_nonempty: true, contains: ["attempts"]}
 
+  # The work item the queue hands the worker, checked against the one schema (bin/queue-item.py). A
+  # requeue that drifted from that schema cost a live session: the worker's prompt lost its definition
+  # of done and the script still exited 0. The fixture is a drift requeue, the shape that broke.
+  - name: the work item schema accepts a drift requeue
+    command: ["bin/queue-item.py", "--validate", "tests/fixtures/work-item-drift.json"]
+    expect: {exit: 0, stdout_nonempty: true, contains: ["is usable"]}
+
+  - name: the worker accepts the item it is given
+    command: ["bin/cve-worker.sh", "--item", "tests/fixtures/work-item-drift.json", "--validate"]
+    expect: {exit: 0, stdout_nonempty: true, contains: ["is usable"]}
+
   - name: the rehearsal harness still passes
     command: ["bin/rehearse-failures.sh"]
     expect: {exit: 0, stdout_nonempty: true, contains: ["0 failed"], timeout_seconds: 300}

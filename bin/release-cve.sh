@@ -78,10 +78,20 @@ fi
 # `fatal: could not read Username for 'https://github.com'`: git's fallback when the token in
 # http.extraheader is refused. Refresh a token that is past its lifetime, and fail here rather than
 # at the push. A personal access token (ghp_/github_pat_) has no lifetime, so it is left alone.
+# A MISSING file mints too, not only a stale one. The check used to require the file to exist
+# before it would refresh it, so a token file removed by a credential rotation sent the release on
+# to the push with a path that did not exist, and the failure surfaced as `could not read Username`
+# several steps later. The token is regenerable in one call; treat absence as staleness.
 TOKEN_MAX_AGE=${FLEET_FILTER_TOKEN_MAX_AGE:-3300}
-if [ -r "$TOKEN_FILE" ] && head -c 4 "$TOKEN_FILE" | grep -q '^ghs_' &&
+NEED_TOKEN=0
+if [ ! -s "$TOKEN_FILE" ]; then
+    NEED_TOKEN=1
+elif head -c 4 "$TOKEN_FILE" | grep -q '^ghs_' &&
         [ $(( $(date +%s) - $(stat -c %Y "$TOKEN_FILE") )) -gt "$TOKEN_MAX_AGE" ]; then
-    note "${TOKEN_FILE} is older than ${TOKEN_MAX_AGE}s; minting a fresh installation token"
+    NEED_TOKEN=1
+fi
+if [ "$NEED_TOKEN" = 1 ]; then
+    note "${TOKEN_FILE} is absent or older than ${TOKEN_MAX_AGE}s; minting a fresh installation token"
     "${REPO}/bin/github-token.py" >"${TOKEN_FILE}.new" || die "could not mint a GitHub token"
     chmod 600 "${TOKEN_FILE}.new" && mv "${TOKEN_FILE}.new" "$TOKEN_FILE"
 fi

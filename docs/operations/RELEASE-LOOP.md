@@ -49,6 +49,24 @@ leaves the state for the next run rather than corrupting the pipeline.
 | `digest` | daily 07:12 | one page: what needs a person, what changed, what is waiting, loop health |
 | `github-audit` | weekly | eight repository security settings, read from the API fields that carry them |
 
+## One work item
+
+A queue file is what four producers write and one consumer reads, so it has exactly one
+definition: `bin/queue-item.py`. It holds the schema (`FIELDS`, and the `REQUIRED` subset a worker
+cannot run without), the builder every producer calls, and an atomic write that refuses to put an
+item on disk the worker would refuse to read. The sources are `dispatch` (the estate funnel),
+`backlog` (a deferred CVE that became actionable), `candidate-review` (an accepted candidate) and
+`drift` (a CVE returned to the queue after a stale release); the consumer is
+`bin/cve-worker.sh`.
+
+This is not tidiness. Each producer used to spell the item itself, and the drift requeue wrote five
+fields - none of them the definition of done the worker builds its prompt from. The worker read that
+field with an unguarded `python3 -c` inside a command substitution, so the prompt printed without
+that paragraph and the script exited 0: one of the day's sessions spent, nothing done. The worker and
+the drain now validate the item first (`bin/cve-worker.sh --validate`) and refuse it non-zero with
+the reasons; the drain parks it in `blocked/` with those reasons rather than retrying a file that
+will never repair itself.
+
 ## Two intake paths, one ledger
 
 There are two selectors, deliberately, and they answer different questions:
@@ -62,6 +80,116 @@ They can name the same CVE, so the decision ledger is the single record of what 
 dispatch skips anything a review rejected and appends its own acceptance; the review leaves an existing
 queue item alone rather than overwriting the provenance another path wrote. Without that shared record
 one path would queue what the other refused, and the other would spend a session re-deciding it.
+
+## Run state never lives in the tree
+
+Four of the timers write while nobody watches, and one of them used to write a **tracked** file: the
+deferred-CVE ledger. A single `last_checked` bump from the four-hourly triage pass made the checkout
+dirty, and every lane that publishes or releases refuses a dirty tree — the drift and review lanes failed
+for 29 hours on 2026-12-05. Committing the file from the pass did not fix it: it made a timer an
+unguarded fourth writer to a checkout `bin/worktree-lock.sh` exists to protect.
+
+The rule is now: **a run writes only under `$FLEET_FILTER_STATE`**, or under the scratch directory
+`FLEET_FILTER_TMP` names. The deferred ledger is `$FLEET_FILTER_STATE/intake/deferred.jsonl`
+(`FLEET_FILTER_DEFERRED` overrides it), and nothing on that path runs git. A checkout that still carries
+the old in-tree copy seeds the state file once on the first run, after which that copy is read only;
+a fresh clone simply starts with an empty ledger. `tests/unit/test_state_is_out_of_tree.py` holds the
+invariant: it runs both intake write paths against a scratch state directory and requires
+`git status --porcelain` — and `HEAD` — in the repository to be unchanged afterwards.
+
+## One exit contract, and one lease table
+
+Ten timers asked the same two questions - "may I write the shared checkout now?" and "is there
+anything to do?" - with ten private sets of checks and four different exit codes. Five production
+failures in three days came from that, and three lanes sat wedged for 29 hours because a dirty tree and
+a selector that exits 1 under `set -e` were reported as the same thing.
+
+Two small pieces replace the private half of it. Neither replaces a lane: every lane still decides what
+its work is and still does it.
+
+`bin/lane-preconditions.py` is a registry of named predicates, each returning one of three verdicts:
+`READY` (run), `NOTHING(reason)` (nothing to do), `BLOCKED(reason_class, detail)` (cannot run). The
+predicates are `clean-tree`, `token-mintable`, `remote-reachable`, `gate-green`, `no-competing-lease`,
+`budget` and `runtime-ready`; `--list` prints them.
+
+### The exit contract
+
+Every lane, every precondition check and the dispatcher return the same four codes:
+
+| code | meaning | what it looks like |
+|---|---|---|
+| 0 | the lane ran, or there was nothing to do | quiet. `NOTHING` is the normal state of a queue and leaves no record |
+| 3 | blocked: a precondition refused the run | a durable record, `$FLEET_FILTER_STATE/blocked/<lane>.json` |
+| 1 | the lane ran and its work failed | the only code that means the work is wrong |
+| 2 | cannot look: the check itself could not be evaluated | a missing tool, a bad argument, a measurement that timed out |
+
+Reading 2 as 1 files an outage on somebody's pull request; reading 2 as 0 ("nothing to do") is how a
+day-long credential outage stays invisible. Both mistakes are in this project's history.
+
+### The blocked record
+
+`BLOCKED` writes `$FLEET_FILTER_STATE/blocked/<lane>.json`:
+
+```json
+{"lane": "pr-review", "precondition": "clean-tree", "reason_class": "dirty-tree",
+ "detail": "4 path(s) differ from HEAD; first: M data/results/x.json",
+ "first_seen": "...", "last_seen": "...", "count": 174}
+```
+
+One file per lane, updated in place, so "blocked for 29 hours, 174 consecutive ticks" is answerable from
+the file rather than from a journal nobody reads. A repeat of the same `precondition` + `reason_class`
+increments `count` and keeps `first_seen`; a different block starts a fresh count. A `NOTHING` verdict
+never writes the file, and a `READY` verdict removes the record of a block it has just disproved - a
+resolved block that keeps reporting itself is the same lie in the other direction.
+
+```bash
+bin/lane-preconditions.py --list
+bin/lane-preconditions.py --lane pr-review --check clean-tree,budget,token-mintable
+```
+
+### The lease table
+
+`bin/dispatch.py` holds the leases and builds the work order. A lease is one JSON file,
+`$FLEET_FILTER_STATE/leases/<resource>.json`:
+
+```json
+{"holder": "dispatch:41219", "pid": 41219, "started_at": "...", "expires_at": "..."}
+```
+
+Resources are `checkout` (the shared git checkout: one writer at a time) and `lane:<name>` (the same
+lane must not run twice, whatever started it). Acquire is `O_CREAT | O_EXCL`, so the file's existence
+*is* the claim. A stale lease - the holder's pid is gone, or its expiry has passed - is reclaimed, and
+the reclaim is appended to `$FLEET_FILTER_STATE/leases/reclaimed.log` with the reason, because a lease
+taken from a process that is still alive is the bug the table exists to prevent and somebody has to be
+able to see that it happened. An unreadable lease file is not reclaimed until it is a few seconds old:
+a holder killed between creating it and writing it leaves exactly that file.
+
+### The work order
+
+The order is the operating rule, not a preference:
+
+1. items whose lifecycle record says `working` - a session was spawned and something has to finish what
+   it started;
+2. queue items oldest first - the CVE that has waited longest is the one whose window is closing;
+3. review work if a pull request is eligible - a merge is the only step that turns finished work into
+   published work.
+
+The records and the queue are read through `bin/loop-state.py` and `bin/queue-item.py`, never by a
+second implementation of their rules, and an item whose record says `parked`, `rejected`, `released`,
+`reviewing` or `published` is skipped with that rule's own reason.
+
+```bash
+bin/dispatch.py order                 # what would run, in order, and why
+bin/dispatch.py order --no-review     # the same, without asking the pull-request selector
+bin/dispatch.py run                   # work the order: lease, run the lane script, release, record
+bin/dispatch.py status                # leases, queue and blocks in one screen
+bin/dispatch.py status --json         # the same, machine-parseable
+```
+
+`run` calls the existing lane scripts (`bin/cve-worker.sh`, `bin/pr-review-worker.sh`) and records each
+outcome in `$FLEET_FILTER_STATE/dispatch/outcomes.jsonl`. A lane that exits 3 does not stop the
+dispatcher from trying the next lane. Running two dispatchers at once is safe: the second cannot take
+the `checkout` lease, takes no work at all, and exits 0 saying so.
 
 ## What each stage guarantees
 
@@ -200,6 +328,7 @@ a port:
 | `FLEET_FILTER_QUEUE` | `$FLEET_FILTER_STATE/workqueue` |
 | `FLEET_FILTER_TRIAGE` | `$FLEET_FILTER_STATE/triage` |
 | `FLEET_FILTER_DECISIONS` | `$FLEET_FILTER_STATE/candidate-decisions.jsonl` |
+| `FLEET_FILTER_DEFERRED` | `$FLEET_FILTER_STATE/intake/deferred.jsonl` — the deferred-CVE ledger; state, never a tracked path |
 | `FLEET_FILTER_INTAKE_WORK` | `$FLEET_FILTER_STATE/intake` — the candidate lists handed to a session |
 | `FLEET_FILTER_INTAKE_LOCK` | `$FLEET_FILTER_STATE/candidate-intake.lock` |
 | `FLEET_FILTER_DIGEST` | `$FLEET_FILTER_STATE/digest` — where the daily page is written |

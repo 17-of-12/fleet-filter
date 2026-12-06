@@ -29,6 +29,12 @@ secrets/
 # Runtime caches and tool logs produced while running the pipeline locally.
 data/cache/
 toolkit.log
+
+# The deferred-CVE ledger is run state, and run state never lives in the tree: a four-hourly write to a
+# tracked ledger left the checkout dirty, and every lane that publishes or releases refuses a dirty
+# tree. It now lives in $FLEET_FILTER_STATE/intake/deferred.jsonl; a copy left here is read-only seed
+# matter for a checkout that predates the move, and ignored so it cannot make the tree dirty again.
+data/intake/deferred.jsonl
 # Screenshots taken while checking a page by hand are not artifacts, so they are ignored where the
 # tooling leaves them: the repo root. Root-anchored on purpose - an image inside a tracked directory
 # is a fixture and still ships (the published tree holds exactly one, tests/fixtures/webtree/logo.png,

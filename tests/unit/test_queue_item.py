@@ -1,0 +1,285 @@
+"""One definition of a work item, and a worker that refuses one it cannot use.
+
+The defect these cases pin, reproduced on the live host: bin/publish-if-drift.sh requeued a CVE by
+printf-ing five hand-rolled fields (`id, cve, reason, source, queued_at`), bin/cve-worker.sh read
+`item['definition_of_done']` with an unguarded `python3 -c` inside a command substitution, and the
+result was a prompt printed with that paragraph missing and exit status 0 - a spent session that did
+nothing, once per queue tick. Four producers spelled four different items; there is now one
+(bin/queue-item.py), and the worker, the drain and this file all ask it.
+
+What is asserted here: a drift-shaped requeue is accepted by the worker; the old hand-rolled shape is
+refused non-zero with the field named; the drain parks a malformed item instead of spending a session
+on it; and no producer carries its own copy of the schema.
+"""
+
+import importlib.util
+import json
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+REPO = pathlib.Path(__file__).resolve().parents[2]
+QUEUE_ITEM = REPO / "bin" / "queue-item.py"
+WORKER = REPO / "bin" / "cve-worker.sh"
+DRAIN = REPO / "bin" / "cve-worker-drain.sh"
+
+# Every script that writes a file into the CVE work queue. cve-worker.sh reads them and
+# bin/friction-dispatch.py writes the *friction* queue, which is a different item read by a different
+# worker, so neither belongs here.
+PRODUCERS = ("cve-dispatch.py", "cve-backlog.py", "candidate-review.sh", "publish-if-drift.sh")
+
+# What bin/publish-if-drift.sh wrote before this change, byte for byte.
+DRIFT_REQUEUE = ('{"id": "%s", "cve": "%s", "reason": "re-cut after stale release #84", '
+                 '"source": "drift", "queued_at": "2026-12-06T03:10:39Z"}')
+CVE = "CVE-2026-139934"
+
+
+def load_queue_item():
+    """bin/queue-item.py as a module: bin/ is not a package and the file name carries a hyphen."""
+    spec = importlib.util.spec_from_file_location("queue_item", QUEUE_ITEM)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def load_script(name):
+    """Any bin/*.py as a module, by path, the same way the tests above load theirs."""
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_").replace(".py", ""),
+                                                  REPO / "bin" / name)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def read(name):
+    """One file from bin/, as text, for the assertions about what a script spells."""
+    return (REPO / "bin" / name).read_text()
+
+
+class Scratch(unittest.TestCase):
+    """A scratch queue and state directory, and the three subprocess entry points used throughout."""
+
+    def setUp(self):
+        """Create the scratch tree and load the schema module."""
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, str(self.tmp), True)
+        self.queue = self.tmp / "workqueue"
+        self.queue.mkdir()
+        self.state = self.tmp / "state"
+        self.state.mkdir()
+        self.schema = load_queue_item()
+
+    def env(self, **extra):
+        """The environment a control-node script needs, pointed at the scratch tree."""
+        values = {
+            "PATH": "/usr/bin:/bin:/usr/local/bin",
+            "FLEET_FILTER_REPO": str(REPO),
+            "FLEET_FILTER_QUEUE": str(self.queue),
+            "FLEET_FILTER_STATE": str(self.state),
+            "FLEET_FILTER_DECISIONS": str(self.tmp / "decisions.jsonl"),
+            "CVE_WORKER_LOG_DIR": str(self.tmp / "worker-logs"),
+        }
+        values.update(extra)
+        return values
+
+    def queue_item(self, *argv, **extra):
+        """Run bin/queue-item.py with the scratch queue and return the completed process."""
+        return subprocess.run([sys.executable, str(QUEUE_ITEM)] + list(argv),
+                              capture_output=True, text=True, env=self.env(**extra), timeout=120)
+
+    def worker(self, *argv):
+        """Run bin/cve-worker.sh and return the completed process."""
+        return subprocess.run(["bash", str(WORKER)] + list(argv),
+                              capture_output=True, text=True, env=self.env(), timeout=120)
+
+    def drain(self):
+        """Run one pass of bin/cve-worker-drain.sh and return the completed process."""
+        return subprocess.run(["bash", str(DRAIN)], capture_output=True, text=True,
+                              env=self.env(), timeout=120)
+
+    def write_drift_requeue(self, name=CVE):
+        """Write the item the old drift producer wrote, for the refusal cases."""
+        path = self.queue / (name + ".json")
+        path.write_text((DRIFT_REQUEUE % (name, name)) + "\n")
+        return path
+
+    def build_drift_item(self, reason="re-cut after stale release #84"):
+        """Build a drift-shaped item through the CLI, the way publish-if-drift.sh now does."""
+        result = self.queue_item("--cve", CVE, "--source", "drift", "--reason", reason)
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
+        return self.queue / (CVE + ".json")
+
+
+class ADriftRequeueIsUsable(Scratch):
+    """The shape that broke the worker most recently: a CVE returned to the queue by the drift lane."""
+
+    def test_a_drift_requeue_is_an_item_the_worker_accepts(self):
+        """The producer writes it, the consumer validates it: the handoff is the whole contract."""
+        path = self.build_drift_item()
+        item = json.loads(path.read_text())
+        self.assertEqual(item["cve"], CVE)
+        self.assertEqual(item["source"], "drift")
+        self.assertEqual(item["reason"], "re-cut after stale release #84")
+        self.assertEqual(path.name, CVE + ".json")
+        self.assertEqual(set(self.schema.FIELDS) - set(item), set(),
+                         "the item is missing a field every item is supposed to carry")
+
+        accepted = self.worker("--item", str(path), "--validate")
+        self.assertEqual(accepted.returncode, 0, msg=accepted.stderr)
+        self.assertIn(CVE, accepted.stdout)
+
+    def test_the_prompt_takes_the_sentence_from_the_validated_field(self):
+        """The bug's symptom was a prompt paragraph that silently vanished; it comes from --field now.
+
+        The old prompt ran `python3 -c "...['definition_of_done']"` inside the heredoc, so a missing
+        field left the paragraph empty and a dead session behind. The worker asks the schema for the
+        field before it builds anything, so the prompt has the sentence or no prompt is built.
+        """
+        path = self.build_drift_item()
+        read_back = self.queue_item("--item", str(path), "--field", "definition_of_done")
+        self.assertEqual(read_back.returncode, 0, msg=read_back.stderr)
+        self.assertEqual(read_back.stdout.strip(), self.schema.DEFAULT_DONE)
+        worker = read("cve-worker.sh")
+        self.assertIn("${DEFINITION_OF_DONE}", worker)
+        self.assertNotIn("['definition_of_done']\"", worker)
+
+    def test_a_valid_item_still_reaches_the_dry_run(self):
+        """The gate must pass a usable item, or it would only ever be seen refusing."""
+        path = self.build_drift_item()
+        dry = self.worker("--item", str(path), "--dry-run")
+        self.assertEqual(dry.returncode, 0, msg=dry.stderr)
+        self.assertIn("Work one security item end to end", dry.stdout)
+        self.assertIn("Definition of done", read("cve-worker.sh"))
+
+    def test_an_earlier_queue_stamp_survives_a_rewrite(self):
+        """Repairing a live item must not jump the queue: the stamp is the item's place in line."""
+        path = self.build_drift_item()
+        before = json.loads(path.read_text())
+        again = self.queue_item("--cve", CVE, "--source", "drift",
+                                "--reason", before["reason"],
+                                "--queued-at", before["queued_at"])
+        self.assertEqual(again.returncode, 0, msg=again.stderr)
+        self.assertEqual(json.loads(path.read_text())["queued_at"], before["queued_at"])
+
+
+class AMalformedItemIsRefused(Scratch):
+    """The failing part of the old contract: a partial prompt and exit status 0."""
+
+    def test_the_worker_refuses_an_item_with_no_definition_of_done(self):
+        """Exit non-zero, name the missing field, and do not print a session prompt at all."""
+        path = self.write_drift_requeue()
+        result = self.worker("--item", str(path), "--dry-run")
+        self.assertNotEqual(result.returncode, 0,
+                            "the worker accepted the item that cost a live session: %s" % result.stdout)
+        self.assertIn("definition_of_done", result.stderr)
+        self.assertNotIn("Work one security item end to end", result.stdout,
+                         "a partial prompt was printed for an item the worker cannot use")
+
+    def test_validate_is_the_mode_a_gate_calls(self):
+        """`--validate` answers the same question without building a prompt or a worktree."""
+        path = self.write_drift_requeue()
+        result = self.worker("--item", str(path), "--validate")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("definition_of_done", result.stderr)
+
+    def test_the_validator_names_every_missing_field_at_once(self):
+        """One run has to tell an operator everything that is wrong, not the first thing."""
+        path = self.write_drift_requeue()
+        result = self.queue_item("--validate", str(path))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("definition_of_done", result.stderr)
+        self.assertIn("schema", result.stderr)
+
+    def test_a_valid_item_passes_the_same_validator(self):
+        """The gate is only useful if it can pass: the control for the two cases above."""
+        path = self.build_drift_item()
+        self.assertEqual(self.queue_item("--validate", str(path)).returncode, 0)
+
+    def test_the_writer_refuses_an_item_the_reader_would_refuse(self):
+        """build_item and write_item are the producer's end of the same gate."""
+        with self.assertRaises(ValueError):
+            self.schema.build_item("", "drift")
+        with self.assertRaises(ValueError):
+            self.schema.build_item(CVE, "not-a-source")
+        item = self.schema.build_item(CVE, "drift")
+        with self.assertRaises(ValueError):
+            self.schema.write_item(str(self.queue / "CVE-2026-00002.json"), item)
+
+    def test_unreadable_or_truncated_json_is_a_finding_not_a_traceback(self):
+        """A drain can read the file while it is being written, so half an item must be reportable."""
+        path = self.queue / (CVE + ".json")
+        path.write_text('{"cve": "%s", "definition_of_done": ' % CVE)
+        problems = self.schema.check_path(str(path))
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("could not be read", problems[0])
+
+
+class TheDrainParksWhatItCannotWork(Scratch):
+    """Parking beats retrying: a malformed item never repairs itself, and a session costs a budget unit."""
+
+    def test_a_malformed_item_is_parked_without_a_session_or_an_attempt(self):
+        """The drain finds the missing field, parks the item with the reason, and fails loudly."""
+        self.write_drift_requeue()
+        # An accept in the decision ledger, so the run reaches the item gate instead of stopping at
+        # the verdict check - this is the live host's situation, where the review accepted the CVE.
+        (self.tmp / "decisions.jsonl").write_text(
+            json.dumps({"id": CVE, "decision": "accept", "reason": "", "why": "review accepted"}) + "\n")
+        result = self.drain()
+        self.assertEqual(result.returncode, 1, msg=result.stdout + result.stderr)
+        self.assertFalse((self.queue / (CVE + ".json")).exists(), "the malformed item was left queued")
+        parked = self.queue / "blocked" / (CVE + ".json")
+        self.assertTrue(parked.exists(), "the item was neither queued nor parked")
+        reason = (self.queue / "blocked" / (CVE + ".reason")).read_text()
+        self.assertIn("definition_of_done", reason)
+        self.assertIn("queue-item.py", reason)
+        self.assertFalse((self.queue / (CVE + ".attempts")).exists(),
+                         "an attempt was counted for a session that never started")
+        self.assertNotIn("worker session spawned", json.dumps(result.stderr + result.stdout))
+
+
+class TheSchemaHasOneDefinition(Scratch):
+    """Four producers used to spell four items. One of them cost a session; this stops the fifth."""
+
+    def test_every_producer_goes_through_the_builder(self):
+        """Each producer names bin/queue-item.py, so a new field cannot arrive in one of them only."""
+        for name in PRODUCERS:
+            text = read(name)
+            self.assertIn("queue-item", text, "%s does not use the one work-item definition" % name)
+        for name in ("cve-dispatch.py", "cve-backlog.py", "candidate-review.sh"):
+            self.assertIn("build_item", read(name), "%s does not build through build_item()" % name)
+
+    def test_no_producer_still_spells_the_item_itself(self):
+        """The definition-of-done field outside bin/queue-item.py is a second schema, whatever it calls it."""
+        for name in PRODUCERS:
+            self.assertNotIn("definition_of_done", read(name),
+                             "%s still spells the item instead of using bin/queue-item.py" % name)
+
+    def test_the_python_producers_emit_items_the_validator_accepts(self):
+        """Behavioural, not textual: the two importable producers are run and their item is checked."""
+        dispatch = load_script("cve-dispatch.py")
+        backlog = load_script("cve-backlog.py")
+        dispatched = dispatch.work_item(
+            {"id": CVE, "product": "proxy", "kev": True, "epss": 0.9,
+             "matched_via": "cpe", "description": "an advisory summary"}, ["https://example.test/poc"],
+            "/var/lib/fleet-filter/triage/2026-12-06")
+        promoted = backlog.work_item({"cve": CVE, "kev": False, "first_seen": "2026-11-01"},
+                                     "/var/lib/fleet-filter/triage/2026-12-06", ["nvd"], in_kev=False)
+        for label, item in (("dispatch", dispatched), ("backlog", promoted)):
+            self.assertEqual(self.schema.validate_item(item), [], label)
+            self.assertEqual(item["definition_of_done"], self.schema.DEFAULT_DONE, label)
+
+    def test_the_worker_reads_only_fields_the_schema_declares(self):
+        """A worker reading an undeclared field is how the missing one went unnoticed."""
+        fields = re.findall(r"--field (\w+)", read("cve-worker.sh"))
+        self.assertIn("definition_of_done", fields)
+        for field in fields:
+            self.assertIn(field, self.schema.FIELDS,
+                          "the worker reads %r, which the schema does not define" % field)
+
+
+if __name__ == "__main__":
+    unittest.main()

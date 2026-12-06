@@ -25,6 +25,11 @@ Design notes
   that it would.
 * **`--replay` re-sends the recorded request spec**, not the current code's idea of a probe list - a
   replay that regenerates its input is a new experiment.
+* **Two claim counters, because the spool is a queue this script empties.** `claims_recorded` counts the
+  claims the session captured in its own `spool/`; `claims_in_spool` is what the live spool still held at
+  the last snapshot. A single counter over the live spool reported 0 for a session that had filed 13 -
+  the drain had already moved them (friction-25) - so the summary now prints the record and shows the
+  residue next to it, from one function both paths share.
 
 Usage
 -----
@@ -317,21 +322,59 @@ def drain(session_dir, gw_state):
 
 
 def snapshot_spool(session_dir, spool_dir):
-    """Copy every claim in the spool into the session, so the evidence survives the drain."""
+    """Copy the live spool's claims into the session and report both the copy and the record.
+
+    Returns `copied` (the files this call moved out of the live spool) and `recorded` (every claim the
+    session directory holds afterwards, so repeated snapshots accumulate instead of overwriting the
+    count). The distinction is friction-25: the summary counted `copied`, and the spool is a queue this
+    script itself empties. A session whose drain moved 13 claims out of the spool then printed
+    `claims spooled: 0` while its own `spool/` and `drain.log` held 13 - the number measured the
+    residue of a directory that had just been drained, not the evidence the session captured.
+    """
     target = os.path.join(session_dir, "spool")
     os.makedirs(target, exist_ok=True)
     copied = []
-    if not os.path.isdir(spool_dir):
-        return copied
-    for name in sorted(os.listdir(spool_dir)):
-        if not name.endswith(".json"):
-            continue
-        with open(os.path.join(spool_dir, name)) as source:
-            content = source.read()
-        with open(os.path.join(target, name), "w") as destination:
-            destination.write(content)
-        copied.append(name)
-    return copied
+    if os.path.isdir(spool_dir):
+        for name in sorted(os.listdir(spool_dir)):
+            if not name.endswith(".json"):
+                continue
+            with open(os.path.join(spool_dir, name)) as source:
+                content = source.read()
+            with open(os.path.join(target, name), "w") as destination:
+                destination.write(content)
+            copied.append(name)
+    return {"copied": copied, "recorded": sorted(os.listdir(target))}
+
+
+def session_counts(rows, spool, drains):
+    """The counters every session.json carries, the same whether the session was recorded or replayed.
+
+    Two claim counts, not one. `claims_recorded` is what the session captured in its own `spool/`;
+    `claims_in_spool` is what the live gateway spool still held at the last snapshot. The first version
+    had only the second, so a drained session recorded zero claims in the file that also listed the
+    claims it had filed (friction-25). Keeping the old key means every session recorded before the fix
+    still parses; adding the honest one stops the summary contradicting the evidence beside it.
+    """
+    return {"requests": len(rows),
+            "claims_recorded": len(spool["recorded"]),
+            "claims_in_spool": len(spool["copied"]),
+            "drains": drains,
+            "groups": sorted({row["group"] for row in rows})}
+
+
+def tally_line(rows, spool, victim_log, drains):
+    """The closing line the session prints, built from the numbers session.json gets.
+
+    Split out of `main()` so the tally is assertable without a live gateway - friction-25 was filed
+    twice on a script nothing tested. Deriving it from `session_counts()` is what stops stdout and the
+    manifest disagreeing, which is the complaint the item records.
+    """
+    counts = session_counts(rows, spool, drains)
+    mismatched = [row["seq"] for row in rows if row.get("wire_ok") is False]
+    return ("claims recorded: %d (spool now holds %d) | victims lines: %d | drains: %d"
+            " | wire mismatches: %s"
+            % (counts["claims_recorded"], counts["claims_in_spool"], len(victim_log.splitlines()),
+               len(drains), mismatched or "none"))
 
 
 def manifest(args, session_dir):
@@ -417,8 +460,8 @@ def main(argv=None):
     seq = 0
     for probe in probes:
         if probe["group"] == "after" and args.drain and not drains:
-            copied = snapshot_spool(session_dir, args.spool)
-            drains.append(dict(drain(session_dir, gw_state), claims_copied=copied))
+            pre_drain = snapshot_spool(session_dir, args.spool)
+            drains.append(dict(drain(session_dir, gw_state), claims_copied=pre_drain["copied"]))
             if args.settle:
                 time.sleep(args.settle)
         seq += 1
@@ -427,7 +470,7 @@ def main(argv=None):
         else:
             rows.append(curl_request(args.url, probe, os.path.join(session_dir, "bodies"), seq))
 
-    claims = snapshot_spool(session_dir, args.spool)
+    spool = snapshot_spool(session_dir, args.spool)
     victim_log = victim_log_tail(args.victim, offset) if args.victim else ""
     rows = wire_check(rows, victim_log)
     with open(os.path.join(session_dir, "requests.jsonl"), "w") as handle:
@@ -448,8 +491,7 @@ def main(argv=None):
         handle.write(gateway_log)
 
     info = manifest(args, session_dir)
-    info.update({"requests": len(rows), "claims_in_spool": len(claims), "drains": drains,
-                 "groups": sorted({row["group"] for row in rows})})
+    info.update(session_counts(rows, spool, drains))
     with open(os.path.join(session_dir, "session.json"), "w") as handle:
         json.dump(info, handle, indent=2, sort_keys=True)
 
@@ -460,9 +502,7 @@ def main(argv=None):
         print("%3d %-9s %-6s %-32s %5s %7s %8s %s" % (
             row["seq"], row["group"], row["source"].split(".")[-1], row["path"][:32],
             row["status"], row["time_total_s"], row["size_download"], row["deception"]))
-    mismatched = [row["seq"] for row in rows if row.get("wire_ok") is False]
-    print("claims spooled: %d | victims lines: %d | drains: %d | wire mismatches: %s"
-          % (len(claims), len(victim_log.splitlines()), len(drains), mismatched or "none"))
+    print(tally_line(rows, spool, victim_log, drains))
     return 0
 
 
@@ -481,7 +521,6 @@ def replay(args):
         os.makedirs(os.path.join(session_dir, sub), exist_ok=True)
 
     offset = victim_log_offset(args.victim)
-    copied = snapshot_spool(session_dir, args.spool)
     results = []
     for row in rows:
         probe = {"group": row["group"], "source": row["source"], "method": row["method"],
@@ -493,6 +532,7 @@ def replay(args):
         else:
             results.append(curl_request(args.url, probe, os.path.join(session_dir, "bodies"), row["seq"]))
 
+    spool = snapshot_spool(session_dir, args.spool)
     victim_log = victim_log_tail(args.victim, offset) if args.victim else ""
     results = wire_check(results, victim_log)
     with open(os.path.join(session_dir, "requests.jsonl"), "w") as handle:
@@ -502,10 +542,11 @@ def replay(args):
         handle.write(victim_log)
     info = manifest(args, session_dir)
     # Every session.json carries the same keys, so a diff between a recording and a replay is a
-    # diff of behaviour and not of schema.
-    info.update({"replayed_from": os.path.abspath(source_dir), "requests": len(results),
-                 "claims_in_spool": len(copied), "drains": [],
-                 "groups": sorted({row["group"] for row in results})})
+    # diff of behaviour and not of schema. The spool is snapshotted after the requests for the same
+    # reason the recording does it then: a replay that counted the spool before sending anything could
+    # only ever record 0 claims (friction-25, the replay half of the same counter).
+    info.update(session_counts(results, spool, []))
+    info["replayed_from"] = os.path.abspath(source_dir)
     with open(os.path.join(session_dir, "session.json"), "w") as handle:
         json.dump(info, handle, indent=2, sort_keys=True)
 
@@ -514,6 +555,7 @@ def replay(args):
         print("%3d %-32s %5s -> %5s  %6.3fs -> %6s  %s" % (
             original["seq"], original["path"][:32], original["status"], again["status"],
             float(original["time_total_s"] or 0), again["time_total_s"], again["deception"]))
+    print(tally_line(results, spool, victim_log, []))
     return 0
 
 

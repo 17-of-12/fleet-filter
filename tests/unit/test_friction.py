@@ -11,6 +11,8 @@ import io
 import os
 import shutil
 import tempfile
+import threading
+import time
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -90,6 +92,104 @@ class Recording(unittest.TestCase):
         """A blank line would record compliance without saying what went wrong."""
         with self.assertRaises(SystemExit):
             FRICTION.add("worker", "   ", "tool", "", "", self.tmp)
+
+
+class LedgerLock(unittest.TestCase):
+    """friction-3: several lanes write this one file, and the fold is last-record-wins.
+
+    `test_ids_are_unique_across_lanes` above adds two items one after the other, so it cannot see the
+    defect that ticket reports: with nothing running concurrently there is nothing to race, and the
+    unlocked version passed it. Measured on that version (bin/friction.py at 89c7277^), eight concurrent
+    adds produced ids [1, 1, 1, 2, 3, 4, 5, 5] and `list` answered with five items, and a concurrent
+    `action` and `decide` on one item lost one of their two fields in 11 of 40 runs. So the lock is
+    tested by racing, not by reading the file for the word "flock".
+    """
+
+    def setUp(self):
+        """A scratch ledger, and the burst cap out of the way - eight reports is past one lane's ceiling."""
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        os.environ["FLEET_FILTER_FRICTION_FORCE"] = "1"
+        self.addCleanup(os.environ.pop, "FLEET_FILTER_FRICTION_FORCE", None)
+
+    def race(self, calls):
+        """Run every callable in its own thread, all released by one barrier, and return their results.
+
+        The barrier is the point. Without it the threads start far enough apart that a
+        read-compute-append with no lock still mostly works, and the test passes on the broken code by
+        timing alone - which is how a lock that only covers one function shipped green twice.
+        """
+        gate = threading.Barrier(len(calls))
+        results = [None] * len(calls)
+        errors = []
+
+        def run(index):
+            """Wait for the gate, then call one callable and keep its result or its failure."""
+            gate.wait()
+            try:
+                results[index] = calls[index]()
+            except Exception as exc:
+                errors.append("%s: %s" % (type(exc).__name__, exc))
+
+        threads = [threading.Thread(target=run, args=(index,)) for index in range(len(calls))]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(60)
+        self.assertEqual(errors, [])
+        return results
+
+    def test_eight_concurrent_adds_mint_eight_ids(self):
+        """Two reports that share an id are one report to the fold, so half of the lane goes unread."""
+        written = self.race([lambda n=n: FRICTION.add("worker", "obstacle %d" % n, "tool",
+                                                      "bin/x.py:1", "", self.tmp) for n in range(8)])
+        self.assertEqual(sorted(r["id"] for r in written), list(range(1, 9)))
+        self.assertEqual(sorted(r["id"] for r in FRICTION.read(FRICTION.ledger_path(self.tmp))),
+                         list(range(1, 9)))
+
+    def test_every_writer_waits_for_the_ledger_lock(self):
+        """add, action and decide all write through the lock; a plain open(path, "a") is not a lock.
+
+        This is the check that keeps the fix in place: a lock inside `add` alone leaves `action` and
+        `decide` free to write over a record they read before the first write landed.
+        """
+        FRICTION.add("worker", "an item to close", "tool", "bin/x.py:1", "", self.tmp)
+        FRICTION.decide(1, "accept", "reproduced", self.tmp)
+        ledger = FRICTION.ledger_path(self.tmp)
+        writers = {
+            "add": lambda: FRICTION.add("review", "a second report", "tool", "bin/y.py:1", "",
+                                        self.tmp),
+            "action": lambda: FRICTION.action(1, "done", "abc1234", self.tmp),
+            "decide": lambda: FRICTION.decide(1, "accept", "decided twice", self.tmp),
+        }
+        for name, write in writers.items():
+            with self.subTest(writer=name):
+                before = len(FRICTION.read(ledger))
+                with FRICTION.lock(ledger):
+                    thread = threading.Thread(target=write)
+                    thread.start()
+                    time.sleep(0.25)
+                    self.assertEqual(len(FRICTION.read(ledger)), before,
+                                     "%s wrote while another writer held the lock" % name)
+                thread.join(60)
+                self.assertEqual(len(FRICTION.read(ledger)), before + 1,
+                                 "%s never wrote once the lock was free" % name)
+
+    def test_a_close_and_a_decision_on_one_item_both_survive(self):
+        """A writer that starts from a stale read appends a record missing the other's field.
+
+        11 of 40 runs on the unlocked version lost one of the two - usually the `done`, which is how a
+        shipped fix gets redispatched. With the read inside the lock every run keeps both.
+        """
+        for _ in range(8):
+            state = tempfile.mkdtemp()
+            FRICTION.add("worker", "an item", "tool", "bin/x.py:1", "", state)
+            self.race([lambda s=state: FRICTION.action(1, "done", "abc1234", s),
+                       lambda s=state: FRICTION.decide(1, "accept", "reproduced", s)])
+            folded = FRICTION.fold(FRICTION.read(FRICTION.ledger_path(state)))
+            self.assertEqual(folded[1].get("decision"), "accept", "the decision was lost")
+            self.assertEqual(folded[1].get("action"), "done", "the close was lost")
+            shutil.rmtree(state, ignore_errors=True)
 
 
 class CommandLine(unittest.TestCase):
