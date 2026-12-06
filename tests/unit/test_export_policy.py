@@ -69,29 +69,89 @@ def tracked_paths():
 
 
 def published_paths():
-    """Every path the export publishes, derived from the exporter's own tables.
+    """Every path the export publishes, asked of the exporter's own predicate.
 
     `prune_docs()` and `prune()` apply exactly these rules to a real tree; building one takes about
-    23 seconds and needs the Rust toolchain, so membership is derived here from PUBLIC_DOCS, EXCLUDED,
-    KEPT and RENAMES. `ExportedTreeChecksItsOwnLinksTest` in this file builds the real export, so this
+    23 seconds and needs the Rust toolchain, so membership is asked here from PUBLIC_DOCS, EXCLUDED,
+    KEPT and RENAMES through `bin/export-public.py`'s `published_name()`. This used to re-spell the
+    rules inline, which is the pattern friction item 12 blames - a second copy of an exclusion list
+    that drifts from the first - and it is also the question `bin/private-commits.py` now asks the same
+    function. `ExportedTreeChecksItsOwnLinksTest` in this file builds the real export, so this
     derivation and the tool cannot drift apart unnoticed - a wrong set here would be caught by a test
     that already ships the artifact.
     """
     module = load_exporter()
-    excluded = {os.path.normpath(p) for p in module.EXCLUDED}
-    kept = {os.path.normpath(p) for p in module.KEPT}
-    renamed = {os.path.normpath(old): os.path.normpath(new) for old, new in module.RENAMES.items()}
-    public_docs = {os.path.normpath(p) for p in module.PUBLIC_DOCS}
-    published = set()
-    for path in tracked_paths():
-        hidden = any(path == e or path.startswith(e + "/") for e in excluded)
-        if hidden and not any(path == k or path.startswith(k + "/") for k in kept):
-            continue
-        # `docs/` is default-deny: only allowlisted documents are published from that directory.
-        if path.startswith("docs/") and path not in public_docs:
-            continue
-        published.add(renamed.get(path, path))
-    return published
+    return {name for name in (module.published_name(path) for path in tracked_paths())
+            if name is not None}
+
+
+@unittest.skipUnless(exporter_present(), "the exporter is not published; this test covers it only")
+class PublishedNameTest(unittest.TestCase):
+    """`published_name()`, the one answer every consumer asks - pinned path by path (friction item 40).
+
+    `bin/private-commits.py` now tells a reviewer that the paths an annotated commit touched were
+    excluded from the export rather than lost - PR 80 named commit 57b93b2, which changed only
+    `bin/publish-review.py` and its tests, all excluded, and nothing in the packet said so. That claim
+    is only as good as this function, and the tests a reviewer would write for it were written here
+    instead: four shapes a wrong answer breaks, two of which a quick implementation gets wrong. A path
+    under an excluded root that `KEPT` excepts is published (a naive prefix check over EXCLUDED calls it
+    hidden), and a renamed file is published under a *different* name (a lookup by private path returns
+    nothing and reads as "not published").
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        """Load the exporter whose predicate is under test."""
+        cls.mod = load_exporter()
+
+    def test_a_published_script_answers_with_itself(self):
+        """The common case: a tracked script nobody excludes is published under its own name."""
+        for path in ("bin/check.sh", "bin/review-packet.sh", "bin/private-commits.py",
+                     "tests/unit/test_review_packet.py"):
+            self.assertEqual(path, self.mod.published_name(path),
+                             "published_name() does not confirm %s is published" % path)
+
+    def test_an_excluded_script_answers_none_and_names_no_name(self):
+        """The answer the packet was missing: bin/publish-review.py is excluded, and must read as so."""
+        for path in ("bin/publish-review.py", "bin/github-token.py", "bin/publish-open-pr.py",
+                     "tests/unit/test_publish_review_base.py"):
+            self.assertIn(path, self.mod.EXCLUDED, "%s is no longer excluded; this fixture lies" % path)
+            self.assertIsNone(self.mod.published_name(path),
+                              "published_name() gives %s a published name though EXCLUDED names it" % path)
+
+    def test_a_kept_path_under_an_excluded_root_is_still_published(self):
+        """`data` is excluded and `data/lab/sessions` is kept; matching only EXCLUDED calls it hidden.
+
+        This is the shape that makes the packet's claim safe to automate: a run directory the ledger
+        cites sits inside a root the export drops, and calling it unpublished would put a false "not
+        published" note on a file a reader can open.
+        """
+        self.assertIn("data", self.mod.EXCLUDED, "the `data` exclusion is gone; this fixture lies")
+        path = "data/lab/sessions/example.json"
+        self.assertIn("data/lab/sessions", self.mod.KEPT, "KEPT no longer excepts sessions; this lies")
+        self.assertEqual(path, self.mod.published_name(path),
+                         "a KEPT path inside an excluded root was reported as unpublished")
+
+    def test_a_document_off_the_allowlist_is_not_published(self):
+        """`docs/` is default-deny, so a document no row names is still unpublished.
+
+        The answer has to come from PUBLIC_DOCS, not only from EXCLUDED: half the unpublished documents
+        are unpublished because nothing lists them, which no amount of EXCLUDED lookups would find.
+        """
+        self.assertNotIn("docs/PUBLISHING.md", self.mod.PUBLIC_DOCS,
+                         "docs/PUBLISHING.md is allowlisted now; this fixture lies")
+        self.assertIsNone(self.mod.published_name("docs/PUBLISHING.md"))
+        listed = sorted(p for p in self.mod.PUBLIC_DOCS if p.endswith(".md"))[0]
+        self.assertEqual(listed, self.mod.published_name(listed),
+                         "an allowlisted document does not answer with its own name")
+
+    def test_a_renamed_file_is_published_under_the_name_the_export_gives_it(self):
+        """A body rewrite under a leaking filename publishes the same fact, so two files get new names."""
+        for old, new in self.mod.RENAMES.items():
+            self.assertEqual(new, self.mod.published_name(old),
+                             "published_name() cannot say what %s is published as" % old)
+        # `var/` is excluded outright, so nothing under it is published at any name.
+        self.assertIsNone(self.mod.published_name("var/state/db.sqlite"))
 
 
 @unittest.skipUnless(exporter_present(), "the exporter is not published; this test covers it only")
