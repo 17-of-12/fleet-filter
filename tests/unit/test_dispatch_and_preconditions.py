@@ -381,8 +381,13 @@ class Concurrency(unittest.TestCase):
         self.assertEqual(first.returncode, 0, first_err)
         self.assertEqual(self.marker.read_text().splitlines(), ["ran"],
                          "both dispatchers ran the lane; the lease did not hold")
-        self.assertEqual(len((Path(self.state) / "dispatch" / "outcomes.jsonl")
-                             .read_text().splitlines()), 1, first_out)
+        recorded_rows = [json.loads(line) for line in
+                         (Path(self.state) / "dispatch" / "outcomes.jsonl").read_text().splitlines()]
+        # Only the one item-driven outcome belongs to this pass; the cadence lanes in the scratch
+        # checkout have no script and record "missing-script". Filtered on the parsed field, not on a
+        # substring of the line: a lane whose output happened to contain that word used to be dropped.
+        rows = [row for row in recorded_rows if row["outcome"] != "missing-script"]
+        self.assertEqual(len(rows), 1, first_out)
 
 
 class Order(unittest.TestCase):
@@ -414,8 +419,9 @@ class Order(unittest.TestCase):
         self.assertEqual(self.blocked_marker.read_text().splitlines(), ["tried"])
         self.assertEqual(self.review_marker.read_text().splitlines(), ["reviewed"],
                          "the review lane never ran after the block")
-        self.assertEqual([entry["outcome"] for entry in outcomes], ["blocked", "ran"])
-        self.assertEqual([entry["lane"] for entry in outcomes], ["cve-worker", "pr-review"])
+        item_outcomes = [entry for entry in outcomes if entry["outcome"] != "missing-script"]
+        self.assertEqual([entry["outcome"] for entry in item_outcomes], ["blocked", "ran"])
+        self.assertEqual([entry["lane"] for entry in item_outcomes], ["cve-worker", "pr-review"])
 
     def test_working_items_come_first_and_the_queue_is_oldest_first(self):
         """Finish what is started, then the item that has waited longest, then review work."""
@@ -423,9 +429,11 @@ class Order(unittest.TestCase):
         queue_item(self.state, "CVE-2026-0003", queued_at="2026-02-01T00:00:00Z")
         with mock.patch.dict(os.environ, self.env):
             order = DISPATCH.work_order(repo=str(self.repo), state=str(self.state))
-        self.assertEqual([item["cve"] for item in order.items],
+        # The review entry is the last item-driven one; the cadence lanes follow it.
+        driven = [item for item in order.items if item["kind"] != "schedule"]
+        self.assertEqual([item["cve"] for item in driven],
                          ["CVE-2026-0001", "CVE-2026-0003", "CVE-2026-0002", None])
-        self.assertEqual(order.items[-1]["pull"], "42")
+        self.assertEqual(driven[-1]["pull"], "42")
         self.assertIn("finish what is started", order.items[0]["reason"])
         self.assertIn("queue position 1 of 2", order.items[1]["reason"])
 
@@ -440,6 +448,115 @@ class Order(unittest.TestCase):
         self.assertIn("only a person unsticks it",
                       [skipped["reason"] for skipped in order.skipped
                        if skipped["cve"] == "CVE-2026-0004"][0])
+
+
+class Cadence(unittest.TestCase):
+    """The scheduled lanes the dispatcher gained: SCHEDULED, last_run(), due() and --force-due.
+
+    The change added this surface and asserted none of it. The two Order tests only filtered the new
+    entries out of their old assertions, so an order that scheduled the wrong lane, or scheduled none,
+    still passed - the shape friction item 46 named: a suite that is green because it checks nothing.
+    """
+
+    def setUp(self):
+        """A scratch state directory and a checkout whose only bin/ script is the selector stub."""
+        self.state = scratch()
+        self.addCleanup(shutil.rmtree, str(self.state), True)
+        self.repo = Path(self.state) / "repo"
+        (self.repo / "bin").mkdir(parents=True)
+        (self.repo / "bin" / "selector.py").write_text("import sys\nsys.exit(1)\n")
+        self.env = lane_env(self.repo, self.state)
+
+    def record(self, lane, at):
+        """Append one outcome row for a lane at a given instant, the way run_order does it."""
+        DISPATCH.record_outcome(self.state, {"at": at, "lane": lane, "kind": "schedule",
+                                            "outcome": "ran", "cve": None, "pull": None})
+
+    def test_last_run_is_the_newest_row_for_that_lane_and_none_for_another(self):
+        """The cadence reads the journal, so another lane's row must not answer for this one."""
+        self.assertIsNone(DISPATCH.last_run(self.state, "friction"))
+        self.record("friction", stamp(-7200))
+        self.record("friction", stamp(-3600))
+        self.assertEqual(DISPATCH.parse_stamp(stamp(-3600)), DISPATCH.last_run(self.state, "friction"))
+        self.assertIsNone(DISPATCH.last_run(self.state, "publish-drift"),
+                          "a row recorded for friction answered for publish-drift")
+
+    def test_a_lane_that_never_ran_is_due_and_one_that_ran_a_minute_ago_is_not(self):
+        """due() is the timer's whole judgement; both answers arrive with the reason behind them."""
+        self.assertEqual((True, "scheduled: never run by the dispatcher"),
+                         DISPATCH.due(self.state, "friction", 7200))
+        self.record("friction", stamp(-60))
+        is_due, why = DISPATCH.due(self.state, "friction", 7200)
+        self.assertFalse(is_due, why)
+        self.assertIn("minute(s) ago", why)
+
+    def test_a_lane_past_its_interval_is_due_and_the_reason_names_that_interval(self):
+        """The other side of the same comparison: past the cadence it is due, and says how long it waited."""
+        self.record("friction", stamp(-7201))
+        is_due, why = DISPATCH.due(self.state, "friction", 7200)
+        self.assertTrue(is_due, why)
+        self.assertIn("cadence is 120", why)
+
+    def test_an_unparseable_row_and_a_missing_journal_answer_none_rather_than_crashing(self):
+        """The journal is append-only text written by other runs: junk in it cannot be an exception."""
+        path = DISPATCH.outcomes_path(self.state)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        Path(path).write_text("not json\n" + json.dumps({"lane": "friction", "at": "nonsense"}) + "\n")
+        self.assertIsNone(DISPATCH.last_run(self.state, "friction"))
+        self.assertTrue(DISPATCH.due(self.state, "friction", 7200)[0])
+
+    def test_schedule_entries_come_last_and_a_lane_not_due_is_reported_as_skipped(self):
+        """The comment promises cadence lanes last; before this an order that put them first passed."""
+        lifecycle_record(self.state, "CVE-2026-0001")
+        self.record("friction", stamp(-60))
+        with mock.patch.dict(os.environ, self.env):
+            order = DISPATCH.work_order(repo=str(self.repo), state=str(self.state),
+                                        consult_selector=False)
+        self.assertEqual(["cve-worker", "publish-drift", "candidate-intake", "cve-triage"],
+                         [item["lane"] for item in order.items])
+        self.assertEqual(["working", "schedule", "schedule", "schedule"],
+                         [item["kind"] for item in order.items])
+        self.assertIn("friction: scheduled: ran",
+                      " ".join(json.dumps(skip) for skip in order.skipped))
+
+    def test_run_reports_the_work_order_failure_rather_than_the_absent_lanes(self):
+        """A pass whose order could not be built used to answer 0 with "not in this checkout"."""
+        (self.repo / "bin" / "selector.py").write_text("import sys\nsys.exit(2)\n")
+        with mock.patch.dict(os.environ, self.env):
+            order = DISPATCH.work_order(repo=str(self.repo), state=str(self.state))
+            code, _outcomes, why = DISPATCH.run_order(order, repo=str(self.repo),
+                                                      state=str(self.state))
+        self.assertEqual(2, code, why)
+        self.assertIn("the work order could not be built", why)
+
+    def test_a_sparse_checkout_still_exits_zero_when_its_order_was_built(self):
+        """The behaviour the change was for: lanes this checkout does not carry are not a failure."""
+        with mock.patch.dict(os.environ, self.env):
+            order = DISPATCH.work_order(repo=str(self.repo), state=str(self.state),
+                                        consult_selector=False)
+            code, _outcomes, why = DISPATCH.run_order(order, repo=str(self.repo),
+                                                      state=str(self.state))
+        self.assertEqual(0, code, why)
+        self.assertIn("4 lane(s) are not in this checkout", why)
+
+    def test_force_due_without_a_lane_is_refused_rather_than_ignored(self):
+        """--force-due names the lane to run now; with no --lane it used to be accepted and ignored."""
+        printed = io.StringIO()
+        with mock.patch.dict(os.environ, self.env), contextlib.redirect_stderr(printed):
+            code = DISPATCH.main(["run", "--force-due"])
+        self.assertEqual(2, code, printed.getvalue())
+        self.assertIn("--force-due needs --lane", printed.getvalue())
+
+    def test_force_due_dry_run_shows_a_lane_the_cadence_had_skipped(self):
+        """A forced pass must show the forced lane, not the order the cadence refused to include."""
+        self.record("friction", stamp(-60))
+        printed, errors = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, self.env), contextlib.redirect_stdout(printed), \
+                contextlib.redirect_stderr(errors):
+            code = DISPATCH.main(["run", "--lane", "friction", "--force-due", "--dry-run"])
+        self.assertEqual(0, code, errors.getvalue())
+        self.assertIn("friction", printed.getvalue())
+        self.assertIn("run on request", printed.getvalue())
 
 
 class Status(unittest.TestCase):

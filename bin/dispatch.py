@@ -74,9 +74,16 @@ LANE_PREFIX = "lane:"
 
 # Which existing script does a lane's work. A lane the dispatcher does not know is not run: guessing a
 # script from a lane name is how a typo becomes a wrong lane's work.
+# Every lane the dispatcher can drive. The order is the work order's tie-break within a kind, so the
+# lanes that unblock other work come first: publishing and review finish work, the worker starts it,
+# and the loop's own repair lane runs last so it never delays a release.
 LANES = collections.OrderedDict((
     ("cve-worker", "bin/cve-worker.sh"),
     ("pr-review", "bin/pr-review-worker.sh"),
+    ("publish-drift", "bin/publish-if-drift.sh"),
+    ("candidate-intake", "bin/candidate-intake.sh"),
+    ("cve-triage", "bin/cve-daily.sh"),
+    ("friction", "bin/friction-worker.sh"),
 ))
 
 # The lifecycle states the dispatcher does not pick up, with the rule's own reason. Read off
@@ -347,11 +354,21 @@ def lease_rows(state=None):
 
 
 def bin_module(filename):
-    """Import a bin/ script by path: bin/ is not a package and every file name carries a hyphen."""
+    """Import a bin/ script by path: bin/ is not a package and every file name carries a hyphen.
+
+    Resolved from the repository, not from this file's directory. The installed copy lives in
+    /usr/local/sbin, where its siblings are the other installed scripts and not the repository's - the
+    same defect that once crashed the installed digest on /usr/local/sbin/loop-units.py, and this is the
+    fourth script to hit it.
+    """
     key = "fleet_filter_" + filename.replace(".py", "").replace("-", "_")
     if key in sys.modules:
         return sys.modules[key]
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), filename)
+    # The repository first (the installed copy needs its siblings from there), then this file's own
+    # directory, which is what a test fixture carries.
+    candidates = [os.path.join(repo_dir(), "bin", filename),
+                  os.path.join(os.path.dirname(os.path.abspath(__file__)), filename)]
+    path = next((candidate for candidate in candidates if os.path.exists(candidate)), candidates[0])
     spec = importlib.util.spec_from_file_location(key, path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[key] = module
@@ -452,6 +469,58 @@ def _entry(kind, lane, reason, cve=None, pull=None, mode=None):
             "script": LANES.get(lane), "reason": reason}
 
 
+# Lanes that must run on a cadence even when nothing is queued: publishing a drift, taking candidates,
+# triaging the day's CVEs and deciding friction are not item-driven. Without them the dispatcher would
+# be a queue runner and the project would stop updating the moment the queue emptied.
+SCHEDULED = collections.OrderedDict((
+    ("publish-drift", 3600),
+    ("candidate-intake", 3600),
+    ("cve-triage", 4 * 3600),
+    ("friction", 7200),
+))
+
+
+def last_run(state, lane):
+    """The instant of the last outcome recorded for a lane, as parse_stamp gives it (an aware
+    datetime), or None when the lane has no outcome on record.
+
+    Read from dispatch/outcomes.jsonl, which is append-only, so the answer survives a restart and needs
+    no separate table that could disagree with it.
+    """
+    newest = None
+    try:
+        with open(outcomes_path(state)) as handle:
+            for line in handle:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if row.get("lane") != lane:
+                    continue
+                moment = parse_stamp(row.get("at") or "")
+                if moment is not None and (newest is None or moment > newest):
+                    newest = moment
+    except OSError:
+        return None
+    return newest
+
+
+def due(state, lane, interval, now=None):
+    """Whether a scheduled lane is due, and the reason either way."""
+    last = last_run(state, lane)
+    now = now if now is not None else utcnow()
+    # `last` comes from parse_stamp(), which returns an aware datetime.
+    if last is None:
+        return True, "scheduled: never run by the dispatcher"
+    # Both sides are datetimes: parse_stamp returns one and utcnow returns one. Subtracting epoch
+    # seconds here raised TypeError on the first live run.
+    waited = int((now - last).total_seconds())
+    if waited >= interval:
+        return True, "scheduled: last ran %d minute(s) ago, cadence is %d" % (waited // 60,
+                                                                              interval // 60)
+    return False, "scheduled: ran %d minute(s) ago" % (waited // 60)
+
+
 def work_order(repo=None, state=None, consult_selector=True):
     """Build the ordered work list, each item carrying the reason for its position.
 
@@ -503,7 +572,28 @@ def work_order(repo=None, state=None, consult_selector=True):
             items.append(_entry("review", "pr-review",
                                 "a pull request is eligible (%s mode) and a merge is the only step that "
                                 "publishes finished work" % mode, pull=number, mode=mode))
+
+    # Cadence lanes last: they keep the project moving when there is nothing queued, and they must not
+    # outrank work that a person-visible item is waiting on.
+    for lane, interval in SCHEDULED.items():
+        running = any(entry["lane"] == lane for entry in items)
+        if running:
+            continue
+        is_due, why = due(state, lane, interval)
+        if is_due:
+            items.append(_entry("schedule", lane, why))
+        else:
+            skipped.append({"cve": None, "reason": "%s: %s" % (lane, why)})
     return Order(items=items, skipped=skipped, notes=notes)
+
+
+def subject(entry):
+    """What the row is about: a CVE, a pull request number, or the lane itself."""
+    if entry.get("cve"):
+        return entry["cve"]
+    if entry.get("pull"):
+        return "#%s" % entry["pull"]
+    return "(lane)"
 
 
 def record_outcome(state, entry):
@@ -562,22 +652,32 @@ def run_order(order, repo=None, state=None, timeout=None, dry_run=False, lanes=N
     repo = repo or repo_dir()
     state = state or state_dir()
     timeout = timeout or int(os.environ.get("FLEET_FILTER_DISPATCH_TIMEOUT") or DEFAULT_TIMEOUT)
+    # A pass budget: the timer fires every ten minutes, so a pass that has used its budget stops and
+    # leaves the rest for the next tick rather than holding the unit for hours.
+    budget = int(os.environ.get("FLEET_FILTER_DISPATCH_BUDGET") or 0)
+    pass_started = utcnow()
     outcomes = []
-    ran = blocked_seen = failed = 0
+    ran = blocked_seen = failed = absent = 0
 
     for item in order.items:
         if lanes and item["lane"] not in lanes:
             continue
+        if budget and outcomes and (utcnow() - pass_started).total_seconds() >= budget:
+            print("dispatch: the pass budget of %ds is spent; the next tick continues" % budget)
+            break
         if not item["script"] or not os.path.exists(os.path.join(repo, item["script"])):
+            # A script that is not there is a lane this checkout does not carry - the published tree
+            # omits several by design. Counting that as a failure made a dispatcher run exit 1 in any
+            # checkout without every lane, which reads as "the loop is broken" when nothing happened.
             outcomes.append(record_outcome(state, {
                 "at": stamp(), "lane": item["lane"], "kind": item["kind"], "cve": item["cve"],
                 "pull": item["pull"], "outcome": "missing-script",
                 "detail": "no script at %s" % (item["script"] or "(no lane)")}))
-            failed += 1
+            absent += 1
             continue
         if dry_run:
-            print("dispatch: would run %s for %s (lane %s)" % (item["script"], item["cve"] or
-                                                               "#%s" % item["pull"], item["lane"]))
+            print("dispatch: would run %s for %s (lane %s)"
+                  % (item["script"], subject(item), item["lane"]))
             continue
 
         lane_lease = LANE_PREFIX + item["lane"]
@@ -626,8 +726,14 @@ def run_order(order, repo=None, state=None, timeout=None, dry_run=False, lanes=N
         return 1, outcomes, "a lane failed"
     if blocked_seen:
         return 3, outcomes, "a lane is blocked"
+    # The order of these two is the difference between an honest answer and an excuse. A work order
+    # that could not be built is a measurement failure (2); answering "N lane(s) are not in this
+    # checkout" with a 0 in exactly the checkouts that omit lanes by design turns a failure into a
+    # result - the class of defect friction item 33 recorded for every reader in this project.
     if ran == 0 and order.notes:
         return 2, outcomes, "the work order could not be built"
+    if ran == 0 and absent:
+        return 0, outcomes, "%d lane(s) are not in this checkout" % absent
     return 0, outcomes, "ran %d item(s)" % ran if ran else "nothing to do"
 
 
@@ -659,7 +765,7 @@ def print_status(report):
         print("   nothing to run")
     for position, item in enumerate(report["work_order"], start=1):
         print("   %d. %-12s %-22s %s" % (position, item["lane"],
-                                         item["cve"] or "#%s" % item["pull"], item["reason"]))
+                                         subject(item), item["reason"]))
     for skipped in report["skipped"]:
         print("   skipped: %s (%s)" % (skipped["cve"], skipped["reason"]))
     for note in report["notes"]:
@@ -694,6 +800,8 @@ def build_parser():
     runner.add_argument("--dry-run", action="store_true", help="print the order, run nothing")
     runner.add_argument("--timeout", type=int, default=None, help="seconds one lane may take")
     runner.add_argument("--lane", action="append", default=None, help="only this lane (repeatable)")
+    runner.add_argument("--force-due", action="store_true",
+                        help="run the named lane even if its cadence is not due, for a manual pass")
 
     look = commands.add_parser("status", parents=[shared], help="leases, queue and blocks in one screen")
     look.add_argument("--json", action="store_true", help="print the report as JSON")
@@ -714,6 +822,12 @@ def main(argv=None):
     repo = args.repo or repo_dir()
     state = args.state or state_dir()
 
+    if args.command == "run" and args.force_due and not args.lane:
+        # The flag means "run the lane I name now, cadence aside". With no --lane there is no lane to
+        # force, and accepting it silently was a flag that did nothing and answered nothing.
+        sys.stderr.write("dispatch: --force-due needs --lane; there is no lane to force without one\n")
+        return 2
+
     if args.command == "order":
         order = work_order(repo=repo, state=state, consult_selector=not args.no_review)
         if args.json:
@@ -721,8 +835,8 @@ def main(argv=None):
                               "notes": order.notes}, indent=2, sort_keys=True))
         else:
             for position, item in enumerate(order.items, start=1):
-                print("%d. %-12s %-22s %s" % (position, item["lane"], item["cve"] or
-                                              "#%s" % item["pull"], item["reason"]))
+                print("%d. %-12s %-22s %s" % (position, item["lane"], subject(item),
+                                              item["reason"]))
             for skipped in order.skipped:
                 print("skipped: %s (%s)" % (skipped["cve"], skipped["reason"]))
             for note in order.notes:
@@ -738,14 +852,27 @@ def main(argv=None):
         return 0
 
     order = work_order(repo=repo, state=state, consult_selector=True)
+    lanes = set(args.lane) if args.lane else None
+    if args.force_due:
+        # A manual pass on the named lanes (the check above guarantees a name): their cadence is the
+        # timer's business, not the operator's. Applied before the dry run too, so --dry-run prints
+        # what a forced pass would run instead of the order the cadence refused.
+        for entry in order.items:
+            if entry["lane"] in lanes and entry["kind"] == "schedule":
+                entry["reason"] = "scheduled: run on request"
+        if not any(entry["lane"] in lanes for entry in order.items):
+            for lane in lanes:
+                if lane in LANES:
+                    order.items.append(_entry("schedule", lane, "scheduled: run on request"))
+
     if args.dry_run:
         for position, item in enumerate(order.items, start=1):
-            print("%d. %-12s %-22s %s" % (position, item["lane"], item["cve"] or
-                                          "#%s" % item["pull"], item["reason"]))
+            print("%d. %-12s %-22s %s" % (position, item["lane"], subject(item),
+                                          item["reason"]))
         for note in order.notes:
             sys.stderr.write("dispatch: %s\n" % note)
         return 0
-    lanes = set(args.lane) if args.lane else None
+
     code, outcomes, why = run_order(order, repo=repo, state=state, timeout=args.timeout,
                                     lanes=lanes)
     print("dispatch: %s (%d item(s) recorded)" % (why, len(outcomes)))

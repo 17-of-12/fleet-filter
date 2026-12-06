@@ -12,6 +12,7 @@ REPO=${FLEET_FILTER_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 SBIN=${SBIN:-/usr/local/sbin}
 UNITDIR=${UNITDIR:-/etc/systemd/system}
 DRY_RUN=0
+LANE_USER=${FLEET_FILTER_USER:-operator}
 
 die() { echo "install-runtime: $*" >&2; exit 1; }
 note() { echo "install-runtime: $*"; }
@@ -54,6 +55,8 @@ SCRIPTS=(
     "friction-report.py:fleet-filter-friction-report"
     "commit-lint.py:fleet-filter-commit-lint"
     "friction-gate.py:fleet-filter-friction-gate"
+    "dispatch.py:fleet-filter-dispatch"
+    "lane-preconditions.py:fleet-filter-preconditions"
     "liveness.py:fleet-filter-liveness"
     "correction.py:fleet-filter-correction"
     "render-site-ticker.py:fleet-filter-render-site-ticker"
@@ -80,7 +83,34 @@ UNITS=(
     fleet-filter-ops-watch.timer
     fleet-filter-friction.service
     fleet-filter-friction.timer
+    # The dispatcher owns the item-driven and cadence lanes now; the per-lane timers above stay
+    # installed so a lane can still be started by hand, and stay scheduled only where the dispatcher
+    # does not drive them.
+    fleet-filter-dispatch.service
+    fleet-filter-dispatch.timer
 )
+
+# State directories the lanes write. Created here, owned by the lane user, because a directory that a
+# previous root-run created is not writable by the unit that now runs as operator - the first live
+# dispatch hit exactly that on leases/.lock.
+STATE_DIRS=(
+    "${FLEET_FILTER_STATE:-/var/lib/fleet-filter}/leases"
+    "${FLEET_FILTER_STATE:-/var/lib/fleet-filter}/dispatch"
+    "${FLEET_FILTER_STATE:-/var/lib/fleet-filter}/blocked"
+)
+
+ensure_state_dirs() {
+    # Make every state directory the dispatcher needs, with the owner the units run as.
+    local directory
+    for directory in "${STATE_DIRS[@]}"; do
+        if [ "$DRY_RUN" -eq 1 ]; then
+            note "would create $directory owned by ${LANE_USER}:${LANE_USER}"
+        else
+            sudo install -d -o "$LANE_USER" -g "$LANE_USER" -m 0755 "$directory" \
+                || die "could not create ${directory}"
+        fi
+    done
+}
 
 install_one() {
     local source=$1 target=$2 mode=$3
@@ -111,6 +141,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
 fi
 
 sudo systemctl daemon-reload || die "daemon-reload failed"
+ensure_state_dirs
 note "units reloaded"
 
 # The check that makes this worth running: what is installed is what was tested.

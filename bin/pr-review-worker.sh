@@ -229,7 +229,9 @@ not review. Hold to this:
     procedure of a protocol change.
 
 STAGE 0 - the packet, once.
-  bin/review-packet.sh --pr ${PR} --out tmp/review-${PR}   (skip if it exists)
+  bin/review-packet.sh --pr ${PR} --out tmp/review-${PR}   (if it exists, ask it first:
+  bin/review-packet.sh --pr ${PR} --out tmp/review-${PR} --check - a packet the drift timer overtook
+  reviews a tree the pull request no longer has, which is how friction-41 lost a verdict on PR 80)
   meta.json is what the author claims; commits.txt is what the commits claim; files.txt is scope;
   diff.patch is the content; structure.txt is where each definition sits; published.txt says how to
   read the head exactly as published (the head commit is not in the private checkout). These six are
@@ -273,8 +275,10 @@ STAGE 3 - act, on verified findings only.
         --token-file <file with a fresh token from bin/github-token.py> --message "<what changed>"
     bin/publish-open-pr.py --branch <branch> --title "<same title>"      # reuses the open PR
   REFUTED: do not "fix" it; record the measurement in the notes.
-  Then, with all three voices:
-    bin/publish-review.py --pr ${PR} --verdict <pass|fail> --notes "reviewer (adversarial): ... |
+  Then, with all three voices, pinning the verdict to the commit the review read - the packet's own
+  head_sha, because the branch head may have moved while the review ran (friction-41):
+    bin/publish-review.py --pr ${PR} --verdict <pass|fail> --head <head_sha from tmp/review-${PR}/meta.json> \
+      --notes "reviewer (adversarial): ... |
       verifier: confirmed <list> / refuted <list> + measurement | verified by primary: what I opened"
     bin/publish-review.py --pr ${PR} --merge-only     # on pass, once the gate reports success
   If that exits 3 the base is stale: bin/recut-pr.py --pr ${PR}. Do not retry the merge.
