@@ -29,6 +29,7 @@ TIMERS = (
     ("fleet-filter-github-audit.timer", "fleet-filter-github-audit.service"),
     # The loop's own defects: accepted friction items become work, and a session fixes them.
     ("fleet-filter-friction.timer", "fleet-filter-friction.service"),
+    ("fleet-filter-dispatch.timer", "fleet-filter-dispatch.service"),
 )
 
 

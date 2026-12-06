@@ -147,6 +147,24 @@ def section_failures():
                     body = handle.read().strip().splitlines()
                 lines.append("- **%s** parked: %s" % (
                     name[:-7], body[0] if body else "(no reason recorded yet)"))
+    # A lane that could not run says so in one place since the exit contract landed: blocked/<lane>.json
+    # carries the precondition, the reason class and a count. Reporting it here is the difference between
+    # a block being countable and a block being visible - the one thing the failure of 2026-12-05 showed
+    # is that a record nobody reads is the same as no record.
+    blocked_state = os.path.join(STATE, "blocked")
+    if os.path.isdir(blocked_state):
+        for name in sorted(os.listdir(blocked_state)):
+            if not name.endswith(".json"):
+                continue
+            try:
+                with open(os.path.join(blocked_state, name)) as handle:
+                    record = json.load(handle)
+            except (OSError, ValueError):
+                continue
+            lines.append("- **%s** blocked on %s: %s (seen %s time(s), first %s)"
+                         % (record.get("lane", name[:-5]), record.get("precondition", "?"),
+                            (record.get("detail") or record.get("reason_class") or "")[:160],
+                            record.get("count", "?"), (record.get("first_seen") or "?")[:16]))
     # A worker session that fails is retried by design, so a failed start is only a finding when the
     # unit has not succeeded since. Reporting every retry as an incident is how a digest gets ignored.
     for unit in TIMERS:
@@ -269,15 +287,36 @@ def section_friction():
     return lines
 
 
+def unit_state(unit):
+    """The unit's state, or "unknown" when systemd cannot answer.
+
+    `systemctl is-active` exits 3 for an inactive unit - that is an answer, not a failed read, and
+    treating it as one put a BLIND banner on every digest once the dispatcher replaced the per-lane
+    timers and they were deliberately stopped.
+    """
+    done = subprocess.run(["systemctl", "is-active", unit], capture_output=True, text=True)
+    if done.returncode in (0, 3):
+        return (done.stdout or "").strip() or "inactive"
+    BLIND.append("systemctl is-active %s (exit %d)" % (unit, done.returncode))
+    return "unknown"
+
+
 def section_health():
     """The loop's own condition: units, drift, disk, ledger consistency."""
     lines = []
-    inactive = [u for u in TIMERS if run("systemctl", "is-active", u).strip() != "active"]
+    states = {unit: unit_state(unit) for unit in TIMERS}
+    inactive = [unit for unit, state in states.items() if state != "active"]
     for note in RECOVERED:
         lines.append("- recovered: %s" % note)
+    # The per-lane timers are inert by design now: the dispatcher drives those lanes on one lease and
+    # one work order. Saying so is the difference between a deliberate arrangement and a broken loop.
+    driven = "fleet-filter-dispatch.timer"
+    dispatched = [unit for unit in inactive
+                  if states.get(unit) == "inactive" and unit != driven]
     lines.append("- timers: %d/%d active%s" % (
         len(TIMERS) - len(inactive), len(TIMERS),
-        ("; inactive: " + ", ".join(inactive)) if inactive else ""))
+        ("; dispatcher-driven: " + ", ".join(dispatched)) if dispatched else ""))
+    lines.append("- dispatcher: %s" % states.get(driven, "unknown"))
     drift = run("git", "rev-list", "--count", "origin/main..HEAD").strip()
     lines.append("- private commits unpushed: %s" % (drift or "?"))
     lint = subprocess.run([sys.executable, os.path.join(REPO, "bin", "ledger-lint.py")],

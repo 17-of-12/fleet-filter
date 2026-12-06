@@ -1,0 +1,27 @@
+[Unit]
+Description=Dispatch the loop's lanes: one checkout lease, one work order, one place that decides
+After=network-online.target
+
+[Service]
+Type=oneshot
+# The lanes run as the checkout's owner, like their own units did: run as root and git refuses the
+# repository as "dubious ownership", which is exactly how the first live dispatch failed.
+User=operator
+Group=operator
+Environment=HOME=/home/operator
+Environment=PATH=/home/operator/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:/bin
+Environment=FLEET_FILTER_REPO=<repository>
+Environment=FLEET_FILTER_STATE=/var/lib/fleet-filter
+Environment=GIT_TERMINAL_PROMPT=0
+# Per-lane ceiling. A session that runs this long is already past its own timeout; the dispatcher's
+# job is to bound the pass, not to outlast a hang.
+# A session lane gets its own ceiling (5400 is the session budget); the pass gets a budget so six lanes
+# cannot stack into one multi-hour unit.
+Environment=FLEET_FILTER_DISPATCH_TIMEOUT=5400
+Environment=FLEET_FILTER_DISPATCH_BUDGET=3600
+# Several lanes in one pass, so the unit ceiling is the sum plus room to release the lease.
+TimeoutStartSec=7200
+ExecStart=/usr/local/sbin/fleet-filter-dispatch run
+
+[Install]
+WantedBy=multi-user.target

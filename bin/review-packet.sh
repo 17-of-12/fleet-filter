@@ -13,7 +13,9 @@
 #   commits.json    the same commits as data: sha, author, message
 #   files.txt       per-file change counts, every page of them
 #   files.json      the same file list as data, straight from the API
-#   meta.json       base/head SHAs, the head branch, ahead/behind counts, file count, mergeability
+#   meta.json       base/head SHAs, the head branch, ahead/behind counts, file count, mergeability,
+#                   plus the packet's own age (friction item 41): `generated_at` when it was taken,
+#                   `head_sha` the whole head commit, and `pr_updated_at` when the pull request last moved
 #   structure.txt   top-level definitions with line numbers for every changed file, so a finding
 #                   about where a definition sits is settled from the packet (friction item 2)
 #   published.txt   the head sha and the head branch, the local clone of the published tree and the
@@ -21,6 +23,9 @@
 #                   stage 3 republishes with --branch
 #
 # Usage: review-packet.sh --pr 12 --out tmp/review-12
+#        review-packet.sh --pr 12 --out tmp/review-12 --check
+#                   ask only whether the packet in --out still matches pull request 12 (friction item
+#                   41) and change nothing, instead of rebuilding a packet to find out
 
 set -euo pipefail
 
@@ -33,6 +38,7 @@ REPO=${FLEET_FILTER_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 CLONE=${FLEET_FILTER_CLONE:-$REPO/tmp/public-clone}
 PR=""
 OUT=""
+CHECK=0
 
 die() { echo "review-packet: $*" >&2; exit 1; }
 
@@ -40,6 +46,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --pr) PR=${2:?--pr needs a number}; shift 2 ;;
         --out) OUT=${2:?--out needs a directory}; shift 2 ;;
+        --check) CHECK=1; shift ;;
         # The whole comment block, from the title line to the blank line that closes it: a fixed line
         # range (`3,16p`) silently truncated the help the moment the header grew, which is how the
         # header still advertised four files after the packet had grown to eight.
@@ -47,6 +54,18 @@ while [ $# -gt 0 ]; do
         *) die "unknown argument: $1" ;;
     esac
 done
+# --check answers one question about a packet that already exists and writes nothing. It is answered by
+# bin/packet-freshness.py - the same code that stamps the packet when it is built and the same code the
+# tests run - so the flag, the file and the tests cannot disagree. Doing it here rather than by
+# rebuilding matters: a build starts with a diff fetch, which fails outright on a pull request over 300
+# files (friction item 60), so without this flag the freshness question costs a rebuild to ask.
+if [ "$CHECK" = "1" ]; then
+    [ -n "$OUT" ] || die "--check needs --out, the packet to answer about"
+    command=(python3 "$REPO/bin/packet-freshness.py" --repo "$REPO" --packet "$OUT")
+    [ -n "$PR" ] && command+=(--pr "$PR")      # omit it and the packet's own `number` is used
+    exec "${command[@]}"
+fi
+
 [ -n "$PR" ] || die "--pr is required"
 [ -n "$OUT" ] || die "--out is required"
 mkdir -p "$OUT"
@@ -82,6 +101,7 @@ Two defects this replaces, both of which quietly gutted the git record:
   leaving seven of eight paths unexplained (friction item 34).
 """
 import ast
+import importlib.util
 import json
 import os
 import re
@@ -93,6 +113,28 @@ from pathlib import Path
 out, repo, token = Path(sys.argv[1]), Path(sys.argv[2]), os.environ["TOKEN"]
 public_clone = os.environ.get("PUBLIC_CLONE", "")
 meta = json.loads((out / "meta.json").read_text())
+
+
+def load_bin_module(filename):
+    """Import a sibling script from bin/, which is not a package and whose file names carry hyphens.
+
+    Imported rather than repeated: the age fields below are computed by bin/packet-freshness.py, the
+    same module `review-packet.sh --check` runs and the same module the tests run. A second copy of the
+    expression in this heredoc is how friction item 12 and friction item 45 both shipped - a value the
+    script printed and the value the code computed were different things.
+    """
+    path = os.path.join(repo, "bin", filename)
+    key = "fleet_filter_" + filename.replace(".py", "").replace("-", "_")
+    if key in sys.modules:
+        return sys.modules[key]
+    spec = importlib.util.spec_from_file_location(key, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[key] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+freshness = load_bin_module("packet-freshness.py")
 
 
 def get(path):
@@ -283,6 +325,14 @@ summary = {
     "title": meta.get("title"),
     "base": meta["base"]["sha"][:12],
     "head": meta["head"]["sha"][:12],
+    # The packet's own age, from bin/packet-freshness.py (friction item 41): `generated_at` is when the
+    # packet was taken, `head_sha` is the whole head commit - the value `bin/publish-review.py --head`
+    # needs to pin a verdict to the commit a review read, where `head` above is only 12 characters - and
+    # `pr_updated_at` is GitHub's timestamp for the pull request, so `--check` can tell that the record
+    # moved without re-deriving which field changed. A review that finishes after the drift timer
+    # republishes the branch used to have no way to notice; PR 80's packet said `a40125c3` (3 paths)
+    # while the pull request had become `a854f963` (13 paths), and the packet read as current.
+    **freshness.stamp(meta),
     # published.txt names the branch for a human; a caller (stage 3, `--branch`) reads it from here.
     "head_ref": head_ref,
     # Same rule for the local copy of the published tree (friction item 4): the path and whether this
