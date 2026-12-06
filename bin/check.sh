@@ -20,7 +20,9 @@
 #   cannot run on the EL8 fleet, so "it checks natively" and "it is shippable" are different claims.
 # * Python is checked through .venv (rule 15), never the system interpreter, and additionally under
 #   every interpreter listed in PYTHONS because the deployed controller runs on older system
-#   Pythons on lab-web01 (3.6.8/3.9, measured).
+#   Pythons on lab-web01 (3.6.8/3.9, measured). A `git worktree` checkout (tmp/worktrees/<CVE>,
+#   tmp/lanes/<lane>) never owns a venv: it links the shared venv of the main checkout, which is what
+#   .gitignore:3-4 records and what `venv_guidance` below prints (friction-27).
 # * Every step runs under `timeout` and prints exactly one status line; on failure the captured
 #   output is echoed and the script exits. An unbounded command once consumed a whole session
 #   (the measure-request-cost.sh incident), so nothing here is allowed to run without a ceiling.
@@ -94,6 +96,42 @@ run_step() {
     fi
 }
 
+# main_checkout ROOT - the primary checkout ROOT was linked from, or nothing when ROOT is not a
+# worktree. `git worktree list --porcelain` names the main checkout first from any worktree of the
+# repository, so one line answers "which repository owns this checkout?". `rev-parse --git-common-dir`
+# answers with a `.git` path (and its --path-format option needs git >= 2.39), which needs surgery.
+main_checkout() {
+    local root="$1" listing=""
+    listing="$(git -C "$root" worktree list --porcelain 2>/dev/null)" || return 0
+    printf '%s\n' "$listing" | sed -n '1s/^worktree //p'
+}
+
+# venv_guidance ROOT VENV - the command that would give this checkout a venv, printed indented.
+#
+# Friction-27. This used to print one fixed line, `create it with: python3.12 -m venv $VENV`, which is
+# wrong advice in two ways. (1) Every existing worktree - all ten under tmp/worktrees and the three
+# under tmp/lanes - has a *symlink* to the shared venv of the main checkout, so an agent that followed
+# the advice in a fresh worktree installed a second venv per CVE and a second copy of every pinned
+# dev dependency. (2) The interpreter is not 3.12 and never was on this host (.venv/pyvenv.cfg: 3.14),
+# for the reason already written into the interpreter matrix below: naming a version makes the gate
+# unreadable on a host that does not ship it. So the advice now depends on what the checkout is: link
+# the shared venv when this is a worktree of a repository that has one, create one only when there is
+# nothing to borrow.
+#
+# It prints advice instead of running `ln -s`: the header promises read-only mode "cannot create a
+# diff", and a gate that repairs the tree ends up with its own edits inside someone else's review.
+venv_guidance() {
+    local root="$1" venv="$2" main=""
+    main="$(main_checkout "$root")" || true
+    if [ -n "$main" ] && [ "$main" != "$root" ] && [ -x "$main/.venv/bin/python" ]; then
+        printf '         %s is a worktree of %s - link the shared venv:\n' "$root" "$main"
+        printf '           ln -s %s/.venv %s\n' "$main" "$venv"
+    else
+        printf '         create it with: python3 -m venv %s && %s/bin/pip install -r requirements-dev.txt\n' \
+            "$venv" "$venv"
+    fi
+}
+
 # /tmp on this host is a tmpfs with a per-user quota; accumulated exports have exhausted it and the
 # export step then fails with tar's "Disk quota exceeded", which reads like a broken exporter. The
 # exporter now names the cause itself. Pointing TMPDIR at the repository wholesale is not the fix: the
@@ -156,7 +194,7 @@ if [ "$DO_PYTHON" -eq 1 ]; then
         done
     else
         echo "python:  no venv at $VENV"
-        echo "         create it with: python3.12 -m venv $VENV && $VENV/bin/pip install -r requirements-dev.txt"
+        venv_guidance "$REPO_ROOT" "$VENV"
         FAILURES=$((FAILURES + 1))
     fi
 fi

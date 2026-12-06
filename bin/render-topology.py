@@ -281,7 +281,13 @@ def main(argv=None):
         return 2
 
     if args.out:
-        Path(args.out).write_text(rendered)
+        out = Path(args.out)
+        # Every deploy path (--out var/deploy/policy.toml, gateway-reload.sh's pidfile,
+        # lab-session.py's spool) assumes var/deploy exists; a fresh worktree has no var/. The
+        # renderer must create the parent it writes into, like render-gateway-detection.py does
+        # (friction-21: --out on a fresh worktree exited 1 with FileNotFoundError).
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(rendered)
     else:
         sys.stdout.write(rendered)
     return 0

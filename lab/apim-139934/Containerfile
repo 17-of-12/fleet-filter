@@ -1,0 +1,66 @@
+# CVE-2026-139934 victim: the ARM management surface of an Azure API Management (Classic) instance,
+# served by nginx.
+#
+# Azure itself is not self-hostable, so this image is the half of the victim that can be built: the
+# HTTP surface of one APIM resource, answering the exact paths the signature claims with the exact
+# bodies the APIM REST reference documents for those operations (lab/apim-139934/README.md lists the
+# reference page fetched for every path and the sample response copied from it). The other half -
+# that Azure before 2026-11-19 answered those requests without authorising the caller - cannot be
+# reproduced by any image, because Microsoft fixed it server-side and ships no artefact to download;
+# lab/exploits/CVE-2026-139934/manifest.json says which half of the proof this victim carries and
+# which half it argues by the patched twin.
+#
+# The Microsoft-published container, for the record: mcr.microsoft.com/azure-api-management/gateway
+# (the *self-hosted gateway* runtime) was pulled and run on 2026-12-04 and answers every path with
+# `200` and zero bytes until it is given a configuration from an APIM resource, logging
+#   "No valid authentication was configured for the configuration API. The supported authentication
+#    model(s) are through gateway tokens, Azure AD application or managed identity."
+# That is the self-hosted gateway, not the Classic management surface this CVE is about, and a
+# runtime that answers 200-with-no-body for everything cannot show a secret being disclosed - which
+# is why the victim here answers with documented bodies instead.
+#
+# ARM picks the one thing that differs between the two victims: whether the front door requires the
+# caller's credential. conf.d/vuln.conf answers every declared path whether or not `Authorization:`
+# was sent (the pre-fix state); conf.d/patched.conf requires it on every location and answers 401
+# with ARM's error envelope and a `WWW-Authenticate: Bearer ...` without one. Both files are
+# generated from controller/signatures/signatures.yaml by lab/apim-139934/build-vhost.py, so the
+# image's route set cannot disagree with the entry under test.
+#
+# Build context: lab/apim-139934/tmp (assembled by provision.sh; `tmp/` is gitignored), which holds
+# this file plus conf.d/{vuln,patched}.conf.
+
+ARG BASE_IMAGE=docker.io/library/nginx:alpine
+FROM ${BASE_IMAGE}
+
+ARG ARM=vuln
+LABEL org.opencontainers.image.title="ff-apim-139934-${ARM}" \
+      org.opencontainers.image.description="Azure API Management ARM secrets surface, ${ARM} front end (CVE-2026-139934 lab victim)" \
+      ff.victim="ff-apim-139934-${ARM}" \
+      ff.product="azure-api-management-classic-lab-instance" \
+      ff.cve="CVE-2026-139934" \
+      ff.arm="${ARM}"
+# The base image's digest on the host that runs this build is recorded in
+# lab/exploits/CVE-2026-139934/manifest.json (measured there with `podman inspect --format
+# {{index .RepoDigests 0}}`), not here: a moving tag in a build arg is worth pinning in the record
+# rather than in the file.
+
+# The arm's configuration. `nginx.conf` rather than `conf.d/default.conf` because the generated file
+# is a complete configuration (it declares `events`/`http` itself), and leaving the distro's
+# conf.d/default.conf in place would put a second server block in front of the same port.
+COPY conf.d/${ARM}.conf /etc/nginx/nginx.conf
+
+# Smoke tests baked into the image, the way lab/acronis-87887's `php -l` checks are: the config has
+# to parse under the image's own nginx, and it has to be the generated one (48 locations = the 48
+# path spellings the store declares; regenerating and `build-vhost.py --check` is the enforced form
+# of that, this line only catches a hand-edited copy sneaking into the build context).
+RUN set -eu; \
+    nginx -t -c /etc/nginx/nginx.conf; \
+    test "$(grep -c 'location = ' /etc/nginx/nginx.conf)" -eq 48; \
+    grep -q 'ff-lab-apim' /etc/nginx/nginx.conf; \
+    case "${ARM}" in \
+      vuln)    ! grep -q 'ff_arm_unauthorised' /etc/nginx/nginx.conf ;; \
+      patched) grep -q 'ff_arm_unauthorised' /etc/nginx/nginx.conf ;; \
+      *) exit 1 ;; \
+    esac
+
+ENV FF_ARM=${ARM}

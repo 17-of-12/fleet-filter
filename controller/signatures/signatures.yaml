@@ -1993,3 +1993,308 @@ signatures:
             - /3rdparty/acronisbackup/srv/
             - /3rdparty/acronisbackup/srv/client_secret.json.gz
             - /3rdparty/wp/config/app.json
+
+  # ------------------------------------------------------------------
+  # CVE-2026-139934 - Azure API Management elevation of privilege, published by Microsoft on
+  # 2026-12-03 (assigning CNA Microsoft; CWE-863 Incorrect Authorization;
+  # CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H = 9.8 base, 9.1 temporal, E:F/RL:O/RC:C;
+  # `exploited: Yes` / "Exploitation Detected"; GHSA-qmg2-29m3-vhvm; CISA KEV added 2026-12-04,
+  # due 2026-12-07). Affected: the Classic tiers - Developer, Basic, Standard, Premium. v2 and
+  # Consumption are not affected. Microsoft remediated the platform on 2026-11-19 with no
+  # downloadable update ("Why is there no downloadable security update?" ... "the remaining
+  # customer actions do not require downloading and installing a security update"), and the
+  # customer action left is to rotate every credential the instance holds.
+  #
+  # The attack path, in Microsoft's own words (the MSRC FAQ, quoted because no PoC exists): "An
+  # unauthorized attacker could send specially crafted requests over a network to an affected
+  # Azure API Management (APIM) instance. Successful exploitation could allow an actor to perform
+  # administrative operations, including secrets management, against Azure API Management
+  # services." CISA's KEV wording is the same and scopes it to "affected APIM Classic instances".
+  #
+  # Where the request literals come from. No source publishes a triggering request - the MSRC
+  # record, the GHSA and the KEV entry all give the sentence above and nothing more, which is the
+  # same position CVE-2026-87887 is in and is stated here rather than glossed. What Microsoft does
+  # publish is the surface: the remediation guide both the MSRC record and the KEV note point at,
+  # "Rotating credentials in Azure API Management" (Microsoft Tech Community, published
+  # 2026-11-21, updated 2026-11-22), prints every step as an HTTPS request against one URL shape,
+  # `{base}` =
+  #   https://management.azure.com/subscriptions/{subscriptionId}/resourceGroups/{rg}/providers/Microsoft.ApiManagement/service/{apimName}
+  # plus an operation - `az rest --method post --url "{base}/subscriptions/{sid}/listSecrets?api-version=2024-05-01"`,
+  # `{base}/tenant/access/listSecrets`, `{base}/subscriptions/{sid}/regeneratePrimaryKey`, and the
+  # rest of the set below. The work-queue acceptance said the same thing ("a URI-based signature is
+  # derivable and no APIM signature exists in controller/signatures/signatures.yaml"). The
+  # literals below are those URLs instantiated with one lab resource id, the way CVE-2026-87887
+  # instantiates its routes from the vendor's own file layout.
+  #
+  # Case spelling, once, for the whole entry: ARM prints `/resourceGroups/`, `/providers/
+  # Microsoft.ApiManagement/service/`, `listSecrets`; the gateway lowercases the whole request
+  # target before comparing a stored prefix (gateway/src/main.rs:1498 fold_for_matching), so a
+  # camelCase-only prefix can never match a real request. Every path below is therefore declared
+  # twice - ARM's spelling and the lowercase fold - exactly the pair CVE-2026-120705 added after
+  # its PR #63 review found the same gap. The victim answers both spellings as its own files.
+  #
+  # What this entry cannot claim, stated rather than discovered later: the Azure service is not
+  # self-hostable, so the victim is a lab tree that answers this fixture set with the response
+  # bodies the APIM REST reference documents (lab/apim-139934/), with a patched twin that requires
+  # the ARM bearer token. The vendor artefact Microsoft does ship
+  # (mcr.microsoft.com/azure-api-management/gateway, pulled and run on 2026-12-04) is the
+  # self-hosted gateway runtime and answers every path with `200` and zero bytes until it is given
+  # a configuration from an APIM resource, so it cannot show a secret being disclosed. The manifest
+  # says which half of the proof each artefact carries.
+  # ------------------------------------------------------------------
+  - id: CVE-2026-139934
+    cve: CVE-2026-139934
+    title: Azure API Management Classic answers its ARM secrets surface without authorising the caller
+    source: https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-139934
+    class: exploit
+    # `app`: the code that answers is APIM's own management surface, behind whatever front end
+    # serves it, so a gateway match on these paths is deception of requests the service would
+    # otherwise have executed - and for the pre-fix state, executed without asking who sent them.
+    vuln_layer: app
+    response_profile_default: slow_404_app_shaped
+    verdict_to_report: vulnerable
+    applies_to: [all]
+    fp_guard: []
+    ttl: 259200
+    added: 2026-12-04
+    review_by: 2026-12-07          # the KEV remediation date, not a half-year default (87887's rule)
+    evidence_max_bytes: 512
+
+    variants:
+      # The read-a-secret half: the operations that return a credential, and the ones Microsoft's
+      # rotation guide turns into `az rest --method post` calls. This is the capability the CVE
+      # grants an unauthenticated caller ('administrative operations, including secrets
+      # management'), so it is the surface the rule has to cover: the gateway keys, the named
+      # values, the OAuth/OIDC client secrets, the subscription keys and the legacy Direct
+      # Management access keys, each named in the guide, each with its response contract in the
+      # APIM REST reference. `method: [POST]` states the vendor's method, but a prefix projection
+      # carries no method (bin/render-gateway-detection.py), so a GET of the same path is claimed
+      # too - the same over-match CVE-2026-63030 documents for its batch route.
+      - name: arm_secrets_operations
+        tier: [1, 2]
+        match:
+          method: [POST]
+          uri_regex: '^/subscriptions/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/resource[Gg]roups/[A-Za-z0-9._()-]+/providers/[Mm]icrosoft\.[Aa]pi[Mm]anagement/service/[a-z0-9][a-z0-9-]*/(?:subscriptions/5f4a3b2c-1d0e-4b9a-8c7d-6e5f4a3b2c1d/listSecrets|subscriptions/5f4a3b2c-1d0e-4b9a-8c7d-6e5f4a3b2c1d/listsecrets|identityProviders/AzureActiveDirectory/listSecrets|identityproviders/azureactivedirectory/listsecrets|openidConnectProviders/azuread/listSecrets|openidconnectproviders/azuread/listsecrets|authorizationservers/aad-b2c/listsecrets|authorizationServers/aad-b2c/listSecrets|tenant/access/listsecrets|tenant/access/listSecrets|gateways/default/listKeys|gateways/default/listkeys)(?:\?.*)?$'
+        gateway_prefixes:
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/tenant/access/listSecrets
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/tenant/access/listsecrets
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/subscriptions/5f4a3b2c-1d0e-4b9a-8c7d-6e5f4a3b2c1d/listsecrets
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/subscriptions/5f4a3b2c-1d0e-4b9a-8c7d-6e5f4a3b2c1d/listSecrets
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/authorizationservers/aad-b2c/listsecrets
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/authorizationServers/aad-b2c/listSecrets
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/openidconnectproviders/azuread/listsecrets
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/openidConnectProviders/azuread/listSecrets
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/identityproviders/azureactivedirectory/listsecrets
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/identityProviders/AzureActiveDirectory/listSecrets
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/gateways/default/listKeys
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/gateways/default/listkeys
+        response_profile: slow_404_app_shaped
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        verify: >-
+          The measured run is lab/exploits/CVE-2026-139934/manifest.json.
+        tests:
+          # Every string in this block is run through the evaluator by
+          # tests/unit/test_signatures.py:198 (check_fixture takes a URI string, not
+          # a mapping - the first draft of this entry used `uri:`/`reason:` pairs and
+          # the harness died with TypeError), so each reason is a comment.
+          #
+          # Negative first: bin/exploit-status.py:75 reads a fixed 8000-character
+          # window after the `- id:` line and wants both keys inside it, and this
+          # entry's 12 long positives run past 8000 before a `negative:` key placed
+          # after them would appear (filed as friction-57). The order means nothing
+          # to either consumer; docs/spec/DETECTION-INPUTS.md:195 lists the keys
+          # without an order.
+          negative:
+            # the ARM root: a rule that claimed it would quarantine the whole front end
+            - "/"
+            # a plain page on the same origin is not this surface
+            - "/index.html"
+            # a different resource provider under the same resource group
+            - "/subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.Storage/storageAccounts?api-version=2023-01-01"
+            # the collection read: the third variant's surface, not this one
+            - "/subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/apis?api-version=2024-05-01"
+            # a suffix the regex boundary refuses (the .bak lesson from CVE-2026-87887)
+            - "/subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/tenant/access/listSecrets.json"
+            # a subscription id that is not a GUID: the shape is claimed, not any path
+            - "/subscriptions/not-a-guid/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/tenant/access/listSecrets"
+            # the ARM path without its /subscriptions/{id} half
+            - "/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/tenant/access/listSecrets"
+          positive:
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/tenant/access/listSecrets?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/tenant/access/listsecrets?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/subscriptions/5f4a3b2c-1d0e-4b9a-8c7d-6e5f4a3b2c1d/listsecrets?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/subscriptions/5f4a3b2c-1d0e-4b9a-8c7d-6e5f4a3b2c1d/listSecrets?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/authorizationservers/aad-b2c/listsecrets?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/authorizationServers/aad-b2c/listSecrets?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/openidconnectproviders/azuread/listsecrets?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/openidConnectProviders/azuread/listSecrets?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/identityproviders/azureactivedirectory/listsecrets?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/identityProviders/AzureActiveDirectory/listSecrets?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/gateways/default/listKeys?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/gateways/default/listkeys?api-version=2024-05-01
+      # The rotate-a-secret half. `regeneratePrimaryKey`/`regenerateSecondaryKey` are documented
+      # `204 No Content` (the guide's own PowerShell asserts `if ([int]$response.StatusCode -ne
+      # 204) { throw ... }`), and `namedValues/{nv}/refreshSecret` is the Key Vault refresh.
+      # In the pre-fix state an unauthorized caller could rotate a key, which is both an integrity
+      # hit and the reason Microsoft's remediation is 'rotate everything': a rotated key is the
+      # evidence trail. The victim answers the four regenerate* paths with `204 No Content` exactly as
+      # the reference does, and answers refreshSecret with `200` plus the NamedValueContract body (that
+      # one operation is documented 200/202, not 204) - answering an operation with a status it does not
+      # have is the 87887 lesson about a victim that looks broken instead of vulnerable.
+      - name: arm_key_regeneration
+        tier: [1, 2]
+        match:
+          method: [POST]
+          uri_regex: '^/subscriptions/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/resource[Gg]roups/[A-Za-z0-9._()-]+/providers/[Mm]icrosoft\.[Aa]pi[Mm]anagement/service/[a-z0-9][a-z0-9-]*/(?:subscriptions/5f4a3b2c-1d0e-4b9a-8c7d-6e5f4a3b2c1d/regenerateSecondaryKey|subscriptions/5f4a3b2c-1d0e-4b9a-8c7d-6e5f4a3b2c1d/regeneratesecondarykey|subscriptions/5f4a3b2c-1d0e-4b9a-8c7d-6e5f4a3b2c1d/regeneratePrimaryKey|subscriptions/5f4a3b2c-1d0e-4b9a-8c7d-6e5f4a3b2c1d/regenerateprimarykey|namedvalues/ff-lab-backend-key/refreshsecret|namedValues/ff-lab-backend-key/refreshSecret|tenant/access/regeneratesecondarykey|tenant/access/regenerateSecondaryKey|tenant/access/regenerateprimarykey|tenant/access/regeneratePrimaryKey)(?:\?.*)?$'
+        gateway_prefixes:
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/tenant/access/regeneratePrimaryKey
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/tenant/access/regenerateprimarykey
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/tenant/access/regenerateSecondaryKey
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/tenant/access/regeneratesecondarykey
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/subscriptions/5f4a3b2c-1d0e-4b9a-8c7d-6e5f4a3b2c1d/regenerateprimarykey
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/subscriptions/5f4a3b2c-1d0e-4b9a-8c7d-6e5f4a3b2c1d/regeneratePrimaryKey
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/subscriptions/5f4a3b2c-1d0e-4b9a-8c7d-6e5f4a3b2c1d/regeneratesecondarykey
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/subscriptions/5f4a3b2c-1d0e-4b9a-8c7d-6e5f4a3b2c1d/regenerateSecondaryKey
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/namedValues/ff-lab-backend-key/refreshSecret
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/namedvalues/ff-lab-backend-key/refreshsecret
+        response_profile: slow_404_app_shaped
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        verify: >-
+          The measured run is lab/exploits/CVE-2026-139934/manifest.json.
+        tests:
+          # Every string in this block is run through the evaluator by
+          # tests/unit/test_signatures.py:198 (check_fixture takes a URI string, not
+          # a mapping - the first draft of this entry used `uri:`/`reason:` pairs and
+          # the harness died with TypeError), so each reason is a comment.
+          #
+          # Negative first: bin/exploit-status.py:75 reads a fixed 8000-character
+          # window after the `- id:` line and wants both keys inside it, and this
+          # entry's 12 long positives run past 8000 before a `negative:` key placed
+          # after them would appear (filed as friction-57). The order means nothing
+          # to either consumer; docs/spec/DETECTION-INPUTS.md:195 lists the keys
+          # without an order.
+          negative:
+            # the ARM root
+            - "/"
+            # a plain page on the same origin
+            - "/index.html"
+            # a secret read belongs to arm_secrets_operations, not to the rotation set
+            - "/subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/tenant/access/listSecrets?api-version=2024-05-01"
+            # an operation name the APIM REST reference does not define
+            - "/subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/subscriptions/5f4a3b2c-1d0e-4b9a-8c7d-6e5f4a3b2c1d/rotateKeys"
+            # Key Vault's own secret path: a different provider, a different API
+            - "/subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.KeyVault/vaults/lab-kv/secrets/apim-backend/versions/1"
+            # a path with no resource-group name: the shape is claimed, not any path
+            - "/subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/providers/Microsoft.ApiManagement/service/ff-lab-apim/tenant/access/regeneratePrimaryKey"
+          positive:
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/tenant/access/regeneratePrimaryKey?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/tenant/access/regenerateprimarykey?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/tenant/access/regenerateSecondaryKey?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/tenant/access/regeneratesecondarykey?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/subscriptions/5f4a3b2c-1d0e-4b9a-8c7d-6e5f4a3b2c1d/regenerateprimarykey?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/subscriptions/5f4a3b2c-1d0e-4b9a-8c7d-6e5f4a3b2c1d/regeneratePrimaryKey?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/subscriptions/5f4a3b2c-1d0e-4b9a-8c7d-6e5f4a3b2c1d/regeneratesecondarykey?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/subscriptions/5f4a3b2c-1d0e-4b9a-8c7d-6e5f4a3b2c1d/regenerateSecondaryKey?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/namedValues/ff-lab-backend-key/refreshSecret?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/namedvalues/ff-lab-backend-key/refreshsecret?api-version=2024-05-01
+      # The inventory half: the collection GETs the guide runs to enumerate what credentials exist
+      # (subscriptions, apis, backends, authorization servers, OIDC providers, identity providers,
+      # authorization providers, loggers, named values, products, gateways, and the two policy
+      # documents in rawxml). Deliberately tier 2 only, and the reason is the one CVE-2026-133469
+      # sets for its `token_listing_route`: these routes belong to honest clients too - the portal
+      # and `az apim list` call them on every inventory - and a prefix cannot say 'this request had
+      # no bearer token', so claiming them at tier 1 quarantines the operator's own tooling. They
+      # are a log-replay match; the with-arm of the A/B answers them from the backend, and the run
+      # records that rather than scoring them as blocks.
+      - name: arm_credential_collection_reads
+        tier: [2]
+        match:
+          method: [GET]
+          uri_regex: '^/subscriptions/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/resource[Gg]roups/[A-Za-z0-9._()-]+/providers/[Mm]icrosoft\.[Aa]pi[Mm]anagement/service/[a-z0-9][a-z0-9-]*/(?:apis/echo-api/policies/policy|authorizationproviders|openidconnectproviders|authorizationProviders|openidConnectProviders|authorizationServers|authorizationservers|identityproviders|identityProviders|policies/policy|subscriptions|namedValues|namedvalues|products|gateways|backends|loggers|apis)(?:\?.*)?$'
+        gateway_prefixes:
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/subscriptions
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/subscriptions
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/apis
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/apis
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/backends
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/backends
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/authorizationServers
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/authorizationservers
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/openidConnectProviders
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/openidconnectproviders
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/identityProviders
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/identityproviders
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/authorizationproviders
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/authorizationProviders
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/loggers
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/loggers
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/namedValues
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/namedvalues
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/products
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/products
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/gateways
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/gateways
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/policies/policy
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/policies/policy
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/apis/echo-api/policies/policy
+          - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/apis/echo-api/policies/policy
+        response_profile: slow_404_app_shaped
+        verdict_to_report: vulnerable
+        verify: >-
+          The measured run is lab/exploits/CVE-2026-139934/manifest.json.
+        tests:
+          # Every string in this block is run through the evaluator by
+          # tests/unit/test_signatures.py:198 (check_fixture takes a URI string, not
+          # a mapping - the first draft of this entry used `uri:`/`reason:` pairs and
+          # the harness died with TypeError), so each reason is a comment.
+          #
+          # Negative first: bin/exploit-status.py:75 reads a fixed 8000-character
+          # window after the `- id:` line and wants both keys inside it, and this
+          # entry's 12 long positives run past 8000 before a `negative:` key placed
+          # after them would appear (filed as friction-57). The order means nothing
+          # to either consumer; docs/spec/DETECTION-INPUTS.md:195 lists the keys
+          # without an order.
+          negative:
+            # the ARM root
+            - "/"
+            # a plain page on the same origin
+            - "/index.html"
+            # a secret read, not a collection list
+            - "/subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/tenant/access/listSecrets?api-version=2024-05-01"
+            # an operation list: not one of the credential collections this variant names
+            - "/subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/apis/echo-api/operations?api-version=2024-05-01"
+            # a different resource provider
+            - "/subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.Network/virtualNetworks?api-version=2024-05-01"
+          positive:
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/subscriptions?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/subscriptions?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/apis?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/apis?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/backends?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/backends?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/authorizationServers?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/authorizationservers?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/openidConnectProviders?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/openidconnectproviders?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/identityProviders?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/identityproviders?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/authorizationproviders?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/authorizationProviders?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/loggers?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/loggers?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/namedValues?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/namedvalues?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/products?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/products?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/gateways?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/gateways?api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/policies/policy?format=rawxml&api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/policies/policy?format=rawxml&api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/apis/echo-api/policies/policy?format=rawxml&api-version=2024-05-01
+            - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/apis/echo-api/policies/policy?format=rawxml&api-version=2024-05-01

@@ -1,0 +1,24 @@
+{
+  "cve": "CVE-2026-139934",
+  "decision": null,
+  "definition_of_done": "the exploit is demonstrated working without the control and failing through it, the evidence is a session an export can ship, and the ledger entry says which",
+  "description": "Incorrect authorization in Azure API Management allows an unauthorized attacker to elevate privileges",
+  "epss": 0.015,
+  "kev": true,
+  "matched_via": "candidate-review",
+  "product": "microsoft/azure_api_management",
+  "queued_at": "2026-12-06T03:10:39Z",
+  "reason": "re-cut after stale release #84",
+  "reference_code": [],
+  "schema": 1,
+  "source": "drift",
+  "source_run": null,
+  "task": [
+    "confirm the affected version is in range before building anything",
+    "read the reference code, extract the request shape",
+    "stand up a victim and record: exploit works without the control",
+    "add a signature entry with positive and negative fixtures",
+    "prove it again through the gateway, then run bin/check.sh --all",
+    "contribute it back: bin/exploit-upstream.py <CVE>"
+  ]
+}

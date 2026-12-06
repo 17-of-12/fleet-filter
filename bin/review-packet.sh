@@ -7,22 +7,30 @@
 #
 # Produces, under --out:
 #   diff.patch      the content, as before
-#   commits.txt     the pull request's commits with their bodies, plus the private commit the export
-#                   was built from - what the merge actually brings in
+#   commits.txt     the pull request's commits with their bodies, plus every private commit that
+#                   accounts for the exported paths - what the merge actually brings in (the rule
+#                   and its limits live in bin/private-commits.py)
 #   commits.json    the same commits as data: sha, author, message
 #   files.txt       per-file change counts, every page of them
 #   files.json      the same file list as data, straight from the API
 #   meta.json       base/head SHAs, the head branch, ahead/behind counts, file count, mergeability
 #   structure.txt   top-level definitions with line numbers for every changed file, so a finding
 #                   about where a definition sits is settled from the packet (friction item 2)
-#   published.txt   the head sha and the head branch, plus the two commands that read a file exactly
-#                   as published - the branch is the value stage 3 republishes with --branch
+#   published.txt   the head sha and the head branch, the local clone of the published tree and the
+#                   commands that read or hash a file exactly as published - the branch is the value
+#                   stage 3 republishes with --branch
 #
 # Usage: review-packet.sh --pr 12 --out tmp/review-12
 
 set -euo pipefail
 
 REPO=${FLEET_FILTER_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
+# The persistent clone of the *public* repository, resolved exactly the way bin/publish-if-drift.sh:16
+# resolves it and the way docs/operations/RELEASE-LOOP.md:241 documents it. The packet needs the path
+# because it is the only place on this host where a published commit object exists locally (friction
+# item 4); the resolution has to be the same expression the publisher uses, or the packet points at a
+# clone nobody keeps up to date.
+CLONE=${FLEET_FILTER_CLONE:-$REPO/tmp/public-clone}
 PR=""
 OUT=""
 
@@ -56,7 +64,7 @@ api() { printf 'header = "Authorization: Bearer %s"\nheader = "Accept: applicati
 
 api "pulls/${PR}" > "$OUT/meta.json"
 
-TOKEN="$TOKEN" python3 - "$OUT" "$REPO" <<'PY'
+TOKEN="$TOKEN" PUBLIC_CLONE="$CLONE" python3 - "$OUT" "$REPO" <<'PY'
 """Write files.txt, commits.txt and the summary meta.json for one pull request.
 
 Two defects this replaces, both of which quietly gutted the git record:
@@ -69,18 +77,21 @@ Two defects this replaces, both of which quietly gutted the git record:
   is empty by the time a packet exists. PR 12 and PR 13 both shipped a 0-byte commits.txt, and "does
   each commit message match what it touches" cannot be answered from an empty file. The commits the
   pull request itself contains are the record of what a merge brings in, so they come from the API;
-  the private commit behind the export is appended by the shell below, which is the only place that
-  knows which commit was exported.
+  the private commits behind the export are appended by the shell below through
+  bin/private-commits.py, which names them from this very file list instead of naming HEAD and
+  leaving seven of eight paths unexplained (friction item 34).
 """
 import ast
 import json
 import os
 import re
+import subprocess
 import sys
 import urllib.request
 from pathlib import Path
 
 out, repo, token = Path(sys.argv[1]), Path(sys.argv[2]), os.environ["TOKEN"]
+public_clone = os.environ.get("PUBLIC_CLONE", "")
 meta = json.loads((out / "meta.json").read_text())
 
 
@@ -195,7 +206,45 @@ for entry in files:
 # the packet carried the sha and not the branch, so the git record was only half usable.
 head = meta["head"]["sha"]
 head_ref = (meta["head"].get("ref") or "").strip()
-(out / "published.txt").write_text("\n".join([
+public_url = "https://github.com/17-of-12/fleet-filter.git"
+
+
+def git_probe(cwd, *args):
+    """Run git somewhere and return (ok, first line). No repo, no git, no object: one answer.
+
+    The packet's question is always "can I read this here, yes or no", so every failure of the probe is
+    reported as "no" rather than raised: a packet that stops because a scratch clone is missing is worse
+    than one that says the clone is missing.
+    """
+    try:
+        done = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True)
+    except OSError:
+        return False, ""
+    lines = done.stdout.strip().splitlines()
+    return done.returncode == 0, (lines[0] if lines else "")
+
+
+# The third way to read a published file, and the one friction item 4 actually asked for: the public
+# tree is cloned on this host at $FLEET_FILTER_CLONE, so hashing a file "as published" needs no token
+# and no network. The first version of this file named the fetch and the raw URL only, which left the
+# reviewer who reported it still hunting for `tmp/public-clone`; and the answer is *probed*, not
+# asserted - "the clone is older than this head" is a fact about this checkout, and a packet that
+# guesses there gets the same wrong answer the guessed branch name got in friction item 28.
+clone_ok, clone_head = git_probe(public_clone, "rev-parse", "HEAD")
+head_in_clone, head_type = git_probe(public_clone, "cat-file", "-t", head)
+if not clone_ok:
+    clone_note = "absent - no repository at this path; create it with: git clone --quiet %s %s" % (
+        public_url, public_clone)
+elif head_in_clone:
+    clone_note = "head %s is here (object type: %s); the clone's own head is %s" % (
+        head[:12], head_type, clone_head[:12] if clone_head else "?")
+else:
+    clone_note = ("this head is NOT in the clone (clone head %s): the clone predates this head, refresh "
+                  "it with: git -C %s fetch --quiet %s %s"
+                  % (clone_head[:12] if clone_head else "?", public_clone, public_url,
+                     head_ref or head))
+
+published = [
     "# reading this pull request as published",
     "",
     "head commit: %s" % head,
@@ -206,19 +255,28 @@ head_ref = (meta["head"].get("ref") or "").strip()
     "release branch, so `git cat-file` fails for it here. `origin` is the private bare repository and",
     "carries no refs/pull/*, so the fetch names the public remote explicitly. To read a file as published:",
     "",
-    "  git -C %s fetch --quiet https://github.com/17-of-12/fleet-filter.git pull/%d/head"
-    % (repo, meta["number"]),
+    "  git -C %s fetch --quiet %s pull/%d/head" % (repo, public_url, meta["number"]),
     "  git -C %s show FETCH_HEAD:path/to/file" % repo,
     "",
     "or, without a fetch:",
     "",
     "  curl -sS https://raw.githubusercontent.com/17-of-12/fleet-filter/%s/path/to/file" % head,
     "",
+    "or, without the network at all - the persistent clone of the public repository, the same one",
+    "bin/publish-public.sh publishes from ($FLEET_FILTER_CLONE):",
+    "",
+    "public clone: %s" % public_clone,
+    "state: %s" % clone_note,
+    "",
+    "  git -C %s show %s:path/to/file" % (public_clone, head),
+    "  git -C %s show %s:path/to/file | sha256sum" % (public_clone, head),
+    "",
     "The head branch above is also what stage 3 republishes: bin/publish-public.sh and",
     "bin/publish-open-pr.py both take it as --branch, and meta.json carries the same value as",
     "\"head_ref\" so a script can read it without parsing this file.",
     "",
-]) + "\n")
+]
+(out / "published.txt").write_text("\n".join(published) + "\n")
 
 summary = {
     "number": meta["number"],
@@ -227,6 +285,10 @@ summary = {
     "head": meta["head"]["sha"][:12],
     # published.txt names the branch for a human; a caller (stage 3, `--branch`) reads it from here.
     "head_ref": head_ref,
+    # Same rule for the local copy of the published tree (friction item 4): the path and whether this
+    # head is an object in it, so a caller hashes instead of guessing whether a fetch is needed.
+    "public_clone": public_clone,
+    "public_clone_has_head": bool(head_in_clone),
     "commits": meta.get("commits"),
     "changed_files": meta.get("changed_files"),
     "files_listed": len(files),
@@ -236,22 +298,18 @@ summary = {
 (out / "meta.json").write_text(json.dumps(summary, indent=2) + "\n")
 PY
 
-# The private commit(s) the export was built from, appended below the pull request's own commits.
-# `origin/main..HEAD` is the right range only while the branch is ahead of main; once the release
-# script has merged the branch (step 3, before the publish), HEAD *is* that commit, so name HEAD
-# rather than writing an empty range and letting a reviewer read silence as "no commits".
-append_private() {
-    if [ -n "$(git -C "$REPO" rev-parse --verify --quiet origin/main 2>/dev/null)" ] &&
-           [ "$(git -C "$REPO" rev-parse origin/main)" != "$(git -C "$REPO" rev-parse HEAD)" ]; then
-        printf '# private commits ahead of origin/main in %s\n' "$REPO"
-        git -C "$REPO" log --format='%h %an: %s%n%b' origin/main..HEAD
-    else
-        printf '# the private commit that bin/export-public.py archived into this release commit\n'
-        printf '# (origin/main == HEAD: the branch was merged into main before the branch was cut)\n'
-        git -C "$REPO" log --format='%h %an: %s%n%b' -1 HEAD
-    fi
-}
-
-append_private >> "$OUT/commits.txt" 2>/dev/null || true
+# The private commits the export was built from, appended below the pull request's own commits.
+#
+# The rule lived here as two git invocations - `origin/main..HEAD` while the branch was ahead of main,
+# `HEAD` alone once the release script merged the branch - and `HEAD` alone is not the answer: an export
+# is `git archive HEAD`, so its content was authored by every commit since the last publication. PR 79
+# published eight paths and named one commit (4ba3536, a one-test fix), so seven of the eight had no
+# commit a reviewer could read (friction item 34). bin/private-commits.py is the single place that rule
+# is stated, and it works off the files.json written above; the failure is printed instead of swallowed,
+# because a silent annotation is how friction item 32's dead guard shipped.
+if ! python3 "${REPO}/bin/private-commits.py" --repo "$REPO" --paths-file "$OUT/files.json" \
+        >>"$OUT/commits.txt"; then
+    echo "review-packet: could not annotate commits.txt with the private commits" >&2
+fi
 
 echo "review-packet: $OUT (diff $(wc -l <"$OUT/diff.patch") lines, $(wc -l <"$OUT/files.txt") files, $(wc -l <"$OUT/commits.txt") commit line(s))"

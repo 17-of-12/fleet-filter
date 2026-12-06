@@ -374,6 +374,26 @@
       8119
      ],
      "note": "the same image with conf/patched.conf, the fixed deployment's behaviour (the panel authenticates and hands the plugin a real REMOTE_USER): every route in this entry answers 401 instead of the page, which is what makes the vuln twin's 200 an exploit and not a plain 200. Naming follows the php victims' -vuln/-mit convention because Acronis ships one build and the difference is the front end, not a version we can download."
+    },
+    {
+     "container": "ff-apim-139934",
+     "image": "localhost/ff-apim-139934:1.0.0-vuln",
+     "version": "1.0.0",
+     "cve": "CVE-2026-139934",
+     "ports": [
+      8120
+     ],
+     "note": "Azure API Management (Classic) management surface, authored: lab/apim-139934/build-vhost.py renders every one of the entry's 48 declared path spellings as an nginx location and the Containerfile builds it (FROM nginx:1.27.5-alpine, the tag the Containerfile pins). The route set comes from Microsoft's own 'Rotating credentials in Azure API Management' guide, which is what the MSRC record and the GHSA point at; the vuln arm answers all of them without asking who the caller is, which is the state CVE-2026-139934 describes. Built on ff-apache02 with podman; the same context is in this worktree."
+    },
+    {
+     "container": "ff-apim-139934-patched",
+     "image": "localhost/ff-apim-139934:1.0.0-patched",
+     "version": "1.0.0-patched",
+     "cve": "CVE-2026-139934",
+     "ports": [
+      8121
+     ],
+     "note": "the same image with conf/patched.conf: the front end requires the caller's credential (401 + WWW-Authenticate: Bearer ...) before the application answers, which is the fix expressed at the only layer the lab can express it at - Microsoft publishes no diff and the vulnerable component is the managed service, so the arms differ in whether the request is authenticated, not in a binary we do not have. Measured: poc.py exploit --target :8121 says NOT-VULNERABLE, every route 401 - which is what makes the vuln twin's 200-with-secret an exploit rather than a plain 200."
     }
    ]
   },

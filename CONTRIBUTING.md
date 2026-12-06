@@ -66,6 +66,9 @@ that is exactly the kind of feedback that should change a process.
     rather than assumed"), a story in the body, or a claim with no command behind it.
   - Reference an issue or a friction item id in the body when one exists; that is the link between the
     change and the report that asked for it.
+
+  Run `bin/install-hooks.sh` once per checkout. It installs a `commit-msg` hook that applies the same
+  rules before the commit exists, because finding out at the gate costs a push and an amend.
 - **Every function states its purpose** (operating rule 14). Enforced by
   [`tests/unit/test_docstrings.py`](tests/unit/test_docstrings.py), which `bin/check.sh` runs under
   every interpreter it finds. The rule in full, because the parts of its scope are what people get

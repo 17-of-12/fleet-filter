@@ -143,9 +143,15 @@ fi
 
 # Parse the decisions out of the transcript and file each one. A line that does not parse is treated
 # as a missing decision, not as an accept: silence must not start work.
-"$(repo_python)" - "$LOG" "$QUEUE" "$DECISIONS" "$CANDIDATES" "$REJECT_REASONS" <<'PY'
-import json, os, pathlib, sys, datetime
-log, queue_dir, decisions_path, candidates_path, reasons_arg = sys.argv[1:6]
+"$(repo_python)" - "$LOG" "$QUEUE" "$DECISIONS" "$CANDIDATES" "$REJECT_REASONS" "$REPO" <<'PY'
+import json, os, pathlib, sys, datetime, importlib.util
+log, queue_dir, decisions_path, candidates_path, reasons_arg, repo = sys.argv[1:7]
+# The one definition of a work item (bin/queue-item.py), loaded by path because bin/ is not a package.
+# The dict literal that used to be here spelled a sixth shape of the same item, and a sixth shape is
+# how the worker ended up reading a field one of the producers never wrote.
+spec = importlib.util.spec_from_file_location("queue_item", os.path.join(repo, "bin", "queue-item.py"))
+queue_item = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(queue_item)
 REJECT_REASONS = set(reasons_arg.split())
 raw = pathlib.Path(log).read_text()
 items = {i.get("id"): i for i in (json.load(open(candidates_path)).get("queue", [])
@@ -181,26 +187,25 @@ with open(decisions_path, "a") as ledger:
         if record["decision"] != "accept":
             print("  %-16s %-8s %s" % (cve_id, record["decision"], record.get("reason", "")))
             continue
-        # A drain may be reading the item while it is written; truncate-then-write can expose half a
-        # file, which the worker reports as "no cve field" and spends an attempt on.
+        # A drain may be reading the item while it is written; write_item() puts the file in place with
+        # one rename, so a reader sees the whole item or none of it.
         target = pathlib.Path(queue_dir) / (cve_id + ".json")
         if target.exists():
             # Another intake path got there first. Recording it keeps the ledger honest about what
             # decided this CVE, and not overwriting keeps that path's provenance intact.
             print("  %-16s already queued by another intake path; left alone" % cve_id)
             continue
-        TEMP = target.with_suffix(".json.tmp")
-        TEMP.write_text(json.dumps({
-            "cve": cve_id, "product": item.get("product"), "kev": item.get("kev"),
-            "epss": item.get("epss"), "matched_via": item.get("matched_via", "candidate-review"),
-            "description": item.get("description", ""),
-            "reference_code": item.get("poc") or [],
-            "decision": "accepted by candidate review: " + record.get("why", ""),
-            "definition_of_done": item.get("definition_of_done",
-                "the exploit is demonstrated working without the control and failing through it, "
-                "the evidence is a session an export can ship, and the ledger entry says which"),
-        }, indent=2) + "\n")
-        os.replace(TEMP, target)
+        # The review's own word travels twice: `decision` is what the ledger and the review read back,
+        # and `reason` is the same sentence in the field every item carries.
+        why = "accepted by candidate review: " + (record.get("why") or "")
+        document = queue_item.build_item(
+            cve_id, "candidate-review",
+            reason=why, decision=why,
+            product=item.get("product"), kev=item.get("kev"), epss=item.get("epss"),
+            matched_via=item.get("matched_via", "candidate-review"),
+            description=item.get("description", ""),
+            reference_code=item.get("poc") or [])
+        queue_item.write_item(str(target), document)
         print("  %-16s accepted  %s" % (cve_id, record.get("why", "")))
 PY
 

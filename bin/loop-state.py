@@ -104,6 +104,21 @@ def save(record):
     os.replace(temporary, target)
 
 
+def ledger_status(cve, repo=None):
+    """The verdict recorded in the exploit ledger for one CVE, or None when there is no entry.
+
+    The ledger is the evidence of record for "has this been released", so the reconciler reads it rather
+    than inferring from a queue file that any lane could have written.
+    """
+    repo = repo or REPO
+    manifest = os.path.join(repo, "lab", "exploits", cve, "manifest.json")
+    try:
+        with open(manifest) as handle:
+            return json.load(handle).get("status")
+    except (OSError, ValueError):
+        return None
+
+
 def legal(current, target):
     """Whether a move is allowed. `working` is deliberately self-transitions: sessions repeat."""
     if current == target:
@@ -349,12 +364,21 @@ def main(argv=None):
         return 0
     changed = 0
     for name in sorted(os.listdir(args.queue)):
-        if not name.endswith(".json"):
+        # A `.json.done` entry is finished work, and a record left in `working` beside it is a record
+        # nobody closed. Skipping those entries is why CVE-2026-87887 sat at `working` for three days
+        # while its release had merged and its queue entry was retired - the dispatcher read the record
+        # and ordered a session to finish work that was already finished.
+        if not (name.endswith(".json") or name.endswith(".json.done")):
             continue
-        cve = name[:-5]
+        cve = name[: -len(".json.done")] if name.endswith(".json.done") else name[:-5]
         record = load(cve)
         observation = observe(cve, args.repo)
         suggested = observation["suggested"]
+        if not suggested and name.endswith(".json.done") and record["state"] == "working":
+            # Finished work whose record was never closed: the ledger is the evidence of record, and an
+            # entry that reached blocked or neutralized has been merged. Without this, the state machine
+            # only ever sees the queue side and the record drifts.
+            suggested = "published" if ledger_status(cve) in ("blocked", "neutralized") else "decided"
         if suggested and legal(record["state"], suggested) and record["state"] != suggested:
             transition(cve, suggested, "reconciled: %s" % json.dumps(
                 {k: v for k, v in observation.items() if k != "suggested"}), owner="reconcile")

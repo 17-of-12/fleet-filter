@@ -15,6 +15,28 @@ is what `--help` prints - still advertised the four files the packet used to wri
 grown to eight. A reviewer who ran `--help` was told, in as many words, that no outline existed. The
 `ScriptDocumented` suite checks the documentation against the writes the script performs, and needs no
 pull request to do it, so that half of the suite never skips.
+
+A fifth gap, from friction item 31: the same packet was described by the skill as four files while the
+script wrote eight, and nothing compared the skill to the script, so the fix to the header left the
+skill saying four. `SkillDocumented` reads the packet block out of
+`skills/exploit-signature-pipeline.md` and compares it with the same set of writes, using the one entry
+rule the script header is parsed with. Both suites need no pull request, so neither can report green by
+running nothing.
+
+A sixth gap, from friction item 34: `commits.txt` named one private commit for the eight-path export of
+PR 79 - a one-test fix, 4ba3536 - so seven of the eight changed paths had no commit a reviewer could
+read, because the builder named HEAD and an export is the whole tree, not its last commit. The
+`PrivateCommitRecord` suite runs the extractor the script now calls (`bin/private-commits.py`) against a
+throwaway repository with three known commits, so it needs no pull request either; `PacketShape` then
+checks the same property on the live packet: every changed path with any private history has to appear in
+the annotation.
+
+A seventh gap, from friction item 4: the head commit of a pull request is not an object in the private
+checkout (`git cat-file -t f57485de7a94` fails), so hashing a file *as published* needs the persistent
+clone of the public repository at `$FLEET_FILTER_CLONE` (`tmp/public-clone`) - and the packet named the
+fetch and the raw URL but never that clone, so the reviewer still had to find it. `PublicClonePath`
+pins the path the script advertises against the one `bin/publish-if-drift.sh` publishes from, with no
+pull request needed; `PacketShape` then checks the live `published.txt` against the clone on disk.
 """
 
 import ast
@@ -22,17 +44,95 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SCRIPT = os.path.join(ROOT, "bin", "review-packet.sh")
+PUBLISH_IF_DRIFT = os.path.join(ROOT, "bin", "publish-if-drift.sh")
+PRIVATE_COMMITS = os.path.join(ROOT, "bin", "private-commits.py")
+SKILL = os.path.join(ROOT, "skills", "exploit-signature-pipeline.md")
+
+# The repository whose files the packet describes. bin/review-packet.sh:25 takes $FLEET_FILTER_REPO when
+# it is set and only falls back to its own directory, so a gate run inside a CVE worktree while the
+# environment names the main checkout builds its packet from the main checkout - and this suite then
+# compared those outlines against the worktree's copies and failed for any file the worktree had changed
+# (measured on CVE-2026-139934's worktree, 2026-12-06: one red suite, nothing wrong with the tree it ran
+# in). The assertion has to read the same repository the packet was built from, which is this expression.
+PACKET_REPO = os.environ.get("FLEET_FILTER_REPO") or ROOT
 
 # The extensions `outline()` in the script knows how to summarise. Anything else may legitimately say
 # "(no outline for this file type)"; one of these saying it means a type the script is supposed to read
 # went quiet, which is how a YAML and JSON packet came back with no keys at all.
 SUPPORTED = (".py", ".sh", ".bash", ".md", ".toml", ".yaml", ".yml", ".json")
+
+
+def scratch():
+    """A throwaway directory on the repository's disk; /tmp here is a quota-limited tmpfs."""
+    base = os.environ.get("FLEET_FILTER_TMP") or os.path.join(ROOT, "tmp")
+    os.makedirs(base, exist_ok=True)
+    return tempfile.mkdtemp(dir=base)
+
+
+def git(repo, *args):
+    """Run git as a fixed identity in `repo`; the harness user may have no git config at all."""
+    return subprocess.run(["git", "-C", str(repo), "-c", "user.name=packet",
+                           "-c", "user.email=packet@example.invalid", *args],
+                          capture_output=True, text=True, check=True)
+
+
+def commit_file(repo, path, subject, body=""):
+    """Write one file, commit it, and return (full sha, short sha) of the commit that produced it."""
+    target = os.path.join(repo, path)
+    os.makedirs(os.path.dirname(target) or repo, exist_ok=True)
+    with open(target, "w") as handle:
+        handle.write("%s\n" % subject)
+    git(repo, "add", path)
+    git(repo, *["commit", "-q", "-m", subject] + (["-m", body] if body else []))
+    full = git(repo, "rev-parse", "HEAD").stdout.strip()
+    return full, git(repo, "rev-parse", "--short", "HEAD").stdout.strip()
+
+
+# The line bin/review-packet.sh's annotation starts with, and the shape of one commit line inside it.
+# The body lines an annotation prints are indented by two spaces, so anchoring on the sha cannot read a
+# body line as a commit.
+PRIVATE_MARKER = "# private commits this export was built from"
+COMMIT_LINE = re.compile(r"^([0-9a-f]{4,40}) ([^:]+): (.*)$")
+
+
+def private_section(text):
+    """The annotation lines of a commits.txt, or [] when the file has no private-commit section."""
+    lines = text.splitlines()
+    start = next((i for i, line in enumerate(lines) if line.startswith(PRIVATE_MARKER)), None)
+    return [] if start is None else lines[start:]
+
+
+def private_shas(text):
+    """Every sha the annotation names, as short shas exactly as `git rev-parse --short` spells them."""
+    return {match.group(1) for line in private_section(text) for match in [COMMIT_LINE.match(line)] if match}
+
+
+def private_commits(repo, paths_file, head="HEAD"):
+    """Run bin/private-commits.py and return its output; a non-zero exit is a failure, not a skip."""
+    done = subprocess.run([sys.executable, PRIVATE_COMMITS, "--repo", repo,
+                           "--paths-file", paths_file, "--head", head], capture_output=True, text=True)
+    if done.returncode != 0:
+        raise AssertionError("bin/private-commits.py exited %d: %s"
+                             % (done.returncode, done.stderr.strip()[:300]))
+    return done.stdout
+
+
+def make_repo(root, specs):
+    """A fresh git repository with one commit per {path: (subject, body)}; returns {path: (full, short)}.
+
+    The fixtures are one commit per file on purpose: it makes "which commit produced this path" a single
+    answerable question, which is exactly the question the packet got wrong for PR 79.
+    """
+    os.makedirs(root, exist_ok=True)
+    subprocess.run(["git", "init", "-q", "-b", "main", root], capture_output=True, text=True, check=True)
+    return {path: commit_file(root, path, subject, body) for path, (subject, body) in specs.items()}
 
 
 def mint_token():
@@ -105,13 +205,22 @@ def header_of(text):
 DOC_ENTRY = re.compile(r"^#\s+([A-Za-z0-9_.\-]+)\s{2,}")
 
 
+def entry_names(lines):
+    """The entry names in a run of `# name  description` lines - one rule, used for every document.
+
+    One extractor for the script header and the skill means the two cannot be read by different rules,
+    which is how the skill's four-file list stayed invisible while the header was being pinned.
+    """
+    return {match.group(1) for line in lines for match in [DOC_ENTRY.match(line)] if match}
+
+
 def documented_products(text):
     """The file names the header advertises under "Produces, under --out:"."""
     lines = header_of(text).splitlines()
     if "# Produces, under --out:" not in lines:
         return set()
     start = lines.index("# Produces, under --out:")
-    return {match.group(1) for line in lines[start + 1:] for match in [DOC_ENTRY.match(line)] if match}
+    return entry_names(lines[start + 1:])
 
 
 # Every way the script names a file it puts into --out: the shell's `"$OUT/x"` and the python's
@@ -126,6 +235,52 @@ def written_products(text):
     for pattern in WRITE_PATTERNS:
         found.update(pattern.findall(text))
     return found
+
+
+def fenced_blocks(text):
+    """Every fenced code block in a markdown document, as (fence_line, inner_lines) pairs."""
+    blocks, fence, inner = [], None, None
+    for line in text.splitlines():
+        if line.startswith("```"):
+            if inner is None:
+                fence, inner = line, []
+            else:
+                blocks.append((fence, inner))
+                fence, inner = None, None
+            continue
+        if inner is not None:
+            inner.append(line)
+    return blocks
+
+
+def documented_in_skill(text=None):
+    """The packet files the skill lists in the fenced block that runs bin/review-packet.sh.
+
+    Friction item 31: the Release review section documented four files for an eight-file packet, so a
+    session that followed the skill went looking in the tree for the four it never heard of. Only the
+    block that invokes the script is read, so a `#` comment in an unrelated example cannot count.
+    """
+    if text is None:
+        with open(SKILL) as handle:
+            text = handle.read()
+    names = set()
+    for fence, inner in fenced_blocks(text):
+        if "review-packet.sh" not in "\n".join([fence] + inner):
+            continue
+        names |= entry_names(inner)
+    return names
+
+
+def published_row(text, key):
+    """The value of a `key: value` row in published.txt, or '' when the file has no such row.
+
+    One reader for every row the suite checks (`head commit`, `head branch`, `public clone`), so a row
+    that moves or is dropped fails one assertion per row instead of one per test written by hand.
+    """
+    for line in text.splitlines():
+        if line.startswith(key + ":"):
+            return line.split(":", 1)[1].strip()
+    return ""
 
 
 def outline_sections(text):
@@ -182,13 +337,181 @@ class ScriptDocumented(unittest.TestCase):
             self.assertIn(name, help_text, "--help does not mention %s" % name)
 
 
+class SkillDocumented(unittest.TestCase):
+    """The skill is the other published copy of the packet's contents (friction item 31).
+
+    A session reads the skill before it reads the script, and for two releases the skill's Release
+    review section listed four of the eight files the packet contains: the reviewer went and crawled
+    the tree for `commits.json`, `files.json`, `structure.txt` and `published.txt`, which is exactly
+    the exploration the review budget complains about. `ScriptDocumented` pins the script's own header;
+    this class pins the skill against the same set of writes, and like it, needs no pull request.
+    """
+
+    def test_skill_lists_every_file_the_script_writes(self):
+        """Every product of the script has to appear in the skill's packet block."""
+        missing = sorted(written_products(script_text()) - documented_in_skill())
+        self.assertEqual([], missing, "the script writes these and the skill never names them: %s"
+                         % ", ".join(missing))
+
+    def test_skill_advertises_no_file_the_script_does_not_write(self):
+        """A name in the skill that the script stopped writing sends a reviewer to a missing file."""
+        stale = sorted(documented_in_skill() - written_products(script_text()))
+        self.assertEqual([], stale, "the skill names these and nothing writes them: %s"
+                         % ", ".join(stale))
+
+    def test_the_skill_block_is_parsed_as_a_packet_listing(self):
+        """Guard the reader itself: an empty extraction would make the two checks above pass on nothing."""
+        with open(SKILL) as handle:
+            text = handle.read()
+        self.assertTrue(fenced_blocks(text), "the skill has no fenced code blocks to read")
+        self.assertIn("bin/review-packet.sh --pr N --out tmp/review-N", text,
+                      "the skill no longer shows the command, so there is nothing to compare")
+        self.assertTrue(documented_in_skill(text), "the packet block names no files at all")
+
+
+# How a shell script spells the public-clone location: `${FLEET_FILTER_CLONE:-<default>}`.
+CLONE_DECL = re.compile(r"FLEET_FILTER_CLONE:-([^}\"'\s]+)")
+
+
+def declared_clone(script_path):
+    """The default clone path a shell script resolves from $FLEET_FILTER_CLONE, or '' if it does not."""
+    with open(script_path) as handle:
+        match = CLONE_DECL.search(handle.read())
+    return match.group(1) if match else ""
+
+
+class PublicClonePath(unittest.TestCase):
+    """The clone `published.txt` names has to be the clone the publisher keeps (friction item 4).
+
+    Three scripts publish the public tree and each resolves it its own way: `bin/publish-if-drift.sh:16`
+    uses `${FLEET_FILTER_CLONE:-$REPO/tmp/public-clone}`, `bin/release-cve.sh:41` hardcodes
+    `${REPO}/tmp/public-clone`, and `docs/operations/RELEASE-LOOP.md:241` documents the variable. A
+    packet that names a *fourth* path - or none, which is what it did - sends a reviewer to a directory
+    nobody keeps current. This needs no pull request, so it runs on every gate.
+    """
+
+    def test_the_packet_resolves_the_clone_the_way_the_publisher_does(self):
+        """Same variable, same default, or the packet points at a clone nobody writes to."""
+        in_packet = declared_clone(SCRIPT)
+        self.assertTrue(in_packet,
+                        "bin/review-packet.sh resolves no public clone, so published.txt cannot name one")
+        self.assertEqual(declared_clone(PUBLISH_IF_DRIFT), in_packet,
+                         "review-packet.sh and publish-if-drift.sh resolve $FLEET_FILTER_CLONE differently")
+
+    def test_the_packet_hands_the_clone_to_the_code_that_writes_published_txt(self):
+        """The shell resolves it; the python that writes published.txt has to receive it."""
+        with open(SCRIPT) as handle:
+            text = handle.read()
+        self.assertIn("PUBLIC_CLONE=\"$CLONE\"", text,
+                      "the python block is not given $CLONE, so published.txt cannot print the path")
+        self.assertIn('os.environ.get("PUBLIC_CLONE", "")', text,
+                      "published.txt reads a clone path from somewhere other than the shell's $CLONE")
+
+
+class PrivateCommitRecord(unittest.TestCase):
+    """bin/private-commits.py, the annotation `commits.txt` appends (friction item 34).
+
+    The builder used to answer "which private commit is behind this release" with `git log -1 HEAD`, and
+    PR 79 proved the answer wrong: one commit - a one-test fix - stood behind an eight-path export, so
+    seven paths had no commit to read. That question cannot be asked of a throwaway packet, so this suite
+    builds a throwaway *repository* with three known commits and asks the extractor about it: like
+    `ScriptDocumented` and `SkillDocumented`, it needs no pull request, and it fails against the code it
+    replaces instead of reporting green by running nothing.
+    """
+
+    # One commit per file, so every path has exactly one correct answer.
+    SPECS = {"bin/alpha.py": ("feat: add the module", "The module body."),
+             "bin/beta.sh": ("fix: repair the script", ""),
+             "README.md": ("docs: add the readme", "")}
+
+    @classmethod
+    def setUpClass(cls):
+        """Two throwaway repositories: a plain one, and one whose origin/main sits two commits behind."""
+        cls.tmp = scratch()
+        cls.repo = os.path.join(cls.tmp, "repo")
+        cls.commits = make_repo(cls.repo, cls.SPECS)
+        cls.behind = os.path.join(cls.tmp, "behind-origin")
+        cls.behind_commits = make_repo(cls.behind, cls.SPECS)
+        git(cls.behind, "update-ref", "refs/remotes/origin/main", cls.behind_commits["bin/alpha.py"][0])
+
+    @classmethod
+    def tearDownClass(cls):
+        """Remove the throwaway repositories."""
+        import shutil
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def paths_file(self, name, text):
+        """Write a paths file into the scratch directory and return its path."""
+        path = os.path.join(self.tmp, name)
+        with open(path, "w") as handle:
+            handle.write(text)
+        return path
+
+    def test_a_path_head_did_not_touch_still_gets_its_commit(self):
+        """The defect in one assertion: HEAD alone was named, and the commit that changed the file was not.
+
+        Asking about `bin/beta.sh` in a checkout whose HEAD is the readme commit used to name the readme
+        commit alone - the tree that was archived, but not the change a reviewer is being asked to judge.
+        It now names both: HEAD because it is the exported tree, and the commit that produced the path.
+        """
+        out = private_commits(self.repo, self.paths_file("one.txt", "bin/beta.sh\n"))
+        self.assertEqual({self.commits["README.md"][1], self.commits["bin/beta.sh"][1]},
+                         private_shas(out), "the annotation does not name the commit that changed bin/beta.sh")
+
+    def test_files_json_and_a_plain_path_list_are_both_understood(self):
+        """The packet holds files.json and files.txt; the annotation must read either, without a network."""
+        entries = [{"filename": path, "additions": 1, "deletions": 0} for path in sorted(self.SPECS)
+                   if path != "README.md"]
+        as_json = self.paths_file("files.json", json.dumps(entries))
+        self.assertEqual({self.commits["bin/alpha.py"][1], self.commits["bin/beta.sh"][1],
+                          self.commits["README.md"][1]},
+                         private_shas(private_commits(self.repo, as_json)),
+                         "files.json in the packet's own shape does not resolve to those two commits plus HEAD")
+
+    def test_the_author_the_subject_and_the_body_are_reproduced(self):
+        """An annotation that names a sha without its message sends the reviewer back to git anyway."""
+        full, short = self.commits["bin/alpha.py"]
+        out = private_commits(self.repo, self.paths_file("one.txt", "bin/alpha.py\n"))
+        self.assertIn("%s packet: feat: add the module" % short, out,
+                      "the commit line is not the sha, author and subject git would print")
+        self.assertIn("  The module body.", out, "the commit body is missing or not indented")
+        self.assertEqual(full[:len(short)], short, "the fixture's short sha is not a prefix of its full sha")
+
+    def test_a_path_with_no_history_here_is_said_not_hidden(self):
+        """A published file with no private history (generated, renamed, excluded) has to be named as such."""
+        out = private_commits(self.repo, self.paths_file("two.txt", "bin/alpha.py\nghost.txt\n"))
+        self.assertIn("# no private commit for: ghost.txt", out,
+                      "a path the checkout cannot account for went quiet instead of being reported")
+
+    def test_every_commit_ahead_of_origin_main_is_named_too(self):
+        """The range review-packet.sh printed by itself is kept: a branch commit excluded from the export
+        still explains why the tree moved, so it stays in the annotation beside the path owners. `A..B`
+        names what B has beyond A, so origin/main itself is not in the range - it is the base.
+        """
+        out = private_commits(self.behind, self.paths_file("one.txt", "README.md\n"),
+                              head=self.behind_commits["README.md"][0])
+        self.assertEqual({self.behind_commits["bin/beta.sh"][1], self.behind_commits["README.md"][1]},
+                         private_shas(out), "origin/main..HEAD is no longer part of the annotation")
+
+    def test_head_is_read_as_head_not_as_the_checkout_default(self):
+        """`git log -1 -- path` asks HEAD's history, so --head has to reach every query, not just the first.
+
+        Asking about a past export is the case the extractor exists for: named `--head` two commits back,
+        it must not answer with a commit that came after the export it is describing.
+        """
+        out = private_commits(self.repo, self.paths_file("one.txt", "bin/beta.sh\n"),
+                              head=self.commits["bin/beta.sh"][0])
+        self.assertEqual({self.commits["bin/beta.sh"][1]}, private_shas(out),
+                         "--head was ignored while resolving paths, so the answer came from HEAD's history")
+
+
 class PacketShape(unittest.TestCase):
     """What a packet must contain for a review to be answerable."""
 
     @classmethod
     def setUpClass(cls):
         """Build one packet for the newest pull request, or skip."""
-        cls.tmp = tempfile.mkdtemp(dir=os.path.join(ROOT, "tmp"))
+        cls.tmp = scratch()
         cls.number = newest_pr()
         if not cls.number:
             raise unittest.SkipTest("no pull request to build a packet for")
@@ -230,7 +553,7 @@ class PacketShape(unittest.TestCase):
         sections = outline_sections(self.read("structure.txt"))
         checked = 0
         for name in self.changed_files():
-            path = os.path.join(ROOT, name)
+            path = os.path.join(PACKET_REPO, name)
             if not name.endswith(".py") or not os.path.isfile(path):
                 continue
             rows = [(int(match.group(1)), match.group(2).strip())
@@ -285,10 +608,63 @@ class PacketShape(unittest.TestCase):
         elif not pull:
             self.skipTest("the API did not answer for pull request %d" % self.number)
 
+    def test_published_names_the_local_clone_and_tells_the_truth_about_it(self):
+        """friction item 4 on live data: hashing a file as published has to be one command, not a search.
+
+        `PublicClonePath` pins the path the script resolves; this pins what the packet *says* about it.
+        The packet now probes the clone instead of assuming it, so the claim is re-derived here with the
+        same git question - a packet that reports a head as present when the clone cannot resolve it is
+        the same class of bug as the invented branch name in friction item 28.
+        """
+        published = self.read("published.txt")
+        clone = published_row(published, "public clone")
+        expected = os.environ.get("FLEET_FILTER_CLONE") or os.path.join(PACKET_REPO, "tmp", "public-clone")
+        self.assertEqual(expected, clone,
+                         "published.txt names a clone other than the one the packet's own repo resolves")
+        self.assertEqual(json.loads(self.read("meta.json")).get("public_clone"), clone,
+                         "meta.json public_clone is not the path published.txt gives a human")
+        head = published_row(published, "head commit")
+        self.assertEqual(json.loads(self.read("meta.json"))["head"], head[:12],
+                         "published.txt and meta.json name different head commits")
+        self.assertIn("  git -C %s show %s:path/to/file" % (clone, head), published,
+                      "published.txt gives no way to read a file from the clone it names")
+        self.assertIn("  git -C %s show %s:path/to/file | sha256sum" % (clone, head), published,
+                      "the line a reviewer hashes with is missing; only `show` is there")
+        if os.path.exists(os.path.join(clone, ".git")):
+            probe = subprocess.run(["git", "-C", clone, "cat-file", "-t", head],
+                                   capture_output=True, text=True)
+            has_head = probe.returncode == 0
+            self.assertEqual(json.loads(self.read("meta.json")).get("public_clone_has_head"), has_head,
+                             "meta.json and git disagree about whether the clone holds the head")
+            self.assertIn("is here" if has_head else "is NOT in the clone",
+                          published_row(published, "state"),
+                          "published.txt does not describe the clone the way git answers")
+
     def test_the_packet_still_carries_the_four_it_always_did(self):
         """The new files sit beside the old ones; a packet missing the diff is worse than one missing more."""
         for name in ("diff.patch", "commits.txt", "files.txt", "meta.json"):
             self.assertTrue(os.path.getsize(os.path.join(self.tmp, name)) > 0, name)
+
+    def test_commits_txt_accounts_for_every_changed_path(self):
+        """friction item 34 on live data: one private commit cannot account for an eight-path export.
+
+        The live mirror of `PrivateCommitRecord`. Every path the pull request changed, and that this
+        checkout has any history for, must be named by the annotation - not only the head commit. Paths
+        with no private history at all (the exporter generates some, like the `PUBLICATION.md` notes) are
+        skipped here because the annotation reports them in its own line instead.
+        """
+        text = self.read("commits.txt")
+        self.assertTrue(private_section(text), "commits.txt carries no private-commit section at all")
+        named = private_shas(text)
+        unaccounted = []
+        for path in self.changed_files():
+            probe = subprocess.run(["git", "-C", PACKET_REPO, "log", "-1", "--format=%h", "--", path],
+                                   capture_output=True, text=True)
+            sha = probe.stdout.strip()
+            if probe.returncode == 0 and sha and sha not in named:
+                unaccounted.append(path)
+        self.assertEqual([], unaccounted,
+                         "changed paths with no commit in commits.txt: %s" % ", ".join(unaccounted))
 
 
 if __name__ == "__main__":

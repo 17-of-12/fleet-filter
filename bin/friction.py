@@ -28,12 +28,16 @@ Exit codes: 0 recorded or read; 1 the record was refused; 2 the ledger is unread
 """
 
 import argparse
+import contextlib
+import datetime
 import fcntl
 import json
 import os
+import subprocess
 import sys
 import time
 
+REPO = os.environ.get("FLEET_FILTER_REPO") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATE = os.environ.get("FLEET_FILTER_STATE", "/var/lib/fleet-filter")
 KINDS = ("tool", "doc", "gate", "host", "prompt")
 
@@ -41,6 +45,28 @@ KINDS = ("tool", "doc", "gate", "host", "prompt")
 def ledger_path(state=None):
     """Where friction records live; one file, appended by every lane."""
     return os.path.join(state or STATE, "friction.jsonl")
+
+
+@contextlib.contextmanager
+def lock(path=None):
+    """The one exclusive lock on the ledger. Every writer takes it before it reads or writes.
+
+    friction-3. The first version put the flock inside `add` alone, which made the lock one function's
+    habit rather than the file's rule: `action` and `decide` each read the ledger, changed one record
+    and appended the result while a second lane was mid-write, and since the fold is last-record-wins,
+    the older copy answered for the id. Measured on the unlocked version, a concurrent `action` and
+    `decide` on one item lost a field in 11 of 40 runs - a close that erased a decision, which reopens
+    a fix the loop had already shipped. A lock on the file lives next to the path, so every caller
+    takes the same one, and `write_record` below is only reachable through it.
+    """
+    path = path or ledger_path()
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path + ".lock", "a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield path
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
 
 
 def read(path=None):
@@ -86,10 +112,13 @@ def open_items(records=None):
     return [folded[i] for i in sorted(folded) if "decision" not in folded[i]]
 
 
-def append(record, path=None):
-    """Append one record atomically enough that two writers cannot interleave inside a line."""
-    path = path or ledger_path()
-    os.makedirs(os.path.dirname(path), exist_ok=True)
+def write_record(record, path):
+    """Append one record's line. The caller must already hold lock(path).
+
+    Split out of append() so a caller can hold the lock across a read *and* the write that follows it.
+    Calling append() from inside lock() would deadlock: flock locks an open file description, so the
+    second descriptor append() opens blocks on the one the caller is holding.
+    """
     line = json.dumps(record, sort_keys=True) + "\n"
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
     try:
@@ -98,37 +127,97 @@ def append(record, path=None):
         os.close(fd)
 
 
-def add(lane, what, kind="tool", where="", cve="", state=None):
+def append(record, path=None):
+    """Append one record under the ledger lock, so two writers cannot interleave inside a line."""
+    path = path or ledger_path()
+    with lock(path):
+        write_record(record, path)
+
+
+BURST_LIMIT = int(os.environ.get("FLEET_FILTER_FRICTION_BURST", "3"))
+BURST_WINDOW = 7200  # two hours
+
+
+def burst(lane, records, now=None):
+    """How many reports this lane filed in the last two hours, for the burst cap.
+
+    A lane filed 29 reports in one minute and 85% of everything rejected named something already fixed:
+    a session that describes what it read is not a session that hit a wall. One obstacle per report, and
+    the cap forces the session to pick the one that actually cost it time.
+    """
+    now = now or time.time()
+    return sum(1 for r in records
+               if r.get("lane") == lane and "what" in r
+               and now - _stamp(r.get("at", "")) < BURST_WINDOW)
+
+
+def _stamp(text):
+    """Seconds for an ISO timestamp, or 0 when it cannot be read."""
+    try:
+        return datetime.datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def add(lane, what, kind="tool", where="", cve="", state=None, repro=None):
     """Record one friction item and return it with its assigned id."""
     if not what.strip():
         raise SystemExit("friction: --what is required; say what the environment did wrong")
     if kind not in KINDS:
         raise SystemExit("friction: kind must be one of %s" % ", ".join(KINDS))
+    # Evidence, taken at the moment of the report rather than trusted later. A report whose command
+    # succeeds describes something that is not in the way.
+    proof = {}
+    if repro:
+        done = subprocess.run(repro, shell=True, capture_output=True, text=True, timeout=120)
+        proof = {"repro": repro, "exit": done.returncode,
+                 "output": (done.stdout + done.stderr).strip().splitlines()[:2]}
+        if done.returncode == 0 and not os.environ.get("FLEET_FILTER_FRICTION_FORCE"):
+            raise SystemExit(
+                "friction: the reproduction command exited 0, so nothing failed - do not file this.\n"
+                "  command: %s\n  output:  %s" % (repro, " / ".join(proof["output"])[:200]))
     path = ledger_path(state)
-    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    # Read, allocate and append under one exclusive lock. Two lanes (worker and review) run on
-    # separate timers and share this file with nothing between them: append() is atomic per line but
-    # the id is not, so two concurrent adds minted the same id and the last-record-wins fold below
-    # merged two distinct obstacles into one report - the "nobody reads it" failure this ledger exists
-    # to prevent. Measured before the lock: eight concurrent adds produced ids [1, 1, 1, 2, 3, 4, 5, 5]
-    # and `list` showed five items.
-    with open(path + ".lock", "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        try:
-            existing = fold(read(path))
-            ids = [i for i in existing if isinstance(i, int)]
-            record = {
-                "id": (max(ids) + 1) if ids else 1,
-                "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                "lane": lane,
-                "cve": cve,
-                "kind": kind,
-                "what": what.strip(),
-                "where": where.strip(),
-            }
-            append(record, path)
-        finally:
-            fcntl.flock(lock, fcntl.LOCK_UN)
+    # The repro runs before the lock on purpose: it may take the full 120s, and holding the ledger
+    # hostage while a subprocess runs is how a lock becomes a queue. Everything that reads or writes
+    # the ledger - read, burst count, id allocation, append - happens in one lock(path) section.
+    with lock(path):
+        existing = fold(read(path))
+        if burst(lane, existing.values()) >= BURST_LIMIT and not os.environ.get(
+                "FLEET_FILTER_FRICTION_FORCE"):
+            raise SystemExit(
+                "friction: %s filed %d reports in the last two hours; report the one obstacle that "
+                "cost you the most time, not every one you noticed"
+                % (lane, burst(lane, existing.values())))
+        ids = [i for i in existing if isinstance(i, int)]
+        record = {
+            "id": (max(ids) + 1) if ids else 1,
+            "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "lane": lane,
+            "cve": cve,
+            "kind": kind,
+            "what": what.strip(),
+            "where": where.strip(),
+            "proof": proof,
+            "head": subprocess.run(["git", "-C", REPO, "rev-parse", "--short", "HEAD"],
+                                   capture_output=True, text=True).stdout.strip(),
+        }
+        write_record(record, path)
+    return record
+
+
+def revise(item_id, changes, state=None):
+    """Fold the ledger under the lock, apply `changes` to one item, and append the new version.
+
+    The shared body of `action` and `decide`. Both are read-modify-write on one id, and the whole
+    sequence has to sit in one critical section - see lock() above and friction-3.
+    """
+    with lock(ledger_path(state)) as path:
+        folded = fold(read(path))
+        if item_id not in folded:
+            raise SystemExit("friction: no item %s" % item_id)
+        record = dict(folded[item_id])
+        record.update(changes)
+        write_record(record, path)
     return record
 
 
@@ -137,18 +226,15 @@ def action(item_id, what, commit="", state=None):
 
     A reported obstacle is not closed by a decision to fix it - a decision is a judgement, and this is
     the trace of the work. The fold keeps the latest record per id, so `actioned` is the last write.
+    The value is validated before the ledger is read, the way `add` validates before it reads, so a
+    bad `--what` is refused without touching the file.
     """
-    folded = fold(read(ledger_path(state)))
-    if item_id not in folded:
-        raise SystemExit("friction: no item %s" % item_id)
     if what not in ("attempt", "done", "gave-up"):
         raise SystemExit("friction: action must be attempt, done or gave-up")
-    record = dict(folded[item_id])
-    record.update({"action": what, "actioned_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+    changes = {"action": what, "actioned_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
     if commit.strip():
-        record["commit"] = commit.strip()
-    append(record, ledger_path(state))
-    return record
+        changes["commit"] = commit.strip()
+    return revise(item_id, changes, state)
 
 
 def status(item_id, records=None):
@@ -171,6 +257,11 @@ def status(item_id, records=None):
     return "undecided"
 
 
+def everything(records=None):
+    """Every folded item, whatever its state - what the priority order counts reports against."""
+    return list(fold(records if records is not None else read()).values())
+
+
 def actionable(records=None):
     """Accepted items with no recorded attempt or closure, oldest first."""
     records = records if records is not None else read()
@@ -181,14 +272,8 @@ def actionable(records=None):
 
 def decide(item_id, decision, because, state=None):
     """Record a decision on an existing item; the item must exist."""
-    folded = fold(read(ledger_path(state)))
-    if item_id not in folded:
-        raise SystemExit("friction: no item %s" % item_id)
-    record = dict(folded[item_id])
-    record.update({"decision": decision, "because": because.strip(),
-                   "decided_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
-    append(record, ledger_path(state))
-    return record
+    return revise(item_id, {"decision": decision, "because": because.strip(),
+                            "decided_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}, state)
 
 
 def main(argv=None):
@@ -202,6 +287,8 @@ def main(argv=None):
     adder.add_argument("--kind", default="tool", choices=KINDS)
     adder.add_argument("--what", required=True)
     adder.add_argument("--where", default="")
+    adder.add_argument("--repro", default=None,
+                       help="the command that fails; recorded with its exit status and refused if it passes")
     adder.add_argument("--cve", default="")
 
     sub.add_parser("list", help="print items with no decision, oldest first")
@@ -224,7 +311,8 @@ def main(argv=None):
 
     args = parser.parse_args(argv)
     if args.command == "add":
-        record = add(args.lane, args.what, args.kind, args.where, args.cve, args.state)
+        record = add(args.lane, args.what, args.kind, args.where, args.cve, args.state,
+                     repro=args.repro)
         print("friction %d recorded: %s" % (record["id"], record["what"]))
         return 0
     if args.command == "list":

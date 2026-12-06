@@ -7,14 +7,30 @@
 #
 # Each case states what it manufactures, what the loop must do, and what it did. Exit 1 if any case
 # behaves differently from what the code claims.
+#
+# --lanes runs the lane rehearsal instead: six orchestration failures replayed against a scratch
+# checkout, a fake GitHub and fake systemd (tests/lanes/). With no argument both suites run, because
+# the gate runs this script with no argument and the lane cases are the ones with the highest yield.
 set -u -o pipefail
+
+LANES_ONLY=0
+for argument in "$@"; do
+    case "$argument" in
+        --lanes) LANES_ONLY=1 ;;
+        -h|--help)
+            sed -n '/^# Each case states/,/^# the gate runs/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+            exit 0
+            ;;
+        *) echo "rehearse-failures: unknown argument: $argument" >&2; exit 2 ;;
+    esac
+done
 
 REPO="${FLEET_FILTER_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 # Scratch lives beside the repository, on the same disk as the work, not in /tmp: the control node's
 # /tmp is a tmpfs with a per-user quota that this project shares with other work.
 mkdir -p "${REPO}/tmp"
 WORK=$(mktemp -d "${REPO}/tmp/rehearse.XXXXXX" 2>/dev/null || mktemp -d "${TMPDIR:-/tmp}/rehearse.XXXXXX")
-trap 'rm -rf "$WORK"' EXIT
+trap 'lane_cleanup 2>/dev/null || true; rm -rf "$WORK"' EXIT
 # The repository venv when it exists, otherwise the interpreter on PATH. The published tree has no
 # .venv, so a hardcoded path makes these scripts unrehearsable outside this host - CI proved it.
 repo_python() {
@@ -26,13 +42,39 @@ repo_python() {
 export GIT_AUTHOR_NAME=rehearse GIT_AUTHOR_EMAIL=rehearse@example.com
 export GIT_COMMITTER_NAME=rehearse GIT_COMMITTER_EMAIL=rehearse@example.com
 
-PASS=0; FAIL=0
+PASS=0; FAIL=0; PINNED=0
 
 ok()   { PASS=$((PASS+1)); printf '  ok    %s\n' "$1"; }
 bad()  { FAIL=$((FAIL+1)); printf '  FAIL  %s\n' "$1"; }
 note() { printf '\n%s\n' "$1"; }
 
 gitq() { git -c user.email=r@example.com -c user.name=rehearse "$@"; }
+
+# The lane rehearsal lives in tests/lanes: it is a different kind of case (fake externals, a scratch
+# copy of the repository) and keeping the harness beside the mocks it uses makes the contract between
+# them readable. It owns the same PASS / FAIL / PINNED counters through ok/bad/verdict.
+run_lane_suite() {
+    # The lane harness is not published (tests/lanes mocks the token broker and runs an excluded
+    # script), so a public checkout returns 3 and the caller decides whether that is a skip or an error.
+    if [ ! -f "${REPO}/tests/lanes/rehearse-lanes.sh" ]; then
+        return 3
+    fi
+    . "${REPO}/tests/lanes/rehearse-lanes.sh"
+    lanes_suite
+    return 0
+}
+
+if [ "$LANES_ONLY" -eq 1 ]; then
+    run_lane_suite
+    LANE_STATUS=$?
+    if [ "$LANE_STATUS" -eq 3 ]; then
+        echo "rehearse-failures: --lanes needs tests/lanes, which the public export does not ship" >&2
+        exit 2
+    fi
+    printf '\n%d passed, %d failed, %d pinned EXPECTED-BROKEN\n' "$PASS" "$FAIL" "$PINNED"
+    [ "$FAIL" -eq 0 ]
+    exit $?
+fi
 
 # ---------------------------------------------------------------- stale base -> recut
 note "case 1: a stale base is re-cut onto current main, keeping its change"
@@ -225,5 +267,11 @@ else
     bad "a CVE the ledger rejected was left queued for a session"
 fi
 
-printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
+if [ -f "${REPO}/tests/lanes/rehearse-lanes.sh" ]; then
+    run_lane_suite
+else
+    note "lanes: the lane harness is not in this tree (tests/lanes is not published); skipped"
+fi
+
+printf '\n%d passed, %d failed, %d pinned EXPECTED-BROKEN\n' "$PASS" "$FAIL" "$PINNED"
 [ "$FAIL" -eq 0 ]

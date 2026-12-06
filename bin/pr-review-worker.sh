@@ -84,11 +84,38 @@ mkdir -p "$(dirname "$LOCK")" || die "cannot create $(dirname "$LOCK")"
 exec 9>"$LOCK" || die "cannot open ${LOCK}"
 flock -n 9 || { note "a review session is already running"; exit 0; }
 
+# The preconditions, asked once and in one place: bin/lane-preconditions.py. Before this, "may I run?"
+# was four private checks with four exit codes, and this script's answer to every one of them was a bare
+# `die` that left nothing behind. A dirty tree - the block that wedged three lanes for 29 hours - was
+# therefore indistinguishable from a token that could not be minted, and neither was countable after a
+# restart. The checker writes the record itself, so a repeat increments one file's count.
+#
+# Only the three preconditions that hold for EVERY mode of this lane are asked here. The review budget
+# and the agent runtime are mode-specific - a dependabot bump and a posted pass need neither - so those
+# two stay where they are below, on the paths that actually spend them.
+PRECONDITIONS="clean-tree,token-mintable,remote-reachable"
+PRECONDITION_STATUS=0
+# `|| PRECONDITION_STATUS=$?` is load-bearing under `set -e`: a bare call would kill the script before the
+# case below could tell a block (3) from a measurement that did not happen (2).
+"$(repo_python)" "${REPO}/bin/lane-preconditions.py" --lane pr-review \
+    --check "${PRECONDITIONS}" || PRECONDITION_STATUS=$?
+case "$PRECONDITION_STATUS" in
+    0) ;;
+    3) note "pr-review is blocked; the record path is printed above and the count survives restarts"
+       exit 3 ;;
+    2) note "cannot look: a precondition could not be measured, so this is not a verdict"
+       exit 2 ;;
+    *) die "the precondition check itself failed (exit ${PRECONDITION_STATUS})" ;;
+esac
+
 # The selector has three answers: a pull request, 'nothing eligible', and 'could not look'. The third
 # is a credential or network failure and must fail the unit - reading it as an empty queue is how a
 # day-long outage stays invisible. Re-applied after a concurrent commit dropped it.
-SELECTED=$("$(repo_python)" "${REPO}/bin/prs-needing-review.py" --claim)
-QUEUE_STATUS=$?
+# `|| QUEUE_STATUS=$?` is load-bearing under `set -e`: an assignment from a failing command aborts the
+# script before the status is read, so "nothing eligible" (exit 1) killed the unit every ten minutes and
+# the review lane stopped reviewing for a day. Measured 2026-12-05.
+QUEUE_STATUS=0
+SELECTED=$("$(repo_python)" "${REPO}/bin/prs-needing-review.py" --claim) || QUEUE_STATUS=$?
 if [ "$QUEUE_STATUS" -eq 2 ]; then
     die "could not determine which pull request needs review (see above)"
 elif [ "$QUEUE_STATUS" -ne 0 ]; then
@@ -186,9 +213,18 @@ not review. Hold to this:
   * verification is at most TEN tool calls. Past that you are exploring, not verifying - stop and act
     on what you measured.
   * read the files a finding names. Use bash only for a measurement read cannot make: a sha256 of the
-    published file, one test file that is itself the finding. No git log, no git diff, no grep -r over
+    published file, and the test lookup in the next bullet. No git log, no git diff, no grep -r over
     the tree - commits.txt and files.txt in the packet already answer those.
-  * do not run bin/check.sh --all; CI runs it. One test file you touched, nothing more.
+  * do not run bin/check.sh --all; CI runs it. What you run instead is not one test file, it is every
+    test file that names a file the diff changes - the contract belongs to whoever asserted it, not to
+    whoever wrote the function. One lookup per path in files.txt, and search for the file name, never
+    the path, because a test names "prs-needing-review.py" and not "bin/prs-needing-review.py":
+        grep -rl --include='test_*.py' -- "prs-needing-review.py" "${REPO}/tests"
+    Friction-35. The first fix of #79 changed get()'s exit-code contract, ran the new test file only,
+    and CI found the file that pins that contract - tests/unit/test_pr_queue.py, 5 errors. One call
+    named it before the push; the miss cost a second republish round and a red gate on the fix itself.
+    A lookup that prints nothing for a source change means that file has no test: say so in the notes
+    instead of treating the new test as proof.
   * a diff of three files or fewer with no source change is ONE pass. Do not give a version pin the
     procedure of a protocol change.
 
@@ -208,7 +244,11 @@ STAGE 1 - reviewer subagent, adversarial, confined to the packet.
 When the environment gets in your way - a command that exits 0 having done nothing, a document that
 contradicts the code, a check that cannot run on this host - record it at that moment:
 
-  bin/friction.py add --lane review --cve CVE --kind gate --what "..." --where "path:line"
+  bin/friction.py add --lane review --cve CVE --kind gate --what "..." --where "path:line" \
+    --repro "<the command that fails>"
+
+The adder runs --repro and refuses the report unless it fails, so a report carries its evidence. Report
+the obstacle that cost you the most time, once, when it happens; the cap is three per two hours.
 
 Do not save it for the end of the review. This loop runs unattended: a decision session rules on these
 within two hours, an accepted item becomes a queued fix, and a budgeted session works it. An item nobody
