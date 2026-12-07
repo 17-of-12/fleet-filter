@@ -109,6 +109,113 @@ class TheRange(unittest.TestCase):
         self.assertEqual(LINT.log("HEAD..HEAD"), [])
 
 
+class TheMergeCommitCIChecksOut(unittest.TestCase):
+    """friction-50: the commit CI lints is the one nobody wrote.
+
+    CI checks out the pull request's merge commit, so `HEAD` reads `Merge <head> into <base>` - a subject
+    git and GitHub write, that no author chooses and no convention fits. Once the range was fixed
+    (friction-49) the gate found `1 commit, 1 finding`, every word of it GitHub's own line, and the
+    branch's own commits went unchecked. The report is right that the two fixes were one pass: a
+    depth-1 checkout hides the merge's parents, so `--no-merges` cannot see that the commit is a merge
+    (measured: `git log --no-merges HEAD` still prints the subject there), and a subject pattern cannot
+    name every merge a person titles by hand. Two tests, one per mechanism, so that deleting either one
+    turns the suite red.
+    """
+
+    def setUp(self):
+        """A repository whose head is a GitHub-shaped merge, over two branches and one titled merge."""
+        self.repo = tempfile.mkdtemp(prefix="commit-lint-merge-")
+        self._paths = [self.repo]
+        self.authored, self.merges = [], []
+        subprocess.run(["git", "-C", self.repo, "init", "-q", "--initial-branch=main"],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.git("config", "user.email", "t@example.invalid")
+        self.git("config", "user.name", "t")
+        self.commit("a", "chore: first")
+        self.git("checkout", "-q", "-b", "side-1")
+        self.commit("b", "fix(side-1): adds b")
+        self.git("checkout", "-q", "main")
+        # A merge with a conventional subject: no subject pattern can name it, only git knows it is one.
+        self.merge("chore: fold in side-1", "side-1")
+        self.git("checkout", "-q", "-b", "side-2")
+        side_two = self.commit("c", "fix(side-2): adds c")
+        self.git("checkout", "-q", "main")
+        # The head CI checks out, and the subject the report names: `Merge <head> into <base>`.
+        self.pr_merge = "Merge %s into %s" % (side_two, self.head())
+        self.merge(self.pr_merge, "side-2")
+
+    def git(self, *args):
+        """Run one git command in the scratch repository and return what it printed."""
+        return subprocess.run(("git", "-C", self.repo) + tuple(args), capture_output=True,
+                              text=True, check=True).stdout
+
+    def head(self):
+        """The sha HEAD points at, which is the value GitHub quotes in a merge subject."""
+        return self.git("rev-parse", "HEAD").strip()
+
+    def commit(self, path, subject):
+        """Commit one new file as `subject`, remember it as authored, and return its sha."""
+        with open(os.path.join(self.repo, path), "w") as handle:
+            handle.write(path)
+        self.git("add", path)
+        self.git("commit", "-q", "-m", subject)
+        self.authored.append(subject)
+        return self.head()
+
+    def merge(self, subject, other):
+        """Merge branch `other` into the current branch with an explicit subject; return the merge's sha.
+
+        The subject is passed rather than derived because the two shapes come from different places:
+        GitHub writes `Merge <head> into <base>` on a pull request, and a person merging locally types
+        whatever they like - and `--no-merges` catches both while the pattern only catches the first.
+        """
+        self.git("merge", "--no-ff", "-q", "-m", subject, other)
+        self.merges.append(subject)
+        return self.head()
+
+    def tearDown(self):
+        """Drop the scratch repository and any checkout made from it."""
+        for path in self._paths:
+            subprocess.run(["rm", "-rf", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def test_the_two_mechanisms_together_lint_only_authored_commits(self):
+        """Dropping the flag or the pattern brings a merge back into the report; both are pinned.
+
+        Without `--no-merges`, git hands the linter all five commits and the pattern only recognises the
+        GitHub-shaped one, so `chore: fold in side-1` reappears. Without the pattern, the GitHub subject
+        reappears - and it is a genuine finding (`no type(scope): prefix`, `starts with a capital`),
+        which is the failure that blocked every PR this check shipped on.
+        """
+        linted = load(self.repo)
+        subjects = [subject for _, subject, _ in linted.log("HEAD")]
+        self.assertEqual(sorted(subjects), sorted(self.authored))
+        for merge in self.merges:
+            self.assertIn(merge, self.git("log", "--format=%s", "HEAD").splitlines(),
+                          "git would hand this merge to the linter: %r" % merge)
+            self.assertNotIn(merge, subjects, "a merge was linted: %r" % merge)
+        self.assertNotEqual(linted.findings(self.pr_merge, []), [],
+                            "the merge subject is lintable, so skipping it has to be deliberate")
+
+    def test_a_depth1_checkout_of_a_merge_head_lints_nothing(self):
+        """The CI case, reproduced: depth 1, head is the merge, and the answer is `no commits`, exit 0.
+
+        `--no-merges` cannot help here - the merge's parents were never fetched, so git does not know the
+        commit is a merge and lists it either way. The subject pattern is what empties the range, and an
+        empty range exits 0 rather than reporting somebody else's subject as somebody's violation.
+        """
+        checkout = tempfile.mkdtemp(prefix="commit-lint-depth1-")
+        self._paths.append(checkout)
+        subprocess.run(["git", "clone", "-q", "--depth", "1", "file://%s" % self.repo,
+                        os.path.join(checkout, "work")], check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        work = os.path.join(checkout, "work")
+        listed = subprocess.run(["git", "-C", work, "log", "--format=%s", "HEAD"], capture_output=True,
+                                text=True, check=True).stdout.splitlines()
+        self.assertEqual(listed, [self.pr_merge], "a depth-1 checkout sees only the merge it fetched")
+        self.assertEqual(load(work).log("HEAD"), [])
+        self.assertEqual(load(work).main(["--range", "HEAD"]), 0)
+
+
 class AMessageFromTheReleaseTool(unittest.TestCase):
     """The second half of friction-49: a script writes the message, and a script gets the subject.
 
