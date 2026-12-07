@@ -45,6 +45,14 @@ now computes `generated_at`, `head_sha` and `pr_updated_at` and `bin/review-pack
 `meta.json`; `test_packet_freshness.py` pins that module, and `PacketShape` now checks the fields on the
 packet the script actually wrote, because a script that calls a function and a script that writes the
 field are two different things (friction 12, friction 45).
+
+A ninth gap, from friction item 48: PR 81's packet was cut from the private tree while the pull request
+carried the export's copies of those same paths - 14 of its 18 differed - and the private HEAD moved to
+fa42f2d mid-review, so every placement question still needed a hand-run `git show <head>:<path>` and the
+packet could not even name the tree it had described. `structure.txt` now outlines the *published* blob
+wherever the clone can read it, labels every section with the content it used, and `meta.json` carries
+`private_head` and `structure_sources`; `PacketShape` re-derives both from git so a label that lies fails
+as loudly as a missing section.
 """
 
 import ast
@@ -100,6 +108,35 @@ def git(repo, *args):
     return subprocess.run(["git", "-C", str(repo), "-c", "user.name=packet",
                            "-c", "user.email=packet@example.invalid", *args],
                           capture_output=True, text=True, check=True)
+
+
+def git_output(repo, *args):
+    """git's stdout for `args` in `repo`, or None when git refuses - no git, no repo, no such object.
+
+    `git()` above raises on a non-zero exit, which is right for a repository the test just built and
+    wrong for asking a repository it is only checking up on.
+
+    `errors="replace"` mirrors the script's `blob()`: a non-UTF-8 blob (a vendor tarball, an image)
+    would otherwise raise UnicodeDecodeError here and error the suite instead of returning the bytes
+    the label points at (PR 91, finding 1).
+    """
+    try:
+        done = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
+                              errors="replace")
+    except OSError:
+        return None
+    return None if done.returncode != 0 else done.stdout
+
+
+def git_head(repo):
+    """The full sha `git rev-parse HEAD` answers in `repo`, or '' when there is nothing to resolve."""
+    output = git_output(repo, "rev-parse", "HEAD")
+    return "" if output is None else output.strip()
+
+
+def git_content(repo, revision, name):
+    """The exact content `revision` holds for `name` in `repo`; None when git has no such blob."""
+    return git_output(repo, "show", "%s:%s" % (revision, name))
 
 
 def commit_file(repo, path, subject, body=""):
@@ -359,14 +396,59 @@ def outline_sections(text):
     return sections
 
 
+# The line bin/review-packet.sh writes under every `== path` section, naming the content it outlined
+# (friction item 48). It is a comment, so `outline_sections` skips it and a section's rows stay its rows.
+CONTENT_LINE = re.compile(r"^#\s+content: (.*)$")
+
+# The summary line structure.txt opens with, which the script writes from the same dict it writes the
+# labels from. Parsed as well (PR 91, finding 2): the docstring below promises the header's counts
+# agree with the labels, and until now the header was compared against nothing.
+HEADER_COUNTS = re.compile(r"^# (\d+) section\(s\) from the published head, (\d+) from the private "
+                           r"checkout, (\d+) from neither$")
+
+
+def header_counts(text):
+    """The counts structure.txt states in its own header, in the shape `section_sources` produces."""
+    for line in text.splitlines():
+        match = HEADER_COUNTS.match(line)
+        if match:
+            return {"published": int(match.group(1)), "private_checkout": int(match.group(2)),
+                    "unavailable": int(match.group(3))}
+    return None
+
+
+def section_sources(text):
+    """structure.txt as {path: content label} - what each section was cut from, as the packet says it was.
+
+    The label is the answer to friction item 48: PR 81's packet outlined the private tree for a pull
+    request carrying the export's copies, and nothing in the file let a reader notice. Every section has
+    to carry one, and the suites below check each against git instead of trusting the word.
+    """
+    found, current = {}, None
+    for line in text.splitlines():
+        if line.startswith("== "):
+            current = line[3:].strip()
+            found.setdefault(current, "")
+        elif current is not None and not found[current]:
+            match = CONTENT_LINE.match(line)
+            if match:
+                found[current] = match.group(1).strip()
+    return found
+
+
 def python_rows(path):
-    """The (line, definition) pairs a .py file really contains at top level, read from the file.
+    """The (line, definition) pairs a .py file really contains at top level, read from the file."""
+    with open(path, errors="replace") as handle:
+        return python_rows_text(handle.read())
+
+
+def python_rows_text(text):
+    """The same rows for .py content held in a string - a git blob is a file too (friction item 48).
 
     This is the answer the packet promised to give - "where does this definition sit" - recomputed from
-    the file instead of trusted from the packet's prose.
+    the content instead of trusted from the packet's prose. The content has to be a parameter now that
+    structure.txt is cut from the published blob and not only from a path in the checkout.
     """
-    with open(path) as handle:
-        text = handle.read()
     rows = []
     for node in ast.parse(text).body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -683,6 +765,26 @@ class PacketShape(unittest.TestCase):
         """The paths the packet lists in files.txt."""
         return [line.split()[-1] for line in self.read("files.txt").splitlines() if line.strip()]
 
+    def content_of(self, name):
+        """The content structure.txt says `name` was outlined from, read back from the place it names.
+
+        `published <sha>` is a blob in the clone published.txt names; `private checkout <sha>` is a file
+        in the checkout the packet was built from. Reading the bytes back is the only way the label is a
+        claim that can be wrong, which is what friction item 48 asks for: PR 81's packet described the
+        private tree and passed itself off as the pull request.
+        """
+        label = section_sources(self.read("structure.txt")).get(name, "")
+        kind, _, sha = label.partition(" ")
+        if kind == "published" and sha:
+            return git_content(published_row(self.read("published.txt"), "public clone"), sha, name)
+        if kind == "private" and sha:
+            path = os.path.join(PACKET_REPO, name)
+            if not os.path.isfile(path):
+                return None
+            with open(path, errors="replace") as handle:
+                return handle.read()
+        return None
+
     def test_the_packet_says_where_definitions_sit(self):
         """A hunk shows a class; only the outline says it came after the __main__ guard."""
         text = self.read("structure.txt")
@@ -691,12 +793,73 @@ class PacketShape(unittest.TestCase):
         self.assertTrue(files, "the packet lists no files")
         self.assertIn("== %s" % files[0], text, "the outline does not cover the first changed file")
 
+    def test_the_packet_names_the_private_tree_it_read(self):
+        """friction item 48's other half: the packet never said which private tree it described.
+
+        PR 81's packet was built while the private HEAD was dbfb97d, the pull request's head was an
+        export of an older tree, and the private HEAD moved to fa42f2d before that review ended - so the
+        packet described a tree it could not name and nothing in it could be checked against its source.
+        `meta.json` now carries `private_head`, so the claim is checkable from the packet alone.
+        """
+        meta = json.loads(self.read("meta.json"))
+        self.assertEqual(git_head(PACKET_REPO), meta.get("private_head"),
+                         "meta.json private_head is not the head of the checkout the packet was built in")
+
+    def test_every_section_names_the_content_it_was_cut_from(self):
+        """friction item 48: an outline cut from the wrong tree is the defect, not the workaround.
+
+        The PR 81 packet outlined the private checkout for a pull request carrying the export's copies -
+        14 of its 18 paths differed - so every placement question still needed a hand-run
+        `git show <head>:<path>`, which is the exact cost the packet exists to remove. Every section now
+        carries a `#   content:` line, and this checks each one against git rather than trusting it: a
+        `published` label has to name the pull request's own head and resolve in the clone published.txt
+        names, a `private checkout` label has to name the commit `meta.json` records and have that file.
+        The header's counts have to agree with the labels written, so the summary cannot flatter the file.
+        """
+        structure = self.read("structure.txt")
+        published = self.read("published.txt")
+        meta = json.loads(self.read("meta.json"))
+        sources = section_sources(structure)
+        self.assertEqual(sorted(self.changed_files()), sorted(sources),
+                         "structure.txt labels a different set of paths than files.txt lists")
+        clone, head = published_row(published, "public clone"), published_row(published, "head commit")
+        counts = {"published": 0, "private_checkout": 0, "unavailable": 0}
+        for name, label in sorted(sources.items()):
+            kind, _, sha = label.partition(" ")
+            if kind == "published":
+                counts["published"] += 1
+                self.assertEqual(head[:12], sha,
+                                 "%s is labelled published %s, not the head %s" % (name, sha, head[:12]))
+                self.assertIsNotNone(git_content(clone, sha, name),
+                                     "%s is labelled published %s, which the clone cannot read" %
+                                     (name, sha))
+            elif kind == "private":
+                counts["private_checkout"] += 1
+                self.assertEqual((meta.get("private_head") or "")[:12], sha,
+                                 "%s is labelled private checkout %s, meta.json says %s"
+                                 % (name, sha, meta.get("private_head")))
+                self.assertTrue(os.path.isfile(os.path.join(PACKET_REPO, name)),
+                                 "%s is labelled %s but no such file is in that checkout" % (name, label))
+            else:
+                counts["unavailable"] += 1
+                self.assertIn(kind, ("unreadable", "absent"),
+                              "%s has a content label nothing in the packet could produce: %r"
+                              % (name, label))
+        self.assertEqual(meta.get("structure_sources"), counts,
+                         "meta.json structure_sources does not match what structure.txt labels")
+        self.assertEqual(header_counts(structure), counts,
+                         "structure.txt states %s in its header but its sections give %s"
+                         % (header_counts(structure), counts))
+
     def test_a_python_section_is_the_file_not_a_promise(self):
-        """Check the rows against the file, because the header alone passed while every section was empty.
+        """Check the rows against the content the packet claims, because the header alone passed on luck.
 
         The finding this file exists to keep fixed was a class placed after the `if __name__ ==
         "__main__":` guard: readable only if the section carries the real top-level definitions with the
-        real line numbers, so that is what is compared here, for every changed .py file in the checkout.
+        real line numbers, so that is what is compared here, for every changed .py file the packet can
+        read. Since friction item 48 that content is the published blob wherever the clone has it, so the
+        expectation is read back from the place each section's own `#   content:` line names - reading it
+        from the checkout instead is the assumption that used to be wrong.
 
         A pull request that changes no .py file has nothing to compare, so it skips - the same way this
         class skips when there is no pull request or the packet cannot be built - instead of failing for
@@ -706,18 +869,22 @@ class PacketShape(unittest.TestCase):
         sections = outline_sections(self.read("structure.txt"))
         checked = 0
         for name in self.changed_files():
-            path = os.path.join(PACKET_REPO, name)
-            if not name.endswith(".py") or not os.path.isfile(path):
+            if not name.endswith(".py"):
+                continue
+            content = self.content_of(name)
+            if content is None:
                 continue
             rows = [(int(match.group(1)), match.group(2).strip())
                     for match in (re.match(r"\s*(\d+)\s+(.*)", row) for row in sections.get(name, []))
                     if match]
-            self.assertEqual(python_rows(path), rows, "structure.txt does not match %s" % name)
+            self.assertEqual(python_rows_text(content), rows, "structure.txt does not match %s" % name)
             checked += 1
         if not any(candidate.endswith(".py") for candidate in self.changed_files()):
             raise unittest.SkipTest(
                 "the pull request changes no .py file, so there is no python outline to check")
-        self.assertGreater(checked, 0, "no changed .py file in the checkout to check the outline against")
+        self.assertGreater(checked, 0,
+                           "no changed .py file's content could be read from the places structure.txt "
+                           "names, so nothing was checked")
 
     def test_no_file_type_the_outline_can_read_says_it_has_none(self):
         """.py, .sh, .md, .toml, .yaml and .json all have an outline branch; none may answer "no outline".

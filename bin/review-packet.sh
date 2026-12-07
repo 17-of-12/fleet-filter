@@ -17,7 +17,9 @@
 #                   plus the packet's own age (friction item 41): `generated_at` when it was taken,
 #                   `head_sha` the whole head commit, and `pr_updated_at` when the pull request last moved
 #   structure.txt   top-level definitions with line numbers for every changed file, so a finding
-#                   about where a definition sits is settled from the packet (friction item 2)
+#                   about where a definition sits is settled from the packet (friction item 2); the
+#                   content is the published blob whenever the clone can read it and the private file
+#                   otherwise, and each section names which one it was cut from (friction item 48)
 #   published.txt   the head sha and the head branch, the local clone of the published tree and the
 #                   commands that read or hash a file exactly as published - the branch is the value
 #                   stage 3 republishes with --branch
@@ -177,65 +179,10 @@ for commit in commits:
         lines.extend("  " + line if line else "" for line in body.splitlines())
 (out / "commits.txt").write_text("\n".join(lines) + "\n")
 
-# A diff shows hunks; a finding about where a definition sits needs the file's shape. A review filed
-# exactly that as friction: it could see a class in a hunk, not that the class came after the
-# `if __name__ == "__main__"` guard. The outline is cheap and settles the question from the packet.
-def outline(path):
-    """Top-level definitions with line numbers, or the headings of a document."""
-    try:
-        text = path.read_text(errors="replace")
-    except OSError:
-        return ["(not present in the private checkout)"]
-    if path.suffix == ".py":
-        try:
-            tree = ast.parse(text)
-        except SyntaxError as problem:
-            return ["(does not parse: %s)" % problem]
-        rows = []
-        for node in tree.body:
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                rows.append("%5d  %s %s" % (node.lineno, type(node).__name__.replace("Def", ""),
-                                            node.name))
-            elif isinstance(node, ast.If):
-                test = ast.get_source_segment(text, node.test) or ""
-                rows.append("%5d  if %s:" % (node.lineno, test))
-        return rows or ["(no top-level definitions)"]
-    if path.suffix in (".sh", ".bash"):
-        rows = ["%5d  %s" % (number, line.strip())
-                for number, line in enumerate(text.splitlines(), 1)
-                if re.match(r"^[A-Za-z_][\w-]*\s*\(\)\s*\{", line)]
-        return rows or ["(no functions)"]
-    if path.suffix == ".md":
-        rows = ["%5d  %s" % (number, line)
-                for number, line in enumerate(text.splitlines(), 1)
-                if line.startswith("#")]
-        return rows or ["(no headings)"]
-    if path.suffix in (".toml", ".yaml", ".yml", ".json"):
-        # A dependency bump is a table edit, so "where does this key sit" is answered by the keys - but
-        # a key is spelled per format (`k = v` in TOML, `k: v` in YAML, `"k": v` in JSON), so the
-        # pattern follows the suffix instead of assuming "=", which found no key in a YAML or JSON file
-        # and, on `image: nginx=latest`, reported the bogus key "image: nginx".
-        if path.suffix == ".toml":
-            key_re = re.compile(r"^\s*([A-Za-z0-9_.\-]+)\s*=")
-        elif path.suffix in (".yaml", ".yml"):
-            key_re = re.compile(r"^\s*(?:-\s+)?([A-Za-z0-9_.\-]+)\s*:")
-        else:
-            key_re = re.compile(r'^\s*"([^"]+)"\s*:')
-        rows = ["%5d  %s" % (number, key_re.match(line).group(1))
-                for number, line in enumerate(text.splitlines(), 1) if key_re.match(line)]
-        return rows or ["(no keys)"]
-    return ["(no outline for this file type)"]
-
-
-outline_lines = ["# outline of every changed file, as it stands in the private checkout",
-                 "# a diff shows hunks; this answers \"where does this definition sit\"", ""]
-for entry in files:
-    name = entry["filename"]
-    outline_lines.append("== %s" % name)
-    outline_lines.extend(outline(repo / name) if (repo / name).exists() else ["(not in this checkout)"])
-    outline_lines.append("")
-(out / "structure.txt").write_text("\n".join(outline_lines) + "\n")
-
+# The head commit and the local copy of the published tree are resolved *before* the outline, not after
+# it: which content a changed file has is a question about the pull request's head, and the outline has
+# to ask it before it can lay out a single file (friction item 48).
+#
 # The pull request's head commit does not exist in the private checkout - a release branch is exported,
 # not merged - so a reviewer that wants to hash a file "as published" has to fetch it. Say so, with the
 # command, instead of leaving the reviewer to discover it (friction item 4).
@@ -266,6 +213,26 @@ def git_probe(cwd, *args):
     return done.returncode == 0, (lines[0] if lines else "")
 
 
+def blob(cwd, revision, name):
+    """The content `revision` holds for `name` in the repository at `cwd`; None when git has none.
+
+    A commit's copy and the working file are two different things, and the one under review is the
+    commit's (friction item 48) - which is why the outline asks git for the bytes instead of opening
+    whichever file happens to be on disk.
+
+    `errors="replace"` is not cosmetic. A blob that is not valid UTF-8 - a vendor tarball, an image -
+    makes `text=True` raise UnicodeDecodeError, which `except OSError` does not catch, so a single
+    binary path in a release would abort the build after files.txt and before structure.txt; the
+    `path.read_text(errors="replace")` this function replaced could not raise (PR 91, finding 1).
+    """
+    try:
+        done = subprocess.run(["git", "-C", cwd, "show", "%s:%s" % (revision, name)],
+                              capture_output=True, text=True, errors="replace")
+    except OSError:
+        return None
+    return None if done.returncode != 0 else done.stdout
+
+
 # The third way to read a published file, and the one friction item 4 actually asked for: the public
 # tree is cloned on this host at $FLEET_FILTER_CLONE, so hashing a file "as published" needs no token
 # and no network. The first version of this file named the fetch and the raw URL only, which left the
@@ -285,6 +252,118 @@ else:
                   "it with: git -C %s fetch --quiet %s %s"
                   % (clone_head[:12] if clone_head else "?", public_clone, public_url,
                      head_ref or head))
+
+# The private checkout's own commit. The packet named the published head and the public clone and never
+# the tree it read its fallbacks from, and that was the second half of friction item 48: PR 81's packet
+# was built while the private HEAD was dbfb97d, the pull request's head was an export of an older tree,
+# and the private HEAD moved to fa42f2d before that review ended - so the packet described a tree it
+# could not name, and nothing in it could be checked against the tree it came from.
+private_ok, private_rev = git_probe(repo, "rev-parse", "HEAD")
+private_head = private_rev if private_ok else ""
+
+
+def outline(name, text):
+    """Top-level definitions with line numbers for the content `text` of `name`, or a document's headings.
+
+    The content arrives as an argument instead of being read from a path (friction item 48): a release
+    pull request's content is the published blob, and `path.read_text()` was the only thing the function
+    needed from the path once the bytes could come from somewhere else. The name is still needed, because
+    the outline follows the file type.
+    """
+    suffix = os.path.splitext(name)[1]
+    if suffix == ".py":
+        try:
+            tree = ast.parse(text)
+        except SyntaxError as problem:
+            return ["(does not parse: %s)" % problem]
+        rows = []
+        for node in tree.body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                rows.append("%5d  %s %s" % (node.lineno, type(node).__name__.replace("Def", ""),
+                                            node.name))
+            elif isinstance(node, ast.If):
+                test = ast.get_source_segment(text, node.test) or ""
+                rows.append("%5d  if %s:" % (node.lineno, test))
+        return rows or ["(no top-level definitions)"]
+    if suffix in (".sh", ".bash"):
+        rows = ["%5d  %s" % (number, line.strip())
+                for number, line in enumerate(text.splitlines(), 1)
+                if re.match(r"^[A-Za-z_][\w-]*\s*\(\)\s*\{", line)]
+        return rows or ["(no functions)"]
+    if suffix == ".md":
+        rows = ["%5d  %s" % (number, line)
+                for number, line in enumerate(text.splitlines(), 1)
+                if line.startswith("#")]
+        return rows or ["(no headings)"]
+    if suffix in (".toml", ".yaml", ".yml", ".json"):
+        # A dependency bump is a table edit, so "where does this key sit" is answered by the keys - but
+        # a key is spelled per format (`k = v` in TOML, `k: v` in YAML, `"k": v` in JSON), so the
+        # pattern follows the suffix instead of assuming "=", which found no key in a YAML or JSON file
+        # and, on `image: nginx=latest`, reported the bogus key "image: nginx".
+        if suffix == ".toml":
+            key_re = re.compile(r"^\s*([A-Za-z0-9_.\-]+)\s*=")
+        elif suffix in (".yaml", ".yml"):
+            key_re = re.compile(r"^\s*(?:-\s+)?([A-Za-z0-9_.\-]+)\s*:")
+        else:
+            key_re = re.compile(r'^\s*"([^"]+)"\s*:')
+        rows = ["%5d  %s" % (number, key_re.match(line).group(1))
+                for number, line in enumerate(text.splitlines(), 1) if key_re.match(line)]
+        return rows or ["(no keys)"]
+    return ["(no outline for this file type)"]
+
+
+def content_for(name):
+    """(content, source) for one changed path: the published blob first, the private file as fallback.
+
+    The order is the whole of friction item 48. PR 81's packet outlined the private tree, the pull
+    request carried the export's copies of those same paths, 14 of its 18 differed, and every placement
+    question still needed a hand-written `git show <head>:<path>` - an outline of the wrong tree costs
+    the reviewer the thing the outline exists to save.
+
+    The conservative half is that nothing is fetched here. When the public clone does not hold the head
+    - the case published.txt already reports and `--check` calls stale - the section falls back to the
+    private file and says so in words rather than quietly passing itself off as the published layout.
+    What would change the call: a `--refresh` on this script that fetches the head into the clone before
+    building, which would leave the fallback for the "not a release pull request" case only.
+    """
+    if head_in_clone:
+        published_blob = blob(public_clone, head, name)
+        if published_blob is not None:
+            return published_blob, "published %s" % head[:12]
+    path = repo / name
+    if path.is_file():
+        try:
+            return path.read_text(errors="replace"), "private checkout %s" % (private_head[:12] or "?")
+        except OSError:
+            return None, "unreadable in the private checkout"
+    return None, "absent from the published head and from the private checkout"
+
+
+# A diff shows hunks; a finding about where a definition sits needs the file's shape, and a review filed
+# exactly that as friction (item 2): it could see a class in a hunk, not that the class came after the
+# `if __name__ == "__main__"` guard. The outline settles that from the packet - provided it outlines the
+# content under review. Every section carries the `#   content:` line `content_for()` chose above, and
+# `tests/unit/test_review_packet.py` re-derives it from git so a label that lies fails as loudly as a
+# missing section.
+sections = []
+source_counts = {"published": 0, "private_checkout": 0, "unavailable": 0}
+for entry in files:
+    name = entry["filename"]
+    content, source = content_for(name)
+    source_counts["published" if source.startswith("published") else
+                  "private_checkout" if source.startswith("private") else "unavailable"] += 1
+    sections.append("== %s" % name)
+    sections.append("#   content: %s" % source)
+    sections.extend(outline(name, content) if content is not None else ["(no content to outline)"])
+    sections.append("")
+structure_header = [
+    "# outline of every changed file, as published in %s where that content can be read" % head[:12],
+    "# a diff shows hunks; this answers \"where does this definition sit\"",
+    "# %d section(s) from the published head, %d from the private checkout, %d from neither"
+    % (source_counts["published"], source_counts["private_checkout"], source_counts["unavailable"]),
+    "",
+]
+(out / "structure.txt").write_text("\n".join(structure_header + sections) + "\n")
 
 published = [
     "# reading this pull request as published",
@@ -339,6 +418,11 @@ summary = {
     # head is an object in it, so a caller hashes instead of guessing whether a fetch is needed.
     "public_clone": public_clone,
     "public_clone_has_head": bool(head_in_clone),
+    # The private checkout's own commit, and how much of structure.txt came from it rather than from the
+    # published head (friction item 48): the packet described a private tree it never named, so a
+    # reviewer could not tell a matching tree from a stale one without going and asking git themselves.
+    "private_head": private_head,
+    "structure_sources": source_counts,
     "commits": meta.get("commits"),
     "changed_files": meta.get("changed_files"),
     "files_listed": len(files),
