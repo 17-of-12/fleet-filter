@@ -6,6 +6,25 @@ and how it fails when it fails.
 This document describes what is implemented. Where something is not implemented, it says so in the
 same voice — a runbook that describes an intention as a feature is worse than no runbook.
 
+## The ceiling is not the guard
+
+A wall-clock timeout cannot tell a build that takes forty minutes from a hang, so a short one truncates
+real work and a long one holds the checkout lease. Measured over the first 125 sessions here:
+
+| lane | median | p90 | maximum |
+|---|---|---|---|
+| review | 30 min | 48 min | 75 min |
+| CVE worker | 89 min | 119 min | 119 min |
+| friction | 14 min | 23 min | 30 min |
+
+The CVE lane's p90 and its maximum are the same number, 119 minutes — one minute under its old
+two-hour ceiling, which is the shape a cap leaves behind. The ceilings are now far above the tail
+(four hours for the CVE lane, three for review, two for friction) and the thing that stops a stuck
+session in those two lanes is a watchdog: thirty silent minutes across three signals — the session's
+own log, a commit, or a changed file — stop it. A session that is slow but moving runs on. The
+friction lane has the ceiling only; its longest session is 30 minutes against a two-hour cap, so a
+hang there costs the whole ceiling and nothing else.
+
 ## Shape
 
 ```

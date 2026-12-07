@@ -86,14 +86,35 @@ def systemctl(*args):
     return subprocess.run(["systemctl"] + list(args), capture_output=True, text=True).stdout.strip()
 
 
+# The dispatcher's lanes. Their timers are installed but not enabled on purpose: one scheduler owns the
+# checkout. Watching the timer instead of the dispatcher reported six dead units on a working loop, which
+# is the alarm-fatigue that makes the real one invisible.
+DISPATCH_DRIVEN = (
+    "fleet-filter-cve-worker.timer",
+    "fleet-filter-pr-review.timer",
+    "fleet-filter-publish-drift.timer",
+    "fleet-filter-candidate-intake.timer",
+    "fleet-filter-cve-triage.timer",
+    "fleet-filter-friction.timer",
+)
+
+
 def check_timers():
     """Which managed timers are not active, and start them once.
 
     `is-active` cannot tell a unit someone stopped on purpose from one that died, which is why the
-    list is closed to the units this project owns and why the only repair attempted is a start.
+    list is closed to the units this project owns and why the only repair attempted is a start. A timer
+    the dispatcher owns is judged by the dispatcher: the lane runs when the work order says so, not on
+    its own clock.
     """
     findings, repaired = [], []
+    dispatch_utc = systemctl("is-active", "fleet-filter-dispatch.timer")
     for unit in UNITS:
+        if unit in DISPATCH_DRIVEN:
+            if dispatch_utc == "active":
+                continue
+            findings.append("%s is not active and neither is the dispatcher" % unit)
+            continue
         if systemctl("is-active", unit) == "active":
             continue
         findings.append("%s is not active" % unit)

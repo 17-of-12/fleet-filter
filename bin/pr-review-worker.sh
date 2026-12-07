@@ -20,9 +20,14 @@ repo_python() {
 }
 
 
-# Ninety minutes: reviewer, verifier, fixes, a re-publish and a CI wait in one session. The
-# ceiling is a backstop for a hang, not a budget for the work.
-TIMEOUT="${PR_REVIEW_TIMEOUT:-5400}"
+# Measured over 68 review sessions: median 30 minutes, p90 48, the longest 75. The ceiling is a backstop
+# for a hang, not a budget for the work, and it is deliberately far above the tail so it never truncates a
+# review that is slow but moving - three hours, with a stall watchdog below doing the real guarding.
+TIMEOUT="${PR_REVIEW_TIMEOUT:-10800}"
+# A session that stops producing output, commits or file changes for this long is stuck, however long the
+# ceiling is. Any of the three signals counts as progress, because a reviewer can spend twenty minutes
+# reading before it writes anything.
+STALL_MINUTES="${PR_REVIEW_STALL_MINUTES:-30}"
 DRY_RUN=0
 # Beside the checkout, not in /var/lib: this runs as the pi owner, and state it did not create it
 # cannot write (the worker lock had exactly this bug).
@@ -300,14 +305,61 @@ fi
 
 # The session itself is not wrapped in the worktree lock: it runs up to ${TIMEOUT} seconds, and
 # holding the lock across the whole review would refuse the release and drift timers for the entire
-# session - the lock serializes writes to the checkout, not a ninety-minute review. The write this
+# session - the lock serializes writes to the checkout, not a three-hour review. The write this
 # session makes to the checkout is the fix commit, and STAGE 3 above commits it through
 # bin/worktree-lock.sh, which is where the lock belongs.
-( cd "$REPO" && timeout "$TIMEOUT" "$PI_BIN" --print --approve --skill "$SKILL" \
+( cd "$REPO" && stdbuf -oL -eL timeout "$TIMEOUT" "$PI_BIN" --print --approve --skill "$SKILL" \
     --append-system-prompt "$PROMPT" "Begin. Review it and finish the release, or fail it honestly." ) \
-    >"$LOG" 2>&1
-STATUS=$?
+    >"$LOG" 2>&1 &
+SESSION_PID=$!
+# The watchdog, not the ceiling, is what stops a stuck session. Every signal is a timestamp and the
+# session is stopped when the newest of them is older than STALL_MINUTES - measuring silence as
+# "now minus newest" is what makes thirty mean thirty. The first version paired a 30-minute
+# `-newermt` window with a 30-tick `idle` counter, so it stopped a session at sixty minutes of
+# silence while every comment, the log line and the runbook said thirty.
+# $LOG is the session's own output, the one signal no other lane can move; the watchdog now writes
+# its heartbeats to $LOG.watchdog instead of $LOG, because appending them to $LOG moved the very
+# mtime the watchdog reads and made a silent session look alive for ever. The commit timestamp and
+# the newest file in the shared checkout stay in the set on purpose: work that landed anywhere in the
+# tree is work in progress. A git failure yields no timestamp rather than a false "0", which the old
+# code read as a changed commit count and used to reset the counter.
+(
+    while kill -0 "$SESSION_PID" 2>/dev/null; do
+        sleep 60
+        newest=$(stat -c %Y "$LOG" 2>/dev/null || echo 0)
+        commit_ts=$(git -C "$REPO" log -1 --format=%ct 2>/dev/null || true)
+        [ -n "$commit_ts" ] && [ "$commit_ts" -gt "$newest" ] 2>/dev/null && newest=$commit_ts
+        repo_ts=$(find "$REPO" -type f -not -path '*/.git/*' -not -path '*/.venv/*' \
+            -not -path "${LOG_DIR:-$REPO/tmp}/*" -printf '%T@\n' 2>/dev/null | cut -d. -f1 | sort -nr | head -1)
+        [ -n "$repo_ts" ] && [ "$repo_ts" -gt "$newest" ] 2>/dev/null && newest=$repo_ts
+        transcript_ts=$(find "${HOME}/.pi/agent/sessions" -name '*.jsonl' -type f \
+            -path '*fleet-filter*' -printf '%T@\n' 2>/dev/null | cut -d. -f1 | sort -nr | head -1)
+        [ -n "$transcript_ts" ] && [ "$transcript_ts" -gt "$newest" ] 2>/dev/null && newest=$transcript_ts
+        [ -n "$newest" ] || continue
+        silent=$(( $(date +%s) - newest ))
+        [ "$silent" -ge 0 ] || silent=0
+        printf '[heartbeat %s] commits=%s silent_for=%ss stall_after=%ss\n' \
+            "$(date -u +%H:%M:%SZ)" "${commit_ts:-unknown}" "$silent" "$(( STALL_MINUTES * 60 ))" \
+            >>"$LOG.watchdog"
+        if [ "$silent" -ge "$(( STALL_MINUTES * 60 ))" ]; then
+            echo "pr-review-worker: no output, commit or changed file for ${STALL_MINUTES} minutes; stopping the session" >&2
+            pkill -TERM -P "$SESSION_PID" 2>/dev/null || true
+            kill -TERM "$SESSION_PID" 2>/dev/null || true
+            echo "stalled" >"$LOG.stalled"
+            exit 1
+        fi
+    done
+) &
+WATCHDOG_PID=$!
+set +e
+wait "$SESSION_PID"; STATUS=$?
+kill "$WATCHDOG_PID" 2>/dev/null || true
 set -e
+if [ -f "$LOG.stalled" ]; then
+    note "the review session stalled for ${STALL_MINUTES} minutes; pull request #${PR} is still open"
+    rm -f "$LOG.stalled"
+    exit 1
+fi
 
 # Whatever the session did, the queue answers for it: if the pull request is still open without a
 # verdict, say so instead of reporting success.

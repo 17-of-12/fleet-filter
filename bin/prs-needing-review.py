@@ -203,6 +203,14 @@ def claim(pull_number, take):
     try:
         if os.path.exists(path) and (time.time() - os.path.getmtime(path)) < fresh:
             return False
+        # A claim older than `fresh` is nobody's: the session that took it is gone. It has to be removed
+        # before O_EXCL can succeed, or a dead claim blocks the pull request for ever - #88 sat
+        # unselectable for six hours behind a claim from a session that had ended.
+        if os.path.exists(path):
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
         if take:
             os.makedirs(directory, exist_ok=True)
             # exists() and the write are two calls, so two lanes on this host could both see no file

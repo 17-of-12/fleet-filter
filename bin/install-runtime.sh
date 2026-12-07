@@ -112,6 +112,35 @@ ensure_state_dirs() {
     done
 }
 
+# Timers the dispatcher owns. They stay installed (a lane can still be started by hand) but must not be
+# enabled: two schedulers driving one checkout is the arrangement the dispatcher exists to replace, and a
+# reinstall was enough to turn all six back on after they had been stopped.
+DISPATCH_DRIVEN=(
+    fleet-filter-cve-worker.timer
+    fleet-filter-pr-review.timer
+    fleet-filter-publish-drift.timer
+    fleet-filter-candidate-intake.timer
+    fleet-filter-cve-triage.timer
+    fleet-filter-friction.timer
+)
+
+retire_dispatch_driven() {
+    # Stop and disable the timers the dispatcher now drives, idempotently, on every install.
+    local timer
+    for timer in "${DISPATCH_DRIVEN[@]}"; do
+        [ -f "/etc/systemd/system/${timer}" ] || continue
+        if [ "$DRY_RUN" -eq 1 ]; then
+            note "would disable ${timer} (the dispatcher drives it)"
+            continue
+        fi
+        if [ "$(systemctl is-enabled "$timer" 2>/dev/null || true)" != "disabled" ] \
+                || [ "$(systemctl is-active "$timer" 2>/dev/null || true)" = "active" ]; then
+            sudo systemctl disable --now "$timer" >/dev/null 2>&1 || true
+            note "disabled ${timer}: the dispatcher drives that lane"
+        fi
+    done
+}
+
 install_one() {
     local source=$1 target=$2 mode=$3
     [ -f "$source" ] || die "missing source: $source"
@@ -142,6 +171,7 @@ fi
 
 sudo systemctl daemon-reload || die "daemon-reload failed"
 ensure_state_dirs
+retire_dispatch_driven
 note "units reloaded"
 
 # The check that makes this worth running: what is installed is what was tested.
