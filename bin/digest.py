@@ -25,6 +25,7 @@ import json
 import os
 import subprocess
 import sys
+import datetime
 import time
 
 REPO = os.environ.get("FLEET_FILTER_REPO", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -301,6 +302,55 @@ def unit_state(unit):
     return "unknown"
 
 
+def section_dispatch():
+    """What the dispatcher did in the last day, and what it refused to do.
+
+    `dispatch/outcomes.jsonl` had exactly one reader - its own writer. A lane that exited non-zero, timed
+    out, or was skipped because its item state said so produced no line anywhere an operator looks, which
+    is how 143 failed passes stayed invisible while the digest said "nothing failed".
+    """
+    path = os.path.join(STATE, "dispatch", "outcomes.jsonl")
+    try:
+        with open(path) as handle:
+            lines = handle.read().splitlines()
+    except OSError:
+        return ["- no dispatcher journal at %s" % path]
+    # One truncated line is not a missing journal. The file is appended by every lane, so a crash
+    # mid-write leaves a line that is not JSON, and the old all-or-nothing comprehension answered
+    # "no dispatcher journal" for a journal that exists and reads fine - the same rule
+    # bin/dispatch.py's own last_run() applies (skip the bad line) and the same exception pair as its
+    # parse_stamp(), which catches TypeError as well as ValueError.
+    rows = []
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
+    cutoff = time.time() - 24 * 3600
+    recent = []
+    for row in rows:
+        try:
+            moment = datetime.datetime.fromisoformat(row.get("at") or "").timestamp()
+        except (TypeError, ValueError):
+            continue
+        if moment >= cutoff:
+            recent.append(row)
+    if not recent:
+        return ["- dispatcher: no pass in the last 24 hours"]
+    counts = {}
+    for row in recent:
+        counts[(row.get("lane"), row.get("outcome"))] = counts.get(
+            (row.get("lane"), row.get("outcome")), 0) + 1
+    lines = ["- dispatcher: %d outcome(s) in 24h" % len(recent)]
+    for (lane, outcome), count in sorted(counts.items()):
+        if outcome in ("ran",):
+            continue
+        lines.append("- **%s** %s x%d" % (lane, outcome, count))
+    return lines
+
+
 def section_health():
     """The loop's own condition: units, drift, disk, ledger consistency."""
     lines = []
@@ -317,6 +367,7 @@ def section_health():
         len(TIMERS) - len(inactive), len(TIMERS),
         ("; dispatcher-driven: " + ", ".join(dispatched)) if dispatched else ""))
     lines.append("- dispatcher: %s" % states.get(driven, "unknown"))
+    lines.extend(section_dispatch())
     drift = run("git", "rev-list", "--count", "origin/main..HEAD").strip()
     lines.append("- private commits unpushed: %s" % (drift or "?"))
     lint = subprocess.run([sys.executable, os.path.join(REPO, "bin", "ledger-lint.py")],

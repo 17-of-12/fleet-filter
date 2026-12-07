@@ -377,3 +377,12 @@ if [ -n "$STILL" ]; then
     note "pull request #${PR} is done; pull request #${STILL_PR} is next"
 fi
 note "pull request #${PR} has a verdict"
+
+# The verdict merges on GitHub; the commits the session made are in this checkout. Nothing used to push
+# them to the private remote, so private origin/main lagged its own working main after every review -
+# observed on 2026-12-07, when public main held the merge and origin/main did not. The push is its own
+# script because the dispatcher retries it at the end of every pass: a failure here on a lane that then
+# has nothing to do would never be retried.
+# Say what actually happened: a pass merges on GitHub and a fail does not, and this line is reached on
+# either verdict, so it names the verdict instead of claiming a merge that may never have happened.
+"${REPO}/bin/push-private.sh" || note "pull request #${PR} has its verdict, but the private remote is behind"

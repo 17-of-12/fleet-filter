@@ -69,6 +69,18 @@ OUT=$(bin/publish-public.sh --worktree "$CLONE" --dry-run --message "drift check
     echo "publish-if-drift: the export check failed:"; echo "$OUT" | tail -5; exit 1; }
 if echo "$OUT" | grep -q "nothing to publish"; then
     echo "publish-if-drift: public tree is current"
+    # Minted here, not at the top of the file: the block below is the first thing that needs the API, and
+    # reading $TOKEN before this line killed only the command substitution - so the lane reported "ran"
+    # while every stale drift pull request stayed open.
+    # A published checkout has no bin/github-token.py (the exporter drops it) and closing stale pull
+    # requests is the only work left in this branch. The base code exited 0 here, so a checkout that
+    # cannot mint says so and stops, rather than turning "the public tree is current" into a failed pass.
+    if [ -x "$REPO/bin/github-token.py" ]; then
+        TOKEN=$(bin/github-token.py) || { echo "publish-if-drift: cannot mint a token"; exit 1; }
+    else
+        echo "publish-if-drift: no bin/github-token.py here; leaving open pull requests alone"
+        exit 0
+    fi
     # A drift pull request that is still open now describes content the published tree already has -
     # usually because a release merged into public main past it. Leaving it open is a merge bait that
     # would revert the release, and the review lane keeps selecting it. Close the ones we opened.

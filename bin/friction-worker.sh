@@ -136,7 +136,14 @@ mkdir -p "$(dirname "$LOG")"
 echo "friction-worker: ${ID} attempt ${ATTEMPTS}; log ${LOG}"
 
 STATUS=0
-timeout "$TIMEOUT" pi -p "$PROMPT" 2>&1 | tee -a "$LOG" >/dev/null || STATUS=$?
+# Resolve the session binary once, the way the CVE and review workers do: $PI_BIN, else `command -v pi`,
+# else the $PI_HOME install path. The first version of this only did `command -v pi`, so on the host that
+# motivated it - a systemd unit with a thin PATH and pi at ~/.local/bin/pi, where the sibling lanes do
+# find pi - the friction lane still refused on every pass. The fallback is what makes it parity.
+PI_HOME=${PI_HOME:-${HOME:-}}
+PI_BIN=${PI_BIN:-$(command -v pi || echo "${PI_HOME}/.local/bin/pi")}
+[ -x "$PI_BIN" ] || { printf 'friction-worker: no pi at %s; set PI_BIN or PI_HOME\n' "$PI_BIN" >&2; exit 1; }
+timeout "$TIMEOUT" "$PI_BIN" -p "$PROMPT" 2>&1 | tee -a "$LOG" >/dev/null || STATUS=$?
 
 # The item is closed only on the ledger's word: an agent that says it fixed something has not recorded
 # a fix, and the fold is what the next dispatch run reads.
