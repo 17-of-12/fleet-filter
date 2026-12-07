@@ -58,7 +58,15 @@ that is exactly the kind of feedback that should change a process.
   ```
 
   - **Subject**: imperative mood, no leading capital, no trailing period, 72 characters or fewer,
-    `type(scope):` prefix. It states what the commit does, not what was thought about it.
+    `type(scope):` prefix. It states what the commit does, not what was thought about it. A scope may
+    be a work item, a path or an issue reference (`fix(review #81):`, `docs(#89):`); anything else
+    inside the parentheses is a sentence wearing a prefix.
+  - **Written by a script**: `bin/commit-lint.py --message-file - --compose [--prefix chore(release)]`
+    returns the message these rules want for the text you pipe in - it adds a prefix, folds a subject
+    over 72 characters into the body and re-wraps long body lines. `bin/publish-public.sh` uses it so a
+    release commit's subject is what the gate reads, instead of whatever one-line `--message` a caller
+    passed (friction-49). A message that cannot be repaired without rewording it - a first-person
+    subject - exits 1 rather than printing something you should not commit.
   - **Body**: why the change was needed, what it changes, and the command whose output proved it.
     Wrap at 100. Skip the narrative, the metaphor and the adjectives - a reviewer six months from now
     wants the cause and the evidence, and a shorter message is a message that gets read.

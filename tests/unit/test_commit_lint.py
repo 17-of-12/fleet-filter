@@ -5,9 +5,12 @@ subjects became sentences about the work. A rule nobody checks is a preference, 
 commits a branch adds - existing history is not rewritten by a new rule.
 """
 
+import contextlib
 import importlib.util
+import io
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -44,6 +47,22 @@ class Subjects(unittest.TestCase):
     def test_a_conventional_subject_passes(self):
         """The shape CONTRIBUTING.md asks for, and the shape the gate now requires."""
         self.assertEqual(LINT.findings("fix(friction): close items on ledger status", []), [])
+
+    def test_a_scope_may_name_an_issue_number(self):
+        """`fix(review #81): ...` is a scope the release path writes and the pattern could not spell.
+
+        The old character class covered `(friction)` and `(review-90)` but neither the `#` nor the space
+        in `review #81`, so the commit shape the tooling produced was refused by the check that shipped
+        it (friction-49). A space is still only allowed in front of a `#` reference, so parentheses
+        cannot absorb a sentence: `fix(a sentence about the work): x` stays refused.
+        """
+        self.assertEqual(LINT.findings("fix(review #81): restore the park guard", []), [])
+        self.assertEqual(LINT.findings("docs(#89): correct the runbook", []), [])
+        self.assertEqual(LINT.findings("fix(v1.2/api): answer the probe", []), [])
+        self.assertTrue(any("type(scope)" in p for p in
+                            LINT.findings("fix(a sentence about the work): x", [])))
+        # A `#` belongs to a number, not to any word: `(#abc)` is not a reference and is not a scope.
+        self.assertTrue(any("type(scope)" in p for p in LINT.findings("fix(#abc): x", [])))
 
     def test_a_bare_scope_prefix_is_allowed(self):
         """Sessions label commits by the item they are fixing; that is a prefix, not an essay."""
@@ -88,6 +107,97 @@ class TheRange(unittest.TestCase):
     def test_an_empty_range_reports_nothing_to_check(self):
         """A release branch with no commits of its own must not fail the gate."""
         self.assertEqual(LINT.log("HEAD..HEAD"), [])
+
+
+class AMessageFromTheReleaseTool(unittest.TestCase):
+    """The second half of friction-49: a script writes the message, and a script gets the subject.
+
+    bin/publish-public.sh passed its --message straight to git, so a caller's one-line sentence became
+    the subject and the published tree carried commits its own gate refuses - ac71afa, "pr-review #91
+    fixes: read published blobs with errors=replace; pin structure.txt header counts", 94 characters.
+    `--compose` answers what such a message should be, from the rules in this file, so the publisher
+    asks the checker instead of keeping a second copy of the width and the prefix in bash.
+    """
+
+    def compose(self, message, prefix=None):
+        """Compose a message and return it as (subject, body_lines), the way the check reads it."""
+        composed = LINT.compose(message) if prefix is None else LINT.compose(message, prefix)
+        subject, _, rest = composed.partition("\n")
+        return subject.strip(), [line for line in rest.splitlines() if line.strip()]
+
+    def run_cli(self, message, *flags):
+        """Run main() with the message on stdin, the way bin/publish-public.sh does; return (exit, out)."""
+        stdout, saved = io.StringIO(), sys.stdin
+        sys.stdin = io.StringIO(message)
+        try:
+            with contextlib.redirect_stdout(stdout):
+                status = LINT.main(["--message-file", "-"] + list(flags))
+        finally:
+            sys.stdin = saved
+        return status, stdout.getvalue()
+
+    def test_the_publish_if_drift_message_gets_the_prefix_it_lacks(self):
+        """bin/publish-if-drift.sh passes "Publish the working tree, automatically" as --message."""
+        subject, body = self.compose("Publish the working tree, automatically\n\n"
+                                     "The private tree has moved ahead of the published one.",
+                                     prefix="chore(release)")
+        self.assertEqual(subject, "chore(release): Publish the working tree, automatically")
+        self.assertEqual(body, ["The private tree has moved ahead of the published one."])
+
+    def test_a_subject_of_94_characters_is_folded_and_no_word_is_lost(self):
+        """The published commit the report names (94 characters), and what the rules do with it."""
+        message = ("pr-review #91 fixes: read published blobs with errors=replace; pin structure.txt "
+                   "header counts")
+        subject, body = self.compose(message, prefix="chore(review)")
+        self.assertLessEqual(len(subject), LINT.SUBJECT_LIMIT)
+        self.assertEqual(LINT.findings(subject, body), [])
+        kept = " ".join([subject] + body).replace(".", "").split()
+        for word in message.replace(".", "").split():
+            self.assertIn(word, kept, "composing dropped %r" % word)
+
+    def test_the_composed_message_is_itself_clean(self):
+        """Composing and then re-checking is the contract: the caller commits it or refuses it."""
+        for message in ("fix(x): a thing.", "Fix the thing", "chore: " + "word " * 20,
+                        "fix(review #81): restore the park guard"):
+            subject, body = self.compose(message)
+            self.assertEqual(LINT.findings(subject, body), [], "composing %r" % message)
+
+    def test_a_message_git_authored_is_returned_as_written(self):
+        """A merge or revert subject is not the caller's writing; composing it would invent a prefix."""
+        subject, body = self.compose("Merge branch 'release/x' into main")
+        self.assertEqual(subject, "Merge branch 'release/x' into main")
+        self.assertEqual(body, [])
+
+    def test_a_body_line_over_the_limit_is_rewrapped_without_losing_words(self):
+        """compose() re-wraps body lines over BODY_LIMIT - the branch every other test here skipped.
+
+        Every other body passed to compose() in this file is shorter than the limit, so that
+        comprehension could regress to any width, or wrap every line unconditionally, and the suite
+        would still pass. Assert the width and that the words survive the re-wrap.
+        """
+        long_body = ("the composed body carries the evidence line and the command that produced it, "
+                     "which does not fit on one line and has to be wrapped at the configured width")
+        self.assertGreater(len(long_body), LINT.BODY_LIMIT)
+        subject, body = self.compose("chore(release): publish the working tree\n\n" + long_body)
+        self.assertEqual(subject, "chore(release): publish the working tree")
+        for line in body:
+            self.assertLessEqual(len(line), LINT.BODY_LIMIT, "body line over the limit: %r" % line)
+        self.assertEqual(" ".join(body).split(), long_body.split(), "re-wrapping changed the words")
+
+    def test_the_cli_reads_the_message_from_stdin(self):
+        """`-` means stdin, so a shell caller with the message in a variable needs no temporary file."""
+        message = "chore(release): Publish the working tree\n\nThe private tree has moved.\n"
+        status, output = self.run_cli(message, "--compose")
+        self.assertEqual(status, 0, output)
+        self.assertEqual(output.strip(), "chore(release): Publish the working tree\n\n"
+                                         "The private tree has moved.")
+
+    def test_the_cli_refuses_a_subject_composing_cannot_repair(self):
+        """A first-person subject needs new words, not a new shape: say so and exit 1, print nothing."""
+        status, output = self.run_cli("fix(x): we fixed it\n", "--compose")
+        self.assertEqual(status, 1, output)
+        self.assertIn("first person", output)
+        self.assertIn("cannot compose", output)
 
 
 class ABaselineFromAnotherRepository(unittest.TestCase):
