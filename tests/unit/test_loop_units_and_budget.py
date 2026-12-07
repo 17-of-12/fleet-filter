@@ -1,9 +1,12 @@
 """The monitors must see every unit, and the spend ceiling must be a fact rather than an intention."""
 
 import importlib.util
+import json
 import os
 import pathlib
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -93,6 +96,83 @@ class Budget(unittest.TestCase):
         """A ceiling enforced somewhere other than at the spawn point is a comment, not a limit."""
         for script in ("cve-worker-drain.sh", "pr-review-worker.sh"):
             self.assertIn("budget.py", (REPO / "bin" / script).read_text(), script)
+
+
+class BudgetCannotLook(unittest.TestCase):
+    """G2: a counter that cannot be read is exit 2, not "zero spent".
+
+    `read()` used to catch every error and return 0, so a corrupt, truncated or unreadable counter was
+    indistinguishable from a fresh day: the lane was told the budget was free and the next session ran
+    against a number nobody had measured. The three answers now have three exit codes, and the third is
+    the one `bin/lane-preconditions.py` maps to CANNOT LOOK.
+    """
+
+    def setUp(self):
+        """A scratch state directory and the counter path the module will read."""
+        self.tmp = tempfile.mkdtemp()
+        os.environ["FLEET_FILTER_STATE"] = self.tmp
+        os.environ["FLEET_FILTER_SESSION_BUDGET"] = "2"
+        self.addCleanup(self.restore)
+        self.budget = load("budget_cannot_look", REPO / "bin" / "budget.py")
+        self.budget.STATE = self.tmp
+        self.budget.CEILING = 2
+        self.counter = pathlib.Path(self.tmp) / "budget" / (self.day() + "-worker.json")
+
+    def restore(self):
+        """Put the environment back and remove the scratch tree."""
+        os.environ.pop("FLEET_FILTER_STATE", None)
+        os.environ.pop("FLEET_FILTER_SESSION_BUDGET", None)
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def day(self):
+        """Today's UTC date, as bin/budget.py names the counter file."""
+        return self.budget.datetime.datetime.now(
+            self.budget.datetime.timezone.utc).strftime("%Y-%m-%d")
+
+    def write_counter(self, text):
+        """Write a counter file at the path the module reads, corrupt content included."""
+        self.counter.parent.mkdir(parents=True, exist_ok=True)
+        self.counter.write_text(text)
+        return self.counter
+
+    def cli(self, *argv):
+        """Run bin/budget.py as a command, with this test's state directory and ceiling."""
+        environment = dict(os.environ, FLEET_FILTER_STATE=self.tmp, FLEET_FILTER_SESSION_BUDGET="2")
+        return subprocess.run([sys.executable, str(REPO / "bin" / "budget.py"), "--kind", "worker"]
+                              + list(argv), capture_output=True, text=True, env=environment)
+
+    def test_a_missing_counter_is_zero_and_exits_available(self):
+        """A lane that has not run today has written no file; that is not an unreadable counter."""
+        self.assertEqual(self.budget.read("worker"), 0)
+        check = self.cli("--check")
+        self.assertEqual(check.returncode, 0, check.stderr)
+
+    def test_a_counter_that_holds_no_number_raises_instead_of_reading_as_zero(self):
+        """The class of failure the old `except (OSError, ValueError): return 0` swallowed."""
+        self.write_counter("{\"spent\": \"a lot\"}")
+        with self.assertRaises(self.budget.Unreadable):
+            self.budget.read("worker")
+
+    def test_an_unparseable_counter_exits_two_from_check(self):
+        """Exit 2 is the contract's CANNOT LOOK, and the only answer that is not a verdict."""
+        self.write_counter("{\"spent\": 1")  # a counter caught mid-write
+        check = self.cli("--check")
+        self.assertEqual(check.returncode, 2, check.stdout + check.stderr)
+        self.assertIn("cannot read the counter", check.stderr)
+
+    def test_spend_refuses_to_overwrite_a_counter_it_could_not_read(self):
+        """Writing over it would reset the day's total to 1 and hand the lane a fresh budget."""
+        self.write_counter("not json at all\n")
+        spent = self.cli("--spend")
+        self.assertEqual(spent.returncode, 2, spent.stdout + spent.stderr)
+        self.assertEqual(self.counter.read_text(), "not json at all\n")
+
+    def test_a_spent_counter_exits_one_and_an_available_one_exits_zero(self):
+        """The two answers that existed before keep their codes, so no caller is renumbered."""
+        self.write_counter(json.dumps({"spent": 1, "ceiling": 2}))
+        self.assertEqual(self.cli("--check").returncode, 0)
+        self.write_counter(json.dumps({"spent": 2, "ceiling": 2}))
+        self.assertEqual(self.cli("--check").returncode, 1)
 
 
 if __name__ == "__main__":

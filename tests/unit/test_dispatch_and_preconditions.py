@@ -15,18 +15,43 @@ testing are therefore narrow and mechanical:
 5. `status --json` reports the leases, queue items and blocks that are actually on disk;
 6. `bin/pr-review-worker.sh` really calls the checker before it selects a pull request, and maps a
    block to exit 3 - the wiring, not the intention.
+7. the timeout relation (D1): every lane's declared budget - its own session ceilings plus the release
+   and gate that follow them - fits inside the timeout the pass gives it, with the ceilings read out of
+   the scripts that enforce them rather than copied here;
+8. the pass snapshot (D2): a lane runs the bytes the pass began with, so a commit landing under it
+   cannot kill it, and the journal says which snapshot ran;
+9. the process group (D3): a lane that times out takes every process it started with it, grandchildren
+   included - the reproduced orphan defect;
+10. the chosen item: the drain is told which CVE the order picked, and the journal records the CVE the
+   lane reports it actually worked rather than the one the order named;
+11. the lease's identity: a live holder with a matching start-time fingerprint keeps its lease past the
+   expiry that was written for it, a pid the kernel reused does not, and the lease is renewed while a
+   chain runs;
+12. the lane's process group: a lease whose lane outlived a SIGKILLed dispatcher is held until the whole
+   group is gone, because the lane - not the dispatcher - is the writer;
+13. the journal: every item opens with a `started` row and closes with its outcome before the leases are
+   released, and a SIGTERM mid-lane writes `interrupted` and leaves no lease behind;
+14. the retired item: a working record with no readable queue item is skipped with a recorded reason
+   instead of failing the pass on every tick;
+15. the ceilings: each chain step gets its own declared ceiling rather than the chain's sum, and the
+   unit's TimeoutStartSec covers the pass budget plus the longest lane's declared budget;
+16. the runbook: a fresh host is told to enable the dispatcher, not the six timers it retires.
 
 No network: the pull-request selector and the gate are replaced by stubs under a scratch repository,
 and every state directory is under the repository's `tmp/` (never /tmp, which is a quota-limited
 tmpfs on this host).
 """
 
+import collections
 import contextlib
+import datetime
 import importlib.util
 import io
 import json
 import os
+import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -64,6 +89,14 @@ def write_script(path, body):
     """Write an executable script, so a fake lane is a lane as far as the dispatcher can tell."""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("#!/usr/bin/env bash\n" + body)
+    path.chmod(0o755)
+    return path
+
+
+def write_python(path, body):
+    """Write an executable stand-in helper: a lane runs these through the interpreter, not through bash."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("#!/usr/bin/env python3\n" + (body or "import sys\nsys.exit(0)\n"))
     path.chmod(0o755)
     return path
 
@@ -119,9 +152,12 @@ def fake_checkout(state, lane_worker_body, selector_body=None):
     # though the change was about *which* script the lane runs - friction 35, the fix proven only by the
     # file its author wrote. `<script>.log` is what a test reads to learn what the lane invoked.
     write_script(repo / "bin" / "cve-worker-drain.sh",
-                 'echo cve-worker-drain >> "$0.log"\n' + lane_worker_body)
-    write_script(repo / "bin" / "cve-worker.sh", 'echo cve-worker >> "$0.log"\n' + lane_worker_body)
-    write_script(repo / "bin" / "pr-review-worker.sh", 'echo pr-review >> "$0.log"\nexit 0\n')
+                 'echo cve-worker-drain >> "${FLEET_FILTER_REPO:-$PWD}/lane-invoked.log"\n'
+                 + lane_worker_body)
+    write_script(repo / "bin" / "cve-worker.sh",
+                 'echo cve-worker >> "${FLEET_FILTER_REPO:-$PWD}/lane-invoked.log"\n' + lane_worker_body)
+    write_script(repo / "bin" / "pr-review-worker.sh",
+                 'echo pr-review >> "${FLEET_FILTER_REPO:-$PWD}/lane-invoked.log"\nexit 0\n')
     selector = repo / "bin" / "selector.py"
     selector.parent.mkdir(parents=True, exist_ok=True)
     selector.write_text(selector_body or "import sys\nsys.exit(1)\n")
@@ -156,6 +192,26 @@ def dead_pid():
     child = subprocess.Popen([sys.executable, "-c", "pass"])
     child.wait()
     return child.pid
+
+
+def closing_rows(rows):
+    """The journal rows that close an item: the start rows and absent-lane rows filtered out.
+
+    Every item the dispatcher runs now writes two rows - `started` and a closing outcome - and a lane
+    this checkout does not carry writes `missing-script`. A test asking "what did the pass do" wants
+    one row per item, so it asks here rather than repeating the filter in every assertion.
+    """
+    return [row for row in rows if row.get("outcome") not in ("started", "missing-script")]
+
+
+def proc_start_time(pid):
+    """A pid's kernel start time, measured here rather than through the module under test.
+
+    A lease's fingerprint has to be the kernel's own number, so the fixtures read /proc themselves
+    instead of calling the function whose judgement they are checking.
+    """
+    stat = Path("/proc/%d/stat" % pid).read_text()
+    return stat[stat.rindex(")") + 2:].split()[19]
 
 
 class Verdicts(unittest.TestCase):
@@ -265,6 +321,29 @@ class Verdicts(unittest.TestCase):
         self.assertEqual(code, PRECONDITIONS.EXIT_CANNOT_LOOK)
         self.assertFalse(os.path.exists(PRECONDITIONS.blocked_path(self.state, "cve-worker")))
 
+    def test_an_unreadable_counter_is_cannot_look_and_not_a_block(self):
+        """G2: the only branch that produced exit 2 was dead because bin/budget.py could never fail that way.
+
+        `bin/budget.py --check` answered 0 or 1 and swallowed every read error into 0, so "I could not
+        read the counter" was reported as "the day is free". The counter is now allowed to answer 2, and
+        this pins the mapping end to end: the predicate's CANNOT LOOK branch runs, the CLI exits 2, and
+        no block record is left behind - not knowing is neither blocked nor nothing to do.
+        """
+        day = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+        counter = Path(self.state) / "budget" / (day + "-review.json")
+        counter.parent.mkdir(parents=True, exist_ok=True)
+        counter.write_text("{\"spent\": [1, 2\n")
+        # The counter is read by bin/budget.py, which takes its directory from FLEET_FILTER_STATE, so the
+        # variable has to name the scratch tree for this to be a measurement of anything.
+        environment = dict(os.environ, FLEET_FILTER_STATE=str(self.state))
+        run = subprocess.run([sys.executable, str(BIN / "lane-preconditions.py"),
+                              "--lane", "pr-review", "--check", "budget",
+                              "--state", str(self.state), "--repo", str(REPO)],
+                             capture_output=True, text=True, env=environment)
+        self.assertEqual(run.returncode, PRECONDITIONS.EXIT_CANNOT_LOOK, run.stdout + run.stderr)
+        self.assertIn("cannot look", run.stderr)
+        self.assertFalse(os.path.exists(PRECONDITIONS.blocked_path(self.state, "pr-review")))
+
     def test_the_list_names_every_documented_predicate(self):
         """`--list` is how a lane author learns what exists instead of writing a fifth private check."""
         printed = io.StringIO()
@@ -366,7 +445,10 @@ class Concurrency(unittest.TestCase):
         self.repo = fake_checkout(
             self.state,
             'printf "ran\\n" >> %s\nsleep 1.5\nexit 0\n' % self.marker)
+        # The record says working, so it is ordered first - and a working record is only ordered when a
+        # readable queue item backs it, which is the item the drain would be told to work.
         lifecycle_record(self.state, "CVE-2026-0001")
+        queue_item(self.state, "CVE-2026-0001")
         self.env = lane_env(self.repo, self.state)
 
     def test_exactly_one_dispatcher_takes_the_work(self):
@@ -390,9 +472,10 @@ class Concurrency(unittest.TestCase):
         recorded_rows = [json.loads(line) for line in
                          (Path(self.state) / "dispatch" / "outcomes.jsonl").read_text().splitlines()]
         # Only the one item-driven outcome belongs to this pass; the cadence lanes in the scratch
-        # checkout have no script and record "missing-script". Filtered on the parsed field, not on a
-        # substring of the line: a lane whose output happened to contain that word used to be dropped.
-        rows = [row for row in recorded_rows if row["outcome"] != "missing-script"]
+        # checkout have no script and record "missing-script", and every item opens with a start row.
+        # Filtered on the parsed field, not on a substring of the line: a lane whose output happened to
+        # contain that word used to be dropped.
+        rows = closing_rows(recorded_rows)
         self.assertEqual(len(rows), 1, first_out)
 
 
@@ -412,6 +495,7 @@ class Order(unittest.TestCase):
         write_script(self.repo / "bin" / "pr-review-worker.sh",
                      'printf "reviewed\\n" >> %s\nexit 0\n' % self.review_marker)
         lifecycle_record(self.state, "CVE-2026-0001")
+        queue_item(self.state, "CVE-2026-0001")
         self.env = lane_env(self.repo, self.state)
 
     def test_a_blocked_lane_does_not_stop_the_next_lane(self):
@@ -425,11 +509,11 @@ class Order(unittest.TestCase):
         self.assertEqual(self.blocked_marker.read_text().splitlines(), ["tried"])
         self.assertEqual(self.review_marker.read_text().splitlines(), ["reviewed"],
                          "the review lane never ran after the block")
-        item_outcomes = [entry for entry in outcomes if entry["outcome"] != "missing-script"]
+        item_outcomes = closing_rows(outcomes)
         self.assertEqual([entry["outcome"] for entry in item_outcomes], ["blocked", "ran"])
         self.assertEqual([entry["lane"] for entry in item_outcomes], ["cve-worker", "pr-review"])
-        self.assertTrue((self.repo / "bin" / "cve-worker-drain.sh.log").exists(),
-                        "the cve-worker lane ran something other than the first step of its chain")
+        self.assertIn("cve-worker-drain", (self.repo / "lane-invoked.log").read_text(),
+                      "the cve-worker lane ran something other than the first step of its chain")
         self.assertFalse((self.repo / "bin" / "cve-worker.sh.log").exists(),
                          "the cve-worker lane ran cve-worker.sh, the mapping 522b0b5 replaced")
 
@@ -568,6 +652,7 @@ class Cadence(unittest.TestCase):
     def test_schedule_entries_come_last_and_a_lane_not_due_is_reported_as_skipped(self):
         """The comment promises cadence lanes last; before this an order that put them first passed."""
         lifecycle_record(self.state, "CVE-2026-0001")
+        queue_item(self.state, "CVE-2026-0001")
         self.record("friction", stamp(-60))
         with mock.patch.dict(os.environ, self.env):
             order = DISPATCH.work_order(repo=str(self.repo), state=str(self.state),
@@ -755,6 +840,783 @@ class Wiring(unittest.TestCase):
         body = LANE_WORKER.read_text()
         self.assertIn("bin/lane-preconditions.py", body)
         self.assertLess(body.index("lane-preconditions.py"), body.index("prs-needing-review.py"))
+
+
+class TimeoutRelation(unittest.TestCase):
+    """D1: the dispatcher can never pre-empt a lane's own ceiling and the work that follows it.
+
+    The defect: one per-lane timeout - `FLEET_FILTER_DISPATCH_TIMEOUT=14400` in the shipped unit - equal
+    to the CVE lane's own session ceiling (bin/cve-worker.sh: `CVE_WORKER_TIMEOUT=14400`), while the lane
+    still has to release and run a 900s gate after the session. Under the dispatcher the lane's ceiling
+    could never fire, and the kill skipped the release, the attempt count and the parking decision that
+    ceiling exists to reach. The relation is asserted for every lane, and the ceilings are read out of
+    the scripts that enforce them: a second literal copy of the number here would be the same defect.
+    """
+
+    # lane -> the script that enforces its session ceiling and the variable that default lives in.
+    SESSION_DEFAULTS = collections.OrderedDict((
+        ("cve-worker", (("bin/cve-worker.sh", "CVE_WORKER_TIMEOUT"),)),
+        ("pr-review", (("bin/pr-review-worker.sh", "PR_REVIEW_TIMEOUT"),)),
+        ("friction", (("bin/friction-review.sh", "FLEET_FILTER_FRICTION_REVIEW_TIMEOUT"),
+                      ("bin/friction-worker.sh", "FLEET_FILTER_FRICTION_TIMEOUT"))),
+    ))
+
+    def default_of(self, script, variable):
+        """The session ceiling one lane script gives itself, read from that script's own text."""
+        body = (REPO / script).read_text()
+        found = re.search(r"%s:-(\d+)" % re.escape(variable), body)
+        self.assertIsNotNone(found, "%s no longer defaults %s" % (script, variable))
+        return int(found.group(1))
+
+    def test_every_lane_declares_the_sessions_its_scripts_enforce(self):
+        """Every lane has a declared ceiling, and it is the number the lane's script enforces."""
+        self.assertEqual(set(DISPATCH.SESSION_CEILINGS), set(DISPATCH.LANES),
+                         "a lane without a declared ceiling falls back to one shared number")
+        for lane, sources in self.SESSION_DEFAULTS.items():
+            with self.subTest(lane=lane):
+                declared = tuple((script, self.default_of(script, variable))
+                                 for script, variable in sources)
+                self.assertEqual(declared, DISPATCH.SESSION_CEILINGS[lane])
+
+    def test_every_lane_gets_its_session_plus_the_work_that_follows(self):
+        """The relation, for every lane: timeout >= session ceiling + post-session allowance."""
+        for lane in DISPATCH.LANES:
+            with self.subTest(lane=lane):
+                session = sum(seconds for _script, seconds in DISPATCH.SESSION_CEILINGS[lane])
+                after = DISPATCH.POST_SESSION_ALLOWANCE if session else DISPATCH.NO_SESSION_ALLOWANCE
+                budget = DISPATCH.declared_budget(lane)
+                self.assertEqual(session + after, budget)
+                self.assertEqual(budget, DISPATCH.lane_timeout(lane))
+                # The shipped unit's failure in one line: an override at the lane's own ceiling, which
+                # is where the session stops, is raised to the budget rather than honoured.
+                self.assertEqual(budget, DISPATCH.lane_timeout(lane, session))
+                self.assertEqual(budget + 600, DISPATCH.lane_timeout(lane, budget + 600))
+
+    def test_the_post_session_allowance_covers_the_gate_the_release_runs(self):
+        """The 900s gate in bin/release-cve.sh has to fit in the allowance, read from that script."""
+        release = (REPO / "bin" / "release-cve.sh").read_text()
+        gate = re.search(r"TIMEOUT=(\d+) bin/check\.sh", release)
+        self.assertIsNotNone(gate, "release-cve.sh no longer runs the gate under its own ceiling")
+        self.assertGreater(DISPATCH.POST_SESSION_ALLOWANCE, int(gate.group(1)))
+
+    def test_a_pass_gives_a_lane_its_declared_budget_not_the_number_it_was_told(self):
+        """The behaviour, not just the arithmetic: the timeout the pass records is the budget.
+
+        The environment says 60s - the shape of the shipped 14400 next to a 14400 session ceiling - and
+        the lane still has to be given its declared budget, because a lane killed inside its own ceiling
+        cannot release, count or park itself.
+        """
+        state = scratch()
+        self.addCleanup(shutil.rmtree, str(state), True)
+        repo = fake_checkout(state, "exit 0\n")
+        lifecycle_record(state, "CVE-2026-0001")
+        queue_item(state, "CVE-2026-0001")
+        environment = lane_env(repo, state)
+        self.assertEqual("60", environment["FLEET_FILTER_DISPATCH_TIMEOUT"])
+        with mock.patch.dict(os.environ, environment):
+            order = DISPATCH.work_order(repo=str(repo), state=str(state), consult_selector=False)
+            code, outcomes, why = DISPATCH.run_order(order, repo=str(repo), state=str(state),
+                                                     lanes={"cve-worker"})
+        self.assertEqual(0, code, why)
+        self.assertEqual([DISPATCH.declared_budget("cve-worker")],
+                         [entry["timeout"] for entry in outcomes])
+        self.assertGreater(outcomes[0]["timeout"], 60, "the 60s override was honoured")
+
+
+class PassSnapshot(unittest.TestCase):
+    """D2: a lane runs the bytes the pass began with, not whatever the checkout holds by then.
+
+    Lanes used to be executed straight from the checkout. `bash` reads a script by byte offset, so a
+    commit landing under a running lane rewrites bytes the interpreter has not read yet: production lost
+    a 1925s review to `syntax error near unexpected token 'then'` and recorded it as cannot-look.
+    """
+
+    def setUp(self):
+        """A lane that records the file bash is reading and rewrites the checkout's copy mid-run."""
+        self.state = scratch()
+        self.addCleanup(shutil.rmtree, str(self.state), True)
+        self.marker = Path(self.state) / "lane.txt"
+        self.body = ('printf "script=%s\\n" "$0" >> ' + str(self.marker) + "\n"
+                     + 'printf "break(\\n" > "$FLEET_FILTER_REPO/bin/cve-worker-drain.sh"\n'
+                     + 'printf "survived=yes\\n" >> ' + str(self.marker) + "\n"
+                     + "exit 0\n")
+        self.repo = fake_checkout(self.state, self.body)
+        lifecycle_record(self.state, "CVE-2026-0001")
+        queue_item(self.state, "CVE-2026-0001")
+        self.env = lane_env(self.repo, self.state)
+
+    def run_pass(self, lanes=("cve-worker",)):
+        """Work one pass over the named lanes and return its outcomes."""
+        with mock.patch.dict(os.environ, self.env):
+            order = DISPATCH.work_order(repo=str(self.repo), state=str(self.state),
+                                        consult_selector=False)
+            code, outcomes, why = DISPATCH.run_order(order, repo=str(self.repo),
+                                                     state=str(self.state), lanes=set(lanes))
+        self.assertEqual(0, code, why)
+        return outcomes
+
+    def test_a_lane_runs_from_the_pass_snapshot_and_the_journal_says_which(self):
+        """`$0` is the file bash read: it is the pass's copy, and the row names the pass."""
+        checkout_script = self.repo / "bin" / "cve-worker-drain.sh"
+        original = checkout_script.read_text()
+        outcomes = self.run_pass()
+
+        fields = dict(line.split("=", 1) for line in self.marker.read_text().splitlines())
+        ran = Path(fields["script"])
+        self.assertNotEqual(checkout_script, ran, "the lane ran straight from the checkout")
+        self.assertEqual(str(Path(self.state) / "dispatch" / "run"), str(ran.parent.parent.parent))
+        self.assertEqual("cve-worker-drain.sh", ran.name)
+        # The lane rewrote the checkout's copy while it ran, and kept going: the bytes it was reading
+        # were the snapshot's, which still hold what the pass began with.
+        self.assertIn("break(", checkout_script.read_text())
+        self.assertEqual(original, ran.read_text())
+        self.assertEqual("yes", fields["survived"])
+        self.assertEqual(ran.parent.parent.name, outcomes[0]["snapshot"])
+
+    def test_a_snapshot_is_immutable_after_it_is_taken(self):
+        """Two passes, two copies: a commit after the first began cannot change the first."""
+        _root, first = DISPATCH.snapshot_scripts(self.repo, str(self.state), "20260101T000000Z-1")
+        (self.repo / "bin" / "cve-worker-drain.sh").write_text("#!/usr/bin/env bash\nexit 0\n")
+        _root, second = DISPATCH.snapshot_scripts(self.repo, str(self.state), "20260101T000001Z-2")
+        name = "bin/cve-worker-drain.sh"
+        self.assertNotEqual(first[name], second[name])
+        self.assertIn("survived=yes", Path(first[name]).read_text())
+        self.assertNotIn("survived=yes", Path(second[name]).read_text())
+
+    def test_older_pass_snapshots_are_pruned_and_the_newest_kept(self):
+        """They are evidence, not unbounded state: the newest are kept, the rest removed."""
+        for index in range(DISPATCH.PASSES_KEPT + 3):
+            DISPATCH.snapshot_scripts(self.repo, str(self.state), "20260101T%06dZ-p" % index)
+        removed = DISPATCH.prune_passes(str(self.state))
+        kept = sorted(os.listdir(DISPATCH.passes_dir(str(self.state))))
+        self.assertEqual(3, len(removed), removed)
+        self.assertEqual(DISPATCH.PASSES_KEPT, len(kept))
+        self.assertEqual("20260101T%06dZ-p" % (DISPATCH.PASSES_KEPT + 2), kept[-1])
+
+
+class ProcessGroup(unittest.TestCase):
+    """D3: a lane that times out takes every process it started with it, grandchildren included.
+
+    The dispatcher killed only the direct child, so the grandchild - the `pi` session, the build, the
+    `timeout(1)` wrapper - survived as an orphan holding the worktree. Reproduced, not suspected.
+    """
+
+    def setUp(self):
+        """A scratch checkout directory and the pid files these lanes write."""
+        self.state = scratch()
+        self.addCleanup(shutil.rmtree, str(self.state), True)
+        self.repo = Path(self.state) / "repo"
+        (self.repo / "bin").mkdir(parents=True)
+
+    def test_a_timed_out_lane_leaves_no_grandchild_behind(self):
+        """The lane's own child has to be dead once the timeout has fired, not sleeping on."""
+        pid_file = Path(self.state) / "grandchild.pid"
+        script = write_script(self.repo / "bin" / "lane.sh",
+                              "sleep 300 &\nprintf '%s\\n' \"$!\" > " + str(pid_file)
+                              + "\nsleep 300\n")
+        started = time.monotonic()
+        code, detail = DISPATCH.invoke(str(script), repo=str(self.repo), timeout=2,
+                                       state=str(self.state))
+        elapsed = time.monotonic() - started
+        self.assertIsNone(code, detail)
+        self.assertIn("timed out after 2s", detail)
+        # The lane holds two `sleep 300` processes; if either survived, the pipes stayed open and this
+        # call would still be waiting for them. Returning here is half the proof, the pid the other half.
+        self.assertLess(elapsed, 30, "the timeout left a process holding the lane's pipes open")
+        self.assertTrue(wait_for(lambda: os.path.exists(str(pid_file))),
+                        "the lane never started its grandchild")
+        grandchild = int(pid_file.read_text().strip())
+        self.assertTrue(wait_for(lambda: not DISPATCH.pid_alive(grandchild), timeout=10),
+                        "the grandchild survived the timeout")
+
+    def test_a_grandchild_that_ignores_term_is_killed_anyway(self):
+        """SIGTERM is a request; the ladder ends in SIGKILL for a process that will not take it."""
+        pid_file = Path(self.state) / "stubborn.pid"
+        stubborn = (sys.executable + " -c 'import signal, time\n"
+                    + "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+                    + "time.sleep(300)'")
+        script = write_script(self.repo / "bin" / "stubborn.sh",
+                              stubborn + " &\nprintf '%s\\n' \"$!\" > " + str(pid_file)
+                              + "\nsleep 300\n")
+        proc = DISPATCH.start_lane(str(script), repo=str(self.repo), state=str(self.state))
+        self.addCleanup(proc.wait)
+        self.addCleanup(proc.kill)
+        self.assertTrue(wait_for(lambda: os.path.exists(str(pid_file))),
+                        "the lane never started its grandchild")
+        grandchild = int(pid_file.read_text().strip())
+        started = time.monotonic()
+        DISPATCH.stop_group(proc, grace=0.5)
+        elapsed = time.monotonic() - started
+        self.assertLess(elapsed, 20, "the group kill waited for a process it should have killed")
+        self.assertTrue(wait_for(lambda: not DISPATCH.pid_alive(grandchild), timeout=10),
+                        "a grandchild that ignores SIGTERM survived the group kill")
+
+    def test_kill_group_without_a_process_stops_nothing_and_raises_nothing(self):
+        """A signal that lands between the `started` row and start_lane() has no process to kill.
+
+        `installed()` arms the handler before `invoke` hands it a process, and `handle` calls
+        `kill_group(self.proc)` unconditionally. While `self.proc` was still None the call reached
+        `os.killpg(None, ...)`, which raises TypeError - not the OSError that call catches - so the
+        handler itself died with a traceback and the item was recorded `failed` rather than
+        `interrupted`. Failing on the pre-fix code is the point of this test.
+        """
+        guard = DISPATCH.PassGuard(self.state)
+        guard.begin({"lane": "cve-worker", "at": DISPATCH.stamp(DISPATCH.utcnow())}, [])
+        self.assertIsNone(guard.proc, "a guard that has not started a lane has no process yet")
+        self.assertIsNone(DISPATCH.kill_group(guard.proc),
+                          "kill_group must return quietly when there is no process to stop")
+
+
+class TheDrainTakesTheChosenItem(unittest.TestCase):
+    """The order chooses the CVE; the drain is told which one, and refuses a name it cannot find.
+
+    `bin/cve-worker-drain.sh` used to ignore the caller entirely and take `ls -1tr | head -1`, so the work
+    order named one CVE and a session worked the oldest file instead.
+    """
+
+    def setUp(self):
+        """A scratch queue with two valid items, the one `ls -1tr` would pick made the older file."""
+        self.state = scratch()
+        self.addCleanup(shutil.rmtree, str(self.state), True)
+        self.queue = Path(self.state) / "workqueue"
+        self.queue.mkdir(parents=True)
+        schema = DISPATCH.bin_module("queue-item.py")
+        for name in ("CVE-2026-0002", "CVE-2026-0003"):
+            item = schema.build_item(name, "candidate-review", reason="test fixture",
+                                     queued_at="2026-01-02T00:00:00Z")
+            schema.write_item(str(self.queue / (name + ".json")), item)
+        os.utime(str(self.queue / "CVE-2026-0003.json"), (1000000000, 1000000000))
+        self.env = dict(os.environ)
+        self.env.update({"FLEET_FILTER_REPO": str(REPO), "FLEET_FILTER_STATE": str(self.state),
+                         "FLEET_FILTER_QUEUE": str(self.queue),
+                         "CVE_WORKER_LOG_DIR": str(Path(self.state) / "worker-logs")})
+
+    def drain(self, *argv):
+        """Run one pass of the real bin/cve-worker-drain.sh against the scratch queue."""
+        return subprocess.run(["bash", str(BIN / "cve-worker-drain.sh")] + list(argv),
+                              capture_output=True, text=True, env=self.env, timeout=120,
+                              cwd=str(REPO))
+
+    def test_the_item_the_caller_named_is_the_one_it_works(self):
+        """`ls -1tr` would take CVE-2026-0003; `--item CVE-2026-0002` must win."""
+        done = self.drain("--dry-run", "--item", "CVE-2026-0002")
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.assertIn("would work on %s" % (self.queue / "CVE-2026-0002.json"), done.stdout)
+        self.assertNotIn("CVE-2026-0003", done.stdout)
+
+    def test_without_an_item_it_still_works_the_oldest_file(self):
+        """The timer's own invocation keeps its meaning: no caller, so the oldest waiting item."""
+        done = self.drain("--dry-run")
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.assertIn("would work on %s" % (self.queue / "CVE-2026-0003.json"), done.stdout)
+
+    def test_a_name_with_no_queue_item_is_refused_rather_than_replaced(self):
+        """Silently working a different item is the defect; a name that resolves to nothing is an error."""
+        done = self.drain("--dry-run", "--item", "CVE-2026-999999")
+        self.assertEqual(1, done.returncode, done.stdout + done.stderr)
+        self.assertIn("refusing to", done.stderr)
+        self.assertNotIn("would work on", done.stdout)
+
+
+class TheJournalRecordsTheItemWorked(unittest.TestCase):
+    """`--item` is handed to the drain, and the row carries the CVE the lane reports, not the order's."""
+
+    def setUp(self):
+        """A scratch checkout whose drain records its argv and reports the CVE it worked."""
+        self.state = scratch()
+        self.addCleanup(shutil.rmtree, str(self.state), True)
+        self.argv_file = Path(self.state) / "argv.txt"
+        self.repo = fake_checkout(self.state, (
+            'printf "%s\\n" "$*" >> ' + str(self.argv_file) + "\n"
+            + 'if [ -n "${REPORT_WORKED:-}" ]; then\n'
+            + '  printf "%s\\n" "$REPORT_WORKED" > "$FLEET_FILTER_DISPATCH_WORKED"\n'
+            + "fi\n"
+            + "exit 0\n"))
+        # The record says working, so the order puts CVE-2026-0004 first even though the oldest queue
+        # file is CVE-2026-0002: the dispatcher's choice, not the queue's sort order.
+        lifecycle_record(self.state, "CVE-2026-0004", status="working")
+        queue_item(self.state, "CVE-2026-0004", queued_at="2026-03-01T00:00:00Z")
+        queue_item(self.state, "CVE-2026-0002", queued_at="2026-02-01T00:00:00Z")
+        self.env = lane_env(self.repo, self.state)
+
+    def run_pass(self):
+        """Work one pass over the cve-worker lane and return its outcomes."""
+        with mock.patch.dict(os.environ, self.env):
+            order = DISPATCH.work_order(repo=str(self.repo), state=str(self.state),
+                                        consult_selector=False)
+            code, outcomes, why = DISPATCH.run_order(order, repo=str(self.repo),
+                                                     state=str(self.state), lanes={"cve-worker"})
+        self.assertEqual(0, code, why)
+        return outcomes
+
+    def test_the_drain_is_told_the_item_the_order_chose(self):
+        """The order named CVE-2026-0004; the drain is given that, not the oldest queue file."""
+        outcomes = self.run_pass()
+        self.assertEqual(["--item CVE-2026-0004", "--item CVE-2026-0002"],
+                         self.argv_file.read_text().splitlines())
+        self.assertEqual("CVE-2026-0004", outcomes[0]["order_cve"])
+
+    def test_the_journal_records_the_cve_actually_worked(self):
+        """A drain that worked a different CVE says so, and the row carries that answer."""
+        self.env["REPORT_WORKED"] = "CVE-2026-0009"
+        outcomes = self.run_pass()
+        self.assertEqual("CVE-2026-0009", outcomes[0]["cve"])
+        self.assertEqual("CVE-2026-0004", outcomes[0]["order_cve"])
+
+    def test_a_lane_that_reports_no_item_records_no_cve(self):
+        """A drain that retired the named item without a session must not claim it worked one."""
+        outcomes = self.run_pass()
+        self.assertIsNone(outcomes[0]["cve"])
+        self.assertEqual("CVE-2026-0004", outcomes[0]["order_cve"])
+
+
+class TheDrainRecordsTheItemItWorked(unittest.TestCase):
+    """The drain writes the CVE it actually worked, at the moment a session starts, and not before.
+
+    The dispatcher reads that file to record the work actually done, so it has to be written where the
+    session is spawned and nowhere else. The line lives in a code path only a real session reaches, which
+    is why this case drives the real bin/cve-worker-drain.sh against a stand-in checkout instead of
+    reading the script for it.
+    """
+
+    def setUp(self):
+        """A stand-in checkout whose helpers answer, one valid queue item, and the marker path."""
+        self.state = scratch()
+        self.addCleanup(shutil.rmtree, str(self.state), True)
+        self.repo = Path(self.state) / "checkout"
+        write_python(self.repo / "bin" / "loop-state.py",
+                     "import json, os\nprint(json.dumps({'state': os.environ.get('STUB_STATE', '')}))\n")
+        write_python(self.repo / "bin" / "budget.py", "import sys\nsys.exit(0)\n")
+        write_python(self.repo / "bin" / "work-state.py", "print('missing')\n")
+        (self.repo / "bin" / "queue-item.py").write_text((BIN / "queue-item.py").read_text())
+        self.worker_args = Path(self.state) / "worker-args.txt"
+        write_script(self.repo / "bin" / "cve-worker.sh",
+                     'printf "%s\\n" "$*" > ' + str(self.worker_args) + "\nexit 0\n")
+        self.queue = Path(self.state) / "workqueue"
+        self.queue.mkdir(parents=True)
+        schema = DISPATCH.bin_module("queue-item.py")
+        self.item = self.queue / "CVE-2026-0007.json"
+        schema.write_item(str(self.item), schema.build_item("CVE-2026-0007", "candidate-review",
+                                                            reason="test fixture"))
+        self.worked = Path(self.state) / "worked.txt"
+        self.env = dict(os.environ)
+        self.env.update({"FLEET_FILTER_REPO": str(self.repo), "FLEET_FILTER_STATE": str(self.state),
+                         "FLEET_FILTER_QUEUE": str(self.queue),
+                         "FLEET_FILTER_DISPATCH_WORKED": str(self.worked)})
+
+    def drain(self):
+        """Run one real drain pass over the stand-in checkout and return the completed process."""
+        return subprocess.run(["bash", str(BIN / "cve-worker-drain.sh"), "--item", "CVE-2026-0007"],
+                              capture_output=True, text=True, env=self.env, timeout=120,
+                              cwd=str(REPO))
+
+    def test_the_cve_a_started_session_works_is_written_down(self):
+        """A session started: the marker names its CVE, and the worker got the chosen item."""
+        done = self.drain()
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.assertEqual("CVE-2026-0007", self.worked.read_text().strip())
+        self.assertIn("--item %s" % self.item, self.worker_args.read_text())
+
+    def test_an_item_retired_without_a_session_writes_no_marker(self):
+        """A released item is retired here; no session ran, so no CVE was worked."""
+        self.env["STUB_STATE"] = "released"
+        done = self.drain()
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.assertFalse(self.worked.exists(), "a run with no session claimed it worked a CVE")
+        self.assertTrue((self.queue / "CVE-2026-0007.json.done").exists(), done.stderr)
+
+
+class LeaseIdentity(unittest.TestCase):
+    """The lease belongs to a process, not to a stamp: a live holder keeps it, a reused pid does not.
+
+    The defect this pins: `lease_state` read `expires_at` before the holder's pid, and nothing renewed
+    the expiry, so the 4-step friction chain could run far past the lease it was given (~50400s of steps
+    under a ~12720s lease) and the next pass was free to start a second writer over the same worktree.
+    """
+
+    def setUp(self):
+        """Give every test its own state directory and a live process that is not this one."""
+        self.state = scratch()
+        self.addCleanup(shutil.rmtree, str(self.state), True)
+        self.other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+        self.addCleanup(self.other.wait)
+        self.addCleanup(self.other.kill)
+
+    def test_a_live_holder_with_a_matching_start_time_is_held_past_its_expiry(self):
+        """An expired stamp is a statement about a holder that stopped renewing, not about a live one."""
+        record = {"holder": "dispatch:7", "pid": os.getpid(),
+                  "pid_start": proc_start_time(os.getpid()),
+                  "started_at": stamp(-7200), "expires_at": stamp(-3600)}
+        live, why = DISPATCH.lease_state(record)
+        self.assertTrue(live, why)
+        self.assertIn("start", why)
+
+        target = Path(DISPATCH.lease_path(DISPATCH.CHECKOUT, self.state))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(record))
+        held, outcome = DISPATCH.acquire(DISPATCH.CHECKOUT, "dispatch:8", ttl=60, state=self.state)
+        self.assertIsNone(held)
+        self.assertEqual("held", outcome)
+        self.assertFalse((Path(self.state) / "leases" / "reclaimed.log").exists(),
+                         "a live holder's lease was reclaimed because a stamp said so")
+
+    def test_a_pid_reused_by_another_process_does_not_prove_liveness(self):
+        """The kernel reuses pids: an alive pid with the wrong start time is somebody else."""
+        record = {"holder": "gone", "pid": os.getpid(), "pid_start": "1",
+                  "started_at": stamp(-60), "expires_at": stamp(600)}
+        live, why = DISPATCH.lease_state(record)
+        self.assertFalse(live, why)
+        self.assertIn("reused", why)
+
+    def test_a_renewal_is_refused_for_a_lease_another_process_holds(self):
+        """A lane that ends late must not renew - or resurrect - the lease it no longer holds."""
+        DISPATCH.acquire(DISPATCH.CHECKOUT, "dispatch:other", pid=self.other.pid, ttl=600,
+                         state=self.state)
+        before = DISPATCH.read_lease(DISPATCH.CHECKOUT, state=self.state)[0]["expires_at"]
+        self.assertFalse(DISPATCH.renew(DISPATCH.CHECKOUT, ttl=10, state=self.state))
+        self.assertEqual(before, DISPATCH.read_lease(DISPATCH.CHECKOUT, state=self.state)[0]["expires_at"])
+        self.assertTrue(DISPATCH.renew(DISPATCH.CHECKOUT, ttl=1200, pid=self.other.pid,
+                                      state=self.state))
+        self.assertGreater(DISPATCH.read_lease(DISPATCH.CHECKOUT, state=self.state)[0]["expires_at"],
+                           before)
+
+    def test_the_lease_is_renewed_while_the_lane_runs(self):
+        """A real pass over a lane that outlives the heartbeat interval: the expiry moves forward.
+
+        The lane reads the checkout lease's `expires_at` when it starts and again 1.6s later, so the
+        assertion is about the file on disk during the run, not about the renewal function in isolation.
+        """
+        state = scratch()
+        self.addCleanup(shutil.rmtree, str(state), True)
+        samples = Path(state) / "expiry.txt"
+        reader = write_python(Path(state) / "read-expiry.py",
+                              "import json, sys\n"
+                              "print(json.load(open(sys.argv[1])).get('expires_at'))\n")
+        body = ("%s %s \"$FLEET_FILTER_STATE/leases/checkout.json\" >> %s\n"
+                "sleep 1.6\n"
+                "%s %s \"$FLEET_FILTER_STATE/leases/checkout.json\" >> %s\n"
+                "exit 0\n" % (sys.executable, reader, samples, sys.executable, reader, samples))
+        repo = fake_checkout(state, body)
+        queue_item(state, "CVE-2026-0021")
+        environment = lane_env(repo, state)
+        # The literal name, not the module constant: this test is about the behaviour a pass shows, and
+        # on the code this fixes there is no such knob at all - the two samples come back identical.
+        environment["FLEET_FILTER_LEASE_HEARTBEAT"] = "0.2"
+        with mock.patch.dict(os.environ, environment), contextlib.redirect_stdout(io.StringIO()):
+            order = DISPATCH.work_order(repo=str(repo), state=str(state), consult_selector=False)
+            code, outcomes, why = DISPATCH.run_order(order, repo=str(repo), state=str(state),
+                                                     lanes={"cve-worker"})
+        self.assertEqual(0, code, why)
+        first, second = samples.read_text().split()
+        self.assertGreater(second, first,
+                           "the lease was not renewed while the lane ran: %s then %s" % (first, second))
+
+
+class LaneGroup(unittest.TestCase):
+    """A lease names the lane's process group, so a killed dispatcher does not free the worktree.
+
+    The defect this pins: the lease named the dispatcher's pid only. A dispatcher SIGKILL leaves the lane
+    alive in its own session (`start_new_session`), and the lease read as stale by pid, so the next pass
+    could start a second writer over the same worktree.
+    """
+
+    def setUp(self):
+        """A live lane process group of its own, and a state directory to hold the lease."""
+        self.state = scratch()
+        self.addCleanup(shutil.rmtree, str(self.state), True)
+        self.lane = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"],
+                                     start_new_session=True)
+        self.addCleanup(self.lane.wait)
+        self.addCleanup(self.lane.kill)
+
+    def write_lease(self):
+        """Write the shape a SIGKILLed dispatcher leaves: its pid gone, its lane's group still there."""
+        target = Path(DISPATCH.lease_path(DISPATCH.CHECKOUT, self.state))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps({"holder": "dispatch:4242", "pid": dead_pid(),
+                                      "pid_start": None, "started_at": stamp(-60),
+                                      "expires_at": stamp(-1), "pgid": self.lane.pid,
+                                      "pgid_start": proc_start_time(self.lane.pid)}))
+        return target
+
+    def test_a_lease_waits_for_the_lane_group_after_its_dispatcher_is_killed(self):
+        """Expired, dispatcher gone, lane still running: the lease is held until the group is empty."""
+        target = self.write_lease()
+        live, why = DISPATCH.lease_state(json.loads(target.read_text()))
+        self.assertTrue(live, why)
+        self.assertIn("group", why)
+        held, outcome = DISPATCH.acquire(DISPATCH.CHECKOUT, "dispatch:2", ttl=60, state=self.state)
+        self.assertIsNone(held)
+        self.assertEqual("held", outcome)
+
+        os.killpg(self.lane.pid, signal.SIGKILL)
+        # Reap the leader: an unreaped process still belongs to its group, and a group with a zombie in
+        # it is one `killpg` can still reach - the lease is meant to be conservative about that.
+        self.lane.wait()
+        self.assertTrue(wait_for(lambda: not DISPATCH.group_alive(self.lane.pid)),
+                        "the lane group never went away")
+        live, why = DISPATCH.lease_state(json.loads(target.read_text()))
+        self.assertFalse(live, why)
+        record, outcome = DISPATCH.acquire(DISPATCH.CHECKOUT, "dispatch:2", ttl=60, state=self.state)
+        self.assertEqual("reclaimed", outcome)
+        self.assertEqual("dispatch:2", record["holder"])
+
+    def test_the_lane_group_is_recorded_in_the_lease_when_the_lane_starts(self):
+        """The pass writes the group into both leases at the moment the lane process exists."""
+        DISPATCH.acquire(DISPATCH.CHECKOUT, "dispatch:1", ttl=600, state=self.state)
+        self.assertTrue(DISPATCH.renew(DISPATCH.CHECKOUT, ttl=600, state=self.state,
+                                       pgid=self.lane.pid))
+        record = DISPATCH.read_lease(DISPATCH.CHECKOUT, state=self.state)[0]
+        self.assertEqual(self.lane.pid, record["pgid"])
+        self.assertEqual(proc_start_time(self.lane.pid), record["pgid_start"])
+        self.assertEqual(proc_start_time(os.getpid()), DISPATCH.start_time(os.getpid()),
+                         "the fingerprint is not the kernel's start time")
+
+
+class PassRecording(unittest.TestCase):
+    """An item opens with a `started` row and closes before its leases go - even when the pass is killed.
+
+    The defect this pins: the outcome was recorded after both leases were released, so a kill between the
+    two lost the row entirely, and no signal handler existed to write anything at all.
+    """
+
+    def setUp(self):
+        """A fake lane that marks its start, runs a child and then waits on it."""
+        self.state = scratch()
+        self.addCleanup(shutil.rmtree, str(self.state), True)
+        self.marker = Path(self.state) / "lane.txt"
+        self.lane_child = Path(self.state) / "lane-child.pid"
+        self.repo = fake_checkout(self.state, (
+            'printf "started\\n" >> %s\n'
+            'sleep 30 &\n'
+            'printf "%%s\\n" "$!" > %s\n'
+            'wait\n' % (self.marker, self.lane_child)))
+        queue_item(self.state, "CVE-2026-0031")
+        self.env = lane_env(self.repo, self.state)
+
+    def journal(self):
+        """Every row the pass appended to dispatch/outcomes.jsonl, parsed; [] when it wrote none."""
+        path = Path(self.state) / "dispatch" / "outcomes.jsonl"
+        if not path.exists():
+            return []
+        return [json.loads(line) for line in path.read_text().splitlines()]
+
+    def test_the_journal_opens_with_a_start_row_and_closes_with_the_outcome(self):
+        """Two rows per item, in that order: the start row cannot be written after the lane."""
+        with mock.patch.dict(os.environ, self.env), contextlib.redirect_stdout(io.StringIO()):
+            order = DISPATCH.work_order(repo=str(self.repo), state=str(self.state),
+                                        consult_selector=False)
+            code, outcomes, why = DISPATCH.run_order(order, repo=str(self.repo),
+                                                     state=str(self.state), lanes={"cve-worker"})
+        self.assertEqual(0, code, why)
+        self.assertEqual(["started", "ran"], [row["outcome"] for row in self.journal()])
+        self.assertEqual(["ran"], [row["outcome"] for row in outcomes])
+        self.assertEqual(str(self.state / "leases"), str(Path(DISPATCH.leases_dir(self.state))))
+
+    def test_a_sigterm_mid_lane_records_interrupted_and_leaves_no_lease(self):
+        """SIGTERM a pass inside a lane: one closing row saying interrupted, no lease, no orphan."""
+        proc = subprocess.Popen([sys.executable, str(BIN / "dispatch.py"), "run"],
+                                env=self.env, cwd=str(self.repo),
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            self.assertTrue(wait_for(lambda: self.lane_child.exists()
+                                     and self.lane_child.read_text().strip() != ""),
+                            "the fake lane never started its child")
+            self.assertTrue(os.path.exists(DISPATCH.lease_path(DISPATCH.CHECKOUT, self.state)),
+                            "the pass never took the checkout lease")
+            proc.send_signal(signal.SIGTERM)
+            out, err = proc.communicate(timeout=120)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+        self.assertEqual(-signal.SIGTERM, proc.returncode,
+                         "the pass did not die of the signal it was sent: %s%s" % (out, err))
+        rows = self.journal()
+        self.assertEqual(["started", "interrupted"], [row["outcome"] for row in rows], rows)
+        self.assertIn("interrupted", rows[-1]["detail"])
+        leases = sorted(path.name for path in Path(DISPATCH.leases_dir(self.state)).glob("*.json"))
+        self.assertEqual([], leases, "a lease was left behind by the interrupted pass")
+        child = int(self.lane_child.read_text().strip())
+        self.assertTrue(wait_for(lambda: not DISPATCH.pid_alive(child), timeout=10),
+                        "the lane's own child outlived the pass that was stopped")
+
+
+class RetiredQueueItem(unittest.TestCase):
+    """A working record whose queue file became `.json.done` must be skipped, not ordered for ever.
+
+    The defect this pins: the drain requires the queue file and refuses to substitute, so the dispatcher
+    ordered that record first on every pass, the lane exited 1, and the pass failed every ten minutes
+    permanently - with nothing in the journal saying which item was causing it.
+    """
+
+    def setUp(self):
+        """A working record whose only queue file is a retired `.json.done`."""
+        self.state = scratch()
+        self.addCleanup(shutil.rmtree, str(self.state), True)
+        self.marker = Path(self.state) / "ran.txt"
+        self.repo = fake_checkout(self.state, 'printf "ran\\n" >> %s\nexit 1\n' % self.marker)
+        lifecycle_record(self.state, "CVE-2026-0041", status="working")
+        item = queue_item(self.state, "CVE-2026-0041")
+        self.retired = Path(self.state) / "workqueue" / (item["cve"] + ".json.done")
+        os.replace(str(Path(self.state) / "workqueue" / (item["cve"] + ".json")), str(self.retired))
+        self.env = lane_env(self.repo, self.state)
+
+    def test_one_pass_exits_zero_and_records_why_the_working_record_was_skipped(self):
+        """Exit 0, no lane for the retired item, and a journal row that names the skip and its repair.
+
+        Three separate claims in one pass, because a fix that only stopped the lane (leaving the exit
+        code at 1) or only quietened the exit code would pass half of them.
+        """
+        printed = io.StringIO()
+        with mock.patch.dict(os.environ, self.env), contextlib.redirect_stdout(printed):
+            code = DISPATCH.main(["run", "--lane", "cve-worker"])
+        self.assertEqual(0, code, printed.getvalue())
+        self.assertFalse(self.marker.exists(), "a lane was started for a record with no queue item")
+        skipped = [row for row in
+                   [json.loads(line) for line in
+                    (Path(self.state) / "dispatch" / "outcomes.jsonl").read_text().splitlines()]
+                   if row["outcome"] == "skipped"]
+        self.assertEqual(1, len(skipped), skipped)
+        self.assertEqual("CVE-2026-0041", skipped[0]["cve"])
+        self.assertIn("no readable queue item", skipped[0]["detail"])
+        self.assertIn("json.done", skipped[0]["detail"])
+
+    def test_the_order_command_reports_the_skip_without_journaling_it(self):
+        """A look is not a pass: the same skip is printed, and nothing is appended."""
+        printed = io.StringIO()
+        with mock.patch.dict(os.environ, self.env), contextlib.redirect_stdout(printed):
+            code = DISPATCH.main(["order", "--no-review"])
+        self.assertEqual(0, code, printed.getvalue())
+        self.assertIn("no readable queue item", printed.getvalue())
+        self.assertFalse((Path(self.state) / "dispatch" / "outcomes.jsonl").exists(),
+                         "an order that only looked wrote a journal row")
+
+
+class StepCeilings(unittest.TestCase):
+    """Every chain step gets its own declared ceiling; the unit outlasts the pass plus one lane.
+
+    The defect this pins: every step of a chain was given the lane's summed budget, so one wedged step
+    could consume the whole pass, and `TimeoutStartSec=21600` was smaller than the 14400 pass budget plus
+    the 18000 longest lane - systemd could kill a lane that was still inside its own ceiling.
+    """
+
+    CHAIN = ("bin/friction-gate.py", "bin/friction-review.sh",
+             "bin/friction-dispatch.py", "bin/friction-worker.sh")
+
+    def setUp(self):
+        """A scratch checkout carrying the four friction steps, each exiting 0 immediately."""
+        self.state = scratch()
+        self.addCleanup(shutil.rmtree, str(self.state), True)
+        self.repo = Path(self.state) / "repo"
+        for script in self.CHAIN:
+            if script.endswith(".py"):
+                write_python(self.repo / script, "import sys\nsys.exit(0)\n")
+            else:
+                write_script(self.repo / script, "exit 0\n")
+        write_python(self.repo / "bin" / "selector.py", "import sys\nsys.exit(1)\n")
+        self.env = lane_env(self.repo, self.state)
+
+    def test_the_four_step_chain_gets_each_step_its_own_ceiling(self):
+        """The gate and the queue write get NO_SESSION_ALLOWANCE, not the chain's 12600s."""
+        with mock.patch.dict(os.environ, self.env), contextlib.redirect_stdout(io.StringIO()):
+            order = DISPATCH.work_order(repo=str(self.repo), state=str(self.state),
+                                        consult_selector=False)
+            code, outcomes, why = DISPATCH.run_order(order, repo=str(self.repo),
+                                                     state=str(self.state), lanes={"friction"})
+        self.assertEqual(0, code, why)
+        self.assertEqual(1, len(outcomes), why)
+        self.assertIn("steps", outcomes[0], "the closing row does not name each step's ceiling")
+        steps = outcomes[0]["steps"]
+        self.assertEqual(list(self.CHAIN), [step["script"] for step in steps])
+        self.assertEqual([DISPATCH.NO_SESSION_ALLOWANCE, 1800, DISPATCH.NO_SESSION_ALLOWANCE,
+                          7200 + DISPATCH.POST_SESSION_ALLOWANCE],
+                         [step["timeout"] for step in steps])
+        self.assertEqual(sum(step["timeout"] for step in steps), outcomes[0]["timeout"])
+        self.assertGreater(outcomes[0]["timeout"], DISPATCH.declared_budget("friction"),
+                           "the chain was bounded by one lane budget instead of by its steps")
+
+    def test_the_unit_outlasts_the_pass_budget_plus_the_longest_lane(self):
+        """TimeoutStartSec >= DISPATCH_BUDGET + max(declared_budget), read out of the shipped unit."""
+        body = (REPO / "systemd" / "fleet-filter-dispatch.service").read_text()
+        start = re.search(r"^TimeoutStartSec=(\d+)$", body, re.M)
+        budget = re.search(r"^Environment=FLEET_FILTER_DISPATCH_BUDGET=(\d+)$", body, re.M)
+        self.assertIsNotNone(start, "the unit no longer declares TimeoutStartSec")
+        self.assertIsNotNone(budget, "the unit no longer declares the pass budget")
+        longest = max(DISPATCH.declared_budget(lane) for lane in DISPATCH.LANES)
+        self.assertGreaterEqual(int(start.group(1)), int(budget.group(1)) + longest,
+                                "TimeoutStartSec=%s cannot cover the %ss pass budget plus the %ss "
+                                "longest lane" % (start.group(1), budget.group(1), longest))
+
+
+class PrivatePush(unittest.TestCase):
+    """The private push writes the repository's remotes, so it runs under the checkout lease.
+
+    The defect this pins: `push_private()` ran outside every lease, writing to the repository's remotes
+    after `run_order` had released the checkout - a push over a tree another lane was still changing.
+    """
+
+    def setUp(self):
+        """A scratch checkout whose push script records that it ran, and a live foreign holder."""
+        self.state = scratch()
+        self.addCleanup(shutil.rmtree, str(self.state), True)
+        self.pushed = Path(self.state) / "pushed.txt"
+        self.repo = fake_checkout(self.state, "exit 0\n")
+        write_script(self.repo / "bin" / "push-private.sh",
+                     'printf "pushed\\n" >> %s\nexit 0\n' % self.pushed)
+        self.other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+        self.addCleanup(self.other.wait)
+        self.addCleanup(self.other.kill)
+
+    def test_the_push_refuses_while_another_holder_owns_the_checkout(self):
+        """A held checkout is a refusal with a reason, and the remote is not touched."""
+        DISPATCH.acquire(DISPATCH.CHECKOUT, "dispatch:other", pid=self.other.pid, ttl=600,
+                         state=self.state)
+        with mock.patch.dict(os.environ, {"FLEET_FILTER_STATE": str(self.state)}):
+            result = DISPATCH.push_private(repo=str(self.repo))
+        self.assertEqual("unpublished", result["status"], result)
+        self.assertIn("lease", result["detail"])
+        self.assertFalse(self.pushed.exists(), "the push ran while another holder owned the checkout")
+        self.assertTrue(os.path.exists(DISPATCH.lease_path(DISPATCH.CHECKOUT, self.state)),
+                        "the push removed a lease it did not take")
+
+    def test_the_push_runs_and_gives_the_checkout_back_when_it_is_free(self):
+        """The ordinary case still works: the remote is written and no lease is left behind afterwards."""
+        with mock.patch.dict(os.environ, {"FLEET_FILTER_STATE": str(self.state)}):
+            result = DISPATCH.push_private(repo=str(self.repo))
+        self.assertEqual("pushed", result["status"], result)
+        self.assertEqual("pushed", self.pushed.read_text().strip())
+        self.assertFalse(os.path.exists(DISPATCH.lease_path(DISPATCH.CHECKOUT, self.state)),
+                         "the push kept the checkout lease")
+
+
+class TheRunbookEnablesTheDispatcher(unittest.TestCase):
+    """A fresh host must be told to enable the dispatcher, not the six timers install-runtime retires."""
+
+    def setUp(self):
+        """Read the runbook once: it is a tracked document, not generated output."""
+        self.body = (REPO / "docs" / "operations" / "RELEASE-LOOP.md").read_text()
+
+    def enable_block(self):
+        """The shell block holding the fresh-host enable command."""
+        start = self.body.index("systemctl enable --now")
+        return self.body[start:self.body.index("```", start)]
+
+    def test_the_enable_command_names_the_dispatch_timer(self):
+        """One dispatcher drives the lanes; the runbook is where a new host learns that."""
+        self.assertEqual(1, self.body.count("systemctl enable --now"), self.enable_block())
+        self.assertIn("fleet-filter-dispatch.timer", self.enable_block())
+
+    def test_the_enable_command_omits_every_timer_the_installer_retires(self):
+        """The installer's retired list and the runbook's enable list must not disagree."""
+        installer = (REPO / "bin" / "install-runtime.sh").read_text()
+        opening = installer.index("DISPATCH_DRIVEN=(")
+        retired = re.findall(r"fleet-filter-[a-z-]+\.timer",
+                             installer[opening:installer.index(")", opening)])
+        self.assertTrue(retired, "bin/install-runtime.sh no longer lists the retired timers")
+        for timer in retired:
+            self.assertNotIn(timer, self.enable_block(),
+                             "%s is retired by bin/install-runtime.sh" % timer)
 
 
 if __name__ == "__main__":

@@ -5,6 +5,8 @@
 # the old behaviour, and the timer runs the old code every thirty minutes. It looks like the fix did
 # not work. Every script installed here is compared against the repository afterwards, and a
 # difference is an installation failure, not a warning.
+# LANE_CACHE  the lane user's cache directory (default: the installing user's ~/.cache/fleet-filter).
+#             Created here because a root-owned one fails the triage lane with PermissionError.
 
 set -euo pipefail
 
@@ -20,7 +22,7 @@ note() { echo "install-runtime: $*"; }
 while [ $# -gt 0 ]; do
     case "$1" in
         --dry-run) DRY_RUN=1; shift ;;
-        --help|-h) sed -n '3,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --help|-h) sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "unknown argument: $1" ;;
     esac
 done
@@ -101,9 +103,11 @@ STATE_DIRS=(
 )
 
 ensure_state_dirs() {
-    # Make every state directory the dispatcher needs, with the owner the units run as.
+    # Make every state directory the dispatcher needs, with the owner the units run as. The cache is in
+    # here because the triage lane writes it: a root-owned cache from an earlier install fails the lane
+    # with PermissionError, which is how the first pass after the guards landed reported cve-triage exit 1.
     local directory
-    for directory in "${STATE_DIRS[@]}"; do
+    for directory in "${STATE_DIRS[@]}" "${LANE_CACHE:-${HOME:-/home/operator}/.cache/fleet-filter}"; do
         if [ "$DRY_RUN" -eq 1 ]; then
             note "would create $directory owned by ${LANE_USER}:${LANE_USER}"
         else

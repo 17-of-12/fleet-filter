@@ -160,10 +160,10 @@ print(release[0] if release else "")') || {
 if [ -n "$OPEN_RELEASE" ]; then
     # A release PR that never goes green would otherwise block publishing for ever: the review lane does
     # not select a red PR, nothing ages it out, and this guard defers to every open release branch. So a
-    # release branch older than the limit is closed with the reason, and its CVE is requeued when the
-    # branch or the title names one; when no CVE can be read, the pull request is closed with a
-    # comment and no loop-state record is written - there is no key to park, and the work stays on
-    # the branch, which is where a person will look.
+    # release branch older than the limit whose gate is not green is closed with the reason, and its CVE
+    # is requeued when the branch or the title names one; when no CVE can be read, the pull request is
+    # closed with a comment and no loop-state record is written - there is no key to park, and the work
+    # stays on the branch, which is where a person will look.
     LIMIT_HOURS="${FLEET_FILTER_RELEASE_STALE_HOURS:-24}"
     # Keep the stderr. With `2>/dev/null || true` there was no way to tell "could not measure the age"
     # (no token, API unreachable, helper crash) from "that pull request is not open" (exit 1, no
@@ -176,7 +176,56 @@ if [ -n "$OPEN_RELEASE" ]; then
     AGE_HOURS=${AGE%% *}
     STALE_PR=${AGE##* }
     if [ -n "$AGE_HOURS" ] && awk -v age="$AGE_HOURS" -v limit="$LIMIT_HOURS" 'BEGIN { exit (age >= limit) ? 0 : 1 }'; then
-        echo "publish-if-drift: ${OPEN_RELEASE} has been open ${AGE_HOURS}h without passing; parking it" >&2
+        # Age alone was the whole measurement, and the comment and the echo both claimed a gate that was
+        # never read: a release pull request whose gate had gone green over the limit was closed and its
+        # CVE requeued, which throws away the one outcome the loop wants - a merge nobody has to write.
+        # So the gate is measured here, from the head commit's check runs, and it decides the close.
+        # Absent counts as not green (nothing is reviewing it); a run still in progress does not, because
+        # nothing has failed yet and the next tick will see the conclusion.
+        STALE_SHA=$(curl -sS -m 30 -H "Authorization: Bearer $TOKEN" \
+            -H "Accept: application/vnd.github+json" -H "User-Agent: publish-if-drift" \
+            "https://api.github.com/repos/17-of-12/fleet-filter/pulls/${STALE_PR}" 2>/dev/null \
+            | python3 -c 'import json, sys
+try:
+    print(json.load(sys.stdin).get("head", {}).get("sha", ""))
+except Exception:
+    print("")' 2>/dev/null || true)
+        GATE_VERDICT=""
+        if [ -n "$STALE_SHA" ]; then
+            GATE_VERDICT=$(curl -sS -m 30 -H "Authorization: Bearer $TOKEN" \
+                -H "Accept: application/vnd.github+json" -H "User-Agent: publish-if-drift" \
+                "https://api.github.com/repos/17-of-12/fleet-filter/commits/${STALE_SHA}/check-runs?per_page=100" \
+                2>/dev/null | python3 -c 'import json, sys
+try:
+    runs = json.load(sys.stdin).get("check_runs", [])
+except Exception:
+    runs = None
+if runs is None:
+    print("")
+else:
+    gate = next((r for r in runs if r.get("name") == "gate"), None)
+    if gate is None:
+        print("close no gate check was reported for this commit")
+    else:
+        conclusion = gate.get("conclusion") or gate.get("status") or "unknown"
+        if conclusion == "success":
+            print("keep the gate passed, so this is a merge candidate and not a stale branch")
+        elif conclusion in ("failure", "timed_out", "cancelled", "action_required", "startup_failure"):
+            print("close the gate reported %s" % conclusion)
+        else:
+            print("keep the gate is %s, so nothing has failed yet" % conclusion)' 2>/dev/null || true)
+        fi
+        [ -n "$GATE_VERDICT" ] || GATE_VERDICT="keep the check runs of the head commit could not be read, so the gate was not measured"
+        case "$GATE_VERDICT" in
+            close\ *)
+                GATE_STATE=${GATE_VERDICT#close }
+                ;;
+            *)
+                echo "publish-if-drift: ${OPEN_RELEASE} is open ${AGE_HOURS}h (limit ${LIMIT_HOURS}h) but ${GATE_VERDICT#keep }; not closing it and not publishing past it" >&2
+                exit 0
+                ;;
+        esac
+        echo "publish-if-drift: ${OPEN_RELEASE} has been open ${AGE_HOURS}h (limit ${LIMIT_HOURS}h) and ${GATE_STATE}; parking it" >&2
         # Close first, and believe the answer. Commenting before the close - with both calls `|| true`
         # - let a failed close leave the pull request open, so every later run re-posted the same
         # comment and re-recorded the same park, and the run carried on publishing over a review that
@@ -203,13 +252,13 @@ print(found.group(0).upper() if found else "")' 2>/dev/null || true)
         [ -n "$STALE_CVE" ] || REQUEUE_MSG="the branch is kept; the CVE could not be read from the title, so nothing was requeued"
         curl -sS -X POST -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
             "https://api.github.com/repos/17-of-12/fleet-filter/issues/${STALE_PR}/comments" \
-            -d "{\"body\":\"Closed automatically: open past the stale-release limit without a green gate; ${REQUEUE_MSG}.\"}" >/dev/null || true
+            -d "{\"body\":\"Closed automatically: measured open ${AGE_HOURS}h, past the ${LIMIT_HOURS}h stale-release limit, and measured the gate as not green - ${GATE_STATE}; ${REQUEUE_MSG}.\"}" >/dev/null || true
         # A red release PR is usually red because of a defect in the lane, not in the CVE - the gate it
         # ran was the gate of a tree that has since been fixed. Returning the work to the queue is the
         # repair; parking it hands a person a queue entry the loop can clear itself.
         if [ -n "$STALE_CVE" ]; then
             "$(repo_python)" bin/loop-state.py record "$STALE_CVE" --to decided --force \
-                --because "release pull request #${STALE_PR} closed after ${AGE_HOURS}h without a green gate; re-cut from current main" \
+                --because "release pull request #${STALE_PR} closed after ${AGE_HOURS}h with ${GATE_STATE}; re-cut from current main" \
                 --owner drift >/dev/null 2>&1 || true
             # The item is written by the one definition of a work item, bin/queue-item.py. This block used
             # to printf five fields of its own ({id, cve, reason, source, queued_at}), and the worker

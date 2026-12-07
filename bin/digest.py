@@ -11,7 +11,10 @@ into one file, in the order a reader should care about it:
   4. the loop's own health - timers, drift, disk
 
 It writes the file even when everything is fine, because "no digest today" and "nothing to report" look
-identical to a reader and mean opposite things.
+identical to a reader and mean opposite things. The same rule governs what it could not see: a source it
+could not read is named in a BLIND line instead of being printed as a measured zero, a state directory
+that is not there is said to be missing, and the page is written either way - "no state directory",
+"0 item(s)" and "could not read it" are three different answers and none of them is silence.
 
 Usage:
     bin/digest.py                 # write today's digest and print its path
@@ -142,7 +145,15 @@ def section_failures():
     lines = []
     blocked_dir = os.path.join(QUEUE, "blocked")
     if os.path.isdir(blocked_dir):
-        for name in sorted(os.listdir(blocked_dir)):
+        try:
+            names = sorted(os.listdir(blocked_dir))
+        except OSError as problem:
+            # Same rule as the queue itself: a directory that is there and cannot be read is a source
+            # the page could not see, not an empty section.
+            note_blind("the parked work at %s (%s)"
+                       % (blocked_dir, getattr(problem, "strerror", None) or problem))
+            names = []
+        for name in names:
             if name.endswith(".reason"):
                 with open(os.path.join(blocked_dir, name)) as handle:
                     body = handle.read().strip().splitlines()
@@ -222,12 +233,36 @@ def section_changed():
     return lines
 
 
+def queue_listing():
+    """The work queue's items as `(names, note)`: note says why there is no listing, or None.
+
+    Three answers, because they used to be one. An empty directory and a directory that is not there
+    both printed `work queue: 0 item(s)`, so "the loop has nothing to do" and "the loop is not
+    deployed here" read identically - the ambiguity this file exists to remove. And an unreadable one
+    raised out of `build()`, which is the other half of the same defect: no page was written at all,
+    so a reader saw yesterday's digest and believed it. That case is recorded in BLIND and the page
+    still appears, saying it could not look.
+    """
+    try:
+        return sorted(f for f in os.listdir(QUEUE) if f.endswith(".json")), None
+    except FileNotFoundError:
+        return None, "no work queue at %s" % QUEUE
+    except OSError as problem:
+        note_blind("the work queue at %s (%s)" % (QUEUE, getattr(problem, "strerror", None) or problem))
+        return None, None
+
+
 def section_waiting():
     """What is queued or awaiting a decision, so silence is distinguishable from backlog."""
     lines = []
-    waiting = [f for f in os.listdir(QUEUE) if f.endswith(".json")] if os.path.isdir(QUEUE) else []
-    lines.append("- work queue: %d item(s)%s" % (
-        len(waiting), (": " + ", ".join(sorted(waiting))) if waiting else ""))
+    waiting, note = queue_listing()
+    if note:
+        lines.append("- work queue: %s" % note)
+    elif waiting is None:
+        lines.append("- work queue: unknown (could not be read)")
+    else:
+        lines.append("- work queue: %d item(s)%s" % (
+            len(waiting), (": " + ", ".join(waiting)) if waiting else ""))
     pulls = api("/pulls?state=open&per_page=20") or []
     lines.append("- open pull requests: %s" % (
         ", ".join("#%d" % p["number"] for p in pulls) if pulls else "none"))
@@ -343,9 +378,15 @@ def section_dispatch():
     for row in recent:
         counts[(row.get("lane"), row.get("outcome"))] = counts.get(
             (row.get("lane"), row.get("outcome")), 0) + 1
-    lines = ["- dispatcher: %d outcome(s) in 24h" % len(recent)]
+    # The header counts closing rows only. Every item the dispatcher runs now opens with a `started` row,
+    # so len(recent) reported roughly two rows per item while the per-lane lines below skip `started` for
+    # exactly that reason; the header and the detail would not have been counting the same thing.
+    closed = sum(count for (_, outcome), count in counts.items() if outcome != "started")
+    lines = ["- dispatcher: %d outcome(s) in 24h" % closed]
     for (lane, outcome), count in sorted(counts.items()):
-        if outcome in ("ran",):
+        # `started` is the other half of a pair: every item the dispatcher runs opens with one, so
+        # reporting them would list each lane's work twice and bury the closing rows that matter.
+        if outcome in ("ran", "started"):
             continue
         lines.append("- **%s** %s x%d" % (lane, outcome, count))
     return lines

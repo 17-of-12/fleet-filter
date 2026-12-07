@@ -105,6 +105,27 @@ class AStuckReleaseDoesNotBlockPublishing(unittest.TestCase):
                         source.index("--to decided --force"),
                         "the close has to be confirmed before the record is written")
 
+    def test_the_guard_reads_the_gate_before_it_closes(self):
+        """G1: the close was decided by age alone while the comment and the echo claimed a gate.
+
+        The behaviour is replayed end to end by the lane rehearsal (case G: a green gate over the age
+        limit must leave the pull request open). What is pinned here is the shape that makes that
+        possible - a check-run read for the `gate` check, before the close, and a posted comment that
+        names which measurement it used.
+        """
+        source = read("bin", "publish-if-drift.sh")
+        self.assertIn("/check-runs?per_page=100", source)
+        self.assertIn('r.get("name") == "gate"', source)
+        # The close request is the one that ends with a line continuation; the reads above it end in
+        # `2>/dev/null`. Anchoring on that keeps the assertion about the release close, not the drift
+        # one earlier in the same file.
+        release_close = source.index('pulls/${STALE_PR}" \\\n')
+        self.assertLess(source.index("/check-runs?per_page=100"), release_close,
+                        "the gate has to be measured before the pull request is closed")
+        self.assertLess(source.index("GATE_STATE=${GATE_VERDICT#close }"), release_close)
+        self.assertIn("measured the gate as not green", source)
+        self.assertIn("GATE_STATE", source)
+
     def test_a_failed_drift_measurement_is_not_reported_as_a_number(self):
         """rev-list succeeds against a stale ref, so the fetch result is part of the measurement."""
         source = read("bin", "ops-watch.py")
@@ -112,7 +133,12 @@ class AStuckReleaseDoesNotBlockPublishing(unittest.TestCase):
 
 
 class TheDigestKnowsWhenItIsBlind(unittest.TestCase):
-    """OA8: a failed journal read printed 'nothing failed', which is a claim the run did not earn."""
+    """OA8: a failed journal read printed 'nothing failed', which is a claim the run did not earn.
+
+    G5 is the same class of defect one step further out: a missing state directory printed
+    `work queue: 0 item(s)` - a measured-looking zero - and an unreadable one raised out of `build()`,
+    so no page was written at all and the previous day's page silently stood as today's.
+    """
 
     def setUp(self):
         """Load the digest fresh, with an empty failure list."""
@@ -150,6 +176,75 @@ class TheDigestKnowsWhenItIsBlind(unittest.TestCase):
             urllib.request.urlopen = real
             self.digest.os.path.exists = real_exists
         self.assertTrue(any("/pulls?state=open" in blind for blind in self.digest.BLIND))
+
+    def test_a_missing_state_directory_is_rendered_as_such(self):
+        """G5: `os.path.isdir(QUEUE)` false printed the same '0 item(s)' an empty queue prints."""
+        with tempfile.TemporaryDirectory() as tmp:
+            self.digest.QUEUE = os.path.join(tmp, "workqueue")
+            lines, _ = self.digest.build()
+        text = "\n".join(lines)
+        self.assertIn("no work queue at", text)
+        self.assertNotIn("work queue: 0 item(s)", text)
+
+    def test_an_empty_state_directory_is_still_zero_items(self):
+        """The other side of the same distinction: present and empty is a real measurement of zero."""
+        with tempfile.TemporaryDirectory() as tmp:
+            self.digest.QUEUE = tmp
+            lines, _ = self.digest.build()
+        text = "\n".join(lines)
+        self.assertIn("work queue: 0 item(s)", text)
+        self.assertNotIn("no work queue at", text)
+
+    def test_a_queue_path_that_is_not_a_directory_still_produces_a_page(self):
+        """G5: the read raised out of build(), so main() wrote nothing at all.
+
+        A queue path that is a file is the OSError case a test can build without a permission change:
+        os.listdir raises NotADirectoryError. The page has to appear, and the banner has to say the
+        queue could not be read - the old code printed a measured-looking `0 item(s)` instead.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            self.digest.QUEUE = os.path.join(tmp, "workqueue")
+            with open(self.digest.QUEUE, "w") as handle:
+                handle.write("not a directory\n")
+            self.digest.OUT_DIR = os.path.join(tmp, "digest")
+            self.assertEqual(self.digest.main([]), 0, "the digest raised instead of writing a page")
+            pages = os.listdir(self.digest.OUT_DIR)
+            self.assertEqual(len(pages), 1, "no page was written for an unreadable queue")
+            with open(os.path.join(self.digest.OUT_DIR, pages[0])) as handle:
+                text = handle.read()
+        self.assertIn("BLIND", text)
+        self.assertIn("work queue", text)
+        self.assertIn("unknown (could not be read)", text)
+
+    def test_a_queue_directory_that_cannot_be_listed_still_produces_a_page(self):
+        """The case that raised: a directory that exists and that this run may not read.
+
+        Skipped where the directory is still readable after chmod (a root-owned test runner), because
+        the failure cannot be manufactured there - a skip is reported, not silently passed.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            queue = os.path.join(tmp, "workqueue")
+            os.makedirs(queue)
+            os.chmod(queue, 0o000)
+            try:
+                try:
+                    os.listdir(queue)
+                except OSError:
+                    pass
+                else:
+                    self.skipTest("the queue directory is still readable: cannot manufacture the failure")
+                self.digest.QUEUE = queue
+                self.digest.OUT_DIR = os.path.join(tmp, "digest")
+                self.assertEqual(self.digest.main([]), 0, "the digest raised instead of writing a page")
+                pages = os.listdir(self.digest.OUT_DIR)
+                self.assertEqual(len(pages), 1, "no page was written for an unreadable queue")
+                with open(os.path.join(self.digest.OUT_DIR, pages[0])) as handle:
+                    text = handle.read()
+            finally:
+                # Before the temporary directory is removed, or the removal itself fails.
+                os.chmod(queue, 0o700)
+        self.assertIn("BLIND", text)
+        self.assertIn("unknown (could not be read)", text)
 
 
 class ClaimsOnlyThePullRequestItSelected(unittest.TestCase):
