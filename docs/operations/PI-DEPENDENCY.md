@@ -12,7 +12,7 @@ document says exactly what is depended on so the dependency can be pinned, repla
 | `pi` coding agent | 1.5.0 or later on `PATH` | Every stage of the loop is a `pi` invocation |
 | the `subagent` extension | `~/.pi/agent/extensions/subagent/index.ts` | The review stage dispatches a read-only reviewer; without it the release cannot be reviewed |
 | a local model provider | configured in `~/.pi/agent/settings.json` | The loop must not depend on a remote API |
-| the agent roster | `~/.pi/agent/agents/*.md`; this project dispatches `qwen-reviewer`, with `review` as its fallback | A definition whose `model:` pi refuses cannot be spawned, so the session loses its reviewer without anything else reporting it |
+| the agent roster | `~/.pi/agent/agents/*.md`, every definition in it - the default `PI_AGENTS` is derived from the directory (friction-51); the reviewers this project dispatches are `qwen-reviewer`, with `review` as its fallback | A definition whose `model:` pi refuses cannot be spawned, so the session loses its reviewer without anything else reporting it |
 | the project skill | `skills/exploit-signature-pipeline.md` in this repository | Loaded into the agent's system prompt; the workflow itself |
 
 `bin/pi-preflight.sh` checks each of the above, plus the completion checklist, and exits non-zero
@@ -20,7 +20,20 @@ naming the missing item. For the roster it goes further than an existence test: 
 `PI_AGENTS` it reads the definition's front matter and asks the installed `pi` whether the declared
 `model:` resolves (`pi --model X --list-models`, which costs no tokens), because the extension
 registers an agent under its `name` and passes `model` through verbatim - friction-20 was a roster entry
-whose model no authenticated provider served, and the session reported a review it never ran.
+whose model no authenticated provider served, and the session reported a review it never ran. Reading
+that answer has two traps, both from friction-51, where `architect` declared a model casper had renamed
+and the check said nothing: pi exits 0 from `--model X --list-models` even when it refuses the reference,
+so the status is never the answer, and an installed extension prints a line on stderr before pi answers,
+so `Error:` is not the first line. The gate now reads both streams, reports the refusal line itself, and
+its default roster is the definitions directory rather than a pair of names, so an entry cannot rot by
+being left off a list. The same friction repointed `~/.pi/agent/agents/architect.md` at
+`model: casper/Qwen3.6-35B-A3B-casper`; that file lives in the runtime home and is not tracked here, so
+this document carries the value the way the commit that changed it said it would. Because the roster is
+the directory's `*.md` files and each one has to carry `name`, `description` and `model`, the directory
+may hold agent definitions and nothing else — a note or a template left in it fails the gate. An
+`--list-models` call that answers with nothing at all now fails as well, rather than reporting a model on
+no evidence, and a non-zero exit with no `Error:` line quotes pi's own answer instead of the banner in
+front of it.
 The worker runs it before dispatching, so a broken runtime fails as a broken
 runtime rather than as an agent that quietly does nothing. It cannot prove the provider answers - only
 that one is configured - which is why a session that reaches the model and fails is still the test that
