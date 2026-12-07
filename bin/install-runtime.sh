@@ -57,6 +57,7 @@ SCRIPTS=(
     "friction-gate.py:fleet-filter-friction-gate"
     "dispatch.py:fleet-filter-dispatch"
     "lane-preconditions.py:fleet-filter-preconditions"
+    "push-private.sh:fleet-filter-push-private"
     "liveness.py:fleet-filter-liveness"
     "correction.py:fleet-filter-correction"
     "render-site-ticker.py:fleet-filter-render-site-ticker"

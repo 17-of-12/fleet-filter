@@ -114,8 +114,14 @@ def git_checkout(state, name="checkout", extra=None):
 def fake_checkout(state, lane_worker_body, selector_body=None):
     """Build a scratch 'repository' with fake lane scripts and a stubbed pull-request selector."""
     repo = Path(state) / "repo"
-    write_script(repo / "bin" / "cve-worker.sh", lane_worker_body)
-    write_script(repo / "bin" / "pr-review-worker.sh", "exit 0\n")
+    # Every fake logs its own name before running the shared body. The two cve fakes used to carry
+    # identical text, so a LANES table that still named cve-worker.sh kept the whole suite green even
+    # though the change was about *which* script the lane runs - friction 35, the fix proven only by the
+    # file its author wrote. `<script>.log` is what a test reads to learn what the lane invoked.
+    write_script(repo / "bin" / "cve-worker-drain.sh",
+                 'echo cve-worker-drain >> "$0.log"\n' + lane_worker_body)
+    write_script(repo / "bin" / "cve-worker.sh", 'echo cve-worker >> "$0.log"\n' + lane_worker_body)
+    write_script(repo / "bin" / "pr-review-worker.sh", 'echo pr-review >> "$0.log"\nexit 0\n')
     selector = repo / "bin" / "selector.py"
     selector.parent.mkdir(parents=True, exist_ok=True)
     selector.write_text(selector_body or "import sys\nsys.exit(1)\n")
@@ -422,6 +428,25 @@ class Order(unittest.TestCase):
         item_outcomes = [entry for entry in outcomes if entry["outcome"] != "missing-script"]
         self.assertEqual([entry["outcome"] for entry in item_outcomes], ["blocked", "ran"])
         self.assertEqual([entry["lane"] for entry in item_outcomes], ["cve-worker", "pr-review"])
+        self.assertTrue((self.repo / "bin" / "cve-worker-drain.sh.log").exists(),
+                        "the cve-worker lane ran something other than the first step of its chain")
+        self.assertFalse((self.repo / "bin" / "cve-worker.sh.log").exists(),
+                         "the cve-worker lane ran cve-worker.sh, the mapping 522b0b5 replaced")
+
+    def test_the_cve_lane_names_the_drain_on_the_work_order(self):
+        """522b0b5 pinned: the cve-worker lane's script is the drain, and the chain has one step.
+
+        The table used to map the lane to cve-worker.sh, which needs `--item`, exits 1 without one, and
+        so had never run a CVE session under the dispatcher. Naming the work order's own fields is the
+        shortest thing that fails when the mapping moves back, and it does not depend on a body string
+        two scripts happen to share.
+        """
+        with mock.patch.dict(os.environ, self.env):
+            order = DISPATCH.work_order(repo=str(self.repo), state=str(self.state),
+                                        consult_selector=False)
+        entry = [item for item in order.items if item["lane"] == "cve-worker"][0]
+        self.assertEqual("bin/cve-worker-drain.sh", entry["script"])
+        self.assertEqual(("bin/cve-worker-drain.sh",), tuple(entry["scripts"]))
 
     def test_working_items_come_first_and_the_queue_is_oldest_first(self):
         """Finish what is started, then the item that has waited longest, then review work."""
@@ -448,6 +473,41 @@ class Order(unittest.TestCase):
         self.assertIn("only a person unsticks it",
                       [skipped["reason"] for skipped in order.skipped
                        if skipped["cve"] == "CVE-2026-0004"][0])
+
+
+class Chain(unittest.TestCase):
+    """A lane is a chain now, so the chain gets a test: every step in order, first non-zero stops it.
+
+    Every fake lane elsewhere in this file is one step long, so the behaviour the change added - run the
+    steps in order, stop at the first failure, name the step that failed, pass the step's own arguments
+    through - was exercised by nothing. Here the lane has two steps and the first one fails.
+    """
+
+    def setUp(self):
+        """One scratch repository with two fake steps; the first logs its arguments and fails."""
+        self.state = scratch()
+        self.addCleanup(shutil.rmtree, str(self.state), True)
+        self.repo = Path(self.state) / "repo"
+        self.log = self.repo / "steps.log"
+        write_script(self.repo / "bin" / "first.sh", 'echo "first $1" >> %s\nexit 1\n' % self.log)
+        write_script(self.repo / "bin" / "second.sh", "echo second >> %s\n" % self.log)
+        self.env = lane_env(self.repo, self.state)
+
+    def test_a_chain_stops_at_the_first_failure_and_keeps_its_arguments(self):
+        """`--apply` reaches the script, the failure names the step, and the next step never runs."""
+        item = {"kind": "manual", "lane": "friction", "cve": None, "pull": None, "mode": None,
+                "script": "bin/first.sh --apply",
+                "scripts": ("bin/first.sh --apply", "bin/second.sh"),
+                "reason": "two steps, the first one fails"}
+        order = DISPATCH.Order(items=[item], skipped=[], notes=[])
+        with mock.patch.dict(os.environ, self.env):
+            code, outcomes, why = DISPATCH.run_order(order, repo=str(self.repo),
+                                                    state=str(self.state))
+        self.assertEqual(1, code, why)
+        self.assertEqual(["failed"], [entry["outcome"] for entry in outcomes])
+        self.assertIn("first.sh", outcomes[0]["detail"])
+        self.assertEqual(["first --apply"], self.log.read_text().splitlines(),
+                         "the chain ran past a failed step, or dropped the step's arguments")
 
 
 class Cadence(unittest.TestCase):

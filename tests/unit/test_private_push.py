@@ -1,0 +1,113 @@
+"""The private remote is the record of what this host did, so it must not lag its own main.
+
+Measured: after PR #88 merged, public main held the merge and private origin/main was one commit behind,
+because the review lane merges on GitHub and commits its fixes to this checkout with nothing to publish
+them. That is the state where "are we checked in?" has two answers.
+"""
+
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def read(*parts):
+    """A shipped file's text, so a property of it can be asserted."""
+    with open(os.path.join(ROOT, *parts), errors="replace") as handle:
+        return handle.read()
+
+
+def scratch():
+    """A scratch directory under the repository's tmp/; the host's /tmp is quota-limited here."""
+    base = os.environ.get("FLEET_FILTER_TMP") or os.path.join(ROOT, "tmp")
+    os.makedirs(base, exist_ok=True)
+    return tempfile.mkdtemp(dir=base)
+
+
+def git(cwd, *args):
+    """Run git as a fixed identity in `cwd`, so a commit does not depend on the host's git config."""
+    return subprocess.run(["git", "-c", "user.email=t@example.com", "-c", "user.name=t",
+                           "-c", "init.defaultBranch=main", "-C", str(cwd)] + list(args),
+                          capture_output=True, text=True)
+
+
+class ThePusher(unittest.TestCase):
+    """One script does the push, and it keeps the token out of argv."""
+
+    def push(self, env):
+        """Run bin/push-private.sh with `env`; the returncode and stderr are the measurement."""
+        return subprocess.run(["bash", os.path.join(ROOT, "bin", "push-private.sh")], env=env,
+                              capture_output=True, text=True)
+
+    def test_the_review_lane_pushes_after_a_verdict(self):
+        """A verdict that leaves the private remote behind is half a close."""
+        source = read("bin", "pr-review-worker.sh")
+        self.assertIn("push-private.sh", source)
+        self.assertLess(source.index('has a verdict'), source.index("push-private.sh"),
+                        "the push belongs after the verdict, not before it")
+
+    def test_the_dispatcher_retries_it_every_pass(self):
+        """A lane with nothing left to do would never retry its own failed push."""
+        source = read("bin", "dispatch.py")
+        self.assertIn("def push_private(", source)
+        self.assertIn("push_private(repo=repo)", source)
+
+    def test_the_token_is_not_passed_in_argv(self):
+        """ps is world-readable; the header goes through GIT_CONFIG_* in the environment."""
+        source = read("bin", "push-private.sh")
+        self.assertIn("GIT_CONFIG_COUNT", source)
+        self.assertNotRegex(source, r"push[^\n]*\$\{?TOKEN\}?[^\n]*origin",
+                            "the token must not appear on the git command line")
+
+    def test_a_failed_push_says_how_many_commits_are_unpublished(self):
+        """The reader has to learn how far behind the private remote is, from the failure itself."""
+        source = read("bin", "push-private.sh")
+        self.assertTrue(re.search(r"still unpublished", source))
+
+    def test_the_script_publishes_main_and_refuses_a_detached_head(self):
+        """Run the script against a scratch origin: a text assertion cannot catch a wrong refspec.
+
+        The four tests above read the script; none of them can tell a push of `main:main` from a push of
+        whatever HEAD happens to be, which is the difference between publishing the work and publishing
+        the checkout. This builds a scratch origin and a scratch work tree, commits one commit, and asks
+        the shipped script to publish it - then detaches HEAD and asks again.
+        """
+        home = scratch()
+        self.addCleanup(shutil.rmtree, home, True)
+        origin, work = os.path.join(home, "origin.git"), os.path.join(home, "work")
+        self.assertEqual(0, git(home, "init", "--quiet", "--bare", "origin.git").returncode)
+        self.assertEqual(0, git(home, "init", "--quiet", "work").returncode)
+        self.assertEqual(0, git(work, "remote", "add", "origin", origin).returncode)
+        with open(os.path.join(work, "a.txt"), "w") as handle:
+            handle.write("first\n")
+        self.assertEqual(0, git(work, "add", "-A").returncode)
+        self.assertEqual(0, git(work, "commit", "-qm", "first").returncode)
+        self.assertEqual(0, git(work, "push", "-q", "origin", "main").returncode)
+        token = os.path.join(home, "token")
+        with open(token, "w") as handle:
+            handle.write("s3cr3t\n")
+        env = dict(os.environ, FLEET_FILTER_REPO=work, FLEET_FILTER_STATE=home,
+                   FLEET_FILTER_TOKEN_FILE=token)
+        with open(os.path.join(work, "b.txt"), "w") as handle:
+            handle.write("second\n")
+        self.assertEqual(0, git(work, "add", "-A").returncode)
+        self.assertEqual(0, git(work, "commit", "-qm", "second").returncode)
+        done = self.push(env)
+        self.assertEqual(0, done.returncode, done.stderr)
+        self.assertIn("pushed 1 commit(s) to origin/main", done.stderr)
+        self.assertEqual(git(work, "rev-parse", "main").stdout.strip(),
+                         git(work, "rev-parse", "origin/main").stdout.strip(),
+                         "origin/main does not hold the commit the script claimed to publish")
+        self.assertEqual(0, git(work, "checkout", "-q", "--detach").returncode)
+        detached = self.push(env)
+        self.assertEqual(2, detached.returncode, detached.stderr)
+        self.assertIn("detached", detached.stderr,
+                      "a detached HEAD was published under the name main")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -77,13 +77,21 @@ LANE_PREFIX = "lane:"
 # Every lane the dispatcher can drive. The order is the work order's tie-break within a kind, so the
 # lanes that unblock other work come first: publishing and review finish work, the worker starts it,
 # and the loop's own repair lane runs last so it never delays a release.
+# A lane is a CHAIN of scripts, run in order under one lease, because several lanes are more than one
+# step: the CVE lane is the drain (which picks the item, checks the budget and spawns the session), not
+# cve-worker.sh (which needs `--item` and cannot choose one); the friction lane is decide -> queue -> work.
+# Mapping a lane to its last script was the defect this table now makes impossible: the dispatcher invoked
+# cve-worker.sh with no --item, it exited 1 on every pass, and no CVE session ever ran under it.
 LANES = collections.OrderedDict((
-    ("cve-worker", "bin/cve-worker.sh"),
-    ("pr-review", "bin/pr-review-worker.sh"),
-    ("publish-drift", "bin/publish-if-drift.sh"),
-    ("candidate-intake", "bin/candidate-intake.sh"),
-    ("cve-triage", "bin/cve-daily.sh"),
-    ("friction", "bin/friction-worker.sh"),
+    ("cve-worker", ("bin/cve-worker-drain.sh",)),
+    ("pr-review", ("bin/pr-review-worker.sh",)),
+    ("publish-drift", ("bin/publish-if-drift.sh",)),
+    ("candidate-intake", ("bin/candidate-intake.sh",)),
+    ("cve-triage", ("bin/cve-daily.sh",)),
+    ("friction", ("bin/friction-gate.py --apply",
+                  "bin/friction-review.sh",
+                  "bin/friction-dispatch.py",
+                  "bin/friction-worker.sh")),
 ))
 
 # The lifecycle states the dispatcher does not pick up, with the rule's own reason. Read off
@@ -466,7 +474,7 @@ def review_work(repo=None):
 def _entry(kind, lane, reason, cve=None, pull=None, mode=None):
     """One work-order entry: what would run, for which lane, and why it sits where it does."""
     return {"kind": kind, "lane": lane, "cve": cve, "pull": pull, "mode": mode,
-            "script": LANES.get(lane), "reason": reason}
+            "script": (LANES.get(lane) or (None,))[0], "scripts": LANES.get(lane) or (), "reason": reason}
 
 
 # Lanes that must run on a cadence even when nothing is queued: publishing a drift, taking candidates,
@@ -596,6 +604,32 @@ def subject(entry):
     return "(lane)"
 
 
+def push_private(repo=None, timeout=180):
+    """Publish this checkout's main to the private remote at the end of a pass, and report what happened.
+
+    The review lane merges on GitHub and commits its fixes locally; without this, private origin/main
+    lags its own working main and "is the work checked in" stops having one answer. The pass retries it
+    every tick, which a lane that then has nothing to do would not.
+    """
+    script = os.path.join(repo or repo_dir(), "bin", "push-private.sh")
+    if not os.path.exists(script):
+        return None
+    # invoke() covers its own subprocess; this call did not, so a push that outlived its timeout raised
+    # TimeoutExpired out of main() *after* the pass had been recorded - a traceback where the docstring
+    # promised a report. Same answer as invoke(): a failure with a reason, returned, not raised.
+    try:
+        done = subprocess.run(["bash", script], capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return {"status": "unpublished", "exit": None,
+                "detail": "push-private.sh timed out after %ds" % timeout}
+    except OSError as problem:
+        return {"status": "unpublished", "exit": None,
+                "detail": "push-private.sh could not run: %s" % problem}
+    detail = _tail(done.stderr) or _tail(done.stdout)
+    return {"status": "pushed" if done.returncode == 0 else "unpublished",
+            "exit": done.returncode, "detail": detail}
+
+
 def record_outcome(state, entry):
     """Append one line to dispatch/outcomes.jsonl: what ran, for how long, and how it ended.
 
@@ -609,7 +643,7 @@ def record_outcome(state, entry):
     return entry
 
 
-def invoke(script, repo=None, timeout=None, state=None):
+def invoke(script, repo=None, timeout=None, state=None, extra_args=()):
     """Run one existing lane script under a timeout; return (exit status or None, detail).
 
     The lane's own exit status is the measurement - 0 ran, 1 ran and failed, 3 blocked (the lane has
@@ -619,7 +653,7 @@ def invoke(script, repo=None, timeout=None, state=None):
     """
     repo = repo or repo_dir()
     timeout = DEFAULT_TIMEOUT if timeout is None else timeout
-    argv = [sys.executable, script] if script.endswith(".py") else ["bash", script]
+    argv = ([sys.executable, script] if script.endswith(".py") else ["bash", script]) + list(extra_args)
     environment = dict(os.environ)
     # So the lane's own `no-competing-lease` precondition knows the checkout lease it sees is ours.
     environment[DISPATCH_PID_ENV] = str(os.getpid())
@@ -665,19 +699,24 @@ def run_order(order, repo=None, state=None, timeout=None, dry_run=False, lanes=N
         if budget and outcomes and (utcnow() - pass_started).total_seconds() >= budget:
             print("dispatch: the pass budget of %ds is spent; the next tick continues" % budget)
             break
-        if not item["script"] or not os.path.exists(os.path.join(repo, item["script"])):
+        chain = item.get("scripts") or ((item["script"],) if item["script"] else ())
+        missing = [step for step in chain
+                   if not os.path.exists(os.path.join(repo, step.split()[0]))]
+        if not chain or missing:
             # A script that is not there is a lane this checkout does not carry - the published tree
             # omits several by design. Counting that as a failure made a dispatcher run exit 1 in any
             # checkout without every lane, which reads as "the loop is broken" when nothing happened.
             outcomes.append(record_outcome(state, {
                 "at": stamp(), "lane": item["lane"], "kind": item["kind"], "cve": item["cve"],
                 "pull": item["pull"], "outcome": "missing-script",
-                "detail": "no script at %s" % (item["script"] or "(no lane)")}))
+                "detail": "no script at %s" % (", ".join(missing) or "(no lane)")}))
             absent += 1
             continue
         if dry_run:
+            # The whole chain, not its first element: a lane is a chain now, and the dry run is the
+            # operator's only preview of what a pass will actually invoke.
             print("dispatch: would run %s for %s (lane %s)"
-                  % (item["script"], subject(item), item["lane"]))
+                  % (", ".join(chain) or item["script"] or "(no lane)", subject(item), item["lane"]))
             continue
 
         lane_lease = LANE_PREFIX + item["lane"]
@@ -700,9 +739,17 @@ def run_order(order, repo=None, state=None, timeout=None, dry_run=False, lanes=N
             print("dispatch: %s is already running; skipping its item" % lane_lease)
             continue
         started = utcnow()
+        code, detail = 0, ""
         try:
-            code, detail = invoke(os.path.join(repo, item["script"]), repo=repo,
-                                  timeout=timeout, state=state)
+            # Every step of the chain runs in order; the first non-zero stops it, because a worker that
+            # did not get its item queued has nothing to work, and the outcome says which step.
+            for step in chain:
+                argv = step.split()
+                code, detail = invoke(os.path.join(repo, argv[0]), repo=repo,
+                                      timeout=timeout, state=state, extra_args=argv[1:])
+                if code != 0:
+                    detail = "%s: %s" % (argv[0], detail or "exit %s" % code)
+                    break
         finally:
             release(lane_lease, state=state)
             release(CHECKOUT, state=state)
@@ -875,6 +922,9 @@ def main(argv=None):
 
     code, outcomes, why = run_order(order, repo=repo, state=state, timeout=args.timeout,
                                     lanes=lanes)
+    pushed = push_private(repo=repo)
+    if pushed:
+        print("dispatch: private remote %s (%s)" % (pushed["status"], pushed["detail"][:80]))
     print("dispatch: %s (%d item(s) recorded)" % (why, len(outcomes)))
     return code
 

@@ -37,9 +37,19 @@ clone of the public repository at `$FLEET_FILTER_CLONE` (`tmp/public-clone`) - a
 fetch and the raw URL but never that clone, so the reviewer still had to find it. `PublicClonePath`
 pins the path the script advertises against the one `bin/publish-if-drift.sh` publishes from, with no
 pull request needed; `PacketShape` then checks the live `published.txt` against the clone on disk.
+
+An eighth gap, from friction item 41: PR 80's packet recorded the head as twelve characters and nothing
+about its own age, so when the drift timer republished the branch mid-review the packet still read as
+current and the verdict was posted on a commit the pull request had replaced. `bin/packet-freshness.py`
+now computes `generated_at`, `head_sha` and `pr_updated_at` and `bin/review-packet.sh` merges them into
+`meta.json`; `test_packet_freshness.py` pins that module, and `PacketShape` now checks the fields on the
+packet the script actually wrote, because a script that calls a function and a script that writes the
+field are two different things (friction 12, friction 45).
 """
 
 import ast
+import datetime
+import importlib.util
 import json
 import os
 import re
@@ -53,6 +63,12 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 SCRIPT = os.path.join(ROOT, "bin", "review-packet.sh")
 PUBLISH_IF_DRIFT = os.path.join(ROOT, "bin", "publish-if-drift.sh")
 PRIVATE_COMMITS = os.path.join(ROOT, "bin", "private-commits.py")
+# The module that stamps a packet with its own age (friction item 41). Imported rather than re-derived:
+# the same reason `bin/review-packet.sh` imports it instead of writing the fields out again.
+PACKET_FRESHNESS = os.path.join(ROOT, "bin", "packet-freshness.py")
+_SPEC = importlib.util.spec_from_file_location("packet_freshness_for_packet_shape", PACKET_FRESHNESS)
+FRESHNESS = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(FRESHNESS)
 # The exporter, asked as the source of "is this path published?". It is itself excluded from the
 # export, so a public checkout has none and the suites that need it skip rather than invent one.
 EXPORT_PUBLIC = os.path.join(ROOT, "bin", "export-public.py")
@@ -784,6 +800,30 @@ class PacketShape(unittest.TestCase):
         """The new files sit beside the old ones; a packet missing the diff is worse than one missing more."""
         for name in ("diff.patch", "commits.txt", "files.txt", "meta.json"):
             self.assertTrue(os.path.getsize(os.path.join(self.tmp, name)) > 0, name)
+
+    def test_the_packet_dates_itself_and_names_the_whole_head(self):
+        """friction item 41 on the packet the script wrote, not only the function that stamps it.
+
+        PR 80's packet held `head` as twelve characters and no timestamp, so a review that finished after
+        the drift timer republished the branch could not tell that the pull request had moved, and the
+        verdict was earned on a commit the pull request had replaced. `test_packet_freshness.py` pins
+        `stamp()`; this pins the builder, because the way the defect comes back is a `review-packet.sh`
+        that stops merging those fields, or repeats the twelve-character display value where the whole
+        commit belongs - the value `bin/publish-review.py --head` has to be given to pin a verdict.
+        """
+        meta = json.loads(self.read("meta.json"))
+        self.assertTrue(FRESHNESS.is_sha(meta.get("head_sha")),
+                        "meta.json carries no full head commit: %r" % (meta.get("head_sha"),))
+        self.assertEqual(meta["head_sha"][:12], meta["head"],
+                         "head and head_sha name two different commits")
+        stamped = FRESHNESS.instant(meta.get("generated_at"))
+        self.assertIsNotNone(stamped, "generated_at is not a `...Z` instant: %r"
+                             % (meta.get("generated_at"),))
+        self.assertLess(datetime.datetime.now(datetime.timezone.utc) - stamped,
+                        datetime.timedelta(minutes=30),
+                        "generated_at does not describe this build: %s" % meta["generated_at"])
+        self.assertIsNotNone(FRESHNESS.instant(meta.get("pr_updated_at")),
+                             "pr_updated_at is missing or unparseable: %r" % (meta.get("pr_updated_at"),))
 
     def test_commits_txt_accounts_for_every_changed_path(self):
         """friction item 34 on live data: one private commit cannot account for an eight-path export.
