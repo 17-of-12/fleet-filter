@@ -109,7 +109,11 @@ mkdir -p "$(dirname "$LOG")"
 echo "friction-review: deciding ${COUNT} item(s); log ${LOG}"
 
 STATUS=0
-timeout "$TIMEOUT" pi -p "$PROMPT" 2>&1 | tee -a "$LOG" >/dev/null || STATUS=$?
+# Same resolution the worker carries: a lane started with a thin PATH (a unit, the dispatcher) must fail
+# with a sentence, not `timeout: No such file or directory` and exit 127.
+PI_BIN=${PI_BIN:-$(command -v pi || echo "${PI_HOME:-$HOME}/.local/bin/pi")}
+[ -x "$PI_BIN" ] || { printf 'friction-review: no pi at %s; set PI_BIN\n' "$PI_BIN" >&2; exit 1; }
+timeout "$TIMEOUT" "$PI_BIN" -p "$PROMPT" 2>&1 | tee -a "$LOG" >/dev/null || STATUS=$?
 
 # The decisions are whatever the ledger can parse. An item the session did not answer stays undecided,
 # which is not an accept: the next run sees it again rather than a session spending a hour on it.

@@ -273,6 +273,36 @@ def section_waiting():
     return lines
 
 
+def friction_queue():
+    """The friction lane's own queue, root and blocked - work that is neither decided nor done.
+
+    The digest read the friction ledger (decided/rejected) and never the queue, so 24 queued items, 11
+    reasons and 11 blocked items were invisible on the one page an operator reads. A parked item nobody
+    can see is the 2026-12-05 failure in a different lane.
+    """
+    queue = os.environ.get("FLEET_FILTER_FRICTION_QUEUE") or os.path.join(STATE, "friction-queue")
+    lines = []
+    if not os.path.isdir(queue):
+        return ["- friction queue: no directory at %s" % queue]
+    try:
+        root = sorted(n for n in os.listdir(queue) if n.endswith(".json"))
+        blocked = sorted(n for n in os.listdir(os.path.join(queue, "blocked"))
+                         if n.endswith(".json"))
+    except OSError:
+        BLIND.append("the friction queue at %s" % queue)
+        return ["- friction queue: could not be read"]
+    lines.append("- friction queue: %d queued, %d blocked" % (len(root), len(blocked)))
+    for name in blocked[:5]:
+        reason_path = os.path.join(queue, "blocked", name[:-5] + ".reason")
+        try:
+            with open(reason_path) as handle:
+                reason = handle.read().strip().splitlines()[0][:110]
+        except (OSError, IndexError):
+            reason = "no reason recorded"
+        lines.append("- **%s** blocked: %s" % (name[:-5], reason))
+    return lines
+
+
 def section_friction():
     """Obstacles the sessions reported, and whether anyone has ruled on them.
 
@@ -441,7 +471,7 @@ def build():
     api("/pulls?state=open&per_page=1")
     changed = section_changed()
     waiting = section_waiting()
-    friction = section_friction()
+    friction = section_friction() + friction_queue()
     health = section_health()
     # An empty section because a source could not be read is not the finding of an empty section
     # because nothing happened, and the page has to say which one the reader is looking at.

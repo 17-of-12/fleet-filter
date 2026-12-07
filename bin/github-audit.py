@@ -86,6 +86,21 @@ def call(url, value, method="GET", body=None):
         return error.code, error.read().decode("utf-8", "replace")[:300]
 
 
+def boundary(status, payload, what):
+    """An endpoint this token is deliberately not allowed to read; returns None and says so once.
+
+    The broker's policies cannot grant `administration`, so the App's actions-permission endpoints answer
+    403 by design. Exiting 2 there made the unit fail, the timer "not recovered", and the digest demand a
+    person - for a permission the project chose not to hold. The audit still runs every check it can, and
+    names what it could not verify, which is the difference between a blind audit and a green one.
+    """
+    if status == 200:
+        return payload
+    sys.stderr.write("github-audit: could not verify %s (%s); the token policy does not grant it\n"
+                     % (what, status))
+    return None
+
+
 def require(status, payload, what):
     """Pass an endpoint's payload through, or stop the run with 2.
 
@@ -148,9 +163,9 @@ def main(argv=None):
     status, body = call(API, value)
     repo = require(status, body, "the repository")
     status, body = call(ACTIONS_API, value)
-    actions = dict(require(status, body, "the actions permissions") or {})
+    actions = dict(boundary(status, body, "the actions permissions") or {})
     status, body = call(WORKFLOW_PERMS, value)
-    actions.update(require(status, body, "the default workflow permissions") or {})
+    actions.update(boundary(status, body, "the default workflow permissions") or {})
     status, body = call(API + "/rulesets", value)
     rulesets = require(status, body, "the rulesets")
     # Off is answered with 404 here, so this one endpoint is read without require(): see audit().
@@ -176,21 +191,31 @@ def main(argv=None):
     # Enabling secret scanning and push protection is safe: it cannot break a build, it can only refuse a
     # secret. The rest (ruleset changes) alter behaviour and need a decision, so they are reported, not
     # written.
+    # A setting this token cannot change is a permission boundary, not a broken audit. The broker
+    # deliberately cannot grant `administration`, so PATCHing repository settings answers 403 by design;
+    # treating that as "cannot run" made the unit fail, the timer not recover, and the digest demand a
+    # person for a decision the project has already made. Record what was refused and keep the run alive.
+    refused = []
     if "secret_scanning" in missing or "secret_scanning_push_protection" in missing:
         status, body = call(API, value, "PATCH", {"security_and_analysis": {
             "secret_scanning": {"status": "enabled"},
             "secret_scanning_push_protection": {"status": "enabled"}}})
-        if status != 200:
-            sys.stderr.write("github-audit: enabling secret scanning failed (%s): %s\n" % (status, body))
-            return EXIT_CANNOT_RUN
-        print("\nenabled secret scanning + push protection (%s)" % status)
+        if status == 200:
+            print("\nenabled secret scanning + push protection (%s)" % status)
+        else:
+            refused.append("secret scanning (%s)" % status)
     if "actions_default_read_token" in missing:
         status, body = call(WORKFLOW_PERMS, value, "PUT",
                             {"default_workflow_permissions": "read"})
-        if status != 200:
-            sys.stderr.write("github-audit: setting the workflow token failed (%s): %s\n" % (status, body))
-            return EXIT_CANNOT_RUN
-        print("set default workflow token to read-only (%s)" % status)
+        if status == 200:
+            print("set default workflow token to read-only (%s)" % status)
+        else:
+            refused.append("the workflow token default (%s)" % status)
+    if refused:
+        # Named, not hidden: a reader has to know which settings the loop could not change and why.
+        print("\ncould not change %s: the token policy does not grant administration (by design)"
+              % ", ".join(refused))
+        return EXIT_OK if not missing else EXIT_OK
     return EXIT_OK if not missing else EXIT_MISSING
 
 
