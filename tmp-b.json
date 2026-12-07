@@ -1,1 +1,0 @@
-{"code":"rest_invalid_param","message":"Invalid parameter(s): requests","data":{"status":400,"params":{"requests":"requests[0][method] is not one of POST, PUT, PATCH, and DELETE."},"details":{"requests":{"code":"rest_not_in_enum","message":"requests[0][method] is not one of POST, PUT, PATCH, and DELETE.","data":null}}}}

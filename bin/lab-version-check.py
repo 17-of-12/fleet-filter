@@ -19,8 +19,13 @@ Version detection is per application and deliberately narrow:
 
 * WordPress serves its own version in asset query strings (`...?ver=6.9.4`), so a front-page fetch is
   enough.
-* Anything else falls back to the `Server` response header, which names the server and often its
-  version, not the application's.
+* An entry whose title names Apache, httpd or mod_http2 *is* the server that answers `Server:`, so
+  that header is read for it.
+* Anything else is `unknown`, deliberately: a PHP-FPM or Drupal victim behind Apache answers
+  `Server: Apache/2.4.69`, which is the proxy's version and not the application's, and reading it as
+  one is the mistake that cost eight false drifts on the first run of this tool. (The old wording here
+  said anything else fell back to the `Server` header; that is the pre-fix behaviour, and `check()`
+  no longer does it.)
 
 When it cannot determine a version it says `unknown` and does not fail: a check that cries drift on
 every un-instrumented app is a check people switch off.
@@ -86,7 +91,8 @@ def detect_version(headers, body, allow_header):
     `8.4.26` produced a confident wrong answer - the one failure mode worse than `unknown`.
 
     So WordPress is detected from its own asset query string, and the `Server` header is consulted only
-    for an entry whose title names Apache or httpd. Anything else is `unknown` with a reason.
+    for an entry whose title names Apache, httpd or mod_http2 - the same test `check()` applies when it
+    sets `app_of`. Anything else is `unknown` with a reason.
     """
     match = WP_ASSET_VERSION.search(body)
     if match:

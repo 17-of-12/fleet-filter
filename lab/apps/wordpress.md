@@ -33,8 +33,13 @@ victim is rebuilt, because the installer refuses to run against a database that 
 podman exec ff-wp-db mariadb -uroot -p*** -e \
   "CREATE DATABASE IF NOT EXISTS wp694; GRANT ALL ON wp694.* TO wp@'%'; FLUSH PRIVILEGES;"
 podman run -d --name ff-wp-694 --network ff-wp -p 8094:80 \
-  -e WORDPRESS_DB_HOST=ff-wp-db:3306 -e WORDPRESS_DB_USER=wp ... wordpress:6.9.4
+  -e WORDPRESS_DB_HOST=ff-wp-db:3306 -e WORDPRESS_DB_USER=wp ... \
+  -e WORDPRESS_CONFIG_EXTRA="define('AUTOMATIC_UPDATER_DISABLED', true);" \
+  docker.io/library/wordpress:6.9.4
 ```
+
+The pin is not optional here either: a Build command without it recreates the container that drifted
+from 6.9.4 to 7.1.5 (see *Pin the version* above).
 
 ## Preconditions
 

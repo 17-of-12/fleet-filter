@@ -203,7 +203,9 @@ def render(repo, head, commits_named, missing, rules=None):
     lines = ["# private commits this export was built from, in %s" % repo,
              "# rule (bin/private-commits.py): the exported commit (%s), every commit ahead of" % head,
              "# origin/main, and the newest commit that touched each path of the export - so every path",
-             "# in files.txt is attributable to a commit. PR 79 named one commit for eight paths.",
+             "# in files.txt that the private tree tracks is attributable to a commit; a path the",
+             "# export generates itself (a PUBLICATION.md beside a rewritten manifest) has none and is",
+             "# named by the footer instead. PR 79 named one commit for eight paths.",
              "# a commit whose paths the export does not publish says so on the line beneath it.", ""]
     for commit in commits_named:
         lines.append("%s %s: %s" % (commit["short"], commit["author"], commit["subject"]))
