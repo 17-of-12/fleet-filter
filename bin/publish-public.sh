@@ -20,7 +20,12 @@
 #   is rejected, this clone is behind and the right answer is to pull, not to overwrite.
 # * A publish that changes nothing makes no commit, so the log stays a record of releases rather than
 #   of timer firings.
-# * The message is the caller's, so the log says why the release happened.
+# * The message is the caller's, so the log says why the release happened - and it is composed into the
+#   shape bin/commit-lint.py enforces before it is committed. The first version of this script passed
+#   --message straight to git, so a caller's one-line sentence became the subject, and the published
+#   tree carried commits its own gate refuses: "pr-review #91 fixes: read published blobs with
+#   errors=replace; pin structure.txt header counts" is 94 characters (friction-49). The wording
+#   survives; the subject is what the check asks for, with the rest of the text moved into the body.
 #
 # Usage
 # -----
@@ -58,7 +63,9 @@ while [ $# -gt 0 ]; do
         --export-dir) EXPORT_DIR=${2:?--export-dir needs a path}; shift 2 ;;
         --dry-run) DRY_RUN=1; shift ;;
         --pr) VIA_PR=1; shift ;;
-        --help|-h) sed -n '3,33p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        # The range is the header block: lines 3 to the end of the comment (36), which moved when the
+        # message rule above was written. A fixed range is how --help silently drops the usage lines.
+        --help|-h) sed -n '3,36p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "unknown argument: $1" ;;
     esac
 done
@@ -153,9 +160,15 @@ fi
 
 # 3. One commit per release, authored as the App bot so the record matches who pushed it.
 git add -A
+# The message is composed by the same check the published tree runs, so this script cannot create a
+# commit that tree refuses. Asking commit-lint.py is the alternative to a second copy of the 72-character
+# width and the prefix rules in bash, which is the place a copied rule drifts from the real one.
+COMPOSED=$(printf '%s\n' "$MESSAGE" | "${REPO_ROOT}/bin/commit-lint.py" \
+    --message-file - --compose --prefix "chore(release)") ||
+    die "--message cannot be made into a commit message the gate accepts: see bin/commit-lint.py"
 git -c user.name="pragma-17of12[bot]" \
     -c user.email="5922290+pragma-17of12[bot]@users.noreply.github.com" \
-    commit --quiet -m "$MESSAGE" || die "could not commit the export"
+    commit --quiet -m "$COMPOSED" || die "could not commit the export"
 
 # State the scope, and state it from this tree. Computing it from the private branch produced "7 files
 # changed" for a release that published seventy-seven: the two trees differ in ways the private diff

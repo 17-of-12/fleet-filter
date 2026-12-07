@@ -13,6 +13,13 @@ Merge commits are never linted: the one GitHub writes for a pull request ("Merge
 not a subject anybody authored and no convention fits it, so it failed the gate on every PR once this
 check shipped, hiding whatever the branch's own commits did. A depth-1 checkout also hides the merge's
 parents, so --no-merges alone misses it and the subject has to identify it.
+
+The same report (friction-49) had a second half: the rules refused shapes the repository itself writes.
+`fix(review #81): ...` has a scope the old pattern could not spell, and bin/publish-public.sh commits a
+caller's one-line --message as the subject, so a 94-character line became a subject no convention fits.
+A scope may now carry the references the history actually contains, and `--compose` answers "what should
+this message be" - so the tool that writes release commits asks this file instead of keeping a second
+copy of the width and the prefix rules in bash.
 """
 
 import argparse
@@ -20,6 +27,7 @@ import os
 import re
 import subprocess
 import sys
+import textwrap
 
 REPO = os.environ.get("FLEET_FILTER_REPO") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TYPES = ("feat", "fix", "docs", "test", "refactor", "perf", "chore", "security", "build", "ci")
@@ -27,12 +35,27 @@ TYPES = ("feat", "fix", "docs", "test", "refactor", "perf", "chore", "security",
 # where the scope names the work item (`friction-21:`, `cve-2026-12345:`, `gh.md:`) - sessions label
 # commits by the thing they are fixing, and demanding a type prefix for that produces churn, not
 # legibility. What the rule is actually for is refusing a subject that is a sentence about the work.
-SUBJECT = re.compile(r"^(?:(?:%s)(?:\([a-z0-9._/-]+\))?!?|[a-z][a-z0-9._/-]*): \S" % "|".join(TYPES))
+#
+# A scope in parentheses may also be spelled with the references this repository writes as often as the
+# bare name: `(review #81)`, `(#89)`, `(v1.2/api)`. A `#` - and the single space that belongs to it, as
+# in "review #81" - was not spellable, so the commit shape the release path produced was refused by the
+# check that shipped it (friction-49). A space is allowed only in front of a `#` reference, so the
+# parentheses still delimit a scope and cannot absorb a sentence (`fix(a sentence): x` stays refused);
+# the bare form stays one token for the same reason. A leading `#` belongs to a number, because `(#89)`
+# is a reference the history writes - `(#abc)` is not, and stays refused (PR #92 review: the first
+# version put `#?` in front of the whole class, which quietly admitted `fix(#abc):`).
+SCOPE = r"(?:[a-z0-9._/-]+(?: #\d+)?|#\d+)"
+SUBJECT = re.compile(r"^(?:(?:%s)(?:%s)?!?|[a-z][a-z0-9._/-]*): \S"
+                     % ("|".join(TYPES), r"\(" + SCOPE + r"\)"))
 # Subjects git and GitHub write for us. No author chose them, so linting them proves nothing: git's own
 # "Merge branch 'x' into y" and GitHub's "Merge <sha> into <sha>".
 AUTO_MERGE = re.compile(r"^Merge (branch |remote-tracking branch |pull request |[0-9a-f]{7,40} (into|the) )")
 SUBJECT_LIMIT = 72
 BODY_LIMIT = 100
+# What --compose puts in front of a message that has no prefix of its own. `chore` is the honest answer
+# for a message whose content is "this ran and produced this"; a caller writing a release can name a
+# better one with --prefix.
+DEFAULT_PREFIX = "chore"
 # The shapes that make a log harder to read at a glance. Each is a real thing this repository's history
 # contains, not a hypothetical.
 SMELLS = (
@@ -101,6 +124,33 @@ def range_spec(args):
     return "HEAD"
 
 
+def print_composed(composed, given):
+    """Print what --compose produced, or why the message cannot be composed (exit 1).
+
+    Composing and then re-checking the result is the contract: the caller gets either a message it can
+    commit, or the findings that survive the repair and a non-zero status. Committing a composed message
+    that still breaks a rule - a first-person subject, which no rewrite fixes without new words - would
+    move the failure from the gate to a louder place.
+    """
+    if not composed:
+        print("commit-lint: --compose has nothing to compose: the message is empty")
+        return 1
+    subject, _, rest = composed.partition("\n")
+    subject = subject.strip()
+    if AUTO_MERGE.match(subject) or subject.startswith("Revert "):
+        print(composed)  # git wrote it; linting it proves nothing (see the same skip in the check)
+        return 0
+    problems = findings(subject, [line for line in rest.splitlines() if line.strip()])
+    if not problems:
+        print(composed)
+        return 0
+    print("commit-lint: cannot compose a message from %r" % given.split("\n")[0].strip()[:SUBJECT_LIMIT])
+    for problem in problems:
+        print("commit-lint: %s" % problem)
+    print("commit-lint: rewrite the message; the rules are in CONTRIBUTING.md")
+    return 1
+
+
 def findings(subject, body):
     """Every rule one commit breaks."""
     problems = []
@@ -116,6 +166,54 @@ def findings(subject, body):
             problems.append("body line is %d characters (limit %d)" % (len(line), BODY_LIMIT))
             break
     return problems
+
+
+def compose(message, prefix=DEFAULT_PREFIX):
+    """The message `message` should have been written as, keeping the author's words.
+
+    A linter that can also say how to fix it is what bin/publish-public.sh needs: it commits a caller's
+    --message verbatim, so every caller that passes a sentence gets a subject the gate refuses
+    (friction-49). Asking this file is the alternative to copying the width and the prefix rules into
+    bash, where the second copy drifts from the first the way publish-if-drift.sh's title count drifted
+    from the diff it described (friction-59).
+
+    The words are kept, the shape is corrected: a missing prefix is added, a trailing period dropped, a
+    subject over SUBJECT_LIMIT folded with the overflow moved into the body, and body lines over
+    BODY_LIMIT re-wrapped. What cannot be repaired without rewording - a subject in the first person -
+    is still reported by `findings` on the result, so a caller can refuse it instead of committing it.
+    """
+    text = message.replace("\r\n", "\n").strip("\n").rstrip()
+    if not text.strip():
+        return ""
+    lines = text.split("\n")
+    subject, body = lines[0].strip(), [line.rstrip() for line in lines[1:]]
+    while body and not body[0]:
+        body.pop(0)  # the blank line that separates subject from body is added, not kept
+    if not (AUTO_MERGE.match(subject) or subject.startswith("Revert ")):
+        subject = subject.rstrip(".") if len(subject) > 1 else subject
+        if not SUBJECT.match(subject):
+            subject = "%s: %s" % (prefix, subject) if prefix else subject
+        if len(subject) > SUBJECT_LIMIT:
+            # Fold the subject at the width the rule allows. The words that do not fit are not lost:
+            # they become the start of the body, which is where a subject needing two lines belongs.
+            wrapped = textwrap.wrap(subject, width=SUBJECT_LIMIT, break_long_words=False) or [subject]
+            subject, body = wrapped[0], wrapped[1:] + body
+        body = [written for line in body
+                for written in (textwrap.wrap(line, width=BODY_LIMIT, break_long_words=False)
+                                if len(line) > BODY_LIMIT else [line])]
+    return "\n".join([subject] + ([""] + body if body else []))
+
+
+def read_message(path):
+    """The message text: the file at `path`, or stdin when the path is `-`.
+
+    `-` exists because a shell caller holding the message in a variable should not have to write a file
+    to ask a question about it; bin/publish-public.sh is that caller.
+    """
+    if path == "-":
+        return sys.stdin.read()
+    with open(path) as handle:
+        return handle.read()
 
 
 BASELINE = os.path.join(REPO, ".commit-lint-baseline")
@@ -152,13 +250,29 @@ def main(argv=None):
                         help="git range to check (default: from the recorded baseline)")
     parser.add_argument("--all", action="store_true", help="check every commit, not just a range")
     parser.add_argument("--message-file", default=None,
-                        help="check one message file (a commit-msg hook passes $1)")
+                        help="check one message file (a commit-msg hook passes $1; '-' reads stdin)")
+    parser.add_argument("--compose", action="store_true",
+                        help="with --message-file, print the message these rules want, and say why the "
+                             "one given cannot be used, instead of only listing findings")
+    parser.add_argument("--prefix", default=None,
+                        help="with --compose, the type(scope) to add when the message has none "
+                             "(default: %s; pass '' to add no prefix)" % DEFAULT_PREFIX)
     args = parser.parse_args(argv)
+    if args.message_file is None and args.compose:
+        # --compose without --message-file still has to get the text from somewhere: read stdin rather
+        # than ignoring the flag and falling through to a range lint that composes nothing.
+        args.message_file = "-"
+    if args.prefix is not None and not args.compose:
+        print("commit-lint: --prefix only means something with --compose; ignoring it", file=sys.stderr)
     if args.message_file:
-        with open(args.message_file) as handle:
-            text = handle.read()
+        text = read_message(args.message_file)
         subject, _, rest = text.partition("\n")
         subject = subject.strip()
+        if args.compose:
+            # An empty --prefix means "add no prefix", which compose() supports; `args.prefix or
+            # DEFAULT_PREFIX` turned an explicit "" back into "chore".
+            prefix = DEFAULT_PREFIX if args.prefix is None else args.prefix
+            return print_composed(compose(text, prefix), text)
         if AUTO_MERGE.match(subject) or subject.startswith("Revert "):
             # git wrote this message, not a person: a merge or a revert. Linting it proves nothing and
             # refusing it blocks a merge that has already been reviewed.
