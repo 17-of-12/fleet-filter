@@ -52,9 +52,15 @@ NVD / KEV / EPSS feed
   published tree ───────► public repository → site
 ```
 
-Nine systemd timers drive it, and the table below is that list (an earlier draft said six; the
-`bin/digest.py` health check then tracked eight of them). Each is independent: a stage that fails
-leaves the state for the next run rather than corrupting the pipeline.
+Ten systemd timers exist for the loop: the nine in the table below (an earlier draft said six; the
+`bin/digest.py` health check then tracked eight of them) and `fleet-filter-dispatch.timer`, the one that
+now runs them. Six of the ten are the per-lane timers the dispatcher owns and
+`bin/install-runtime.sh` retires: five of those six are in the table - `cve-triage`, `candidate-intake`,
+`cve-worker`, `pr-review`, `publish-drift` - and `fleet-filter-friction.timer` is retired without
+carrying a row of its own. Nothing enables those six any more: `fleet-filter-dispatch.timer` runs their
+lanes under one lease and one work order instead (see *One exit contract, and one lease table* below).
+Each timer that remains is independent: a stage that fails leaves the state for the next run rather than
+corrupting the pipeline.
 
 | timer | cadence | does |
 |---|---|---|
@@ -205,10 +211,32 @@ bin/dispatch.py status                # leases, queue and blocks in one screen
 bin/dispatch.py status --json         # the same, machine-parseable
 ```
 
-`run` calls the existing lane scripts (`bin/cve-worker.sh`, `bin/pr-review-worker.sh`) and records each
-outcome in `$FLEET_FILTER_STATE/dispatch/outcomes.jsonl`. A lane that exits 3 does not stop the
-dispatcher from trying the next lane. Running two dispatchers at once is safe: the second cannot take
-the `checkout` lease, takes no work at all, and exits 0 saying so.
+`run` calls each lane's chain of existing lane scripts (`bin/cve-worker-drain.sh`, which spawns
+`bin/cve-worker.sh` with the item the order chose; `bin/pr-review-worker.sh`; the friction lane's four
+steps) and records each outcome in `$FLEET_FILTER_STATE/dispatch/outcomes.jsonl`. A lane that exits 3
+does not stop the dispatcher from trying the next lane. Running two dispatchers at once is safe: the
+second cannot take the `checkout` lease, takes no work at all, and exits 0 saying so.
+
+Three properties of that execution are worth knowing, because each of them was a defect:
+
+* **A lane's ceiling is derived from its declared budget, and `FLEET_FILTER_DISPATCH_TIMEOUT` can only
+  raise it.** `bin/dispatch.py` declares each lane's own session ceilings (`SESSION_CEILINGS`, the
+  numbers `bin/cve-worker.sh` and friends enforce) plus `POST_SESSION_ALLOWANCE` for the release and the
+  900s gate that run after the session. The shipped unit used to set the dispatcher timeout *equal* to
+  the CVE lane's session ceiling, so under the dispatcher that ceiling could never fire and the kill
+  skipped the release, the attempt count and the parking decision.
+* **The chain runs from a snapshot taken when the pass begins**, `$FLEET_FILTER_STATE/dispatch/run/<pass>/bin/`,
+  with `FLEET_FILTER_REPO` still pointing at the checkout. `bash` reads a script by byte offset, so a
+  commit landing under a running lane rewrites what it has not read yet; production lost a 1925s review
+  to `syntax error near unexpected token 'then'` and recorded it as cannot-look. Every outcome row names
+  its pass's snapshot.
+* **A lane that times out is killed as a process group**, not as one process. Each lane starts in its
+  own session, so the `pi` session, the `timeout(1)` wrapper and any build die with it instead of
+  surviving as orphans holding the worktree.
+
+The order also *chooses the item*: the drain is given `--item <CVE>`, and the outcome row records the CVE
+the lane reports it actually worked (`cve`) next to the one the order named (`order_cve`). A drain that
+retires an item without starting a session records no CVE worked.
 
 ## What each stage guarantees
 
@@ -365,13 +393,15 @@ demand and live one hour.
 `bin/install-runtime.sh` fails if an installed copy differs from the repository, because the timers
 execute the installed copies — installed runtime equals committed code only while that check passes.
 
-It does **not** enable anything. On a fresh host, enable the timers explicitly:
+It does **not** enable anything. On a fresh host, enable the timers explicitly - and note which are not
+in the list: the six per-lane timers (`cve-worker`, `pr-review`, `publish-drift`, `candidate-intake`,
+`cve-triage`, `friction`) are retired by `bin/install-runtime.sh`, because `fleet-filter-dispatch.timer`
+drives those lanes itself and two schedulers over one checkout is the arrangement the lease table exists
+to replace.
 
 ```bash
-sudo systemctl enable --now fleet-filter-cve-triage.timer fleet-filter-candidate-intake.timer \
-    fleet-filter-cve-worker.timer fleet-filter-pr-review.timer fleet-filter-policy-publish.timer \
-    fleet-filter-publish-drift.timer fleet-filter-ops-watch.timer fleet-filter-digest.timer \
-    fleet-filter-github-audit.timer
+sudo systemctl enable --now fleet-filter-dispatch.timer fleet-filter-policy-publish.timer \
+    fleet-filter-ops-watch.timer fleet-filter-digest.timer fleet-filter-github-audit.timer
 ```
 
 Deployment order matters: the gateway binary that validates rendered policy must be built from the same

@@ -13,14 +13,20 @@ Environment=PATH=/home/operator/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/b
 Environment=FLEET_FILTER_REPO=<repository>
 Environment=FLEET_FILTER_STATE=/var/lib/fleet-filter
 Environment=GIT_TERMINAL_PROMPT=0
-# Per-lane ceiling. A session that runs this long is already past its own timeout; the dispatcher's
-# job is to bound the pass, not to outlast a hang.
-# A session lane gets its own ceiling (the review lane's is 10800, the CVE lane's 14400); the pass gets
-# a budget of the same size as its longest lane, so one pass cannot run past a single lane's work.
+# Per-lane ceilings are declared in bin/dispatch.py: each lane's own session ceilings (the CVE lane's
+# 14400, the review lane's 10800) plus the release and the gate that follow them. The dispatcher gives a
+# lane that long, and this number can only raise it. Setting it equal to a lane's own session ceiling is
+# what killed the CVE lane before its release, its attempt count and its parking decision could run: the
+# lane's ceiling is something the dispatcher has to outlast, not a budget it may shorten.
 Environment=FLEET_FILTER_DISPATCH_TIMEOUT=14400
+# The pass budget is checked between items, so one lane may run past it by the ceiling of the chain it is
+# in the middle of.
 Environment=FLEET_FILTER_DISPATCH_BUDGET=14400
-# Several lanes in one pass, so the unit ceiling is the sum plus room to release the lease.
-TimeoutStartSec=18000
+# Every item's chain is bounded by its own steps' ceilings, and the pass budget by its own number, so the
+# unit has to outlast the worst case: the pass budget plus the longest lane's declared budget (14400 +
+# 18000 = 32400). The longest lane declares 18000s (14400 of session plus 3600 for the release and its
+# 900s gate), which is why 21600 - the value that let systemd kill a lane mid-run - is not enough.
+TimeoutStartSec=36000
 ExecStart=/usr/local/sbin/fleet-filter-dispatch run
 
 [Install]

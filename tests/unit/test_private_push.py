@@ -54,7 +54,9 @@ class ThePusher(unittest.TestCase):
         """A lane with nothing left to do would never retry its own failed push."""
         source = read("bin", "dispatch.py")
         self.assertIn("def push_private(", source)
-        self.assertIn("push_private(repo=repo)", source)
+        # The call site, with whatever arguments it needs: the claim is that every pass pushes, not how
+        # many keywords it passes (the push takes the checkout lease as well as the repository now).
+        self.assertRegex(source, r"push_private\(repo=repo[,)]")
 
     def test_the_token_is_not_passed_in_argv(self):
         """ps is world-readable; the header goes through GIT_CONFIG_* in the environment."""

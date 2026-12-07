@@ -31,6 +31,7 @@ import calendar
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -42,7 +43,9 @@ import urllib.request
 # it is wrong - the same mistake that broke the CVE worker. The unit sets FLEET_FILTER_REPO; the fallback
 # is for running it from a checkout.
 REPO = os.environ.get("FLEET_FILTER_REPO") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LOG = os.environ.get("FLEET_FILTER_WATCH_LOG", "/var/lib/fleet-filter/ops-watch.log")
+# The state directory the rest of the loop writes to. Read per call, not at import: the queue path is
+# derived from it, and a module-level constant is a path no test and no operator can point elsewhere.
+DEFAULT_STATE = "/var/lib/fleet-filter"
 # Imported, not copied. This list and the digest's had drifted to five and nine units respectively, and
 # the units missing from both were the newest stages - so the watch reported "4/4 active" while the
 # policy publish failed every fifteen minutes for a day.
@@ -51,10 +54,60 @@ _units_spec = importlib.util.spec_from_file_location(
 _loop_units = importlib.util.module_from_spec(_units_spec)
 _units_spec.loader.exec_module(_loop_units)
 UNITS = _loop_units.units()
-QUEUE = "/var/lib/fleet-filter/workqueue"
+
+# The session lanes' default ceilings live in their own scripts, and this reads them instead of repeating
+# a number: the watch's wedge threshold used to be a hardcoded 120 minutes while bin/pr-review-worker.sh
+# runs a session for up to 180 and bin/cve-worker.sh for up to 240, so a review that was working - and
+# therefore updating nothing - was reported as wedged. A threshold below the ceiling it is meant to sit
+# outside is a monitor that fires on the loop doing its job.
+SESSION_LANES = ("cve-worker.sh", "pr-review-worker.sh", "friction-worker.sh")
+CEILING_PATTERN = re.compile(r'^TIMEOUT="\$\{[A-Z_]+:-(\d+)\}"', re.M)
+# Used only when no lane script can be read at all - an installed copy with no checkout behind it. It is
+# the longest shipped ceiling (bin/cve-worker.sh, 14400s) so the fallback cannot under-report either.
+FALLBACK_CEILING_SECONDS = 14400
+# How far past the longest ceiling a pull request may sit idle: the session has to finish, write its
+# verdict and let the next tick pick the pull request up before "nothing on it" means anything.
+WEDGE_MARGIN_MINUTES = 60
+
+
+def state_dir():
+    """$FLEET_FILTER_STATE, read per call so one test can point one run at a scratch tree."""
+    return os.environ.get("FLEET_FILTER_STATE") or DEFAULT_STATE
+
+
+def queue_dir():
+    """The work queue this run measures: $FLEET_FILTER_QUEUE, else $FLEET_FILTER_STATE/workqueue.
+
+    The path used to be a module constant, `/var/lib/fleet-filter/workqueue`, so a run with
+    FLEET_FILTER_QUEUE set watched the production directory instead - and reported a queue the loop it
+    was watching never wrote to.
+    """
+    return os.environ.get("FLEET_FILTER_QUEUE") or os.path.join(state_dir(), "workqueue")
+
+
+def longest_session_minutes():
+    """The longest default session ceiling any lane ships, in minutes.
+
+    Read from the lane scripts so the threshold and the ceilings cannot drift apart, which is exactly
+    what happened when both were literals in two files: 120 against a 180-minute review. A lane script
+    that cannot be read is skipped; when none can be read the longest shipped ceiling is assumed.
+    """
+    longest = 0
+    for name in SESSION_LANES:
+        try:
+            with open(os.path.join(REPO, "bin", name)) as handle:
+                found = CEILING_PATTERN.search(handle.read())
+        except OSError:
+            continue
+        if found:
+            longest = max(longest, int(found.group(1)))
+    return (longest or FALLBACK_CEILING_SECONDS) // 60
+
+
 # A pull request with a green gate and no verdict for longer than this means the review loop is behind
-# or stuck; the session budget is 90 minutes, so two hours is "something is wrong".
-WEDGED_MINUTES = 120
+# or stuck. It has to exceed the longest session a lane may run, because a session that is working
+# updates nothing and must not be mistaken for a stalled one.
+WEDGED_MINUTES = longest_session_minutes() + WEDGE_MARGIN_MINUTES
 # The installed binary the watch verifies, and the message a run prints when it has no artifact
 # record to compare against. The message is a constant because the caller filters exactly this
 # string out of the problems list: unverified is printed so the log says what was not checked, but
@@ -86,6 +139,23 @@ def systemctl(*args):
     return subprocess.run(["systemctl"] + list(args), capture_output=True, text=True).stdout.strip()
 
 
+def unit_state(unit):
+    """The unit's state as systemd reports it, or "unknown" when it prints nothing.
+
+    `systemctl is-active` exits 3 for an inactive unit, which is an answer rather than a failed read: the
+    exit status is deliberately ignored and the printed word is the measurement. Every finding names
+    this word, because a message that says "%s is not active" without it is an assertion about a state
+    nobody read - which is how a watch reports a running timer as dead.
+    """
+    return systemctl("is-active", unit) or "unknown"
+
+
+def start_unit(unit):
+    """Start one unit without a password prompt, and say whether the start was accepted."""
+    return subprocess.run(["sudo", "-n", "systemctl", "start", unit],
+                          capture_output=True).returncode == 0
+
+
 # The dispatcher's lanes. Their timers are installed but not enabled on purpose: one scheduler owns the
 # checkout. Watching the timer instead of the dispatcher reported six dead units on a working loop, which
 # is the alarm-fatigue that makes the real one invisible.
@@ -108,26 +178,30 @@ def check_timers():
     its own clock.
     """
     findings, repaired = [], []
-    dispatch_utc = systemctl("is-active", "fleet-filter-dispatch.timer")
+    dispatch_state = unit_state("fleet-filter-dispatch.timer")
     for unit in UNITS:
+        state = unit_state(unit)
+        if state == "active":
+            continue
         if unit in DISPATCH_DRIVEN:
-            if dispatch_utc == "active":
+            # Judged by the dispatcher, and reported only when both halves are measured not active: the
+            # line used to assert the lane's own state while reading only the dispatcher's.
+            if dispatch_state == "active":
                 continue
-            findings.append("%s is not active and neither is the dispatcher" % unit)
+            findings.append("%s is %s and neither is the dispatcher (%s)"
+                            % (unit, state, dispatch_state))
             continue
-        if systemctl("is-active", unit) == "active":
-            continue
-        findings.append("%s is not active" % unit)
-        if subprocess.run(["sudo", "-n", "systemctl", "start", unit],
-                          capture_output=True).returncode == 0:
+        findings.append("%s is %s" % (unit, state))
+        if start_unit(unit):
             repaired.append(unit)
     return findings, repaired
 
 
 def check_queue():
-    """Work waiting, and work the loop parked."""
-    waiting = [f for f in os.listdir(QUEUE) if f.endswith(".json")] if os.path.isdir(QUEUE) else []
-    blocked_dir = os.path.join(QUEUE, "blocked")
+    """Work waiting, and work the loop parked, from the queue this run is configured to watch."""
+    queue = queue_dir()
+    waiting = [f for f in os.listdir(queue) if f.endswith(".json")] if os.path.isdir(queue) else []
+    blocked_dir = os.path.join(queue, "blocked")
     blocked = [f for f in os.listdir(blocked_dir) if f.endswith(".json")] if os.path.isdir(blocked_dir) else []
     return waiting, blocked
 
@@ -389,7 +463,8 @@ def check_gateway_binary(artifacts_dir=None, binary_path=None):
 
 def check_disk():
     """Free space where the run directories and logs live."""
-    usage = shutil.disk_usage("/var/lib/fleet-filter" if os.path.isdir("/var/lib/fleet-filter") else REPO)
+    state = state_dir()
+    usage = shutil.disk_usage(state if os.path.isdir(state) else REPO)
     return usage.free / (1024 ** 3)
 
 
@@ -476,12 +551,13 @@ def main(argv=None):
     print(text)
     could_run = True
     if not args.no_log:
+        log = os.environ.get("FLEET_FILTER_WATCH_LOG") or os.path.join(state_dir(), "ops-watch.log")
         try:
-            os.makedirs(os.path.dirname(LOG), exist_ok=True)
-            with open(LOG, "a") as handle:
+            os.makedirs(os.path.dirname(log), exist_ok=True)
+            with open(log, "a") as handle:
                 handle.write(text + "\n")
         except OSError as error:
-            print("ops-watch: could not write %s: %s" % (LOG, error), file=sys.stderr)
+            print("ops-watch: could not write %s: %s" % (log, error), file=sys.stderr)
             could_run = False
     # The exit status says whether the watch could do its job, not what it found. Exiting 1 for a
     # finding made systemd record "Failed to start" every six hours, and the digest then reported the

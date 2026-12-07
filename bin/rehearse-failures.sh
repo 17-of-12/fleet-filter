@@ -8,7 +8,7 @@
 # Each case states what it manufactures, what the loop must do, and what it did. Exit 1 if any case
 # behaves differently from what the code claims.
 #
-# --lanes runs the lane rehearsal instead: six orchestration failures replayed against a scratch
+# --lanes runs the lane rehearsal instead: seven orchestration failures replayed against a scratch
 # checkout, a fake GitHub and fake systemd (tests/lanes/). With no argument both suites run, because
 # the gate runs this script with no argument and the lane cases are the ones with the highest yield.
 set -u -o pipefail
