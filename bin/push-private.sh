@@ -14,7 +14,21 @@
 set -uo pipefail
 REPO=${FLEET_FILTER_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 STATE=${FLEET_FILTER_STATE:-/var/lib/fleet-filter}
-TOKEN_FILE=${FLEET_FILTER_TOKEN_FILE:-${STATE}/installation-token}
+# Two lanes mint tokens and they disagreed about where: release-cve.sh writes
+# ~/.config/fleet-filter/installation-token, publish-if-drift.sh writes $STATE/installation-token. The
+# push read only the state copy, so on a quiet drift day it had no token and reported the private remote
+# behind. Take whichever is newest; an explicit FLEET_FILTER_TOKEN_FILE still wins.
+TOKEN_FILE=${FLEET_FILTER_TOKEN_FILE:-}
+if [ -z "$TOKEN_FILE" ]; then
+    newest=""
+    for candidate in "${STATE}/installation-token" "${HOME}/.config/fleet-filter/installation-token"; do
+        [ -s "$candidate" ] || continue
+        if [ -z "$newest" ] || [ "$candidate" -nt "$newest" ]; then
+            newest=$candidate
+        fi
+    done
+    TOKEN_FILE=${newest:-${STATE}/installation-token}
+fi
 
 note() { printf 'push-private: %s\n' "$*" >&2; }
 

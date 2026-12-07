@@ -14,4 +14,6 @@ Group=operator
 Environment=HOME=/home/operator
 Environment=PATH=/home/operator/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:/bin
 Environment=FLEET_FILTER_REPO=<repository>
-ExecStart=/usr/local/sbin/fleet-filter-github-audit
+# --apply enables the settings that are safe without a human; what remains is a finding,
+# and the run still exits 1 so the digest names it.
+ExecStart=/usr/local/sbin/fleet-filter-github-audit --apply

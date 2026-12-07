@@ -56,16 +56,29 @@ def work_item(item):
     }
 
 
+def blocked_ids(queue):
+    """Ids the gate moved to blocked/ - queued by nobody, and never re-queued by this lane."""
+    directory = os.path.join(queue, "blocked")
+    try:
+        names = os.listdir(directory)
+    except OSError:
+        return set()
+    return {name[len("friction-"):-len(".json")] for name in names if name.endswith(".json")}
+
+
 def dispatch(queue=None, state=None):
     """Write a queue file for every accepted item with no recorded work; return what was written."""
     queue = queue or QUEUE
     ledger = friction()
     os.makedirs(queue, exist_ok=True)
     written = []
+    blocked = blocked_ids(queue)
     # Repeated pain first, then the oldest report. Id order is arrival order, which puts a report filed
     # once yesterday ahead of the same wall seven sessions have hit - the wrong order for a queue that
     # spends a session per item.
     for item in priority(ledger, ledger.actionable()):
+        if str(item["id"]) in blocked:
+            continue
         path = os.path.join(queue, "friction-%d.json" % item["id"])
         if os.path.exists(path) or os.path.exists(path + ".done"):
             # Already queued or already finished: the ledger says so, and re-queueing would spend a

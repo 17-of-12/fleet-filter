@@ -122,11 +122,17 @@ def audit_queue(module, queue, counts, apply):
             continue
         retired.append((item_id, decision, reason, why))
         if apply:
-            os.makedirs(os.path.join(queue, "blocked"), exist_ok=True)
-            with open(path[:-5] + ".reason", "w") as handle:
+            blocked = os.path.join(queue, "blocked")
+            os.makedirs(blocked, exist_ok=True)
+            target = os.path.join(blocked, name)
+            # The reason belongs beside the blocked item, not at the queue root: the root copy was
+            # invisible to the digest and outlived the item it described.
+            with open(os.path.join(blocked, name[:-5] + ".reason"), "w") as handle:
                 handle.write("%s: %s\n" % (reason, why))
-            os.replace(path, os.path.join(queue, "blocked", name))
-            module.decide(item_id, "reject", why, STATE) if decision == "reject" else None
+            os.replace(path, target)
+            # A deferral is a decision too. Without a ledger row the item stayed `accept` with no action,
+            # so the next pass's dispatch step queued it again - the same id in the root and in blocked/.
+            module.decide(item_id, "reject" if decision == "reject" else "defer", why, STATE)
     return retired
 
 

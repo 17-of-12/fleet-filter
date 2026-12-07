@@ -79,8 +79,13 @@ if ! "$(repo_python)" "$REPO/bin/budget.py" --kind friction --check; then
     echo "friction-worker: today's friction-session budget is spent" >&2
     exit 0
 fi
-"$(repo_python)" "$REPO/bin/budget.py" --kind friction --spend >/dev/null || true
-echo "$ATTEMPTS" > "$ATTEMPTS_FILE"
+# Record the attempt, then spend. The other order charged a session whose attempt write failed (twice on
+# 2026-12-07, Permission denied), leaving the budget decremented with no trace that work was attempted.
+printf '%s\n' "$ATTEMPTS" > "$ATTEMPTS_FILE" || { printf 'friction-worker: cannot record attempt in %s\n' "$ATTEMPTS_FILE" >&2; exit 1; }
+"$(repo_python)" "$REPO/bin/budget.py" --kind friction --spend >/dev/null || {
+    printf 'friction-worker: the budget could not be spent; the attempt is recorded but no session starts\n' >&2
+    exit 1
+}
 
 WHAT=$(sed -n 's/.*"what": *"\(.*\)".*/\1/p' "$ITEM" | head -1)
 WHERE=$(sed -n 's/.*"where": *"\(.*\)".*/\1/p' "$ITEM" | head -1)
