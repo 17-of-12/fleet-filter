@@ -21,7 +21,7 @@ STATE=${FLEET_FILTER_STATE:-/var/lib/fleet-filter}
 TOKEN_FILE=${FLEET_FILTER_TOKEN_FILE:-}
 if [ -z "$TOKEN_FILE" ]; then
     newest=""
-    for candidate in "${STATE}/installation-token" "${HOME}/.config/fleet-filter/installation-token"; do
+    for candidate in "${STATE}/installation-token" "${HOME:-}/.config/fleet-filter/installation-token"; do
         [ -s "$candidate" ] || continue
         if [ -z "$newest" ] || [ "$candidate" -nt "$newest" ]; then
             newest=$candidate
@@ -32,29 +32,41 @@ fi
 
 note() { printf 'push-private: %s\n' "$*" >&2; }
 
-git -C "$REPO" fetch -q origin || { note "could not reach the private remote"; exit 2; }
+# The dispatcher's journal is the only place a lane's result outlives its own output, and a push that
+# only printed was invisible there: #95's review read the commit promise ("a failed push is now an
+# outcomes row instead of a printed line") against the shipped file and found only the line. The row is
+# written here now; the line stays because tests/unit/test_private_push.py pins it.
+OUTCOMES="${STATE}/dispatch/outcomes.jsonl"
+record_outcome() {  # $1 exit code, $2 what happened - one json line, keys sorted as dispatch.py writes
+    mkdir -p "${STATE}/dispatch" 2>/dev/null || return 0
+    printf '{"detail": "%s", "lane": "push-private", "repo": "%s", "status": "%s", "ts": "%s"}\n' \
+        "$2" "$REPO" "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >>"$OUTCOMES" 2>/dev/null || true
+}
+finish() {  # every exit goes through here, so no outcome is reported without being journalled
+    record_outcome "$1" "$2"
+    note "$2"
+    exit "$1"
+}
+
+git -C "$REPO" fetch -q origin || finish 2 "could not reach the private remote"
 # The contract is main -> origin/main, so only main may be published under that name. The first version
 # pushed HEAD:main, which retitled the private main to whatever the checkout happened to sit on (a
 # detached or parked HEAD, a lane's own branch); refusing costs nothing and keeps one answer.
 BRANCH=$(git -C "$REPO" symbolic-ref --short -q HEAD) \
-    || { note "HEAD is detached; refusing to guess which branch belongs on origin/main"; exit 2; }
-[ "$BRANCH" = main ] || { note "HEAD is on ${BRANCH}, not main; refusing to publish it as origin/main"; exit 2; }
-AHEAD=$(git -C "$REPO" rev-list --count origin/main..main 2>/dev/null) || { note "could not count"; exit 2; }
+    || finish 2 "HEAD is detached; refusing to guess which branch belongs on origin/main"
+[ "$BRANCH" = main ] || finish 2 "HEAD is on ${BRANCH}, not main; refusing to publish it as origin/main"
+AHEAD=$(git -C "$REPO" rev-list --count origin/main..main 2>/dev/null) || finish 2 "could not count"
 if [ "${AHEAD:-0}" -eq 0 ]; then
-    note "private origin/main is at main"
-    exit 0
+    finish 0 "private origin/main is at main"
 fi
 if [ ! -s "$TOKEN_FILE" ]; then
-    note "${AHEAD} commit(s) ahead and no token at ${TOKEN_FILE}"
-    exit 1
+    finish 1 "${AHEAD} commit(s) ahead and no token at ${TOKEN_FILE}"
 fi
 # The token goes to git through the environment, never into argv: a command line is world-readable in ps.
 export GIT_CONFIG_COUNT=1
 export GIT_CONFIG_KEY_0=http.extraheader
 export GIT_CONFIG_VALUE_0="Authorization: Bearer $(cat "$TOKEN_FILE")"
 if git -C "$REPO" -c credential.helper= push -q origin main:main; then
-    note "pushed ${AHEAD} commit(s) to origin/main"
-    exit 0
+    finish 0 "pushed ${AHEAD} commit(s) to origin/main"
 fi
-note "the push failed; ${AHEAD} commit(s) are still unpublished"
-exit 1
+finish 1 "the push failed; ${AHEAD} commit(s) are still unpublished"
