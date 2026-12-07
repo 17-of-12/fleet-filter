@@ -20,6 +20,11 @@
 #   is rejected, this clone is behind and the right answer is to pull, not to overwrite.
 # * A publish that changes nothing makes no commit, so the log stays a record of releases rather than
 #   of timer firings.
+# * A publish onto an existing release branch stacks its commit on that branch's existing head
+#   instead of cutting fresh from origin/main: the commit a reviewer already read stays an ancestor
+#   of the head, so bin/publish-review.py's --head can still pin the verdict to the commit it read.
+#   The published tree is identical either way - only the ancestry changes. A branch that does not
+#   exist yet is still cut from origin/main.
 # * The message is the caller's, so the log says why the release happened - and it is composed into the
 #   shape bin/commit-lint.py enforces before it is committed. The first version of this script passed
 #   --message straight to git, so a caller's one-line sentence became the subject, and the published
@@ -63,9 +68,10 @@ while [ $# -gt 0 ]; do
         --export-dir) EXPORT_DIR=${2:?--export-dir needs a path}; shift 2 ;;
         --dry-run) DRY_RUN=1; shift ;;
         --pr) VIA_PR=1; shift ;;
-        # The range is the header block: lines 3 to the end of the comment (36), which moved when the
-        # message rule above was written. A fixed range is how --help silently drops the usage lines.
-        --help|-h) sed -n '3,36p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        # The range is the header block: lines 3 to the end of the comment (41), which moved when the
+        # message rule above was written and again when the stacking rule joined the design list. A
+        # fixed range is how --help silently drops the usage lines.
+        --help|-h) sed -n '3,41p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "unknown argument: $1" ;;
     esac
 done
@@ -100,6 +106,10 @@ fi
 #    created from whatever main looked like when the clone was last used; if another release merged
 #    since, the branch conflicts with main, GitHub cannot build the pull-request merge ref, and the
 #    required check never runs - so the review waits for a check that cannot exist until it times out.
+#    That is the rule for a branch that does not exist yet. An existing one is continued instead:
+#    the new commit stacks on its existing head, so the commit a reviewer already read stays an
+#    ancestor of the head and the verdict can be pinned to it. Cutting fresh from origin/main
+#    orphaned it, and the verdict ended up on the fix commit instead of the commit the review read.
 cd "$WORKTREE"
 
 # The clone is shared state and there are three writers: this script called by a release, by the
@@ -117,8 +127,30 @@ flock 8 || die "cannot take the publish lock"
 git reset --quiet --hard || die "could not reset the clone"
 git clean -q -fd -e .git || die "could not clean the clone"
 git fetch --quiet origin main || die "could not fetch origin/main"
-git checkout --quiet -B main origin/main || die "could not reset the clone to origin/main"
-note "clone at origin/main $(git rev-parse --short HEAD)"
+
+# Whether to stack on the branch's existing head or cut fresh from origin/main, asked of the remote:
+# the local refs are shared state and may have moved or gone stale since the last run (a branch
+# merged and deleted by bin/publish-review.py leaves a stale origin/<branch> behind), and the
+# question the review depends on is what the remote actually carries. An unreadable answer is a
+# refusal, not a licence to cut fresh - cutting fresh is the defect, so it may only happen when the
+# branch is known to be absent.
+STACK_ON=""
+if [ "$VIA_PR" -eq 1 ] && [ -n "$BRANCH" ]; then
+    REMOTE_REF=$(git ls-remote origin "refs/heads/$BRANCH" 2>&1) ||
+        die "could not ask the remote whether '$BRANCH' exists; refusing to cut the branch blind"
+    if [ -n "$REMOTE_REF" ]; then
+        git fetch --quiet origin "$BRANCH" || die "could not fetch '$BRANCH' from the remote"
+        STACK_ON="origin/$BRANCH"
+    fi
+fi
+if [ -n "$STACK_ON" ]; then
+    git checkout --quiet -B "$BRANCH" "$STACK_ON" ||
+        die "could not stack '$BRANCH' on '$STACK_ON'"
+    note "clone at $BRANCH $(git rev-parse --short HEAD)"
+else
+    git checkout --quiet -B main origin/main || die "could not reset the clone to origin/main"
+    note "clone at origin/main $(git rev-parse --short HEAD)"
+fi
 
 # 1. Fresh export. Built every time, so the published tree cannot drift from the private one.
 if [ -z "$EXPORT_DIR" ]; then

@@ -93,9 +93,15 @@ def boundary(status, payload, what):
     403 by design. Exiting 2 there made the unit fail, the timer "not recovered", and the digest demand a
     person - for a permission the project chose not to hold. The audit still runs every check it can, and
     names what it could not verify, which is the difference between a blind audit and a green one.
+
+    Only a 403 is that boundary. A 404, a 429 or a 500 is a server, rate-limit or moved-endpoint
+    failure, and calling it "the token policy does not grant it" hides a real error behind a decision
+    the project already made - so any other code still stops the run with 2.
     """
     if status == 200:
         return payload
+    if status != 403:
+        return require(status, payload, what)
     sys.stderr.write("github-audit: could not verify %s (%s); the token policy does not grant it\n"
                      % (what, status))
     return None
@@ -164,8 +170,13 @@ def main(argv=None):
     repo = require(status, body, "the repository")
     status, body = call(ACTIONS_API, value)
     actions = dict(boundary(status, body, "the actions permissions") or {})
+    # A setting the token cannot read is not a setting that is off. Reporting it MISSING asks a person to
+    # fix a permission the project chose not to hold - the same overclaim the boundary() call removed.
+    unverifiable = set() if status == 200 else {"actions_sha_pinning"}
     status, body = call(WORKFLOW_PERMS, value)
     actions.update(boundary(status, body, "the default workflow permissions") or {})
+    if status != 200:
+        unverifiable.add("actions_default_read_token")
     status, body = call(API + "/rulesets", value)
     rulesets = require(status, body, "the rulesets")
     # Off is answered with 404 here, so this one endpoint is read without require(): see audit().
@@ -179,6 +190,10 @@ def main(argv=None):
     width = max(len(name) for name, _, _ in results)
     missing = []
     for name, ok, detail in results:
+        if not ok and name in unverifiable:
+            print("%-*s  %s  %s" % (width, name, "UNVERIFIABLE",
+                                    "the token policy does not grant it"))
+            continue
         print("%-*s  %s  %s" % (width, name, "ok  " if ok else "MISSING", detail))
         if not ok:
             missing.append(name)
@@ -215,7 +230,9 @@ def main(argv=None):
         # Named, not hidden: a reader has to know which settings the loop could not change and why.
         print("\ncould not change %s: the token policy does not grant administration (by design)"
               % ", ".join(refused))
-        return EXIT_OK if not missing else EXIT_OK
+    # One exit-code rule for the whole run: 0 only when nothing is (verifiably) missing. The two arms
+    # here used to be `EXIT_OK if not missing else EXIT_OK`, so a refused --apply always reported success
+    # while the service unit it runs under promises "the run still exits 1 so the digest names it".
     return EXIT_OK if not missing else EXIT_MISSING
 
 

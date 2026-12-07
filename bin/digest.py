@@ -286,11 +286,17 @@ def friction_queue():
         return ["- friction queue: no directory at %s" % queue]
     try:
         root = sorted(n for n in os.listdir(queue) if n.endswith(".json"))
-        blocked = sorted(n for n in os.listdir(os.path.join(queue, "blocked"))
-                         if n.endswith(".json"))
     except OSError:
         BLIND.append("the friction queue at %s" % queue)
         return ["- friction queue: could not be read"]
+    # A queue that has never had a `friction-gate --apply` has no blocked/ directory. That is an empty
+    # section, not an unreadable source: sharing the try above turned it into a BLIND line and threw away
+    # the root count that had been read.
+    try:
+        blocked = sorted(n for n in os.listdir(os.path.join(queue, "blocked"))
+                         if n.endswith(".json"))
+    except OSError:
+        blocked = []
     lines.append("- friction queue: %d queued, %d blocked" % (len(root), len(blocked)))
     for name in blocked[:5]:
         reason_path = os.path.join(queue, "blocked", name[:-5] + ".reason")
