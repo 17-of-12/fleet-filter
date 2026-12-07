@@ -38,15 +38,38 @@ echo "pi-preflight: provider configured in ${SETTINGS}"
 echo "pi-preflight: subagent extension present"
 
 # The other half of the same failure class: the extension being installed does not make the agents it
-# exposes startable. PI_AGENTS is the roster this project dispatches - `qwen-reviewer` is the reviewer
-# named by skills/exploit-signature-pipeline.md, bin/cve-worker.sh and bin/pr-review-worker.sh, and
-# `review` is the fallback named alongside it. A roster name whose definition is missing, or whose
-# declared model pi will not accept, costs the session its second set of eyes and used to be discovered
-# only by trying to spawn it (friction-20: `review` declared `deepseek-v4-flash`, an id no provider this
-# host authenticates serves, so the subagent exited with an error). Set PI_AGENTS where a deployment
-# spawns other agents; PI_AGENTS_DIR for a home that keeps the definitions somewhere else.
+# exposes startable. A roster name whose definition is missing, or whose declared model pi will not
+# accept, costs the session its second set of eyes and used to be discovered only by trying to spawn it
+# (friction-20: `review` declared `deepseek-v4-flash`, an id no provider this host authenticates serves,
+# so the subagent exited with an error).
+#
+# The roster is the definitions directory, not a list maintained beside it (friction-51). What the gate
+# added for friction-20 checked was the two names this project dispatches - `qwen-reviewer`, named by
+# skills/exploit-signature-pipeline.md, bin/cve-worker.sh and bin/pr-review-worker.sh, and the `review`
+# fallback beside it - and the entry reported by friction-51 lived in the gap that left: a definition in
+# the directory no name in the list covered, so its dead model rotted quietly. Naming it would fix that
+# one entry and keep the class, so the default is derived from PI_AGENTS_DIR instead, and a directory
+# that is missing or empty is now a failure in its own right rather than a roster that checks nothing.
+# Set PI_AGENTS to override the derivation on a host that spawns a subset; set PI_AGENTS_DIR for a home
+# that keeps the definitions elsewhere. The figures are the ones the commit that made the change records
+# (b4344a5): 18.9s to resolve the 41 definitions on this host, against 1.0s for the two names the old
+# default listed, on a check that runs once before a dispatch costing minutes. The derivation takes every
+# top-level `*.md` in that directory for an agent definition, and every one of them then has to carry
+# `name`, `description` and `model` front matter, so the directory may hold agent definitions and nothing
+# else - a README or a note left in it fails the gate (docs/operations/PI-DEPENDENCY.md).
 PI_AGENTS_DIR=${PI_AGENTS_DIR:-${HOME}/.pi/agent/agents}
-PI_AGENTS=${PI_AGENTS:-qwen-reviewer review}
+if [ -z "${PI_AGENTS:-}" ]; then
+    if [ -d "$PI_AGENTS_DIR" ]; then
+        # `|| true` because `set -e -o pipefail` and an empty directory: `ls *.md` with nothing to match
+        # exits 2, and an unguarded assignment would end the run before the die() below can name the reason.
+        PI_AGENTS=$(cd "$PI_AGENTS_DIR" && ls *.md 2>/dev/null | sed 's/\.md$//' | tr '\n' ' ' || true)
+        [ -n "$PI_AGENTS" ] ||
+            die "${PI_AGENTS_DIR} exists but holds no agent definitions: the extension has nothing to expose"
+    else
+        PI_AGENTS=""
+        die "no agent definitions at ${PI_AGENTS_DIR}; set PI_AGENTS or PI_AGENTS_DIR"
+    fi
+fi
 
 
 agent_field() {
@@ -79,14 +102,38 @@ check_agent() {
     model=$(agent_field "$definition" model)
     [ -n "$model" ] || { echo "${definition} declares no model, so pi has nothing to start it with"; return 1; }
 
-    # Ask the runtime instead of reimplementing its resolver. `--model X --list-models` validates the
-    # reference and prints the catalog without running a completion, so the answer costs no tokens; a
-    # reference pi refuses comes back on stderr as `Error: ... ambiguous across providers ...` or
-    # `Error: ... not found`, which is exactly the two ways friction-20 and a stale id both present.
-    resolved=$("$PI_BIN" --model "$model" --list-models 2>&1 >/dev/null) || true
-    case "$resolved" in
-        Error*) echo "model '${model}': $(printf '%s\n' "$resolved" | head -1)"; return 1 ;;
-    esac
+    # Ask the runtime instead of reimplementing its resolver: `--model X --list-models` validates the
+    # reference and prints the catalog without running a completion, so the answer costs no tokens. Two
+    # properties of the real binary decide how the answer is read, and friction-51 is the reason both are
+    # handled here.
+    #
+    #   * pi exits 0 from --list-models even when it refuses the reference (measured: `--model
+    #     nosuch/foo` prints `Error: Model "nosuch/foo" not found.` on stderr and exits 0), so the exit
+    #     status cannot be the answer and the message has to be read.
+    #   * anything installed under ~/.pi/agent/extensions writes to stderr before pi answers - this
+    #     host prints `[blackhole-patches] all rules already applied - nothing to write` on every
+    #     invocation - so a refusal is never the first line of stderr.
+    #
+    # The first version matched `Error*` against the first line only, which is what let friction-20's fix
+    # pass on the host it was written for and report `agent architect -> Step-3.7-Flash-casper` as a
+    # resolved model: the banner was the first line, so the check read the banner and went quiet. Capture
+    # both streams, take the refusal from anywhere in them, and report that line rather than the noise in
+    # front of it; fall back to the exit status for a failure that names no reason.
+    answer=""
+    status=0
+    answer=$("$PI_BIN" --model "$model" --list-models 2>&1) || status=$?
+    # An answer that is empty with exit 0 proves as little as the banner did: the call ran and said
+    # nothing, so it is a failure rather than a model reported as resolved on no evidence.
+    [ -n "$answer" ] || { echo "model '${model}': pi answered nothing (exit ${status})"; return 1; }
+    refusal=$(printf '%s\n' "$answer" | grep -m1 '^[[:space:]]*Error:') || true
+    [ -z "$refusal" ] || { echo "model '${model}': ${refusal}"; return 1; }
+    [ "$status" -eq 0 ] || {
+        # `tail -1` and not `head -1`: the first line of the merged stream is the extension's banner,
+        # and pi's own answer is the last thing written to it.
+        reason=$(printf '%s\n' "$answer" | tail -1)
+        echo "model '${model}': pi exited ${status} without naming a reason: ${reason}"
+        return 1
+    }
     printf '%s\n' "$model"
 }
 
