@@ -42,3 +42,8 @@ data/intake/deferred.jsonl
 /*.png
 /*.jpeg
 /*.jpg
+# Root scratch from a curl run that was never moved into a run directory (`tmp-b.json`, `tmp-b2.json`,
+# `tmp-b3.json` were committed at the root by 5bdbf7c and shipped in PR #96): `tmp/` is ignored, but a
+# sibling named `tmp-something.json` is not covered by a directory pattern, and `export-public.py`
+# EXCLUDED lists the same `tmp` entry, so the file ships.
+/tmp-*.json

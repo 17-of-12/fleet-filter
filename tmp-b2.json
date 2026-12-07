@@ -1,1 +1,0 @@
-{"responses":[{"body":{"code":"rest_cannot_create_user","message":"Sorry, you are not allowed to create new users.","data":{"status":401}},"status":401,"headers":{"Allow":"GET"}}]}

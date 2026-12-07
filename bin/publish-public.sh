@@ -183,7 +183,10 @@ if [ -z "$(git status --porcelain)" ]; then
 fi
 
 note "changes to publish:"
-git status --porcelain | sed 's/^/  /' >&2
+# -uall, not the default: porcelain collapses an untracked *directory* into one line, so a new
+# five-file directory was counted as one path and PR #96 was titled "12 path(s)" while carrying 16
+# files. The count is what bin/publish-if-drift.sh puts in the pull request title.
+git status --porcelain --untracked-files=all | sed 's/^/  /' >&2
 
 if [ "$DRY_RUN" -eq 1 ]; then
     note "--dry-run: not committing or pushing"
