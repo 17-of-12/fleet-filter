@@ -26,7 +26,7 @@ ExecStart=/usr/local/sbin/fleet-filter-friction-review
 ExecStart=/usr/local/sbin/fleet-filter-friction-dispatch
 ExecStart=/usr/local/sbin/fleet-filter-friction-worker
 Nice=10
-# A session gets an hour; the unit gets an hour and a half so the worker's own timeout fires first and
-# the lane records what happened. The CVE worker learned this the hard way: equal ceilings meant the
-# drain never ran at all.
-TimeoutStartSec=5400
+# A session gets two hours (the worker's own timeout); the unit gets two and a half so the worker's
+# timeout fires first and the lane records what happened. The CVE worker learned this the hard way:
+# equal ceilings meant the drain never ran at all.
+TimeoutStartSec=9000

@@ -15,12 +15,12 @@ Environment=FLEET_FILTER_STATE=/var/lib/fleet-filter
 Environment=GIT_TERMINAL_PROMPT=0
 # Per-lane ceiling. A session that runs this long is already past its own timeout; the dispatcher's
 # job is to bound the pass, not to outlast a hang.
-# A session lane gets its own ceiling (5400 is the session budget); the pass gets a budget so six lanes
-# cannot stack into one multi-hour unit.
-Environment=FLEET_FILTER_DISPATCH_TIMEOUT=5400
-Environment=FLEET_FILTER_DISPATCH_BUDGET=3600
+# A session lane gets its own ceiling (the review lane's is 10800, the CVE lane's 14400); the pass gets
+# a budget of the same size as its longest lane, so one pass cannot run past a single lane's work.
+Environment=FLEET_FILTER_DISPATCH_TIMEOUT=14400
+Environment=FLEET_FILTER_DISPATCH_BUDGET=14400
 # Several lanes in one pass, so the unit ceiling is the sum plus room to release the lease.
-TimeoutStartSec=7200
+TimeoutStartSec=18000
 ExecStart=/usr/local/sbin/fleet-filter-dispatch run
 
 [Install]

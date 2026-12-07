@@ -17,7 +17,10 @@ REPO="${FLEET_FILTER_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 STATE="${FLEET_FILTER_STATE:-/var/lib/fleet-filter}"
 QUEUE="${FLEET_FILTER_FRICTION_QUEUE:-$STATE/friction-queue}"
 LOCK="${FLEET_FILTER_FRICTION_LOCK:-$REPO/tmp/run/friction.lock}"
-TIMEOUT="${FLEET_FILTER_FRICTION_TIMEOUT:-3600}"
+# Measured over 22 sessions: median 14 minutes, longest 30. Two hours is generous on purpose - the
+# ceiling is a backstop for a hang, not a budget - and the friction lane is a small fix lane where a
+# truncated session simply wastes the attempt.
+TIMEOUT="${FLEET_FILTER_FRICTION_TIMEOUT:-7200}"
 MAX_ATTEMPTS="${FLEET_FILTER_FRICTION_ATTEMPTS:-2}"
 DRY_RUN=0
 
