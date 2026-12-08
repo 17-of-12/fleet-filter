@@ -1407,7 +1407,10 @@ def invoke(script, repo=None, timeout=None, state=None, extra_args=(), extra_env
         sys.stderr.flush()
     if timed_out:
         return None, "timed out after %ds; its process group was stopped" % timeout
-    return proc.returncode, _tail(err_text)
+    # A lane that refuses says why on stdout as often as on stderr - publish-if-drift prints "the
+    # working tree has 2 path(s) differing from HEAD" with echo - so reading only stderr journalled
+    # "exit 1" and left the operator to open the worker log. push_private() already asked both.
+    return proc.returncode, _tail(err_text) or _tail(out_text)
 
 
 def run_order(order, repo=None, state=None, timeout=None, dry_run=False, lanes=None):
