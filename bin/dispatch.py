@@ -166,6 +166,7 @@ def bin_module(filename):
 
 _registry = bin_module("lane-registry.py")
 LANES = _registry.chains()
+_journal = bin_module("journal.py")
 
 # The lifecycle states the dispatcher does not pick up, with the rule's own reason. Read off
 # bin/loop-state.py's table rather than invented here: `parked` needs a person, `rejected` is a
@@ -855,24 +856,22 @@ def last_run(state, lane):
     """The instant of the last outcome recorded for a lane, as parse_stamp gives it (an aware
     datetime), or None when the lane has no outcome on record.
 
-    Read from dispatch/outcomes.jsonl, which is append-only, so the answer survives a restart and needs
-    no separate table that could disagree with it.
+    Read from the dispatch stream through `bin/journal.py` rows - the dual read of
+    dispatch/outcomes.jsonl and the journal - which is append-only, so the answer survives a restart
+    and needs no separate table that could disagree with it. A line that does not parse costs itself,
+    the rule this read has always applied, and a source nobody can read is still None, as before.
     """
     newest = None
     try:
-        with open(outcomes_path(state)) as handle:
-            for line in handle:
-                try:
-                    row = json.loads(line)
-                except ValueError:
-                    continue
-                if row.get("lane") != lane:
-                    continue
-                moment = parse_stamp(row.get("at") or "")
-                if moment is not None and (newest is None or moment > newest):
-                    newest = moment
+        rows = _journal.rows("dispatch", state=state)
     except OSError:
         return None
+    for row in rows:
+        if row.get("lane") != lane:
+            continue
+        moment = parse_stamp(row.get("at") or "")
+        if moment is not None and (newest is None or moment > newest):
+            newest = moment
     return newest
 
 

@@ -133,7 +133,9 @@ RECORDS = (
         "tokens": ['"leases"', "/leases"],
         "writers": ("bin/dispatch.py",),
         "readers": ("bin/dispatch.py",),
-        "roles": {"bin/install-runtime.sh": "provisioner: creates the state directories"},
+        "roles": {"bin/install-runtime.sh": "provisioner: creates the state directories",
+                  "bin/journal.py": "records the reclaim stream under leases/reclaimed.log; it never "
+                                    "creates, renews or releases a lease"},
         "fact": {"owner": "bin/dispatch.py", "appenders": {},
                  "claim": "the checkout lease and every lane lease are dispatch.py's alone"},
     },
@@ -148,13 +150,17 @@ RECORDS = (
     {
         "name": "dispatch journal (outcomes.jsonl)",
         "tokens": ("outcomes.jsonl",),
-        "writers": ("bin/dispatch.py", "bin/push-private.sh"),
-        "readers": ("bin/digest.py",),
-        "roles": {},
+        "writers": ("bin/dispatch.py", "bin/push-private.sh", "bin/journal.py"),
+        "readers": ("bin/digest.py", "bin/journal.py"),
+        "roles": {"bin/journal.py":
+                  "the one append/read chokepoint for the four event streams; rows keep the "
+                  "domain schema, so dispatch.py still defines the dispatch row"},
         "fact": {"owner": "bin/dispatch.py",
                  "appenders": {"bin/push-private.sh":
                                "appends the push outcome in dispatch.py's row shape; "
-                               "dispatch.record_outcome() stays the definition"},
+                               "dispatch.record_outcome() stays the definition",
+                               "bin/journal.py":
+                               "writes and reads every stream through one envelope and one lock"},
                  "claim": "one schema, one owner: dispatch.py"},
     },
     {
@@ -177,9 +183,11 @@ RECORDS = (
     {
         "name": "candidate decisions ledger",
         "tokens": ("candidate-decisions",),
-        "writers": ("bin/cve-dispatch.py", "bin/candidate-review.sh", "bin/loop-state.py"),
-        "readers": ("bin/loop-state.py", "bin/digest.py", "bin/candidate-intake.sh"),
-        "roles": {},
+        "writers": ("bin/cve-dispatch.py", "bin/candidate-review.sh", "bin/loop-state.py",
+                    "bin/journal.py"),
+        "readers": ("bin/loop-state.py", "bin/candidate-intake.sh", "bin/journal.py"),
+        "roles": {"bin/journal.py":
+                  "the append/read chokepoint; verdict shape stays loop-state.py's"},
         "fact": None,
     },
     {
@@ -204,12 +212,16 @@ RECORDS = (
     {
         "name": "friction ledger (friction.jsonl)",
         "tokens": ("friction.jsonl",),
-        "writers": ("bin/friction.py", "bin/friction-review.sh"),
-        "readers": ("bin/digest.py", "bin/friction-gate.py", "bin/friction-report.py"),
-        "roles": {},
+        "writers": ("bin/friction.py", "bin/friction-review.sh", "bin/journal.py"),
+        "readers": ("bin/digest.py", "bin/friction-gate.py", "bin/friction-report.py",
+                    "bin/journal.py"),
+        "roles": {"bin/journal.py":
+                  "the append/read chokepoint; friction.py keeps the record shape and the fold"},
         "fact": {"owner": "bin/friction.py",
                  "appenders": {"bin/friction-review.sh":
-                               "files the review session's decisions; the lane lease serialises it"},
+                               "files the review session's decisions; the lane lease serialises it",
+                               "bin/journal.py":
+                               "appends and reads the stream through one envelope and one lock"},
                  "claim": "friction.py owns the record shape and the ledger lock"},
     },
     {

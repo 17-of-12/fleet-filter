@@ -38,6 +38,7 @@ Usage:
 
 import argparse
 import datetime
+import importlib.util
 import json
 import os
 import subprocess
@@ -52,6 +53,30 @@ RECORDS = os.path.join(STATE, "lifecycle")
 # elsewhere - had the drain fold a different ledger than the one the review wrote, and every queued CVE
 # read as `missing`. Identical to the old value when the variable is unset.
 DECISIONS = os.environ.get("FLEET_FILTER_DECISIONS", os.path.join(STATE, "candidate-decisions.jsonl"))
+
+# The decisions stream of the one journal (bin/journal.py). Resolved lazily, not at import: this file
+# must import cleanly under whatever FLEET_FILTER_REPO the dispatcher's callers point it at - the unit
+# tests set it to a scratch checkout that carries only the lane scripts under test, and
+# lifecycle_records patches the globals after import. The repository the caller names wins (the
+# production rule cve-dispatch follows, where the installed copy's own directory has no sibling);
+# this file's own directory is the fallback, which is where the tests' scratch repo finds nothing.
+_journal = None
+
+
+def _journal_module():
+    """The journal module (bin/journal.py), loaded once and cached on this module."""
+    global _journal
+    if _journal is None:
+        candidates = [os.path.join(REPO, "bin", "journal.py"),
+                      os.path.join(os.path.dirname(os.path.abspath(__file__)), "journal.py")]
+        path = next((candidate for candidate in candidates if os.path.exists(candidate)),
+                    candidates[0])
+        spec = importlib.util.spec_from_file_location("fleet_filter_journal", path)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules["fleet_filter_journal"] = module
+        spec.loader.exec_module(module)
+        _journal = module
+    return _journal
 
 STATES = ("candidate", "decided", "working", "released", "reviewing", "published", "parked", "rejected")
 
@@ -281,22 +306,19 @@ def fold(decisions_path=None):
     Both intake paths need this answer and they computed it differently: the dispatcher took the last
     record, the intake took any accept-or-reject ever. Appending a retraction changed one reader's
     behaviour and not the other's. One fold, used by both, is the only way a retraction means anything.
+
+    The rows are the journal's dual read of the candidate stream (bin/journal.py): the ledger while it
+    exists, the backfilled rows once it is renamed, and the live rows either way - so a ledger that is
+    mid-migration folds the same as one that is not, and a torn line costs itself, as before. A source
+    nobody can read folds to what was read, as before; both callers treat an empty fold as `missing`.
     """
     decisions_path = decisions_path or DECISIONS
     verdicts = {}
     try:
-        with open(decisions_path) as handle:
-            lines = handle.read().splitlines()
+        records = _journal_module().rows("candidate", state=STATE, old_path=decisions_path)
     except OSError:
         return verdicts
-    for line in lines:
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            record = json.loads(line)
-        except ValueError:
-            continue
+    for record in records:
         if not record.get("id"):
             continue
         if record.get("decision") == "retracted":

@@ -417,6 +417,21 @@ def header_counts(text):
     return None
 
 
+def content_label(label):
+    """Split a `#   content:` label into (kind, sha) for the two labels that name a commit.
+
+    The labels are prose, not `<kind> <sha>`: `private checkout <sha>` names a commit, and
+    `absent from the published head and from the private checkout` names none. Splitting on the first
+    space read the former as kind="private" with sha="checkout <sha>" (so it never matched) and the
+    latter as kind="absent" (which is right by luck). Both call sites now agree on one parser.
+    """
+    if label.startswith("private checkout "):
+        return "private", label.rsplit(" ", 1)[-1].strip()
+    if label.startswith("published "):
+        return "published", label.rsplit(" ", 1)[-1].strip()
+    return (label.split(" ", 1)[0] if label else ""), ""
+
+
 def section_sources(text):
     """structure.txt as {path: content label} - what each section was cut from, as the packet says it was.
 
@@ -774,7 +789,10 @@ class PacketShape(unittest.TestCase):
         private tree and passed itself off as the pull request.
         """
         label = section_sources(self.read("structure.txt")).get(name, "")
-        kind, _, sha = label.partition(" ")
+        # The label's last token is the sha and everything before it is the kind: splitting on the
+        # first space read "private checkout <sha>" as kind="private", sha="checkout <sha>", so the
+        # private branch could never match and the assertion passed only while that section was absent.
+        kind, sha = content_label(label)
         if kind == "published" and sha:
             return git_content(published_row(self.read("published.txt"), "public clone"), sha, name)
         if kind == "private" and sha:
@@ -825,7 +843,7 @@ class PacketShape(unittest.TestCase):
         clone, head = published_row(published, "public clone"), published_row(published, "head commit")
         counts = {"published": 0, "private_checkout": 0, "unavailable": 0}
         for name, label in sorted(sources.items()):
-            kind, _, sha = label.partition(" ")
+            kind, sha = content_label(label)
             if kind == "published":
                 counts["published"] += 1
                 self.assertEqual(head[:12], sha,

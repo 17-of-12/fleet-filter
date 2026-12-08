@@ -31,6 +31,7 @@ import argparse
 import contextlib
 import datetime
 import fcntl
+import importlib.util
 import json
 import os
 import subprocess
@@ -41,9 +42,24 @@ REPO = os.environ.get("FLEET_FILTER_REPO") or os.path.dirname(os.path.dirname(os
 STATE = os.environ.get("FLEET_FILTER_STATE", "/var/lib/fleet-filter")
 KINDS = ("tool", "doc", "gate", "host", "prompt")
 
+# The friction stream of the one journal (bin/journal.py): the writer appends there and the reader
+# takes its rows from it, under the dual read. Resolved from the repository, not this file's
+# directory, for the reason the loop-units import in digest.py gives: installed copies live in
+# /usr/local/sbin, where a sibling import fails.
+_journal_spec = importlib.util.spec_from_file_location("fleet_journal", os.path.join(REPO, "bin",
+                                                                                      "journal.py"))
+_journal = importlib.util.module_from_spec(_journal_spec)
+_journal_spec.loader.exec_module(_journal)
+
 
 def ledger_path(state=None):
-    """Where friction records live; one file, appended by every lane."""
+    """Where the friction history lived before the journal; the lock lives beside it.
+
+    The rows themselves are the journal's `friction` stream, read and written through `bin/journal.py`.
+    While this file exists it is the history (the dual read takes its rows and the journal's live rows);
+    once it is renamed, the backfilled rows are the history. This path stays because the lock is on it,
+    and a reader that is told where the ledger is still means this name.
+    """
     return os.path.join(state or STATE, "friction.jsonl")
 
 
@@ -70,29 +86,22 @@ def lock(path=None):
 
 
 def read(path=None):
-    """Every parseable record, in write order; a torn line costs that line, not the file."""
+    """Every parseable record, in write order; a torn line costs that line, not the file.
+
+    The records come from the journal's dual read (`bin/journal.py` rows for the friction stream), so a
+    reader of the ledger and a reader of the journal cannot disagree about what was written: the old
+    ledger's rows while it exists, the backfilled rows once it is renamed, plus the live rows either
+    way. `path` locates the state directory the journal belongs to.
+    """
     path = path or ledger_path()
     try:
-        with open(path) as handle:
-            lines = handle.read().splitlines()
-    except FileNotFoundError:
-        return []
+        return _journal.rows("friction", old_path=path)
     except OSError as exc:
-        # The docstring promises exit 2 for an unreadable ledger. Absent is normal and returns [];
-        # unreadable is not, and a traceback that exits 1 is indistinguishable from "the record was
-        # refused", which is how a bad ledger path reads as a validation problem.
+        # The docstring promises exit 2 for an unreadable ledger. Absent is normal and returns []
+        # (the journal says so: an absent source is an empty stream); unreadable is not, and a
+        # traceback that exits 1 is indistinguishable from "the record was refused".
         print("friction: %s is not readable: %s" % (path, exc), file=sys.stderr)
         raise SystemExit(2)
-    records = []
-    for line in lines:
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            records.append(json.loads(line))
-        except ValueError:
-            continue
-    return records
 
 
 def fold(records):
@@ -113,18 +122,14 @@ def open_items(records=None):
 
 
 def write_record(record, path):
-    """Append one record's line. The caller must already hold lock(path).
+    """Append one record to the journal's friction stream. The caller must already hold lock(path).
 
     Split out of append() so a caller can hold the lock across a read *and* the write that follows it.
-    Calling append() from inside lock() would deadlock: flock locks an open file description, so the
-    second descriptor append() opens blocks on the one the caller is holding.
+    The journal takes its own lock inside this one - a different lock file, taken one-way - so the
+    order cannot deadlock (see the Locking order section of bin/journal.py). `path` is where the lock
+    lives and where the state directory is read from; the record never goes to the old ledger.
     """
-    line = json.dumps(record, sort_keys=True) + "\n"
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
-    try:
-        os.write(fd, line.encode())
-    finally:
-        os.close(fd)
+    _journal.append("friction", record, old_path=path)
 
 
 def append(record, path=None):

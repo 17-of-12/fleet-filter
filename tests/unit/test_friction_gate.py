@@ -120,18 +120,22 @@ class ParkDrainer(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(self.queue, "blocked", "friction-1.reason")))
 
     def backdate_park(self, days):
-        """Make the gate's defer record look like it was parked `days` ago."""
-        path = os.path.join(self.tmp, "friction.jsonl")
-        with open(path) as handle:
-            records = [json.loads(line) for line in handle if line.strip()]
+        """Make the gate's defer record look like it was parked `days` ago.
+
+        The loop's journal is append-only, but this is the test's own scratch file: the backdate
+        rewrites the defer row's decided_at in place, the same surgery the old test did on the ledger,
+        now expressed as journal envelopes so the readers the gate uses can still see it.
+        """
+        rows = self.module.read(os.path.join(self.tmp, "friction.jsonl"))
         stamp = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days))
         stamp = stamp.strftime("%Y-%m-%dT%H:%M:%SZ")
-        for record in records:
-            if record.get("decision") == "defer":
-                record["decided_at"] = stamp
-        with open(path, "w") as handle:
-            for record in records:
-                handle.write(json.dumps(record, sort_keys=True) + "\n")
+        journal = self.module._journal
+        with open(journal.journal_path(self.tmp), "wb") as handle:
+            for record in rows:
+                if record.get("decision") == "defer":
+                    record = dict(record, decided_at=stamp)
+                envelope = {"v": 1, "stream": "friction", "at": stamp, "src": "live", "rec": record}
+                handle.write(journal.encode(envelope) + b"\n")
 
     def sighting(self):
         """A second report of the same wall, filed after the park."""
@@ -139,10 +143,8 @@ class ParkDrainer(unittest.TestCase):
                               "docs/x.md:9", "", self.tmp)
 
     def raw_records(self):
-        """Every line in the ledger, oldest first."""
-        path = os.path.join(self.tmp, "friction.jsonl")
-        with open(path) as handle:
-            return [json.loads(line) for line in handle if line.strip()]
+        """Every record in the ledger, oldest first."""
+        return self.module.read(os.path.join(self.tmp, "friction.jsonl"))
 
     def test_a_second_sighting_re_queues_the_item(self):
         """The park's own rule - waiting for a second sighting - fires on the next audit."""
