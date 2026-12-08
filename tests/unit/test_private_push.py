@@ -111,5 +111,23 @@ class ThePusher(unittest.TestCase):
                       "a detached HEAD was published under the name main")
 
 
+class OneJournalShape(unittest.TestCase):
+    """Two writers, one file: the row must mean what every other row means."""
+
+    def test_the_outcome_row_uses_the_dispatch_schema(self):
+        """A second shape counted in the 24h total but invisible per lane is a second truth."""
+        source = read("bin", "push-private.sh")
+        for key in ('"at"', '"lane"', '"kind"', '"outcome"', '"exit"', '"detail"'):
+            self.assertIn(key, source, key)
+        self.assertNotIn('\\"ts\\"', source, "ts belongs to the shape dispatch.py does not write")
+        self.assertNotIn('\\"status\\"', source, "status was the digest-invisible twin of outcome")
+
+    def test_the_outcome_words_match_the_digest(self):
+        """The digest reads `outcome`; a push must say pushed or unpublished, not 0 or 1."""
+        source = read("bin", "push-private.sh")
+        self.assertIn("pushed", source)
+        self.assertIn("unpublished", source)
+
+
 if __name__ == "__main__":
     unittest.main()

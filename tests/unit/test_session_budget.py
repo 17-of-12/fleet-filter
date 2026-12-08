@@ -79,7 +79,7 @@ class TheRealGuard(unittest.TestCase):
 
     def test_no_lane_carries_its_own_watchdog_loop(self):
         """A second implementation is how the rule drifts; the lanes must only invoke the shared one."""
-        for name in ("cve-worker.sh", "pr-review-worker.sh"):
+        for name in ("cve-worker.sh", "pr-review-worker.sh", "friction-worker.sh"):
             self.assertNotIn("while kill -0 \"$SESSION_PID\"", read(name),
                              "%s still loops on its own watchdog" % name)
 

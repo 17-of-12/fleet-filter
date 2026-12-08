@@ -37,10 +37,20 @@ note() { printf 'push-private: %s\n' "$*" >&2; }
 # outcomes row instead of a printed line") against the shipped file and found only the line. The row is
 # written here now; the line stays because tests/unit/test_private_push.py pins it.
 OUTCOMES="${STATE}/dispatch/outcomes.jsonl"
-record_outcome() {  # $1 exit code, $2 what happened - one json line, keys sorted as dispatch.py writes
+# One row shape for the whole journal: dispatch.py owns the schema ({at, lane, kind, outcome, exit,
+# detail}) and the digest reads `outcome`. This writer used to invent a second shape ({ts, status,
+# repo}), so its rows were counted in the 24h total and in no per-lane outcome - two writers, one file,
+# two truths. Keys and meanings now come from dispatch.record_outcome(), which stays the definition.
+record_outcome() {  # $1 exit code, $2 what happened
+    local at outcome
+    at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    case "$1" in
+        0) outcome=pushed ;;
+        *) outcome=unpublished ;;
+    esac
     mkdir -p "${STATE}/dispatch" 2>/dev/null || return 0
-    printf '{"detail": "%s", "lane": "push-private", "repo": "%s", "status": "%s", "ts": "%s"}\n' \
-        "$2" "$REPO" "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >>"$OUTCOMES" 2>/dev/null || true
+    printf '{"at": "%s", "detail": "%s", "exit": %s, "kind": "schedule", "lane": "push-private", "outcome": "%s"}\n' \
+        "$at" "$2" "$1" "$outcome" >>"$OUTCOMES" 2>/dev/null || true
 }
 finish() {  # every exit goes through here, so no outcome is reported without being journalled
     record_outcome "$1" "$2"

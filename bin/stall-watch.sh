@@ -5,7 +5,8 @@
 # ----------------------
 # Three lanes grew three watchdogs. They disagreed: the review one globbed transcripts on
 # `*fleet-filter*`, so any concurrent lane's session kept a stalled review looking alive; the CVE one
-# matched the worktree basename as a prefix, so CVE-2026-129 was kept alive by CVE-2026-1294; the
+# matched the worktree basename anywhere in the path (`*$(basename "$WORKTREE")*`), so CVE-2026-129 was
+# kept alive by CVE-2026-1294; the
 # friction lane had none at all while its header claimed lane parity. A watchdog is a few lines of
 # arithmetic with one non-obvious rule, and duplicating it is how the rule drifts.
 #
@@ -22,7 +23,9 @@
 # directory, named by encoding the absolute path, so a sibling lane cannot be mistaken for this one.
 #
 # Heartbeats go to "$log.watchdog", never to "$log": appending to the log moves the very mtime this
-# measures, which made a silent session look alive for ever.
+# measures, which made a silent session look alive for ever. The same trap applies one level up: when the
+# log lives inside --worktree, as it does in both shared-checkout lanes ($REPO/tmp/worker-logs), the
+# heartbeat is also a worktree file, so the worktree scan skips the log's own directory.
 #
 # Usage
 #   stall-watch.sh --pid 1234 --log FILE --worktree DIR [--session-cwd DIR]
@@ -62,10 +65,19 @@ done
 }
 : "${SESSION_CWD:=$WORKTREE}"
 [ -n "$STALL_SECONDS" ] || STALL_SECONDS=$(( MINUTES * 60 ))
+# The log's own directory, and every sibling log beside it, is never counted as this worktree's work:
+# "$log.watchdog" is written there, so counting it would pin silence at one interval forever.
+LOG_DIR_GLOB="$(dirname "$LOG")/*"
 # pi names a session directory by the working directory with its slashes turned into dashes and the
 # result wrapped in double dashes: /home/u/p -> --home-u-p--. Encoding the path is exact; globbing the
-# path was the bug that let a sibling lane's transcript count as this session's heartbeat.
-SESSION_DIR="${PI_HOME:-${HOME:-}}/.pi/agent/sessions/--$(printf '%s' "$SESSION_CWD" | sed 's#^/##; s#/#-#g')--"
+# path was the bug that let a sibling lane's transcript count as this session's heartbeat. An empty
+# pi home is not "/": with neither PI_HOME nor HOME the transcript signal is absent, not /.pi.
+PI_HOME_RESOLVED="${PI_HOME:-${HOME:-}}"
+if [ -n "$PI_HOME_RESOLVED" ]; then
+    SESSION_DIR="$PI_HOME_RESOLVED/.pi/agent/sessions/--$(printf '%s' "$SESSION_CWD" | sed 's#^/##; s#/#-#g')--"
+else
+    SESSION_DIR=""
+fi
 
 newest_signal() {
     # The largest mtime among the signals that exist. Zero means no signal has ever been seen, which is
@@ -76,8 +88,9 @@ newest_signal() {
     value=$(git -C "$WORKTREE" log -1 --format=%ct 2>/dev/null || true)
     [ -n "$value" ] && [ "$value" -gt "$newest" ] 2>/dev/null && newest=$value
     value=$(find "$WORKTREE" -type f -not -path '*/.git/*' -not -path '*/.venv/*' \
-        -printf '%T@\n' 2>/dev/null | cut -d. -f1 | sort -rn | head -1)
+        -not -path "$LOG_DIR_GLOB" -printf '%T@\n' 2>/dev/null | cut -d. -f1 | sort -rn | head -1)
     [ -n "$value" ] && [ "$value" -gt "$newest" ] 2>/dev/null && newest=$value
+    [ -n "$SESSION_DIR" ] || { printf '%s' "$newest"; return; }
     value=$(find "$SESSION_DIR" -maxdepth 1 -name '*.jsonl' -type f \
         -printf '%T@\n' 2>/dev/null | cut -d. -f1 | sort -rn | head -1)
     [ -n "$value" ] && [ "$value" -gt "$newest" ] 2>/dev/null && newest=$value

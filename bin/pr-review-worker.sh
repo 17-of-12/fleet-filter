@@ -323,6 +323,7 @@ SESSION_PID=$!
 # session, so a stalled review never registered as stalled.
 PI_HOME="$PI_HOME" "$REPO/bin/stall-watch.sh" --pid "$SESSION_PID" --log "$LOG" --worktree "$REPO" \
     --minutes "$STALL_MINUTES" --label pr-review &
+WATCHDOG_PID=$!
 wait "$SESSION_PID"; STATUS=$?
 kill "$WATCHDOG_PID" 2>/dev/null || true
 set -e
