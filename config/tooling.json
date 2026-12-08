@@ -1,0 +1,126 @@
+{
+  "_comment": [
+    "The tooling manifest: the bin/ scripts that no unit, no dispatch chain and no other reachable",
+    "script runs, and the document that tells a human when to run them. A script listed here is",
+    "declared manual tooling; a script that is neither reachable nor listed here is an orphan and",
+    "fails bin/coherence.py check. When a script stops being unreachable (a unit or the registry",
+    "starts running it), remove its entry - a stale entry is reported too."
+  ],
+  "tools": [
+    {
+      "script": "bin/audit-gateway.sh",
+      "document": "docs/design/ADR-0001.md",
+      "when": "ADR-0001 M6 requires a cargo audit (RUSTSEC) build step that fails the gateway build on unwaived advisories; no build step invokes it yet, so run it by hand before a gateway release. This is the shell entry; the logic is bin/audit-gateway.py."
+    },
+    {
+      "script": "bin/audit-gateway.py",
+      "document": "docs/design/ADR-0001.md",
+      "when": "The audit logic bin/audit-gateway.sh wraps: prefers cargo audit, otherwise queries the RustSec advisory database and records which method it used. Run through bin/audit-gateway.sh; see the M6 entry."
+    },
+    {
+      "script": "bin/build-container-apache.sh",
+      "document": "docs/container/migration-runbook.md",
+      "when": "Run on the container host after changes under container/ and before staging the canary image: the runbook's staging step is `sudo -n bin/build-container-apache.sh --git-sha <sha>` on lab-web01."
+    },
+    {
+      "script": "bin/build-scanner.sh",
+      "document": "scanner/Containerfile",
+      "when": "The Containerfile records that this is the pipeline that stages bin/webtree-audit.py and scanner/rules/ and builds the scanner image; run it when the scanner inputs change, before publishing the image."
+    },
+    {
+      "script": "bin/estate-fragments.py",
+      "document": "docs/operations/CVE-TRIAGE.md",
+      "when": "Step 2 of the manual triage flow: `bin/estate-fragments.py --inventory inv.json --out-dir config/estate.d` writes one fragment per host, which cve-daily.sh then consumes."
+    },
+    {
+      "script": "bin/exploit-replay.py",
+      "document": "docs/EXPLOIT-CORPUS.md",
+      "when": "Replays the corpus's `blocked` entries against the lab victims: --dry-run previews, --entry runs one, no flag replays everything and exits 1 on a regression. The document carries the manual command and the weekly cron template."
+    },
+    {
+      "script": "bin/fleet-exposure.py",
+      "document": "web/installs.yaml",
+      "when": "The installs.yaml header is the standing instruction: reachability and httpd versions for the owned hosts come from bin/fleet-probe.sh runs published to data/results/, and this file is updated from those. Run alongside bin/fleet-probe.sh for a fleet sweep."
+    },
+    {
+      "script": "bin/fleet-probe.sh",
+      "document": "web/installs.yaml",
+      "when": "The fleet sweep that produces the exposure records installs.yaml is updated from; run when the host facts in installs.yaml need refreshing (last run 2026-11-14, TODO bundle K2)."
+    },
+    {
+      "script": "bin/gateway-cert-deploy.sh",
+      "document": "docs/operations/CERTIFICATES.md",
+      "when": "The certbot handover named in CERTIFICATES.md's table: validate the renewed cert, install it, reload, and verify what is served. It runs as the renewal's deploy hook on the gateway host."
+    },
+    {
+      "script": "bin/gateway-cert-status.sh",
+      "document": "docs/operations/CERTIFICATES.md",
+      "when": "Reports days remaining on the gateway certificate and exits non-zero inside the alert window (default 21 days); the document says it is meant to run from the existing monitoring, not from the proxy."
+    },
+    {
+      "script": "bin/install-hooks.sh",
+      "document": "CONTRIBUTING.md",
+      "when": "Run once per checkout: installs the commit-msg hook that applies the project's commit rules before the commit exists, because finding out at the gate costs a push and an amend."
+    },
+    {
+      "script": "bin/lab-capture.py",
+      "document": "docs/design/SENTINEL-AND-RAG.md",
+      "when": "Step 1 of the sentinel data procedure: sends benign, exploit and scanner traffic with the label in the User-Agent, then reads the victim's log and writes one JSON row per line. Run when the training data needs capturing or extending."
+    },
+    {
+      "script": "bin/lab-inventory.py",
+      "document": "docs/EXPLOIT-CORPUS.md",
+      "when": "The corpus document names it as the tool that reports what the lab is actually running, against lab/manifest.json's declaration - a mismatch is drift a person must see. Run when bringing the lab up or checking manifest drift."
+    },
+    {
+      "script": "bin/lab-version-check.py",
+      "document": "lab/apps/wordpress.md",
+      "when": "The app doc shows the command (`bin/lab-version-check.py --only <CVE>`) for comparing a ledger entry's recorded victim version against the version the lab is actually serving; run it when a claim about a running system might have rotted."
+    },
+    {
+      "script": "bin/local-stack.sh",
+      "document": "docs/operations/LOCAL-DEV.md",
+      "when": "The LOCAL-DEV.md flow: brings the project's containers onto one loopback box and runs the local checks; the document names the commands and what the port does not prove."
+    },
+    {
+      "script": "bin/oracle-cve-watch.py",
+      "document": "docs/design/SENTINEL-AND-RAG.md",
+      "when": "The document names it as the existing Oracle advisory watchlist that the trend work extends; run it when an Oracle advisory might fix a CVE in the tracked stack (httpd + mod_http2, WordPress plugins, podman/registry, fail2ban)."
+    },
+    {
+      "script": "bin/policy-fetch.sh",
+      "document": "docs/operations/POLICY-DISTRIBUTION.md",
+      "when": "The host-side fetch: pulls this host's policy from the control node over outbound SSH, verifies the detached signature, installs atomically, reloads and confirms from the journal. The document carries the manual command; on fleet hosts the installed copy runs from fleet-filter-policy-fetch.service."
+    },
+    {
+      "script": "bin/render-container-compose.py",
+      "document": "docs/container/migration-runbook.md",
+      "when": "Regenerates container/compose.yaml and its hash after changes under container/, before staging - the runbook's staging step runs it first."
+    },
+    {
+      "script": "bin/render-signature-rules.py",
+      "document": "docs/design/ADR-0001.md",
+      "when": "ADR-0001 makes controller/signatures/signatures.yaml the single classification vocabulary and names this as the renderer that feeds it to the Apache vhosts; run it after the signature set changes and before deploying the include, validating with httpd -t (TODO bundle L1 records the deploy)."
+    },
+    {
+      "script": "bin/skill-lint.py",
+      "document": "docs/operations/PI-DEPENDENCY.md",
+      "when": "Run before sharing a skill outside this deployment: it refuses estate identifiers, private addresses, internal host names, personal paths, work-item references and unresolved questions. PI-DEPENDENCY.md claims check.sh --all runs it over skills/*.md; check.sh does not yet, so until it is wired, run it by hand."
+    },
+    {
+      "script": "bin/test-gateway.sh",
+      "document": "docs/handoffs/controller-spool-integration-2026-11-14.md",
+      "when": "The gateway's test suite against the target toolchain (cargo test in the EL8 builder image); the handoff records it as the verification that ran for the spool/classify work. Run when gateway changes need the EL8 verification."
+    },
+    {
+      "script": "bin/webtree-quarantine.py",
+      "document": "docs/MIGRATION-BUILD-ENV.md",
+      "when": "The migration document installs it on the hosts as /usr/local/sbin/fleet-filter-webtree-quarantine; it is the operator tool that quarantines files flagged in the webtree report - run it when an operator decides a flagged file must be held."
+    },
+    {
+      "script": "bin/webtree-scan.py",
+      "document": "scanner/Containerfile",
+      "when": "The Containerfile records that the active probes are deliberately absent from the network-isolated scanner image and run centrally from build01 instead; run it from the control node when an external scan of a served webtree is needed."
+    }
+  ]
+}
