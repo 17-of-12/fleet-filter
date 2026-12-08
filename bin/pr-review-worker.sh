@@ -301,7 +301,12 @@ if ! "$(repo_python)" "$REPO/bin/budget.py" --kind review --check; then
     echo "pr-review-worker: review budget spent for today; exiting" >&2
     exit 0
 fi
-"$(repo_python)" "$REPO/bin/budget.py" --kind review --spend >/dev/null || true
+# A failed spend used to be swallowed by `|| true`, which ran the session unbudgeted: the same defect
+# the friction lane already fixed, in the lane that reviews the most.
+"$(repo_python)" "$REPO/bin/budget.py" --kind review --spend >/dev/null || {
+    echo "pr-review-worker: the review budget could not be spent; refusing to run unbudgeted" >&2
+    exit 1
+}
 
 # The session itself is not wrapped in the worktree lock: it runs up to ${TIMEOUT} seconds, and
 # holding the lock across the whole review would refuse the release and drift timers for the entire
@@ -312,46 +317,12 @@ fi
     --append-system-prompt "$PROMPT" "Begin. Review it and finish the release, or fail it honestly." ) \
     >"$LOG" 2>&1 &
 SESSION_PID=$!
-# The watchdog, not the ceiling, is what stops a stuck session. Every signal is a timestamp and the
-# session is stopped when the newest of them is older than STALL_MINUTES - measuring silence as
-# "now minus newest" is what makes thirty mean thirty. The first version paired a 30-minute
-# `-newermt` window with a 30-tick `idle` counter, so it stopped a session at sixty minutes of
-# silence while every comment, the log line and the runbook said thirty.
-# $LOG is the session's own output, the one signal no other lane can move; the watchdog now writes
-# its heartbeats to $LOG.watchdog instead of $LOG, because appending them to $LOG moved the very
-# mtime the watchdog reads and made a silent session look alive for ever. The commit timestamp and
-# the newest file in the shared checkout stay in the set on purpose: work that landed anywhere in the
-# tree is work in progress. A git failure yields no timestamp rather than a false "0", which the old
-# code read as a changed commit count and used to reset the counter.
-(
-    while kill -0 "$SESSION_PID" 2>/dev/null; do
-        sleep 60
-        newest=$(stat -c %Y "$LOG" 2>/dev/null || echo 0)
-        commit_ts=$(git -C "$REPO" log -1 --format=%ct 2>/dev/null || true)
-        [ -n "$commit_ts" ] && [ "$commit_ts" -gt "$newest" ] 2>/dev/null && newest=$commit_ts
-        repo_ts=$(find "$REPO" -type f -not -path '*/.git/*' -not -path '*/.venv/*' \
-            -not -path "${LOG_DIR:-$REPO/tmp}/*" -printf '%T@\n' 2>/dev/null | cut -d. -f1 | sort -nr | head -1)
-        [ -n "$repo_ts" ] && [ "$repo_ts" -gt "$newest" ] 2>/dev/null && newest=$repo_ts
-        transcript_ts=$(find "${HOME}/.pi/agent/sessions" -name '*.jsonl' -type f \
-            -path '*fleet-filter*' -printf '%T@\n' 2>/dev/null | cut -d. -f1 | sort -nr | head -1)
-        [ -n "$transcript_ts" ] && [ "$transcript_ts" -gt "$newest" ] 2>/dev/null && newest=$transcript_ts
-        [ -n "$newest" ] || continue
-        silent=$(( $(date +%s) - newest ))
-        [ "$silent" -ge 0 ] || silent=0
-        printf '[heartbeat %s] commits=%s silent_for=%ss stall_after=%ss\n' \
-            "$(date -u +%H:%M:%SZ)" "${commit_ts:-unknown}" "$silent" "$(( STALL_MINUTES * 60 ))" \
-            >>"$LOG.watchdog"
-        if [ "$silent" -ge "$(( STALL_MINUTES * 60 ))" ]; then
-            echo "pr-review-worker: no output, commit or changed file for ${STALL_MINUTES} minutes; stopping the session" >&2
-            pkill -TERM -P "$SESSION_PID" 2>/dev/null || true
-            kill -TERM "$SESSION_PID" 2>/dev/null || true
-            echo "stalled" >"$LOG.stalled"
-            exit 1
-        fi
-    done
-) &
-WATCHDOG_PID=$!
-set +e
+# One shared watchdog: it measures the age of the newest signal (log, commit, worktree file, pi
+# transcript) and stops the session at STALL_MINUTES. Its transcript lookup is scoped to this checkout's
+# session directory - the old glob `*fleet-filter*` was satisfied by any concurrent friction or CVE
+# session, so a stalled review never registered as stalled.
+PI_HOME="$PI_HOME" "$REPO/bin/stall-watch.sh" --pid "$SESSION_PID" --log "$LOG" --worktree "$REPO" \
+    --minutes "$STALL_MINUTES" --label pr-review &
 wait "$SESSION_PID"; STATUS=$?
 kill "$WATCHDOG_PID" 2>/dev/null || true
 set -e

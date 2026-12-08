@@ -67,26 +67,45 @@ class TheRealGuard(unittest.TestCase):
     """The watchdog, not the clock, is what stops a stuck session."""
 
     def test_every_session_lane_watches_for_a_stall(self):
-        """A long ceiling without a watchdog would hold the checkout lease for hours."""
-        for name in ("cve-worker.sh", "pr-review-worker.sh"):
+        """A long ceiling without a watchdog would hold the checkout lease for hours.
+
+        The rule lives in one script now: three inline copies disagreed, and the friction lane had none
+        at all while its header claimed parity.
+        """
+        for name in ("cve-worker.sh", "pr-review-worker.sh", "friction-worker.sh"):
             source = read(name)
+            self.assertIn("bin/stall-watch.sh", source, name)
             self.assertIn("STALL_MINUTES", source, name)
-            self.assertIn("heartbeat", source, name)
+
+    def test_no_lane_carries_its_own_watchdog_loop(self):
+        """A second implementation is how the rule drifts; the lanes must only invoke the shared one."""
+        for name in ("cve-worker.sh", "pr-review-worker.sh"):
+            self.assertNotIn("while kill -0 \"$SESSION_PID\"", read(name),
+                             "%s still loops on its own watchdog" % name)
 
     def test_the_watchdog_counts_more_than_commits(self):
         """A build or a long read writes nothing to git; judging only by commits killed working sessions."""
-        source = read("cve-worker.sh")
+        source = read("stall-watch.sh")
         self.assertIn("transcript", source)
-        self.assertIn("touch_marker", source)
+        self.assertIn(".jsonl", source)
 
     def test_silence_is_measured_once_not_twice(self):
-        """Deriving silence from a -newermt window AND a tick counter stops at sixty minutes of
-        silence while documenting thirty, so the watchdog must compare timestamps."""
-        source = read("pr-review-worker.sh")
-        self.assertIn("silent_for=", source,
-                      "the watchdog must report the actual seconds of silence")
-        self.assertNotIn('newermt "-${STALL_MINUTES} minutes"', source,
-                         "a window of STALL_MINUTES plus a counter of STALL_MINUTES is double the stall")
+        """A -newermt window plus a tick counter stops at sixty minutes of silence while documenting
+        thirty, so the watchdog must compare timestamps and hold no window."""
+        source = read("stall-watch.sh")
+        self.assertIn("silent=$(( $(date +%s) - newest ))", source)
+        # The comment may explain the old window; the code must not use one.
+        self.assertNotIn('newermt "-${STALL_MINUTES}', source)
+
+    def test_the_transcript_is_found_by_cwd_not_by_name(self):
+        """A glob on the checkout name was satisfied by any lane's session, so a stalled review read as
+        alive; a basename glob on a CVE matched its siblings (CVE-2026-129 kept by CVE-2026-1294)."""
+        source = read("stall-watch.sh")
+        self.assertIn("SESSION_DIR=", source)
+        self.assertIn("s#^/##; s#/#-#g", source)
+        for name in ("cve-worker.sh", "pr-review-worker.sh"):
+            self.assertNotIn("-path '*fleet-filter*'", read(name))
+            self.assertNotIn('*$(basename "$WORKTREE")*', read(name))
 
 
 if __name__ == "__main__":

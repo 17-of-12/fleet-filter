@@ -1,0 +1,148 @@
+"""Behaviour of bin/stall-watch.sh, the one watchdog every lane now invokes.
+
+Three inline copies had drifted: the review lane globbed transcripts on the checkout name, so any
+concurrent lane's session kept a stalled review looking alive; the CVE lane matched the worktree
+basename as a prefix, so CVE-2026-129 was kept alive by CVE-2026-1294; the friction lane had no
+watchdog. These tests drive the shared script against real processes, because the bugs were all in
+which signal it measured and against which directory.
+"""
+
+import os
+import shutil
+import subprocess
+import tempfile
+import time
+import unittest
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+WATCHER = os.path.join(REPO_ROOT, "bin", "stall-watch.sh")
+
+
+def session_dir_name(path):
+    """The directory pi would create for a session started in `path`.
+
+    Mirrors the encoding the watcher uses: leading slash dropped, slashes to dashes, wrapped in
+    double dashes. Written out here rather than imported so a change to one side fails the test.
+    """
+    return "--" + path.lstrip("/").replace("/", "-") + "--"
+
+
+class StallWatchTest(unittest.TestCase):
+    """A silent session is stopped; a working one is not; a sibling's session does not count."""
+
+    def setUp(self):
+        """Make a scratch root with a worktree and a private pi home."""
+        self.root = tempfile.mkdtemp()
+        self.pi_home = os.path.join(self.root, "pihome")
+        self.worktree = os.path.join(self.root, "work", "CVE-2026-129")
+        os.makedirs(self.worktree)
+        os.makedirs(os.path.join(self.pi_home, ".pi", "agent", "sessions"))
+        self.log = os.path.join(self.root, "session.log")
+        open(self.log, "w").close()
+
+    def tearDown(self):
+        """Remove the scratch root."""
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def start_watcher(self, pid, stall_seconds, session_cwd=None):
+        """Start the watcher without waiting: it runs until the watched pid ends or it stops it."""
+        argv = [WATCHER, "--pid", str(pid), "--log", self.log,
+                "--worktree", self.worktree, "--interval", "1",
+                "--stall-seconds", str(stall_seconds), "--label", "test"]
+        if session_cwd:
+            argv += ["--session-cwd", session_cwd]
+        env = dict(os.environ, PI_HOME=self.pi_home)
+        return subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                env=env)
+
+    def finish(self, watcher, proc):
+        """End the watched process, reap it, and return the watcher's exit code and stderr."""
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait()                      # reaped, so the watcher's kill -0 sees it gone
+        out, err = watcher.communicate(timeout=30)
+        return watcher.returncode, err
+
+    def sleeper(self, seconds=30):
+        """Start a process that produces nothing, standing in for a silent session."""
+        return subprocess.Popen(["sleep", str(seconds)])
+
+    def test_a_silent_session_is_stopped_and_marked(self):
+        """Silence with no new file, commit or transcript is the state the watchdog exists for."""
+        os.utime(self.log, (time.time() - 60, time.time() - 60))
+        proc = self.sleeper()
+        watcher = self.start_watcher(proc.pid, stall_seconds=2)
+        try:
+            code = watcher.wait(timeout=20)
+        finally:
+            proc.kill()
+            proc.wait()
+        self.assertEqual(code, 1)
+        self.assertTrue(os.path.exists(self.log + ".stalled"))
+        self.assertIn("stopping the session", watcher.stderr.read() if watcher.stderr else "")
+
+    def test_a_working_session_is_not_stopped(self):
+        """A session that keeps writing files is alive even when it commits nothing."""
+        proc = self.sleeper()
+        watcher = self.start_watcher(proc.pid, stall_seconds=30)
+        try:
+            for _ in range(4):
+                with open(os.path.join(self.worktree, "progress.txt"), "a") as handle:
+                    handle.write("x")
+                time.sleep(1)
+            code, _err = self.finish(watcher, proc)
+        finally:
+            proc.poll() is None and proc.kill()
+        self.assertEqual(code, 0)
+        self.assertFalse(os.path.exists(self.log + ".stalled"))
+
+    def test_a_sibling_lane_cannot_keep_this_session_alive(self):
+        """CVE-2026-129 must not be kept alive by CVE-2026-1294's transcript.
+
+        The old glob matched on the basename as a prefix, which is exactly this pair.
+        """
+        sibling = self.worktree + "4"
+        os.makedirs(sibling)
+        sibling_dir = os.path.join(self.pi_home, ".pi", "agent", "sessions",
+                                   session_dir_name(sibling))
+        os.makedirs(sibling_dir)
+        transcript = os.path.join(sibling_dir, "live.jsonl")
+        open(transcript, "w").close()
+        os.utime(self.log, (time.time() - 60, time.time() - 60))
+        proc = self.sleeper()
+        watcher = self.start_watcher(proc.pid, stall_seconds=2)
+        try:
+            for _ in range(5):              # keep the sibling busy the whole time
+                with open(transcript, "a") as handle:
+                    handle.write("{}\n")
+                time.sleep(1)
+            code = watcher.wait(timeout=20)
+        finally:
+            proc.kill()
+            proc.wait()
+        self.assertEqual(code, 1,
+                         "the sibling's transcript was counted as this session's work")
+
+    def test_this_sessions_own_transcript_counts_as_progress(self):
+        """pi appends to the transcript while generating, so it is the signal that proves liveness."""
+        mine = os.path.join(self.pi_home, ".pi", "agent", "sessions",
+                            session_dir_name(self.worktree))
+        os.makedirs(mine)
+        transcript = os.path.join(mine, "session.jsonl")
+        open(transcript, "w").close()
+        os.utime(self.log, (time.time() - 60, time.time() - 60))
+        proc = self.sleeper()
+        watcher = self.start_watcher(proc.pid, stall_seconds=30)
+        try:
+            for _ in range(3):
+                with open(transcript, "a") as handle:
+                    handle.write("{}\n")
+                time.sleep(1)
+            code, _err = self.finish(watcher, proc)
+        finally:
+            proc.poll() is None and proc.kill()
+        self.assertEqual(code, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
