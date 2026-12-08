@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# stall-watch.sh - stop a lane session that has gone silent, measuring the age of its newest signal.
+#
+# Why this is one script
+# ----------------------
+# Three lanes grew three watchdogs. They disagreed: the review one globbed transcripts on
+# `*fleet-filter*`, so any concurrent lane's session kept a stalled review looking alive; the CVE one
+# matched the worktree basename as a prefix, so CVE-2026-129 was kept alive by CVE-2026-1294; the
+# friction lane had none at all while its header claimed lane parity. A watchdog is a few lines of
+# arithmetic with one non-obvious rule, and duplicating it is how the rule drifts.
+#
+# The rule
+# --------
+# Silence is `now - newest(signal)`, never "is there a file touched in the last N minutes". A
+# `-newermt "-30 minutes"` window stays non-empty for a full thirty minutes after the last write, so a
+# counter built on it cannot start until minute thirty and stops the session at sixty.
+#
+# The signals, weakest first: the lane's own log, the newest commit in the worktree, the newest file in
+# the worktree, and the newest pi transcript for *this* worktree. The transcript matters because a
+# session can legitimately spend twenty minutes building before its first commit, and pi appends to the
+# transcript while it generates. It is found by cwd, not by name: pi writes one directory per working
+# directory, named by encoding the absolute path, so a sibling lane cannot be mistaken for this one.
+#
+# Heartbeats go to "$log.watchdog", never to "$log": appending to the log moves the very mtime this
+# measures, which made a silent session look alive for ever.
+#
+# Usage
+#   stall-watch.sh --pid 1234 --log FILE --worktree DIR [--session-cwd DIR]
+#                  [--minutes 30] [--interval 60] [--stall-seconds N] [--label NAME]
+#
+# Exit status: 0 when the watched pid ended on its own; 1 when the session was stopped for stalling,
+# with "$log.stalled" written so the caller can tell a stall from a session that failed by itself.
+
+set -uo pipefail
+
+PID=""
+LOG=""
+WORKTREE=""
+SESSION_CWD=""
+MINUTES=30
+INTERVAL=60
+STALL_SECONDS=""
+LABEL="session"
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --pid) PID=${2:?--pid needs a number}; shift 2 ;;
+        --log) LOG=${2:?--log needs a path}; shift 2 ;;
+        --worktree) WORKTREE=${2:?--worktree needs a path}; shift 2 ;;
+        --session-cwd) SESSION_CWD=${2:?--session-cwd needs a path}; shift 2 ;;
+        --minutes) MINUTES=${2:?--minutes needs a number}; shift 2 ;;
+        --interval) INTERVAL=${2:?--interval needs seconds}; shift 2 ;;
+        --stall-seconds) STALL_SECONDS=${2:?--stall-seconds needs seconds}; shift 2 ;;
+        --label) LABEL=${2:?--label needs a name}; shift 2 ;;
+        *) printf 'stall-watch: unknown argument %s\n' "$1" >&2; exit 2 ;;
+    esac
+done
+
+[ -n "$PID" ] && [ -n "$LOG" ] && [ -n "$WORKTREE" ] || {
+    printf 'stall-watch: --pid, --log and --worktree are required\n' >&2
+    exit 2
+}
+: "${SESSION_CWD:=$WORKTREE}"
+[ -n "$STALL_SECONDS" ] || STALL_SECONDS=$(( MINUTES * 60 ))
+# pi names a session directory by the working directory with its slashes turned into dashes and the
+# result wrapped in double dashes: /home/u/p -> --home-u-p--. Encoding the path is exact; globbing the
+# path was the bug that let a sibling lane's transcript count as this session's heartbeat.
+SESSION_DIR="${PI_HOME:-${HOME:-}}/.pi/agent/sessions/--$(printf '%s' "$SESSION_CWD" | sed 's#^/##; s#/#-#g')--"
+
+newest_signal() {
+    # The largest mtime among the signals that exist. Zero means no signal has ever been seen, which is
+    # neither "just born" nor a stall: there is nothing to measure yet, so the caller waits.
+    local newest=0 value
+    value=$(stat -c %Y "$LOG" 2>/dev/null || echo 0)
+    [ "$value" -gt "$newest" ] 2>/dev/null && newest=$value
+    value=$(git -C "$WORKTREE" log -1 --format=%ct 2>/dev/null || true)
+    [ -n "$value" ] && [ "$value" -gt "$newest" ] 2>/dev/null && newest=$value
+    value=$(find "$WORKTREE" -type f -not -path '*/.git/*' -not -path '*/.venv/*' \
+        -printf '%T@\n' 2>/dev/null | cut -d. -f1 | sort -rn | head -1)
+    [ -n "$value" ] && [ "$value" -gt "$newest" ] 2>/dev/null && newest=$value
+    value=$(find "$SESSION_DIR" -maxdepth 1 -name '*.jsonl' -type f \
+        -printf '%T@\n' 2>/dev/null | cut -d. -f1 | sort -rn | head -1)
+    [ -n "$value" ] && [ "$value" -gt "$newest" ] 2>/dev/null && newest=$value
+    printf '%s' "$newest"
+}
+
+while kill -0 "$PID" 2>/dev/null; do
+    sleep "$INTERVAL"
+    kill -0 "$PID" 2>/dev/null || break
+    newest=$(newest_signal)
+    [ "$newest" -gt 0 ] 2>/dev/null || continue
+    silent=$(( $(date +%s) - newest ))
+    [ "$silent" -ge 0 ] || silent=0
+    printf '[heartbeat %s] silent_for=%ss stall_after=%ss\n' \
+        "$(date -u +%H:%M:%SZ)" "$silent" "$STALL_SECONDS" >>"${LOG}.watchdog"
+    if [ "$silent" -ge "$STALL_SECONDS" ]; then
+        printf '%s: no log, commit, file or transcript movement for %ss; stopping the session\n' \
+            "$LABEL" "$silent" >&2
+        pkill -TERM -P "$PID" 2>/dev/null || true
+        kill -TERM "$PID" 2>/dev/null || true
+        printf 'stalled\n' >"${LOG}.stalled"
+        exit 1
+    fi
+done
+exit 0

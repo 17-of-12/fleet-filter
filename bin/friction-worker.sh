@@ -87,9 +87,20 @@ printf '%s\n' "$ATTEMPTS" > "$ATTEMPTS_FILE" || { printf 'friction-worker: canno
     exit 1
 }
 
-WHAT=$(sed -n 's/.*"what": *"\(.*\)".*/\1/p' "$ITEM" | head -1)
-WHERE=$(sed -n 's/.*"where": *"\(.*\)".*/\1/p' "$ITEM" | head -1)
-KIND=$(sed -n 's/.*"kind": *"\(.*\)".*/\1/p' "$ITEM" | head -1)
+# A friction item is its own shape, so parse it as JSON rather than with `sed -n 's/.*"what": *"\(.*\)".*/\1/p'`,
+# which truncated at the first escaped quote and matched a nested object's key just as happily. It is not
+# a work-queue item either: bin/queue-item.py refuses it for the fields the CVE schema requires, so this
+# reads the file directly instead of pretending the two schemas are one.
+read_field() {
+    "$(repo_python)" -c 'import json, sys
+try:
+    print(json.load(open(sys.argv[1])).get(sys.argv[2]) or "")
+except Exception:
+    print("")' "$ITEM" "$1"
+}
+WHAT=$(read_field what)
+WHERE=$(read_field where)
+KIND=$(read_field kind)
 
 PROMPT=$(cat <<PROMPT_END
 Fix one defect in this project's own tooling. The report below was written by a session that hit the
@@ -136,6 +147,7 @@ Rules:
 PROMPT_END
 )
 
+STALL_MINUTES="${FRICTION_STALL_MINUTES:-20}"
 LOG="${FLEET_FILTER_LOG_DIR:-$REPO/tmp/worker-logs}/friction-${FRICTION_ID}-$(date -u +%Y%m%dT%H%M%SZ).log"
 mkdir -p "$(dirname "$LOG")"
 echo "friction-worker: ${ID} attempt ${ATTEMPTS}; log ${LOG}"
@@ -148,7 +160,16 @@ STATUS=0
 PI_HOME=${PI_HOME:-${HOME:-}}
 PI_BIN=${PI_BIN:-$(command -v pi || echo "${PI_HOME}/.local/bin/pi")}
 [ -x "$PI_BIN" ] || { printf 'friction-worker: no pi at %s; set PI_BIN or PI_HOME\n' "$PI_BIN" >&2; exit 1; }
-timeout "$TIMEOUT" "$PI_BIN" -p "$PROMPT" 2>&1 | tee -a "$LOG" >/dev/null || STATUS=$?
+# The friction lane was the one lane with no watchdog at all while its header claimed parity: a session
+# that stopped producing output held the lane until the wall-clock ceiling. The shared watcher gives it
+# the same rule as the other two, which is why the rule lives in one file.
+( cd "$REPO" && stdbuf -oL -eL timeout "$TIMEOUT" "$PI_BIN" -p "$PROMPT" ) >>"$LOG" 2>&1 &
+SESSION_PID=$!
+PI_HOME="$PI_HOME" "$REPO/bin/stall-watch.sh" --pid "$SESSION_PID" --log "$LOG" --worktree "$REPO" \
+    --minutes "$STALL_MINUTES" --label friction-worker &
+WATCHDOG_PID=$!
+wait "$SESSION_PID" || STATUS=$?
+kill "$WATCHDOG_PID" 2>/dev/null || true
 
 # The item is closed only on the ledger's word: an agent that says it fixed something has not recorded
 # a fix, and the fold is what the next dispatch run reads.
