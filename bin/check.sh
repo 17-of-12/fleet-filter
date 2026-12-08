@@ -167,6 +167,12 @@ if [ "$DO_PYTHON" -eq 1 ]; then
             run_step "python: ruff --fix" "$VENV/bin/ruff" check --fix .
         fi
         run_step "python: ruff check" "$VENV/bin/ruff" check .
+        # The coherence check is the tree's own shape: every state record kind has an operational
+        # reader, every known fact has one writer, every lane has one scheduling surface, and every
+        # bin/ script is reachable from a unit, the dispatch registry, or another reachable script -
+        # or declared in config/tooling.json with the document that says when a human runs it.
+        run_step "coherence: the rooms connect" "$VENV/bin/python" \
+            "$REPO_ROOT/bin/coherence.py" check
         # The interpreter matrix mirrors what actually executes this code in the field: the venv
         # interpreter plus any older system interpreter present. Tests that need a module the
         # interpreter lacks (for example PyYAML on a system Python) skip themselves and report it.
