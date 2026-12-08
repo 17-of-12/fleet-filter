@@ -5,17 +5,21 @@ The failure this prevents is measured, not hypothetical: a required friction sec
 defect it can check, and must not act on a one-off preference.
 """
 
+import datetime
 import importlib.util
+import json
 import os
+import shutil
+import tempfile
 import unittest
 from collections import Counter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
-def load():
+def load(name="friction_gate"):
     """Import bin/friction-gate.py, whose name is not a module identifier."""
-    spec = importlib.util.spec_from_file_location("friction_gate",
+    spec = importlib.util.spec_from_file_location(name,
                                                   os.path.join(ROOT, "bin", "friction-gate.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -82,5 +86,131 @@ class FileWideClaims(unittest.TestCase):
         self.assertIsNone(GATE.VERIFIABLE.search("the docs could be clearer about this"))
 
 
+class ParkDrainer(unittest.TestCase):
+    """Parked items are not dead work: a second sighting re-queues them, silence expires them.
+
+    The gate parks a one-off report with the rule "waiting for a second sighting" and records a
+    ledger decision of defer, but nothing re-read blocked/ - so the rule never fired again and the
+    item sat there. These tests drive the park, then drive the two things that can happen next.
+    """
+
+    def setUp(self):
+        """A scratch state directory and queue, with the environment set before import."""
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        os.environ["FLEET_FILTER_STATE"] = self.tmp
+        self.addCleanup(os.environ.pop, "FLEET_FILTER_STATE", None)
+        self.gate = load("friction_gate_drain")
+        self.module = self.gate.ledger()
+        self.queue = os.path.join(self.tmp, "friction-queue")
+        os.makedirs(self.queue)
+
+    def park_one(self):
+        """Park one one-off report exactly the way the gate does, and confirm the park."""
+        self.module.add("worker", "the runbook does not mention the flag", "doc", "docs/x.md:4",
+                        "", self.tmp)
+        with open(os.path.join(self.queue, "friction-1.json"), "w") as handle:
+            json.dump({"id": "friction-1", "friction_id": 1, "kind": "doc",
+                       "what": "the runbook does not mention the flag", "where": "docs/x.md:4",
+                       "lane": "worker", "reported_at": "2026-12-01T00:00:00Z",
+                       "definition_of_done": "the runbook mentions the flag"}, handle)
+        self.gate.audit_queue(self.module, self.queue, Counter({"docs/x.md": 1}), True)
+        blocked = os.path.join(self.queue, "blocked", "friction-1.json")
+        self.assertTrue(os.path.exists(blocked), "the item was not parked")
+        self.assertTrue(os.path.exists(os.path.join(self.queue, "blocked", "friction-1.reason")))
+
+    def backdate_park(self, days):
+        """Make the gate's defer record look like it was parked `days` ago."""
+        path = os.path.join(self.tmp, "friction.jsonl")
+        with open(path) as handle:
+            records = [json.loads(line) for line in handle if line.strip()]
+        stamp = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days))
+        stamp = stamp.strftime("%Y-%m-%dT%H:%M:%SZ")
+        for record in records:
+            if record.get("decision") == "defer":
+                record["decided_at"] = stamp
+        with open(path, "w") as handle:
+            for record in records:
+                handle.write(json.dumps(record, sort_keys=True) + "\n")
+
+    def sighting(self):
+        """A second report of the same wall, filed after the park."""
+        return self.module.add("worker", "the runbook does not mention the flag", "doc",
+                              "docs/x.md:9", "", self.tmp)
+
+    def raw_records(self):
+        """Every line in the ledger, oldest first."""
+        path = os.path.join(self.tmp, "friction.jsonl")
+        with open(path) as handle:
+            return [json.loads(line) for line in handle if line.strip()]
+
+    def test_a_second_sighting_re_queues_the_item(self):
+        """The park's own rule - waiting for a second sighting - fires on the next audit."""
+        self.park_one()
+        self.backdate_park(2)
+        self.sighting()
+        rows = self.gate.audit_queue(self.module, self.queue, Counter({"docs/x.md": 2}), True)
+        self.assertEqual([(r["id"], r["action"]) for r in rows], [(1, "requeued")])
+        self.assertTrue(os.path.exists(os.path.join(self.queue, "friction-1.json")))
+        self.assertFalse(os.path.exists(os.path.join(self.queue, "blocked", "friction-1.json")))
+        self.assertTrue(os.path.exists(os.path.join(self.queue, "blocked", "friction-1.reason.requeued")))
+        self.assertFalse(os.path.exists(os.path.join(self.queue, "blocked", "friction-1.reason")))
+        folded = self.module.fold(self.module.read(os.path.join(self.tmp, "friction.jsonl")))
+        self.assertEqual(folded[1]["decision"], "accept")
+        # The defer decision is not erased; it is the history the second sighting answers.
+        self.assertIn("defer", [r.get("decision") for r in self.raw_records()])
+
+    def test_an_old_parked_item_expires_with_the_reason_recorded(self):
+        """Silence after the park age is not evidence: the ledger rejects and the files go terminal."""
+        self.park_one()
+        self.backdate_park(15)
+        rows = self.gate.audit_queue(self.module, self.queue, Counter(), True)
+        self.assertEqual([(r["id"], r["action"]) for r in rows], [(1, "expired")])
+        blocked = os.path.join(self.queue, "blocked")
+        self.assertFalse(os.path.exists(os.path.join(blocked, "friction-1.json")))
+        self.assertTrue(os.path.exists(os.path.join(blocked, "friction-1.json.rejected")))
+        self.assertTrue(os.path.exists(os.path.join(blocked, "friction-1.reason.rejected")))
+        self.assertFalse(os.path.exists(os.path.join(blocked, "friction-1.reason")))
+        folded = self.module.fold(self.module.read(os.path.join(self.tmp, "friction.jsonl")))
+        self.assertEqual(folded[1]["decision"], "reject")
+        self.assertEqual(folded[1]["because"], "low-evidence: no second sighting in 14 days")
+        # The marker lets the digest report what the last run expired.
+        with open(os.path.join(self.tmp, "friction-last-expiry.json")) as handle:
+            marker = json.load(handle)
+        self.assertEqual((marker["count"], marker["ids"]), (1, [1]))
+
+    def test_the_ledger_keeps_the_deferral_history_after_expiry(self):
+        """A rejection is a judgement layered on the defer, not an overwrite of it."""
+        self.park_one()
+        self.backdate_park(15)
+        self.gate.audit_queue(self.module, self.queue, Counter(), True)
+        decisions = [(r.get("decision"), r.get("because")) for r in self.raw_records()]
+        decisions = [d for d in decisions if d[0]]
+        self.assertEqual([d[0] for d in decisions], ["defer", "reject"])
+        self.assertEqual(decisions[1][1], "low-evidence: no second sighting in 14 days")
+
+    def test_a_young_parked_item_is_not_expired(self):
+        """A park inside the age window is not a rejection - it is waiting."""
+        self.park_one()
+        rows = self.gate.audit_queue(self.module, self.queue, Counter(), True)
+        self.assertEqual(rows, [])
+        blocked = os.path.join(self.queue, "blocked")
+        self.assertTrue(os.path.exists(os.path.join(blocked, "friction-1.json")))
+        self.assertTrue(os.path.exists(os.path.join(blocked, "friction-1.reason")))
+        folded = self.module.fold(self.module.read(os.path.join(self.tmp, "friction.jsonl")))
+        self.assertEqual(folded[1]["decision"], "defer")
+        with open(os.path.join(self.tmp, "friction-last-expiry.json")) as handle:
+            marker = json.load(handle)
+        self.assertEqual(marker["count"], 0)
+
+    def test_a_park_with_no_second_sighting_is_left_alone(self):
+        """Nothing re-queued or rejected happened, which is the honest answer."""
+        self.park_one()
+        rows = self.gate.audit_queue(self.module, self.queue, Counter(), False)
+        self.assertEqual(rows, [])
+        self.assertTrue(os.path.exists(os.path.join(self.queue, "blocked", "friction-1.json")))
+
+
 if __name__ == "__main__":
     unittest.main()
+

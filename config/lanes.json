@@ -1,0 +1,261 @@
+{
+  "lanes": [
+    {
+      "name": "cve-worker",
+      "chain": ["bin/cve-worker-drain.sh"],
+      "sessions": [
+        {
+          "script": "bin/cve-worker.sh",
+          "variable": "CVE_WORKER_TIMEOUT",
+          "seconds": 14400,
+          "owner_step": "bin/cve-worker-drain.sh"
+        }
+      ],
+      "item_argument": "--item",
+      "cadence_seconds": null,
+      "dispatcher_driven": true,
+      "agent": "cve-worker",
+      "install": {
+        "bin/cve-worker-drain.sh": "fleet-filter-cve-worker-drain",
+        "bin/cve-worker.sh": "fleet-filter-cve-worker"
+      },
+      "unit": {
+        "service": "fleet-filter-cve-worker.service",
+        "timer": "fleet-filter-cve-worker.timer",
+        "description": "Agent session for one queued CVE work item",
+        "timer_description": "Timer for the CVE work-item consumer",
+        "documentation": "file:<repository>/docs/operations/AGENT-RELEASE-LOOP.md",
+        "environment_file": "-/etc/fleet-filter/cve-triage.env",
+        "environment": {
+          "HOME": "/home/operator",
+          "PATH": "/home/operator/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:/bin",
+          "FLEET_FILTER_REPO": "<repository>",
+          "FLEET_FILTER_WORKQUEUE": "/var/lib/fleet-filter/workqueue",
+          "CVE_WORKER_TIMEOUT": "14400"
+        },
+        "notes": [
+          "One session may take longer than the timer interval; the drain script holds a lock so the next\n tick exits instead of stacking a second agent on the same CVE.",
+          "The session ceiling is deliberately below the unit ceiling. When they were equal, a session that\n used its full time was killed by systemd at the same moment the session's own timeout fired, so the\n drain never ran: no retire-if-merged, no attempt ceiling, no parking."
+        ],
+        "nice": 10,
+        "timeout_start_sec": 18000,
+        "schedule": {
+          "OnBootSec": "15min",
+          "OnUnitActiveSec": "30min",
+          "Persistent": "true"
+        }
+      }
+    },
+    {
+      "name": "pr-review",
+      "chain": ["bin/pr-review-worker.sh"],
+      "sessions": [
+        {
+          "script": "bin/pr-review-worker.sh",
+          "variable": "PR_REVIEW_TIMEOUT",
+          "seconds": 10800,
+          "owner_step": "bin/pr-review-worker.sh"
+        }
+      ],
+      "item_argument": null,
+      "cadence_seconds": null,
+      "dispatcher_driven": true,
+      "agent": "pr-review",
+      "install": {
+        "bin/pr-review-worker.sh": "fleet-filter-pr-review"
+      },
+      "unit": {
+        "service": "fleet-filter-pr-review.service",
+        "timer": "fleet-filter-pr-review.timer",
+        "description": "Review and merge one open release pull request",
+        "timer_description": "Review open release pull requests",
+        "documentation": "file:<repository>/docs/operations/AGENT-RELEASE-LOOP.md",
+        "environment_file": "-/etc/fleet-filter/cve-triage.env",
+        "environment": {
+          "HOME": "/home/operator",
+          "PATH": "/home/operator/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:/bin",
+          "FLEET_FILTER_REPO": "<repository>",
+          "FLEET_FILTER_CACHE": "/var/lib/fleet-filter/cache"
+        },
+        "notes": [
+          "Separate from the CVE worker on purpose: that unit does the work and opens the pull request;\n this one reviews and merges it without depending on the worker having time left.",
+          "The unit ceiling covers the session plus the release that follows it, so the session's own\n timeout fires first."
+        ],
+        "nice": 10,
+        "timeout_start_sec": 18000,
+        "schedule": {
+          "OnCalendar": "*:0/10",
+          "RandomizedDelaySec": "60",
+          "Persistent": "true"
+        }
+      }
+    },
+    {
+      "name": "publish-drift",
+      "chain": ["bin/publish-if-drift.sh"],
+      "sessions": [],
+      "item_argument": null,
+      "cadence_seconds": 3600,
+      "dispatcher_driven": true,
+      "agent": "publish-drift",
+      "install": {
+        "bin/publish-if-drift.sh": "fleet-filter-publish-drift"
+      },
+      "unit": {
+        "service": "fleet-filter-publish-drift.service",
+        "timer": "fleet-filter-publish-drift.timer",
+        "description": "Publish the private tree when it drifts ahead of the public one",
+        "timer_description": "Hourly: publish the tree when it has moved ahead of the published one",
+        "environment": {
+          "HOME": "/home/operator",
+          "PATH": "/home/operator/.cargo/bin:/home/operator/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:/bin",
+          "FLEET_FILTER_REPO": "<repository>",
+          "GIT_TERMINAL_PROMPT": "0"
+        },
+        "notes": [
+          "The export step used to depend on somebody remembering it, and the landing page sat unpublished\n for days because nobody did. A drift that needs a person is not a pipeline."
+        ],
+        "nice": null,
+        "timeout_start_sec": 7200,
+        "schedule": {
+          "OnCalendar": "*-*-* *:41:00",
+          "RandomizedDelaySec": "240",
+          "Persistent": "true"
+        }
+      }
+    },
+    {
+      "name": "candidate-intake",
+      "chain": ["bin/candidate-intake.sh"],
+      "sessions": [],
+      "item_argument": null,
+      "cadence_seconds": 3600,
+      "dispatcher_driven": true,
+      "agent": "candidate-intake",
+      "install": {
+        "bin/candidate-intake.sh": "fleet-filter-candidate-intake"
+      },
+      "unit": {
+        "service": "fleet-filter-candidate-intake.service",
+        "timer": "fleet-filter-candidate-intake.timer",
+        "description": "Turn triage output into candidate decisions",
+        "timer_description": "Hourly: turn the newest triage window into candidates for review",
+        "environment": {
+          "HOME": "/home/operator",
+          "PATH": "/home/operator/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:/bin",
+          "FLEET_FILTER_REPO": "<repository>",
+          "FLEET_FILTER_TRIAGE": "/var/lib/fleet-filter/triage",
+          "FLEET_FILTER_DECISIONS": "/var/lib/fleet-filter/candidate-decisions.jsonl",
+          "GIT_TERMINAL_PROMPT": "0"
+        },
+        "notes": [
+          "Separate from the triage timer on purpose: triage is a pull every four hours, this is a judgement\n that costs a session when there is something new and nothing when there is not."
+        ],
+        "nice": null,
+        "timeout_start_sec": 3600,
+        "schedule": {
+          "OnCalendar": "*-*-* *:17:00",
+          "RandomizedDelaySec": "240",
+          "Persistent": "true"
+        }
+      }
+    },
+    {
+      "name": "cve-triage",
+      "chain": ["bin/cve-daily.sh"],
+      "sessions": [],
+      "item_argument": null,
+      "cadence_seconds": 14400,
+      "dispatcher_driven": true,
+      "agent": "cve-triage",
+      "install": {
+        "bin/cve-daily.sh": "fleet-filter-cve-daily"
+      },
+      "unit": {
+        "service": "fleet-filter-cve-triage.service",
+        "timer": "fleet-filter-cve-triage.timer",
+        "description": "Daily CVE triage for the filter estate",
+        "timer_description": "CVE triage timer (four-hourly)",
+        "documentation": "file:<repository>/docs/operations/CVE-TRIAGE.md",
+        "environment_file": "-/etc/fleet-filter/cve-triage.env",
+        "environment": {
+          "HOME": "/home/operator",
+          "FLEET_FILTER_CACHE": "/var/lib/fleet-filter/cache",
+          "FLEET_FILTER_REPO": "<repository>"
+        },
+        "notes": [
+          "The run directory keeps every stage's inputs and outputs (queue.json, excluded.json, poc.json,\n delta.md), so a claim in the report can be traced back to the snapshot that produced it.",
+          "A queue that cannot be read is a failed run, not an empty one; the wrapper's exit status is the\n triage's, and this makes any non-zero visible as a failed unit."
+        ],
+        "nice": 10,
+        "timeout_start_sec": 1800,
+        "schedule": {
+          "OnCalendar": "*-*-* 00/4:20:00",
+          "RandomizedDelaySec": "1200",
+          "Persistent": "true"
+        }
+      }
+    },
+    {
+      "name": "friction",
+      "chain": [
+        "bin/friction-gate.py --apply",
+        "bin/friction-gate.py --audit-queue /var/lib/fleet-filter/friction-queue --apply",
+        "bin/friction-review.sh",
+        "bin/friction-dispatch.py",
+        "bin/friction-worker.sh"
+      ],
+      "sessions": [
+        {
+          "script": "bin/friction-review.sh",
+          "variable": "FLEET_FILTER_FRICTION_REVIEW_TIMEOUT",
+          "seconds": 1800,
+          "owner_step": "bin/friction-review.sh"
+        },
+        {
+          "script": "bin/friction-worker.sh",
+          "variable": "FLEET_FILTER_FRICTION_TIMEOUT",
+          "seconds": 7200,
+          "owner_step": "bin/friction-worker.sh"
+        }
+      ],
+      "item_argument": null,
+      "cadence_seconds": 7200,
+      "dispatcher_driven": true,
+      "agent": "friction",
+      "install": {
+        "bin/friction-gate.py": "fleet-filter-friction-gate",
+        "bin/friction-review.sh": "fleet-filter-friction-review",
+        "bin/friction-dispatch.py": "fleet-filter-friction-dispatch",
+        "bin/friction-worker.sh": "fleet-filter-friction-worker"
+      },
+      "unit": {
+        "service": "fleet-filter-friction.service",
+        "timer": "fleet-filter-friction.timer",
+        "description": "Decide and work the friction queue",
+        "timer_description": "Work accepted friction items every two hours",
+        "documentation": "file:<repository>/docs/operations/FRICTION.md",
+        "environment": {
+          "HOME": "/home/operator",
+          "PATH": "/home/operator/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:/bin",
+          "FLEET_FILTER_REPO": "<repository>",
+          "FLEET_FILTER_STATE": "/var/lib/fleet-filter",
+          "FLEET_FILTER_FRICTION_QUEUE": "/var/lib/fleet-filter/friction-queue",
+          "GIT_TERMINAL_PROMPT": "0"
+        },
+        "notes": [
+          "Decide first, then work: a report nobody has ruled on is not a task, and a person ruling on it\n was the gate that stopped the lane before it started.",
+          "A session gets two hours (the worker's own timeout); the unit gets longer so the worker's timeout\n fires first and the lane records what happened."
+        ],
+        "nice": 10,
+        "timeout_start_sec": 21600,
+        "schedule": {
+          "OnCalendar": "*-*-* 01,03,05,07,09,11,13,15,17,19,21,23:23:00",
+          "Persistent": "true",
+          "AccuracySec": "5min",
+          "RandomizedDelaySec": "120"
+        }
+      }
+    }
+  ]
+}

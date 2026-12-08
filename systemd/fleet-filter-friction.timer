@@ -1,13 +1,17 @@
+# GENERATED from config/lanes.json by bin/lane-registry.py emit-units.
+# Edit the registry, then run that command; lane-registry.py check compares this file
+# byte for byte with what the registry produces.
+# friction: Work accepted friction items every two hours
+
 [Unit]
 Description=Work accepted friction items every two hours
 
 [Timer]
-# Offset from the other lanes: this one edits the same checkout the CVE worker and the review lane use,
-# so it starts when neither timer is likely to be mid-session.
 OnCalendar=*-*-* 01,03,05,07,09,11,13,15,17,19,21,23:23:00
 Persistent=true
 AccuracySec=5min
 RandomizedDelaySec=120
+Unit=fleet-filter-friction.service
 
 [Install]
 WantedBy=timers.target

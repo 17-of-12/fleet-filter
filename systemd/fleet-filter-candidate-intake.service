@@ -1,7 +1,8 @@
-# Triage finds what has an exploitation signal; this hands the undecided ones to a review session.
-#
-# Separate from the triage timer on purpose: triage is a pull every four hours, this is a judgement
-# that costs a session when there is something new and nothing when there is not.
+# GENERATED from config/lanes.json by bin/lane-registry.py emit-units.
+# Edit the registry, then run that command; lane-registry.py check compares this file
+# byte for byte with what the registry produces.
+# candidate-intake: Turn triage output into candidate decisions
+
 [Unit]
 Description=Turn triage output into candidate decisions
 After=network-online.target
@@ -17,5 +18,10 @@ Environment=FLEET_FILTER_REPO=<repository>
 Environment=FLEET_FILTER_TRIAGE=/var/lib/fleet-filter/triage
 Environment=FLEET_FILTER_DECISIONS=/var/lib/fleet-filter/candidate-decisions.jsonl
 Environment=GIT_TERMINAL_PROMPT=0
+# Separate from the triage timer on purpose: triage is a pull every four hours, this is a judgement
+# that costs a session when there is something new and nothing when there is not.
 ExecStart=/usr/local/sbin/fleet-filter-candidate-intake
 TimeoutStartSec=3600
+
+[Install]
+WantedBy=multi-user.target

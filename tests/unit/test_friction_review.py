@@ -89,8 +89,9 @@ class TheDecisionLane(unittest.TestCase):
         """A stage no timer runs is a script, and this lane exists because that kept happening."""
         self.assertIn("fleet-filter-friction-review",
                       read("systemd", "fleet-filter-friction.service"))
-        self.assertIn("friction-review.sh:fleet-filter-friction-review",
-                      read("bin", "install-runtime.sh"))
+        registry = load("lane_registry_friction_review", "lane-registry.py")
+        self.assertEqual(registry.install_pairs()["bin/friction-review.sh"],
+                         "fleet-filter-friction-review")
 
 
 if __name__ == "__main__":

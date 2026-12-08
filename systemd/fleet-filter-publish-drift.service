@@ -1,5 +1,8 @@
-# The export step used to depend on somebody remembering it, and the landing page sat unpublished for
-# days because nobody did. A drift that needs a person is not a pipeline.
+# GENERATED from config/lanes.json by bin/lane-registry.py emit-units.
+# Edit the registry, then run that command; lane-registry.py check compares this file
+# byte for byte with what the registry produces.
+# publish-drift: Publish the private tree when it drifts ahead of the public one
+
 [Unit]
 Description=Publish the private tree when it drifts ahead of the public one
 After=network-online.target
@@ -13,5 +16,10 @@ Environment=HOME=/home/operator
 Environment=PATH=/home/operator/.cargo/bin:/home/operator/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:/bin
 Environment=FLEET_FILTER_REPO=<repository>
 Environment=GIT_TERMINAL_PROMPT=0
+# The export step used to depend on somebody remembering it, and the landing page sat unpublished
+# for days because nobody did. A drift that needs a person is not a pipeline.
 ExecStart=/usr/local/sbin/fleet-filter-publish-drift
 TimeoutStartSec=7200
+
+[Install]
+WantedBy=multi-user.target

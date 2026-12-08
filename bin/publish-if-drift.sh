@@ -14,7 +14,11 @@ set -u -o pipefail
 REPO="${FLEET_FILTER_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 STATE="${FLEET_FILTER_STATE:-/var/lib/fleet-filter}"
 CLONE="${FLEET_FILTER_CLONE:-$REPO/tmp/public-clone}"
-TOKEN_FILE="${FLEET_FILTER_TOKEN_FILE:-/var/lib/fleet-filter/installation-token}"
+# The token file has one resolver (bin/token-file.sh). This script's default and
+# release-cve.sh's used to be two different answers to one question, and the write below always
+# goes to the resolver's path, never back to the legacy one.
+. "${REPO}/bin/token-file.sh"
+TOKEN_FILE="$FLEET_FILTER_TOKEN_FILE"
 LOCK="${FLEET_FILTER_PUBLISH_LOCK:-$STATE/publish-if-drift.lock}"
 GATE_LOG="${FLEET_FILTER_GATE_LOG:-$STATE/publish-if-drift-gate.log}"
 # The private checkout is written by three timers; this script is one of them. Sourced, so the

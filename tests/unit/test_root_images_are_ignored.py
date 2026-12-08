@@ -59,7 +59,7 @@ IMAGE_SUFFIXES = ("png", "jpg", "jpeg", "webp", "gif", "bmp")
 
 # The four files friction-6 named, plus each covered extension in its lowercase and uppercase
 # spelling. Git's patterns are case-sensitive here, so both spellings have to be probed: a rule that
-# only ever ignored lowercase files would let `Dashboard.JPEG` through and stay untested.
+# only ever ignored lowercase files would let `DASHBOARD.JPEG` through and stay untested.
 CAPTURES = (
     "modal-live.png",
     "modal-open.png",
@@ -88,13 +88,17 @@ ORDINARY = ("README.md", "app.py", "web/img/logo.png")
 def git(repo, *args):
     """Run one git command inside `repo` and return its stdout, stripped.
 
-    The identity and the default branch are passed on the command line rather than configured, so the
-    scratch repository behaves the same on a developer's box and in CI without either having to be
-    prepared first.
+    The identity, the default branch and the global ignore file are all passed on the command line
+    rather than configured, so the scratch repository behaves the same on a developer's box and in
+    CI without either having to be prepared first. `core.excludesFile=/dev/null` is the part that
+    used to be left to luck: a developer's own global ignore file can cover image extensions, and
+    `TheGuardItselfBites` - which expects every one of those images to be staged in a repository
+    with an empty `.gitignore` - would then fail for that reason instead of proving anything.
     """
     done = subprocess.run(
         ["git", "-C", str(repo),
-         "-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "init.defaultBranch=main"]
+         "-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "init.defaultBranch=main",
+         "-c", "core.excludesFile=/dev/null"]
         + list(args),
         capture_output=True, text=True)
     if done.returncode != 0:

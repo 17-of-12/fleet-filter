@@ -54,17 +54,26 @@ _units_spec = importlib.util.spec_from_file_location(
 _loop_units = importlib.util.module_from_spec(_units_spec)
 _units_spec.loader.exec_module(_loop_units)
 UNITS = _loop_units.units()
+# The lane facts - which timers the dispatcher owns, which scripts run a session, how long each may
+# run - come from config/lanes.json through the same registry the units are generated from. A copy
+# here is what let the watch scan five of nine units and call a working review lane dead.
+_registry = _loop_units.registry()
+_document = _registry.load()
 
 # The session lanes' default ceilings live in their own scripts, and this reads them instead of repeating
 # a number: the watch's wedge threshold used to be a hardcoded 120 minutes while bin/pr-review-worker.sh
 # runs a session for up to 180 and bin/cve-worker.sh for up to 240, so a review that was working - and
 # therefore updating nothing - was reported as wedged. A threshold below the ceiling it is meant to sit
-# outside is a monitor that fires on the loop doing its job.
-SESSION_LANES = ("cve-worker.sh", "pr-review-worker.sh", "friction-worker.sh")
+# outside is a monitor that fires on the loop doing its job. The lane list and the fallback are the
+# registry's, so a new session script is read without a second edit here.
+SESSION_LANES = tuple(dict.fromkeys(
+    os.path.basename(session["script"])
+    for lane in _document.values() for session in lane["sessions"]))
 CEILING_PATTERN = re.compile(r'^TIMEOUT="\$\{[A-Z_]+:-(\d+)\}"', re.M)
 # Used only when no lane script can be read at all - an installed copy with no checkout behind it. It is
-# the longest shipped ceiling (bin/cve-worker.sh, 14400s) so the fallback cannot under-report either.
-FALLBACK_CEILING_SECONDS = 14400
+# the longest ceiling the registry declares, so the fallback cannot under-report either.
+FALLBACK_CEILING_SECONDS = max(
+    [session["seconds"] for lane in _document.values() for session in lane["sessions"]] or [0])
 # How far past the longest ceiling a pull request may sit idle: the session has to finish, write its
 # verdict and let the next tick pick the pull request up before "nothing on it" means anything.
 WEDGE_MARGIN_MINUTES = 60
@@ -158,15 +167,8 @@ def start_unit(unit):
 
 # The dispatcher's lanes. Their timers are installed but not enabled on purpose: one scheduler owns the
 # checkout. Watching the timer instead of the dispatcher reported six dead units on a working loop, which
-# is the alarm-fatigue that makes the real one invisible.
-DISPATCH_DRIVEN = (
-    "fleet-filter-cve-worker.timer",
-    "fleet-filter-pr-review.timer",
-    "fleet-filter-publish-drift.timer",
-    "fleet-filter-candidate-intake.timer",
-    "fleet-filter-cve-triage.timer",
-    "fleet-filter-friction.timer",
-)
+# is the alarm-fatigue that makes the real one invisible. Read from the registry, where the lane says so.
+DISPATCH_DRIVEN = _registry.dispatch_driven()
 
 
 def check_timers():
