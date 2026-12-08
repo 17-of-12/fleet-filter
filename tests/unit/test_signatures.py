@@ -286,5 +286,24 @@ def main():
     return 1 if failures else 0
 
 
+def test_signature_store():
+    """The pytest entry point: run the store validation and assert it passed.
+
+    Friction-55: pytest collected zero tests from this file and exited green having checked
+    nothing, because a script-style file is collected by its `test_*` functions and this one
+    only had `main()`. An entry with dict-shaped fixtures then passed pytest while the direct
+    run died with TypeError - the empty collection hid a real failure. This function makes a
+    pytest run execute the same validation as `python test_signatures.py`: an exception in the
+    harness propagates as a test error, and a non-zero `main()` return is asserted here, so
+    the two harnesses cannot disagree about the store.
+    """
+    global checks, failures
+    checks, failures = 0, []
+    rc = main()
+    detail = "; ".join(failures[:3]) or "(no failure records; store missing?)"
+    assert rc == 0, "signature store validation failed: %d checks, %d failures: %s" % (
+        checks, len(failures), detail)
+
+
 if __name__ == "__main__":
     sys.exit(main())
