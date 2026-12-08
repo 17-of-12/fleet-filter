@@ -38,10 +38,23 @@ data/intake/deferred.jsonl
 # Screenshots taken while checking a page by hand are not artifacts, so they are ignored where the
 # tooling leaves them: the repo root. Root-anchored on purpose - an image inside a tracked directory
 # is a fixture and still ships (the published tree holds exactly one, tests/fixtures/webtree/logo.png,
-# and no root images, so nothing already published is dropped by these three lines).
-/*.png
-/*.jpeg
-/*.jpg
+# and no root images, so nothing already published is dropped by these rules).
+#
+# Friction-6 shipped this as three lines - /*.png, /*.jpeg, /*.jpg - which is the set the four
+# screenshots happened to be rather than the class the rule is for. Playwright's take_screenshot also
+# writes webp, and `Screenshot.PNG` survives a lowercase pattern because git's patterns are
+# case-sensitive with core.ignorecase unset (the Linux default), so the same scratch comes back
+# through a different spelling. A bracket class covers every case of an extension in one line; the
+# prettier brace form does nothing here, because git does not expand `/*.{png,webp}` (measured, git
+# 2.53). Extensions the tooling here never writes stay trackable: a root .svg or .tif is an asset
+# someone adds deliberately, not a screenshot. tests/unit/test_root_images_are_ignored.py runs these
+# rules against the file list and pins them.
+/*.[pP][nN][gG]
+/*.[jJ][pP][gG]
+/*.[jJ][pP][eE][gG]
+/*.[wW][eE][bB][pP]
+/*.[gG][iI][fF]
+/*.[bB][mM][pP]
 # Root scratch from a curl run that was never moved into a run directory (`tmp-b.json`, `tmp-b2.json`,
 # `tmp-b3.json` were committed at the root by 5bdbf7c and shipped in PR #96): `tmp/` is ignored, but a
 # sibling named `tmp-something.json` is not covered by a directory pattern, and `export-public.py`
