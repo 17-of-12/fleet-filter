@@ -36,11 +36,10 @@ REPO = os.environ.get("FLEET_FILTER_REPO", os.path.dirname(os.path.dirname(os.pa
 STATE = os.environ.get("FLEET_FILTER_STATE", "/var/lib/fleet-filter")
 OUT_DIR = os.environ.get("FLEET_FILTER_DIGEST", os.path.join(STATE, "digest"))
 # Read where the runbook documents them, defaulting to $FLEET_FILTER_STATE: the documented default
-# and the code default have to be the same path, or setting FLEET_FILTER_DECISIONS moves one script
-# and leaves the other reading elsewhere.
+# and the code default have to be the same path, or setting the variable moves one script and leaves
+# the other reading elsewhere. The candidate ledger's move (FLEET_FILTER_DECISIONS) is owned by the
+# journal's candidate stream - bin/journal.py legacy_path - so every reader of it moves together.
 QUEUE = os.environ.get("FLEET_FILTER_QUEUE", os.path.join(STATE, "workqueue"))
-DECISIONS = os.environ.get("FLEET_FILTER_DECISIONS",
-                           os.path.join(STATE, "candidate-decisions.jsonl"))
 WATCH_LOG = os.path.join(STATE, "ops-watch.log")
 # Every timer the runtime installs, the weekly audit included. The tuple used to hold eight of the
 # nine, so `timers: 8/8 active` was the best possible answer even with fleet-filter-github-audit.timer
@@ -56,6 +55,12 @@ _units_spec = importlib.util.spec_from_file_location(
 _loop_units = importlib.util.module_from_spec(_units_spec)
 _units_spec.loader.exec_module(_loop_units)
 TIMERS = _loop_units.units()
+
+# The one journal (bin/journal.py), resolved from the repository for the reason given above loop-units.
+_journal_spec = importlib.util.spec_from_file_location(
+    "fleet_journal", os.path.join(REPO, "bin", "journal.py"))
+_journal = importlib.util.module_from_spec(_journal_spec)
+_journal_spec.loader.exec_module(_journal)
 
 
 # Reads that failed during this run. The banner used to be decided by a single probe, so a run whose
@@ -218,17 +223,12 @@ def section_changed():
               calendar.timegm(time.strptime(p["merged_at"], "%Y-%m-%dT%H:%M:%SZ")) > yesterday()]
     for pull in merged:
         lines.append("- merged **#%d** %s" % (pull["number"], pull["title"][:70]))
-    if os.path.exists(DECISIONS):
-        recent = []
-        for line in open(DECISIONS):
-            try:
-                record = json.loads(line)
-            except ValueError:
-                continue
-            when = record.get("at", "")
-            if when >= time.strftime("%Y-%m-%d", time.gmtime(yesterday())):
-                recent.append(record)
-        for record in recent:
+    # The candidate ledger through the journal's dual read: the file the readers were told about
+    # (FLEET_FILTER_DECISIONS moves it, and the journal's candidate stream moves with it), plus the
+    # live rows once a writer lands them. A torn line costs itself, as before.
+    for record in _journal.rows("candidate", state=STATE):
+        when = record.get("at", "")
+        if when >= time.strftime("%Y-%m-%d", time.gmtime(yesterday())):
             lines.append("- decision **%s** %s %s" % (
                 record["id"], record["decision"], ("(%s)" % record.get("reason")) if record.get("reason") else ""))
     if not lines:
@@ -277,22 +277,21 @@ def section_waiting():
 
 
 def friction_ledger_fold():
-    """The friction ledger folded the same way section_friction reads it - last record per id wins."""
+    """The friction ledger folded the same way section_friction reads it - last record per id wins.
+
+    Read through the journal's dual read, so a ledger that is still the old file and one that has
+    moved to the journal fold the same rows; only integer ids fold, for the reason section_friction
+    gives. A source nobody can read folds to what was read, as before - the section that reports it
+    is the one that says so.
+    """
     folded = {}
     try:
-        with open(os.path.join(STATE, "friction.jsonl")) as handle:
-            for line in handle:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    record = json.loads(line)
-                except ValueError:
-                    continue
-                if isinstance(record.get("id"), int) and not isinstance(record.get("id"), bool):
-                    folded[record["id"]] = record
+        records = _journal.rows("friction", state=STATE)
     except OSError:
-        pass
+        return folded
+    for record in records:
+        if isinstance(record.get("id"), int) and not isinstance(record.get("id"), bool):
+            folded[record["id"]] = record
     return folded
 
 
@@ -412,29 +411,27 @@ def section_friction():
     A report nobody reads is worse than no report: it teaches the sessions that the channel is theatre.
     The items are recorded at the moment a session hits the obstacle (bin/friction.py), so this section
     is the loop's own account of what its environment gets wrong, not a summary written afterwards.
+
+    The rows are the friction stream through the journal's dual read. "None recorded" means the source
+    is absent everywhere, not merely empty: a ledger that exists but has no rows still answers "0
+    awaiting adjudication", as it always has, and a source nobody can read says so instead of
+    measuring a zero.
     """
     path = os.path.join(STATE, "friction.jsonl")
-    if not os.path.exists(path):
-        return ["- none recorded"]
-    folded = {}
     try:
-        with open(path) as handle:
-            for line in handle:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    record = json.loads(line)
-                except ValueError:
-                    continue
-                # Only integer ids fold. The sort below and the "%d" both raise on a string id, and
-                # build() wraps its sections in no try/except, so one hand-typed record used to cost
-                # the entire day's page - the same failure mode as the 30s timeout that once killed the
-                # digest by itself.
-                if isinstance(record.get("id"), int) and not isinstance(record.get("id"), bool):
-                    folded[record["id"]] = record
+        records = _journal.rows("friction", state=STATE)
     except OSError:
         return ["- the friction ledger could not be read"]
+    if not records and not os.path.exists(path) and not os.path.exists(_journal.journal_path(STATE)):
+        return ["- none recorded"]
+    folded = {}
+    for record in records:
+        # Only integer ids fold. The sort below and the "%d" both raise on a string id, and
+        # build() wraps its sections in no try/except, so one hand-typed record used to cost
+        # the entire day's page - the same failure mode as the 30s timeout that once killed the
+        # digest by itself.
+        if isinstance(record.get("id"), int) and not isinstance(record.get("id"), bool):
+            folded[record["id"]] = record
     open_items = [folded[i] for i in sorted(folded) if "decision" not in folded[i]]
     lines = ["- %d awaiting adjudication" % len(open_items)]
     report = os.path.join(REPO, "bin", "friction-report.py")
@@ -478,14 +475,16 @@ def recovered_by_dispatch(unit, recent):
     somebody disable the timer. The page then reported "logged errors and has not recovered" for days
     while the same lane ran clean every ten minutes - a false alarm on the one page an operator reads
     is how the real one gets ignored.
+
+    The rows are the dispatch stream through the journal's dual read; a source nobody can read still
+    answers False, as before - the caller then reports the unit as not recovered and the BLIND rule is
+    section_dispatch's to state.
     """
     lane = unit.replace(".timer", "").replace(".service", "")
     lane = lane[len("fleet-filter-"):] if lane.startswith("fleet-filter-") else lane
-    path = os.path.join(STATE, "dispatch", "outcomes.jsonl")
     try:
-        with open(path) as handle:
-            rows = [json.loads(line) for line in handle.read().splitlines() if line.strip()]
-    except (OSError, ValueError):
+        rows = _journal.rows("dispatch", state=STATE)
+    except OSError:
         return False
     ran = [row.get("at") or "" for row in rows
            if isinstance(row, dict) and row.get("lane") == lane and row.get("outcome") == "ran"]
@@ -515,29 +514,25 @@ def recovered_by_dispatch(unit, recent):
 def section_dispatch():
     """What the dispatcher did in the last day, and what it refused to do.
 
-    `dispatch/outcomes.jsonl` had exactly one reader - its own writer. A lane that exited non-zero, timed
-    out, or was skipped because its item state said so produced no line anywhere an operator looks, which
-    is how 143 failed passes stayed invisible while the digest said "nothing failed".
+    The dispatch stream through `bin/journal.py` rows - the dual read: dispatch/outcomes.jsonl while it
+    exists, plus whatever the journal already holds - so a writer that has moved and one that has not
+    answer the same question. A line that does not parse costs itself, the rule this section always
+    applied to the old file. And a journal that exists and cannot be read is a BLIND line, not a
+    measured zero: "nothing ran" and "nobody can tell" are opposite answers.
     """
     path = os.path.join(STATE, "dispatch", "outcomes.jsonl")
     try:
-        with open(path) as handle:
-            lines = handle.read().splitlines()
-    except OSError:
+        rows = _journal.rows("dispatch", state=STATE)
+    except OSError as problem:
+        note_blind("the dispatcher journal at %s (%s)"
+                   % (path, getattr(problem, "strerror", None) or problem))
+        return ["- dispatcher: the dispatcher journal could not be read"]
+    if not rows and not os.path.exists(path) and not os.path.exists(_journal.journal_path(STATE)):
+        # "No dispatcher journal" means the source is absent everywhere. A journal that exists but is
+        # empty - or an old file that is - answered "no pass in the last 24 hours" before the cut, and
+        # that answer is what an empty-but-present source still means: nothing ran, and somebody can
+        # tell.
         return ["- no dispatcher journal at %s" % path]
-    # One truncated line is not a missing journal. The file is appended by every lane, so a crash
-    # mid-write leaves a line that is not JSON, and the old all-or-nothing comprehension answered
-    # "no dispatcher journal" for a journal that exists and reads fine - the same rule
-    # bin/dispatch.py's own last_run() applies (skip the bad line) and the same exception pair as its
-    # parse_stamp(), which catches TypeError as well as ValueError.
-    rows = []
-    for line in lines:
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(row, dict):
-            rows.append(row)
     cutoff = time.time() - 24 * 3600
     recent = []
     for row in rows:
