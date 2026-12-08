@@ -81,6 +81,9 @@ import sys
 
 REPO_ENV = "FLEET_FILTER_REPO"
 MANIFEST_RELATIVE = os.path.join("config", "tooling.json")
+# bin/export-public.py writes this into the tree it publishes; its presence distinguishes "the export
+# pruned an internal document" from "the private tree lost one".
+PUBLISH_MARKER = ".published-tree"
 
 # The directories whose files are code that runs: a unit's ExecStart, the dispatcher, another
 # script. A reader of a state record has to live in one of them - a test or a document is about the
@@ -150,16 +153,17 @@ RECORDS = (
     {
         "name": "dispatch journal (outcomes.jsonl)",
         "tokens": ("outcomes.jsonl",),
-        "writers": ("bin/dispatch.py", "bin/push-private.sh", "bin/journal.py"),
+        "writers": ("bin/dispatch.py", "bin/journal.py"),
         "readers": ("bin/digest.py", "bin/journal.py"),
         "roles": {"bin/journal.py":
                   "the one append/read chokepoint for the four event streams; rows keep the "
-                  "domain schema, so dispatch.py still defines the dispatch row"},
+                  "domain schema, so dispatch.py still defines the dispatch row",
+                  "bin/push-private.sh":
+                  "the writer cutover moved it: the push outcome is appended through "
+                  "bin/journal.py in dispatch.py's row shape, and the script no longer "
+                  "opens the old file"},
         "fact": {"owner": "bin/dispatch.py",
-                 "appenders": {"bin/push-private.sh":
-                               "appends the push outcome in dispatch.py's row shape; "
-                               "dispatch.record_outcome() stays the definition",
-                               "bin/journal.py":
+                 "appenders": {"bin/journal.py":
                                "writes and reads every stream through one envelope and one lock"},
                  "claim": "one schema, one owner: dispatch.py"},
     },
@@ -686,10 +690,17 @@ def lane_surfaces(root, document, registry_module):
                             % (name, len(surfaces), "; ".join(surfaces)))
         lanes_report.append({"lane": name, "surfaces": surfaces,
                              "dispatcher_driven": bool(lane.get("dispatcher_driven"))})
-    problems = registry_module.check(document=document,
-                                     systemd_directory=os.path.join(root, "systemd"))
-    for problem in problems:
-        findings.append("scheduling surface drift: %s" % problem)
+    # Byte equality between the registry's rendering and systemd/ is a private-tree invariant. The
+    # export rewrites deployment identifiers on purpose (User=operator becomes User=operator), so a
+    # published tree can never match the renderer byte for byte - comparing there fails the public gate
+    # for a change that is correct, and the schedule itself is still checkable by eye.
+    if PUBLISH_MARKER in os.listdir(root):
+        lanes_report.append({"units": "not compared: published tree (identifiers are rewritten)"})
+    else:
+        problems = registry_module.check(document=document,
+                                         systemd_directory=os.path.join(root, "systemd"))
+        for problem in problems:
+            findings.append("scheduling surface drift: %s" % problem)
     return lanes_report, findings
 
 
@@ -850,7 +861,15 @@ def load_manifest(root):
         for field in ("document", "when"):
             if not isinstance(entry.get(field), str) or not entry[field].strip():
                 raise ValueError("manifest: %s needs a non-empty %s" % (script, field))
-        if not os.path.isfile(os.path.join(root, entry["document"])):
+        document_path = os.path.join(root, entry["document"])
+        if not os.path.isfile(document_path):
+            # A published tree prunes internal design docs. Refusing the whole check would make the
+            # public gate red for a manifest that is correct in the private tree; silently dropping the
+            # entry would hide a genuinely dead document privately. So: error in a full tree, report in
+            # a partial one, and say which.
+            if PUBLISH_MARKER in os.listdir(root):
+                entry["_unpublished_document"] = True
+                continue
             raise ValueError("manifest: %s names a document that does not exist: %s"
                              % (script, entry["document"]))
     return document

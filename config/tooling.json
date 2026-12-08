@@ -8,14 +8,14 @@
   ],
   "tools": [
     {
-      "script": "bin/audit-gateway.sh",
-      "document": "docs/design/ADR-0001.md",
-      "when": "ADR-0001 M6 requires a cargo audit (RUSTSEC) build step that fails the gateway build on unwaived advisories; no build step invokes it yet, so run it by hand before a gateway release. This is the shell entry; the logic is bin/audit-gateway.py."
-    },
-    {
       "script": "bin/audit-gateway.py",
       "document": "docs/design/ADR-0001.md",
       "when": "The audit logic bin/audit-gateway.sh wraps: prefers cargo audit, otherwise queries the RustSec advisory database and records which method it used. Run through bin/audit-gateway.sh; see the M6 entry."
+    },
+    {
+      "script": "bin/audit-gateway.sh",
+      "document": "docs/design/ADR-0001.md",
+      "when": "ADR-0001 M6 requires a cargo audit (RUSTSEC) build step that fails the gateway build on unwaived advisories; no build step invokes it yet, so run it by hand before a gateway release. This is the shell entry; the logic is bin/audit-gateway.py."
     },
     {
       "script": "bin/build-container-apache.sh",
@@ -91,6 +91,11 @@
       "script": "bin/policy-fetch.sh",
       "document": "docs/operations/POLICY-DISTRIBUTION.md",
       "when": "The host-side fetch: pulls this host's policy from the control node over outbound SSH, verifies the detached signature, installs atomically, reloads and confirms from the journal. The document carries the manual command; on fleet hosts the installed copy runs from fleet-filter-policy-fetch.service."
+    },
+    {
+      "script": "bin/publish-policies.py",
+      "document": "docs/operations/POLICY-DISTRIBUTION.md",
+      "when": "manual: publish a signed policy bundle to the configured hosts"
     },
     {
       "script": "bin/render-container-compose.py",
