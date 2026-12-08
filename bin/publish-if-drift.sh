@@ -32,6 +32,32 @@ repo_python() {
     if [ -x "${REPO}/.venv/bin/python" ]; then printf '%s' "${REPO}/.venv/bin/python"; else printf 'python3'; fi
 }
 
+# One export per run, and it is built here.
+#
+# Friction-54. PR #82 was titled "Publish drift: 2 path(s) behind the private tree" while the tree it
+# carried held five paths (c7ba41f's bin/pi-preflight.sh, tests/unit/test_pi_preflight.py and
+# docs/operations/PI-DEPENDENCY.md were in the private tree and not in the published base).
+# Friction-59 is the same defect on PR #83: titled "51 path(s)", published 285 files. The run asked
+# publish-public.sh for a --dry-run export, read a number off *that* transcript, and then let the
+# publish build a *second* export and ship whatever it contained. Nothing tied the number to the
+# artefact, so the first thing a reviewer reads was a measurement of a tree the pull request did not
+# carry, and it could only be found by counting the diff by hand.
+# So the export is built once, measured, and handed to the publish through publish-public.sh's own
+# --export-dir seam - the same argument both calls, which is the only way the count can be a statement
+# about the thing being published rather than about a directory that was briefly there. It also halves
+# the work: the run used to export the tree twice per tick.
+build_export() {
+    local dir
+    mkdir -p "${REPO}/tmp" 2>/dev/null || return 1
+    dir=$(mktemp -d "${REPO}/tmp/export.XXXXXX") || return 1
+    if ! "$(repo_python)" "${REPO}/bin/export-public.py" --out "$dir" --force >/dev/null 2>&1 \
+            || [ ! -f "$dir/README.md" ]; then
+        rm -rf "$dir"
+        return 1
+    fi
+    printf '%s' "$dir"
+}
+
 cd "$REPO" || exit 1
 exec 9>"$LOCK" || exit 1
 flock -n 9 || { echo "publish-if-drift: another run holds the lock"; exit 0; }
@@ -65,7 +91,16 @@ fi
 # Compare trees, not branch names: the public repository is a derived export, so its commits never
 # match the private ones by hash.
 export FLEET_FILTER_REPO="$REPO"
-OUT=$(bin/publish-public.sh --worktree "$CLONE" --dry-run --message "drift check" 2>&1) || {
+EXPORT_DIR=$(build_export) || {
+    echo "publish-if-drift: the exporter produced no tree to measure; refusing to publish or title a tree it cannot see"
+    exit 1;
+}
+# The export is the run's own scratch, under the tree that is gitignored; it goes when the run ends,
+# including the early exits below, so a refused publish leaves no directory behind to be mistaken for
+# the next one.
+trap 'rm -rf "${EXPORT_DIR:-}"' EXIT
+OUT=$(bin/publish-public.sh --worktree "$CLONE" --export-dir "$EXPORT_DIR" --dry-run \
+    --message "drift check" 2>&1) || {
     echo "publish-if-drift: the export check failed:"; echo "$OUT" | tail -5; exit 1; }
 if echo "$OUT" | grep -q "nothing to publish"; then
     echo "publish-if-drift: public tree is current"
@@ -115,7 +150,21 @@ fi
 # Porcelain prints a two-character status after a two-space indent, so a modified file is
 # `   M path`. A pattern anchored on `^  [^space]` matches only untracked files - a twelve-file
 # drift was reported as "1 path(s)" in the pull request title.
-FILES=$(echo "$OUT" | sed -n '/changes to publish:/,$p' | grep -cE '^  .. .+')
+FILES=$(echo "$OUT" | sed -n '/changes to publish:/,$p' | grep -cE '^  .. .+' || true)
+# A number that could not be read used to become "0 path(s)" on the pull request title with the run
+# still green: `grep -c` prints 0 and exits 1, and the assignment swallowed the status. Everything
+# above this line exits on "nothing to publish", so reaching here with no path line means the
+# transcript changed shape, not that the tree is empty - which is a refusal, not a zero.
+case "$FILES" in
+    ''|*[!0-9]*)
+        echo "publish-if-drift: the export check answered no count at all; refusing to publish" >&2
+        exit 1
+        ;;
+esac
+if [ "$FILES" -eq 0 ]; then
+    echo "publish-if-drift: the export listed no path and did not say 'nothing to publish'; refusing to publish" >&2
+    exit 1
+fi
 echo "publish-if-drift: ${FILES} path(s) differ from the published tree"
 [ "$DRY_RUN" -eq 1 ] && { echo "$OUT" | tail -20; exit 0; }
 
@@ -297,7 +346,9 @@ except Exception:
 drift = sorted(r for r in refs if r.startswith("release/drift-"))
 print(drift[-1] if drift else "")' 2>/dev/null)
 [ -n "$BRANCH" ] || BRANCH="release/drift-$(date -u +%Y%m%d)"
+# The same export that was measured above, so the pull request carries the tree the count describes.
 bin/publish-public.sh --worktree "$CLONE" --pr --branch "$BRANCH" --token-file "$TOKEN_FILE" \
+    --export-dir "$EXPORT_DIR" \
     --message "Publish the working tree, automatically
 
 The private tree has moved ahead of the published one and the drift check found ${FILES} differing
