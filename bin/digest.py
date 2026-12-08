@@ -26,6 +26,7 @@ import calendar
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import datetime
@@ -189,6 +190,8 @@ def section_failures():
         # finished, then logged something from a child process (or failed to start again), read as
         # an unrecovered incident - the opposite of what this section is for.
         recovered = "Deactivated successfully" in recent or "Finished" in recent
+        if not recovered:
+            recovered = recovered_by_dispatch(unit, recent)
         if recovered:
             RECOVERED.append("%s: %d error line(s) in 24h, most recent run finished cleanly" % (
                 unit, len(errors)))
@@ -371,6 +374,48 @@ def unit_state(unit):
         return (done.stdout or "").strip() or "inactive"
     BLIND.append("systemctl is-active %s (exit %d)" % (unit, done.returncode))
     return "unknown"
+
+
+def recovered_by_dispatch(unit, recent):
+    """Said whether a dispatcher-driven lane has run cleanly since this unit's last error.
+
+    pr-review, publish-drift, cve-worker, cve-triage, candidate-intake and friction are installed but
+    disabled: the dispatcher runs them, so their unit journal only ever shows the failure that made
+    somebody disable the timer. The page then reported "logged errors and has not recovered" for days
+    while the same lane ran clean every ten minutes - a false alarm on the one page an operator reads
+    is how the real one gets ignored.
+    """
+    lane = unit.replace(".timer", "").replace(".service", "")
+    lane = lane[len("fleet-filter-"):] if lane.startswith("fleet-filter-") else lane
+    path = os.path.join(STATE, "dispatch", "outcomes.jsonl")
+    try:
+        with open(path) as handle:
+            rows = [json.loads(line) for line in handle.read().splitlines() if line.strip()]
+    except (OSError, ValueError):
+        return False
+    ran = [row.get("at") or "" for row in rows
+           if isinstance(row, dict) and row.get("lane") == lane and row.get("outcome") == "ran"]
+    if not ran:
+        return False
+    # The unit's most recent failure line carries its own timestamp; compare against the newest
+    # successful pass rather than against "now", so an old failure is never laundered by the clock.
+    for line in recent.splitlines():
+        stamp = re.match(r"^(\w{3} \d{2} \d{2}:\d{2}:\d{2})", line)
+        if not stamp:
+            continue
+        try:
+            failed_at = datetime.datetime.strptime(
+                "%d %s" % (datetime.datetime.now().year, stamp.group(1)),
+                "%Y %b %d %H:%M:%S")
+        except ValueError:
+            continue
+        newest = max(ran)
+        try:
+            ran_at = datetime.datetime.strptime(newest[:19], "%Y-%m-%dT%H:%M:%S")
+        except ValueError:
+            continue
+        return ran_at > failed_at
+    return bool(ran)
 
 
 def section_dispatch():

@@ -171,6 +171,14 @@ WATCHDOG_PID=$!
 wait "$SESSION_PID" || STATUS=$?
 kill "$WATCHDOG_PID" 2>/dev/null || true
 
+# Name the stall (the killed session reads as exit 143) instead of letting it pass as a plain failure,
+# but still let the ledger decide: a session that recorded its fix and then went quiet is done, not
+# merely attempted.
+if [ -f "${LOG}.stalled" ]; then
+    echo "friction-worker: ${ID} session stalled for ${STALL_MINUTES} minutes; see ${LOG}" >&2
+    rm -f "${LOG}.stalled"
+fi
+
 # The item is closed only on the ledger's word: an agent that says it fixed something has not recorded
 # a fix, and the fold is what the next dispatch run reads.
 OUTCOME=$("$(repo_python)" "$REPO/bin/friction.py" status "$FRICTION_ID" 2>/dev/null || echo unknown)

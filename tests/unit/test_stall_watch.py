@@ -2,7 +2,7 @@
 
 Three inline copies had drifted: the review lane globbed transcripts on the checkout name, so any
 concurrent lane's session kept a stalled review looking alive; the CVE lane matched the worktree
-basename as a prefix, so CVE-2026-129 was kept alive by CVE-2026-1294; the friction lane had no
+basename anywhere in the path, so CVE-2026-129 was kept alive by CVE-2026-1294; the friction lane had no
 watchdog. These tests drive the shared script against real processes, because the bugs were all in
 which signal it measured and against which directory.
 """
@@ -80,6 +80,26 @@ class StallWatchTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertTrue(os.path.exists(self.log + ".stalled"))
         self.assertIn("stopping the session", watcher.stderr.read() if watcher.stderr else "")
+
+    def test_a_watchdog_log_inside_the_worktree_does_not_hide_the_stall(self):
+        """Both shared-checkout lanes keep the session log in $REPO/tmp/worker-logs, inside the very
+        directory the watcher scans, so the heartbeat it writes beside that log is a worktree file. It
+        used to be the newest one, which pinned silence at one interval and made the watcher unable to
+        fire in exactly the two lanes that pass --worktree "$REPO"."""
+        log_dir = os.path.join(self.worktree, "worker-logs")
+        os.makedirs(log_dir)
+        self.log = os.path.join(log_dir, "session.log")
+        open(self.log, "w").close()
+        os.utime(self.log, (time.time() - 60, time.time() - 60))
+        proc = self.sleeper()
+        watcher = self.start_watcher(proc.pid, stall_seconds=2)
+        try:
+            code = watcher.wait(timeout=20)
+        finally:
+            proc.kill()
+            proc.wait()
+        self.assertEqual(code, 1, "the watchdog counted its own heartbeat as this session's work")
+        self.assertTrue(os.path.exists(self.log + ".stalled"))
 
     def test_a_working_session_is_not_stopped(self):
         """A session that keeps writing files is alive even when it commits nothing."""
