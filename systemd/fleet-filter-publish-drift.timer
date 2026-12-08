@@ -1,3 +1,8 @@
+# GENERATED from config/lanes.json by bin/lane-registry.py emit-units.
+# Edit the registry, then run that command; lane-registry.py check compares this file
+# byte for byte with what the registry produces.
+# publish-drift: Hourly: publish the tree when it has moved ahead of the published one
+
 [Unit]
 Description=Hourly: publish the tree when it has moved ahead of the published one
 

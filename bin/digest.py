@@ -276,12 +276,89 @@ def section_waiting():
     return lines
 
 
+def friction_ledger_fold():
+    """The friction ledger folded the same way section_friction reads it - last record per id wins."""
+    folded = {}
+    try:
+        with open(os.path.join(STATE, "friction.jsonl")) as handle:
+            for line in handle:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    record = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(record.get("id"), int) and not isinstance(record.get("id"), bool):
+                    folded[record["id"]] = record
+    except OSError:
+        pass
+    return folded
+
+
+def park_seconds(queue, name, folded):
+    """Seconds since one blocked item was parked: the ledger's defer decision, else the file mtime.
+
+    The ledger's decided_at is the park's own record; the file mtime is the fallback for a park whose
+    ledger record cannot be read back.
+    """
+    path = os.path.join(queue, "blocked", name)
+    try:
+        with open(path) as handle:
+            work = json.load(handle)
+    except (OSError, ValueError):
+        return None
+    record = folded.get(work.get("friction_id")) if isinstance(work.get("friction_id"), int) else None
+    if record:
+        try:
+            stamp = datetime.datetime.fromisoformat(str(record.get("decided_at") or "").replace("Z", "+00:00"))
+            if stamp is not None:
+                return time.time() - stamp.timestamp()
+        except ValueError:
+            pass
+    try:
+        return time.time() - os.path.getmtime(path)
+    except OSError:
+        return None
+
+
+def last_expiry():
+    """What the last gate run expired, or None when the gate has not written one.
+
+    The gate rewrites this marker on every --apply run. A missing marker is an unknown, not a zero:
+    the page must not carry an expiry count it cannot see.
+    """
+    try:
+        with open(os.path.join(STATE, "friction-last-expiry.json")) as handle:
+            record = json.load(handle)
+        count = record.get("count")
+        if isinstance(count, int) and not isinstance(count, bool):
+            return record
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def age_label(seconds):
+    """A park age an operator can read at a glance."""
+    if seconds is None:
+        return "unknown"
+    if seconds >= 86400:
+        return "%d day(s)" % (seconds // 86400)
+    if seconds >= 3600:
+        return "%d hour(s)" % (seconds // 3600)
+    return "under an hour"
+
+
 def friction_queue():
     """The friction lane's own queue, root and blocked - work that is neither decided nor done.
 
     The digest read the friction ledger (decided/rejected) and never the queue, so 24 queued items, 11
     reasons and 11 blocked items were invisible on the one page an operator reads. A parked item nobody
     can see is the 2026-12-05 failure in a different lane.
+
+    The park's outcome is part of the answer: which items are parked, the oldest one and how old it is,
+    and how many the last gate run expired - the page an operator reads before the queue is re-checked.
     """
     queue = os.environ.get("FLEET_FILTER_FRICTION_QUEUE") or os.path.join(STATE, "friction-queue")
     lines = []
@@ -300,7 +377,24 @@ def friction_queue():
                          if n.endswith(".json"))
     except OSError:
         blocked = []
-    lines.append("- friction queue: %d queued, %d blocked" % (len(root), len(blocked)))
+    lines.append("- friction queue: %d queued, %d parked" % (len(root), len(blocked)))
+    if blocked:
+        folded = friction_ledger_fold()
+        ages = [(park_seconds(queue, name, folded), name) for name in blocked]
+        ages = [(age, name) for age, name in ages if age is not None]
+        if ages:
+            oldest = max(ages, key=lambda row: row[0])
+            lines.append("- oldest parked: %s (%s)" % (oldest[1][:-5], age_label(oldest[0])))
+        else:
+            lines.append("- oldest parked: unreadable")
+    else:
+        lines.append("- oldest parked: none")
+    marker = last_expiry()
+    if marker is None:
+        lines.append("- expired on the last run: unknown (no expiry marker from the gate)")
+    else:
+        lines.append("- expired on the last run: %d (at %s)" % (
+            marker["count"], (marker.get("at") or "?")[:16]))
     for name in blocked[:5]:
         reason_path = os.path.join(queue, "blocked", name[:-5] + ".reason")
         try:
@@ -308,7 +402,7 @@ def friction_queue():
                 reason = handle.read().strip().splitlines()[0][:110]
         except (OSError, IndexError):
             reason = "no reason recorded"
-        lines.append("- **%s** blocked: %s" % (name[:-5], reason))
+        lines.append("- **%s** parked: %s" % (name[:-5], reason))
     return lines
 
 

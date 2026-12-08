@@ -29,34 +29,27 @@ done
 
 # script in bin/ -> installed name
 SCRIPTS=(
-    "cve-worker-drain.sh:fleet-filter-cve-worker-drain"
-    "cve-worker.sh:fleet-filter-cve-worker"
-    "cve-daily.sh:fleet-filter-cve-daily"
-    "cve-dispatch.py:fleet-filter-cve-dispatch"
     # cve-dispatch.py imports this from its own directory; installing one without the
     # other produced a script that cannot start, which the byte-compare cannot see.
     "cve-backlog.py:fleet-filter-cve-backlog"
+    "cve-dispatch.py:fleet-filter-cve-dispatch"
     "publish-policies.py:fleet-filter-publish-policies"
-    "pr-review-worker.sh:fleet-filter-pr-review"
     "prs-needing-review.py:fleet-filter-prs-needing-review"
     "github-audit.py:fleet-filter-github-audit"
     "ops-watch.py:fleet-filter-ops-watch"
     "web-candidates.py:fleet-filter-web-candidates"
     "candidate-review.sh:fleet-filter-candidate-review"
     "publish-site.sh:fleet-filter-publish-site"
-    "publish-if-drift.sh:fleet-filter-publish-drift"
-    "candidate-intake.sh:fleet-filter-candidate-intake"
     "digest.py:fleet-filter-digest"
     # Imported by the digest and the watch, so it has to exist beside them.
     "loop-units.py:fleet-filter-loop-units"
+    # Read by the dispatcher, the monitors and the installer itself; a lane added to config/lanes.json
+    # reaches every consumer without editing any of them.
+    "lane-registry.py:fleet-filter-lane-registry"
     "loop-state.py:fleet-filter-loop-state"
     "friction.py:fleet-filter-friction"
-    "friction-dispatch.py:fleet-filter-friction-dispatch"
-    "friction-worker.sh:fleet-filter-friction-worker"
-    "friction-review.sh:fleet-filter-friction-review"
     "friction-report.py:fleet-filter-friction-report"
     "commit-lint.py:fleet-filter-commit-lint"
-    "friction-gate.py:fleet-filter-friction-gate"
     "dispatch.py:fleet-filter-dispatch"
     "lane-preconditions.py:fleet-filter-preconditions"
     "push-private.sh:fleet-filter-push-private"
@@ -66,32 +59,34 @@ SCRIPTS=(
     "revert-release.sh:fleet-filter-revert-release"
 )
 UNITS=(
-    fleet-filter-cve-triage.service
-    fleet-filter-cve-triage.timer
-    fleet-filter-cve-worker.service
-    fleet-filter-cve-worker.timer
     fleet-filter-policy-publish.service
     fleet-filter-policy-publish.timer
-    fleet-filter-pr-review.service
-    fleet-filter-pr-review.timer
     fleet-filter-github-audit.service
     fleet-filter-github-audit.timer
-    fleet-filter-candidate-intake.service
-    fleet-filter-candidate-intake.timer
-    fleet-filter-publish-drift.service
-    fleet-filter-publish-drift.timer
     fleet-filter-digest.service
     fleet-filter-digest.timer
     fleet-filter-ops-watch.service
     fleet-filter-ops-watch.timer
-    fleet-filter-friction.service
-    fleet-filter-friction.timer
-    # The dispatcher owns the item-driven and cadence lanes now; the per-lane timers above stay
-    # installed so a lane can still be started by hand, and stay scheduled only where the dispatcher
-    # does not drive them.
+    # The dispatcher owns the item-driven and cadence lanes now; the per-lane timers stay installed so
+    # a lane can still be started by hand, and stay scheduled only where the dispatcher does not drive
+    # them. The lane units themselves are appended from the registry below.
     fleet-filter-dispatch.service
     fleet-filter-dispatch.timer
 )
+
+# The lane scripts, lane units and retired timers are the registry's answer, never a second list here.
+# `check` runs first so a registry that disagrees with systemd/ stops the install before anything is
+# copied, and the mapfiles are read from the same validated document.
+registry() { "${PYTHON:-python3}" "${REPO}/bin/lane-registry.py" "$@"; }
+registry check || die "config/lanes.json and systemd/ disagree; run lane-registry.py emit-units"
+mapfile -t LANE_SCRIPTS < <(registry scripts)
+mapfile -t LANE_UNITS < <(registry units)
+mapfile -t DISPATCH_DRIVEN < <(registry dispatch-driven)
+[ "${#LANE_SCRIPTS[@]}" -gt 0 ] || die "the registry names no lane scripts"
+[ "${#LANE_UNITS[@]}" -gt 0 ] || die "the registry names no lane units"
+[ "${#DISPATCH_DRIVEN[@]}" -gt 0 ] || die "the registry names no dispatcher-driven timers"
+SCRIPTS+=("${LANE_SCRIPTS[@]}")
+UNITS+=("${LANE_UNITS[@]}")
 
 # State directories the lanes write. Created here, owned by the lane user, because a directory that a
 # previous root-run created is not writable by the unit that now runs as operator - the first live
@@ -119,15 +114,10 @@ ensure_state_dirs() {
 
 # Timers the dispatcher owns. They stay installed (a lane can still be started by hand) but must not be
 # enabled: two schedulers driving one checkout is the arrangement the dispatcher exists to replace, and a
-# reinstall was enough to turn all six back on after they had been stopped.
-DISPATCH_DRIVEN=(
-    fleet-filter-cve-worker.timer
-    fleet-filter-pr-review.timer
-    fleet-filter-publish-drift.timer
-    fleet-filter-candidate-intake.timer
-    fleet-filter-cve-triage.timer
-    fleet-filter-friction.timer
-)
+# reinstall was enough to turn all six back on after they had been stopped. Filled from the registry, so
+# a lane that stops being dispatcher-driven stops being retired in the same commit.
+DISPATCH_DRIVEN=()
+mapfile -t DISPATCH_DRIVEN < <(registry dispatch-driven)
 
 retire_dispatch_driven() {
     # Stop and disable the timers the dispatcher now drives, idempotently, on every install.
@@ -160,8 +150,20 @@ install_one() {
     note "installed ${target}"
 }
 
+# script_path PAIR_SOURCE - the repository path for a SCRIPTS entry.
+#
+# The hand-written entries name a file in bin/ (`dispatch.py`), while the registry's install pairs key
+# on the repository-relative path it also uses for chain steps (`bin/dispatch.py`). One helper accepts
+# both rather than teaching two lists two spellings.
+script_path() {
+    case "$1" in
+        bin/*) printf '%s' "${REPO}/$1" ;;
+        *) printf '%s' "${REPO}/bin/$1" ;;
+    esac
+}
+
 for pair in "${SCRIPTS[@]}"; do
-    install_one "${REPO}/bin/${pair%%:*}" "${SBIN}/${pair##*:}" 0755
+    install_one "$(script_path "${pair%%:*}")" "${SBIN}/${pair##*:}" 0755
 done
 
 for unit in "${UNITS[@]}"; do
@@ -182,7 +184,7 @@ note "units reloaded"
 # The check that makes this worth running: what is installed is what was tested.
 for pair in "${SCRIPTS[@]}"; do
     installed="${SBIN}/${pair##*:}"
-    repo_copy="${REPO}/bin/${pair%%:*}"
+    repo_copy="$(script_path "${pair%%:*}")"
     [ -f "$installed" ] || die "${installed} is missing"
     cmp -s "$repo_copy" "$installed" || die "${installed} differs from ${repo_copy}"
 done

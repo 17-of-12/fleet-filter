@@ -1,8 +1,8 @@
-# One session per accepted friction item: the loop fixing the environment that keeps costing it time.
-#
-# The intake half (bin/friction-dispatch.py) writes a queue file per accepted item; this lane works the
-# oldest one and closes it through the ledger. It is deliberately separate from the CVE worker: a
-# friction fix touches tooling, needs no victim, and must not queue behind a two-hour exploit session.
+# GENERATED from config/lanes.json by bin/lane-registry.py emit-units.
+# Edit the registry, then run that command; lane-registry.py check compares this file
+# byte for byte with what the registry produces.
+# friction: Decide and work the friction queue
+
 [Unit]
 Description=Decide and work the friction queue
 After=network-online.target
@@ -18,15 +18,17 @@ Environment=FLEET_FILTER_REPO=<repository>
 Environment=FLEET_FILTER_STATE=/var/lib/fleet-filter
 Environment=FLEET_FILTER_FRICTION_QUEUE=/var/lib/fleet-filter/friction-queue
 Environment=GIT_TERMINAL_PROMPT=0
-# Decide first, then work: a report nobody has ruled on is not a task, and a person ruling on it is the
-# gate that stopped the lane before it started.
+# Decide first, then work: a report nobody has ruled on is not a task, and a person ruling on it
+# was the gate that stopped the lane before it started.
+# A session gets two hours (the worker's own timeout); the unit gets longer so the worker's timeout
+# fires first and the lane records what happened.
 ExecStart=/usr/local/sbin/fleet-filter-friction-gate --apply
 ExecStart=/usr/local/sbin/fleet-filter-friction-gate --audit-queue /var/lib/fleet-filter/friction-queue --apply
 ExecStart=/usr/local/sbin/fleet-filter-friction-review
 ExecStart=/usr/local/sbin/fleet-filter-friction-dispatch
 ExecStart=/usr/local/sbin/fleet-filter-friction-worker
 Nice=10
-# A session gets two hours (the worker's own timeout); the unit gets two and a half so the worker's
-# timeout fires first and the lane records what happened. The CVE worker learned this the hard way:
-# equal ceilings meant the drain never ran at all.
-TimeoutStartSec=9000
+TimeoutStartSec=21600
+
+[Install]
+WantedBy=multi-user.target

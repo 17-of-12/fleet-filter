@@ -115,9 +115,11 @@ class TheLane(unittest.TestCase):
 
     def test_the_units_are_installed_and_watched(self):
         """A lane no timer starts and no monitor counts is a script, not a lane."""
-        self.assertIn("fleet-filter-friction.timer", read("bin", "loop-units.py"))
-        self.assertIn("friction-worker.sh:fleet-filter-friction-worker",
-                      read("bin", "install-runtime.sh"))
+        units = load("loop_units_friction", "loop-units.py")
+        self.assertIn(("fleet-filter-friction.timer", "fleet-filter-friction.service"), units.TIMERS)
+        registry = units.registry()
+        self.assertEqual(registry.install_pairs()["bin/friction-worker.sh"],
+                         "fleet-filter-friction-worker")
         self.assertTrue(os.path.exists(os.path.join(ROOT, "systemd", "fleet-filter-friction.timer")))
 
 

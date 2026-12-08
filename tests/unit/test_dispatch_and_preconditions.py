@@ -1510,15 +1510,15 @@ class StepCeilings(unittest.TestCase):
     the 18000 longest lane - systemd could kill a lane that was still inside its own ceiling.
     """
 
-    CHAIN = ("bin/friction-gate.py", "bin/friction-review.sh",
+    CHAIN = ("bin/friction-gate.py", "bin/friction-gate.py", "bin/friction-review.sh",
              "bin/friction-dispatch.py", "bin/friction-worker.sh")
 
     def setUp(self):
-        """A scratch checkout carrying the four friction steps, each exiting 0 immediately."""
+        """A scratch checkout carrying every friction step, each exiting 0 immediately."""
         self.state = scratch()
         self.addCleanup(shutil.rmtree, str(self.state), True)
         self.repo = Path(self.state) / "repo"
-        for script in self.CHAIN:
+        for script in set(self.CHAIN):
             if script.endswith(".py"):
                 write_python(self.repo / script, "import sys\nsys.exit(0)\n")
             else:
@@ -1526,8 +1526,8 @@ class StepCeilings(unittest.TestCase):
         write_python(self.repo / "bin" / "selector.py", "import sys\nsys.exit(1)\n")
         self.env = lane_env(self.repo, self.state)
 
-    def test_the_four_step_chain_gets_each_step_its_own_ceiling(self):
-        """The gate and the queue write get NO_SESSION_ALLOWANCE, not the chain's 12600s."""
+    def test_the_five_step_chain_gets_each_step_its_own_ceiling(self):
+        """The gates and the queue write get NO_SESSION_ALLOWANCE, not the chain's summed budget."""
         with mock.patch.dict(os.environ, self.env), contextlib.redirect_stdout(io.StringIO()):
             order = DISPATCH.work_order(repo=str(self.repo), state=str(self.state),
                                         consult_selector=False)
@@ -1538,8 +1538,8 @@ class StepCeilings(unittest.TestCase):
         self.assertIn("steps", outcomes[0], "the closing row does not name each step's ceiling")
         steps = outcomes[0]["steps"]
         self.assertEqual(list(self.CHAIN), [step["script"] for step in steps])
-        self.assertEqual([DISPATCH.NO_SESSION_ALLOWANCE, 1800, DISPATCH.NO_SESSION_ALLOWANCE,
-                          7200 + DISPATCH.POST_SESSION_ALLOWANCE],
+        self.assertEqual([DISPATCH.NO_SESSION_ALLOWANCE, DISPATCH.NO_SESSION_ALLOWANCE, 1800,
+                          DISPATCH.NO_SESSION_ALLOWANCE, 7200 + DISPATCH.POST_SESSION_ALLOWANCE],
                          [step["timeout"] for step in steps])
         self.assertEqual(sum(step["timeout"] for step in steps), outcomes[0]["timeout"])
         self.assertGreater(outcomes[0]["timeout"], DISPATCH.declared_budget("friction"),
@@ -1617,12 +1617,16 @@ class TheRunbookEnablesTheDispatcher(unittest.TestCase):
         self.assertIn("fleet-filter-dispatch.timer", self.enable_block())
 
     def test_the_enable_command_omits_every_timer_the_installer_retires(self):
-        """The installer's retired list and the runbook's enable list must not disagree."""
+        """The installer's retired list and the runbook's enable list must not disagree.
+
+        The installer fills `DISPATCH_DRIVEN` from the lane registry now, so the command the runbook
+        must omit is the registry's answer rather than a second list parsed out of the shell.
+        """
         installer = (REPO / "bin" / "install-runtime.sh").read_text()
-        opening = installer.index("DISPATCH_DRIVEN=(")
-        retired = re.findall(r"fleet-filter-[a-z-]+\.timer",
-                             installer[opening:installer.index(")", opening)])
-        self.assertTrue(retired, "bin/install-runtime.sh no longer lists the retired timers")
+        self.assertIn("DISPATCH_DRIVEN=", installer)
+        registry = load("lane-registry.py")
+        retired = registry.dispatch_driven()
+        self.assertTrue(retired, "the lane registry names no dispatcher-driven timers")
         for timer in retired:
             self.assertNotIn(timer, self.enable_block(),
                              "%s is retired by bin/install-runtime.sh" % timer)

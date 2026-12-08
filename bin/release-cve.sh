@@ -36,9 +36,14 @@ repo_python() {
 
 CVE=""
 OPEN_ONLY=0
-TOKEN_FILE="${FLEET_FILTER_TOKEN_FILE:-$HOME/.config/fleet-filter/installation-token}"
 WORKTREE=""
 CLONE="${REPO}/tmp/public-clone"
+# The token file has one resolver (bin/token-file.sh): this script's default used to be the
+# legacy home path while publish-if-drift.sh answered with the state root, and the gap was
+# bridged by a newest-wins guess that failed in the field. The resolver is the answer, and it
+# exports it, so the children this script spawns read the file it reads.
+. "${REPO}/bin/token-file.sh"
+TOKEN_FILE="$FLEET_FILTER_TOKEN_FILE"
 
 # The private checkout is written by three timers (the merge and export below, the review fix loop
 # in pr-review-worker.sh, the drift export in publish-if-drift.sh). Sourced rather than wrapped,
@@ -83,11 +88,15 @@ fi
 # to the push with a path that did not exist, and the failure surfaced as `could not read Username`
 # several steps later. The token is regenerable in one call; treat absence as staleness.
 TOKEN_MAX_AGE=${FLEET_FILTER_TOKEN_MAX_AGE:-3300}
+# The file that is checked is the one that holds the token now (token_file_use): during the
+# resolver's legacy window that is the old path, while a mint still writes the new path - the
+# file the publisher reads afterwards.
 NEED_TOKEN=0
-if [ ! -s "$TOKEN_FILE" ]; then
+TOKEN_SOURCE=$(token_file_use)
+if [ ! -s "$TOKEN_SOURCE" ]; then
     NEED_TOKEN=1
-elif head -c 4 "$TOKEN_FILE" | grep -q '^ghs_' &&
-        [ $(( $(date +%s) - $(stat -c %Y "$TOKEN_FILE") )) -gt "$TOKEN_MAX_AGE" ]; then
+elif head -c 4 "$TOKEN_SOURCE" | grep -q '^ghs_' &&
+        [ $(( $(date +%s) - $(stat -c %Y "$TOKEN_SOURCE") )) -gt "$TOKEN_MAX_AGE" ]; then
     NEED_TOKEN=1
 fi
 if [ "$NEED_TOKEN" = 1 ]; then
@@ -95,6 +104,9 @@ if [ "$NEED_TOKEN" = 1 ]; then
     "${REPO}/bin/github-token.py" >"${TOKEN_FILE}.new" || die "could not mint a GitHub token"
     chmod 600 "${TOKEN_FILE}.new" && mv "${TOKEN_FILE}.new" "$TOKEN_FILE"
 fi
+# Whatever the mint left behind, the file that now holds the token is what the publisher is
+# handed: the new path once it holds a token, the legacy one only until something mints.
+TOKEN_FILE=$(token_file_use)
 
 # Nothing ahead of main means the work is already published. The `merge --ff-only` below is a no-op in
 # that case, so without this guard the script opens a pull request carrying no change and the review

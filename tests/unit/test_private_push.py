@@ -84,6 +84,11 @@ class ThePusher(unittest.TestCase):
         self.assertEqual(0, git(home, "init", "--quiet", "--bare", "origin.git").returncode)
         self.assertEqual(0, git(home, "init", "--quiet", "work").returncode)
         self.assertEqual(0, git(work, "remote", "add", "origin", origin).returncode)
+        # The script is sourced from the checkout it serves, so the scratch checkout carries the
+        # resolver the same way the real one does: a lane tree without bin/ is not a state this
+        # script can be pointed at.
+        os.makedirs(os.path.join(work, "bin"))
+        shutil.copy(os.path.join(ROOT, "bin", "token-file.sh"), os.path.join(work, "bin", "token-file.sh"))
         with open(os.path.join(work, "a.txt"), "w") as handle:
             handle.write("first\n")
         self.assertEqual(0, git(work, "add", "-A").returncode)

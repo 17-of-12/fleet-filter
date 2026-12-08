@@ -126,25 +126,46 @@ LANE_PREFIX = "lane:"
 
 # Which existing script does a lane's work. A lane the dispatcher does not know is not run: guessing a
 # script from a lane name is how a typo becomes a wrong lane's work.
-# Every lane the dispatcher can drive. The order is the work order's tie-break within a kind, so the
-# lanes that unblock other work come first: publishing and review finish work, the worker starts it,
-# and the loop's own repair lane runs last so it never delays a release.
-# A lane is a CHAIN of scripts, run in order under one lease, because several lanes are more than one
-# step: the CVE lane is the drain (which picks the item, checks the budget and spawns the session), not
-# cve-worker.sh (which needs `--item` and cannot choose one); the friction lane is decide -> queue -> work.
-# Mapping a lane to its last script was the defect this table now makes impossible: the dispatcher invoked
-# cve-worker.sh with no --item, it exited 1 on every pass, and no CVE session ever ran under it.
-LANES = collections.OrderedDict((
-    ("cve-worker", ("bin/cve-worker-drain.sh",)),
-    ("pr-review", ("bin/pr-review-worker.sh",)),
-    ("publish-drift", ("bin/publish-if-drift.sh",)),
-    ("candidate-intake", ("bin/candidate-intake.sh",)),
-    ("cve-triage", ("bin/cve-daily.sh",)),
-    ("friction", ("bin/friction-gate.py --apply",
-                  "bin/friction-review.sh",
-                  "bin/friction-dispatch.py",
-                  "bin/friction-worker.sh")),
-))
+# Every lane the dispatcher can drive, and its chain, comes from config/lanes.json through
+# bin/lane-registry.py. The order is the work order's tie-break within a kind, so the lanes that unblock
+# other work come first: publishing and review finish work, the worker starts it, and the loop's own
+# repair lane runs last so it never delays a release. A lane is a CHAIN of scripts, run in order under one
+# lease, because several lanes are more than one step: the CVE lane is the drain (which picks the item,
+# checks the budget and spawns the session), not cve-worker.sh (which needs `--item` and cannot choose
+# one); the friction lane is decide -> queue -> work. Mapping a lane to its last script was the defect
+# the old table made impossible: the dispatcher invoked cve-worker.sh with no --item, it exited 1 on
+# every pass, and no CVE session ever ran under it.
+def repo_dir():
+    """The checkout whose lane scripts are run: $FLEET_FILTER_REPO, else this script's parent tree."""
+    return os.environ.get(REPO_ENV) or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def bin_module(filename):
+    """Import a bin/ script by path: bin/ is not a package and every file name carries a hyphen.
+
+    Resolved from the repository, not from this file's directory. The installed copy lives in
+    /usr/local/sbin, where its siblings are the other installed scripts and not the repository's - the
+    same defect that once crashed the installed digest on /usr/local/sbin/loop-units.py, and this is the
+    fourth script to hit it. The module's own directory is the fallback, which is what a test fixture
+    carrying its own copy uses.
+    """
+    key = "fleet_filter_" + filename.replace(".py", "").replace("-", "_")
+    if key in sys.modules:
+        return sys.modules[key]
+    # The repository first (the installed copy needs its siblings from there), then this file's own
+    # directory, which is what a test fixture carries.
+    candidates = [os.path.join(repo_dir(), "bin", filename),
+                  os.path.join(os.path.dirname(os.path.abspath(__file__)), filename)]
+    path = next((candidate for candidate in candidates if os.path.exists(candidate)), candidates[0])
+    spec = importlib.util.spec_from_file_location(key, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[key] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+_registry = bin_module("lane-registry.py")
+LANES = _registry.chains()
 
 # The lifecycle states the dispatcher does not pick up, with the rule's own reason. Read off
 # bin/loop-state.py's table rather than invented here: `parked` needs a person, `rejected` is a
@@ -157,47 +178,30 @@ SKIP_STATES = collections.OrderedDict((
     ("reviewing", "the record says reviewing: the release lane owns it now, not the worker"),
 ))
 
-# The ceiling a lane's own scripts put on their session(s), per lane and summed over the chain. The
-# second copy of these numbers is deliberate: bin/dispatch.py cannot read a shell script's default, and
-# a dispatcher that silently disagreed with the lane would be the original defect one layer up. It is
-# not allowed to drift - tests/unit/test_dispatch_and_preconditions.py reads each default out of the
-# script that enforces it and fails when the two stop agreeing. Each entry names the file and variable
-# it mirrors, in a comment, so the next reader knows where the number comes from.
-SESSION_CEILINGS = collections.OrderedDict((
-    # bin/cve-worker.sh spawns the session, and bin/release-cve.sh runs after it.
-    ("cve-worker", (("bin/cve-worker.sh", 14400),)),  # CVE_WORKER_TIMEOUT
-    ("pr-review", (("bin/pr-review-worker.sh", 10800),)),  # PR_REVIEW_TIMEOUT
-    # Two bounded sessions in one chain: the decision and the fix.
-    ("friction", (("bin/friction-review.sh", 1800),  # FLEET_FILTER_FRICTION_REVIEW_TIMEOUT
-                  ("bin/friction-worker.sh", 7200))),  # FLEET_FILTER_FRICTION_TIMEOUT
-    # No session of their own: a gate, a push and a triage sweep.
-    ("publish-drift", ()),
-    ("candidate-intake", ()),
-    ("cve-triage", ()),
-))
+# The ceiling a lane's own scripts put on their session(s), per lane and summed over the chain. Read
+# from config/lanes.json through the registry, not copied here: the dispatcher disagreeing with the lane
+# was the original defect one layer up. tests/unit/test_dispatch_and_preconditions.py still reads each
+# default out of the script that enforces it and fails when the registry and the script stop agreeing.
+SESSION_CEILINGS = _registry.session_ceilings()
 
 # What a lane still has to do AFTER its last session ends, and what the dispatcher has to wait for if the
 # lane is to report its own result instead of being killed in the middle of it: bin/release-cve.sh's
 # checklist, its `TIMEOUT=900 bin/check.sh --all`, the pull request, the review handoff and the merge,
 # then the lease release. Declared, not measured, and generous on purpose: a dispatcher that waits too
-# long costs minutes, a dispatcher that gives up early costs a whole session and its accounting.
-POST_SESSION_ALLOWANCE = 3600
+# long costs minutes, a dispatcher that gives up early costs a whole session and its accounting. The
+# registry owns the number because the unit generator needs the same one.
+POST_SESSION_ALLOWANCE = _registry.POST_SESSION_ALLOWANCE
 
 # A lane that runs no session of its own still needs room for the work it does (a drift gate, a push, a
 # triage sweep over the backlog). Declared for every session-less lane so none of them falls back to a
 # shared default that no test asserts.
-NO_SESSION_ALLOWANCE = 1800
+NO_SESSION_ALLOWANCE = _registry.NO_SESSION_ALLOWANCE
 
 # Which chain step owns which declared session ceiling. The CVE lane's single step is the drain, and the
 # session it owns is bin/cve-worker.sh's (the drain spawns it under CVE_WORKER_TIMEOUT), so the drain's
 # own ceiling is that script's number rather than a second copy of it. A step that is not named here
 # runs no session of its own and gets NO_SESSION_ALLOWANCE.
-STEP_SESSIONS = collections.OrderedDict((
-    ("cve-worker", {"bin/cve-worker-drain.sh": "bin/cve-worker.sh"}),
-    ("pr-review", {"bin/pr-review-worker.sh": "bin/pr-review-worker.sh"}),
-    ("friction", {"bin/friction-review.sh": "bin/friction-review.sh",
-                  "bin/friction-worker.sh": "bin/friction-worker.sh"}),
-))
+STEP_SESSIONS = _registry.step_sessions()
 
 # How many pass snapshots are kept. They are evidence - a run can be traced to the bytes it ran - but
 # they are not worth unbounded space on the state filesystem.
@@ -227,7 +231,7 @@ WORKED_ENV = "FLEET_FILTER_DISPATCH_WORKED"
 # the item; a lane that picks its own is the defect where the order named one CVE and the drain worked
 # the oldest file by mtime. Only the first script of a chain is told: the later steps read what the
 # first one wrote.
-ITEM_ARGUMENT = {"cve-worker": "--item"}
+ITEM_ARGUMENT = _registry.item_arguments()
 OUTCOME_NAMES = {0: "ran", 1: "failed", 2: "cannot-look", 3: "blocked"}
 
 Order = collections.namedtuple("Order", "items skipped notes")
@@ -236,11 +240,6 @@ Order = collections.namedtuple("Order", "items skipped notes")
 def state_dir():
     """$FLEET_FILTER_STATE, read per call so a test can point one run at a scratch tree."""
     return os.environ.get(STATE_ENV) or DEFAULT_STATE
-
-
-def repo_dir():
-    """The checkout whose lane scripts are run: $FLEET_FILTER_REPO, else this script's parent tree."""
-    return os.environ.get(REPO_ENV) or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def utcnow():
@@ -291,17 +290,15 @@ def passes_dir(state=None):
 
 def session_ceiling(lane):
     """How long a lane's own scripts let their sessions run, summed over its chain, in seconds."""
-    return sum(seconds for _script, seconds in SESSION_CEILINGS.get(lane, ()))
+    return _registry.session_ceiling(lane)
 
 
 def declared_budget(lane):
     """The seconds a lane declares it needs end to end: its sessions plus what runs after them."""
-    ceilings = SESSION_CEILINGS.get(lane)
-    if ceilings is None:
-        # A lane the table does not know: the old single default is still better than a guess.
+    if lane not in LANES:
+        # A lane the registry does not know: the old single default is still better than a guess.
         return DEFAULT_TIMEOUT
-    total = session_ceiling(lane)
-    return total + (POST_SESSION_ALLOWANCE if total else NO_SESSION_ALLOWANCE)
+    return _registry.declared_budget(lane)
 
 
 def lane_timeout(lane, override=None):
@@ -347,8 +344,7 @@ def step_timeout(lane, step, position, chain_length):
     ceiling = step_ceiling(lane, step.split()[0])
     if ceiling is None:
         return NO_SESSION_ALLOWANCE
-    after = POST_SESSION_ALLOWANCE if position == chain_length - 1 else 0
-    return ceiling + after
+    return _registry.step_seconds(lane, step, position, chain_length)
 
 
 def chain_timeout(lane, chain=None, override=None):
@@ -359,9 +355,7 @@ def chain_timeout(lane, chain=None, override=None):
     their own ceilings (`step_timeout`) and the pass budget is checked between items.
     """
     chain = LANES.get(lane, ()) if chain is None else chain
-    total = sum(step_timeout(lane, step, position, len(chain))
-                for position, step in enumerate(chain))
-    return max(total, lane_timeout(lane, override))
+    return max(_registry.chain_seconds(lane, chain=chain), lane_timeout(lane, override))
 
 
 # Re-entrancy depth per (thread, lock file), so a signal handler on the thread that already holds the
@@ -757,29 +751,6 @@ def lease_rows(state=None):
     return rows
 
 
-def bin_module(filename):
-    """Import a bin/ script by path: bin/ is not a package and every file name carries a hyphen.
-
-    Resolved from the repository, not from this file's directory. The installed copy lives in
-    /usr/local/sbin, where its siblings are the other installed scripts and not the repository's - the
-    same defect that once crashed the installed digest on /usr/local/sbin/loop-units.py, and this is the
-    fourth script to hit it.
-    """
-    key = "fleet_filter_" + filename.replace(".py", "").replace("-", "_")
-    if key in sys.modules:
-        return sys.modules[key]
-    # The repository first (the installed copy needs its siblings from there), then this file's own
-    # directory, which is what a test fixture carries.
-    candidates = [os.path.join(repo_dir(), "bin", filename),
-                  os.path.join(os.path.dirname(os.path.abspath(__file__)), filename)]
-    path = next((candidate for candidate in candidates if os.path.exists(candidate)), candidates[0])
-    spec = importlib.util.spec_from_file_location(key, path)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[key] = module
-    spec.loader.exec_module(module)
-    return module
-
-
 def lifecycle_records(state=None):
     """Every lifecycle record on disk, keyed by CVE, read through bin/loop-state.py.
 
@@ -875,13 +846,9 @@ def _entry(kind, lane, reason, cve=None, pull=None, mode=None):
 
 # Lanes that must run on a cadence even when nothing is queued: publishing a drift, taking candidates,
 # triaging the day's CVEs and deciding friction are not item-driven. Without them the dispatcher would
-# be a queue runner and the project would stop updating the moment the queue emptied.
-SCHEDULED = collections.OrderedDict((
-    ("publish-drift", 3600),
-    ("candidate-intake", 3600),
-    ("cve-triage", 4 * 3600),
-    ("friction", 7200),
-))
+# be a queue runner and the project would stop updating the moment the queue emptied. Read from
+# config/lanes.json, where each lane carries its cadence_seconds, so a new scheduled lane is one entry.
+SCHEDULED = _registry.scheduled()
 
 
 def last_run(state, lane):

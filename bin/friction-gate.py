@@ -24,17 +24,23 @@ Exit codes: 0 ran; 2 the ledger could not be read.
 """
 
 import argparse
+import datetime
 import importlib.util
 import json
 import os
 import re
 import sys
+import time
 from collections import Counter
 
 REPO = os.environ.get("FLEET_FILTER_REPO") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATE = os.environ.get("FLEET_FILTER_STATE", "/var/lib/fleet-filter")
 
 RECURRENCE_MIN = int(os.environ.get("FLEET_FILTER_FRICTION_RECURRENCE", "2"))
+# How long a parked item may wait for its second sighting before the ledger rejects it. The park
+# rule is "seen once, waiting for a second sighting"; silence is not evidence either, and an item
+# parked on the 14th of last month is not waiting anymore - it is dead work.
+PARK_DAYS = int(os.environ.get("FLEET_FILTER_FRICTION_PARK_DAYS", "14"))
 
 # Language that describes a preference rather than a defect. A report containing these is rejected unless
 # it also names a path and a verifiable failure - the conjunction matters: "I would prefer the error to
@@ -96,12 +102,80 @@ def verdict(item, counts):
             "seen once (%d) and not independently verifiable; waiting for a second sighting" % seen)
 
 
-def audit_queue(module, queue, counts, apply):
-    """Re-check items that were accepted before the gate existed, and retire the ones without evidence.
+def _stamp(text):
+    """Seconds for an ISO timestamp, or None when the record cannot be read back."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    try:
+        return datetime.datetime.fromisoformat(text.strip().replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def group_key(item):
+    """The (kind, path) the loop groups reports by, the same rule the report lane uses.
+
+    Word-based grouping was tried first and reported nothing recurring - two people describing the same
+    wall use different words. The path is what a fix touches, so a "second sighting" of an item and a
+    report of the same wall are the same object.
+    """
+    where = (item.get("where") or "").split(":")[0].strip() or "(no path)"
+    return (item.get("kind") or "?", where)
+
+
+def park_time(record, path, reason_path):
+    """When the item was parked: the ledger's defer decision, else the files' mtime.
+
+    The ledger is the park's own record - the gate wrote it in the same pass that moved the file. The
+    reason file is written in that same pass, so its mtime is the closest thing to the park moment;
+    the work file's mtime is the last resort, written earlier by the intake lane.
+    """
+    at = _stamp(record.get("decided_at"))
+    if at is not None:
+        return at
+    for candidate in (reason_path, path):
+        try:
+            return os.path.getmtime(candidate)
+        except OSError:
+            continue
+    return None
+
+
+def second_sighting(folded, parked, parked_at):
+    """A new report with the same (kind, path) as the parked item, filed after it was parked.
+
+    A sighting means a report with its own id - a new obstacle record, not a repeat of the same one.
+    Records are already folded (last record per id wins), so this returns the latest word for each
+    new report, which is what the park is waiting on.
+    """
+    if parked_at is None:
+        return None
+    key = group_key(parked)
+    for item in folded.values():
+        if item.get("id") == parked.get("id"):
+            continue
+        if group_key(item) != key:
+            continue
+        at = _stamp(item.get("at"))
+        if at is not None and at > parked_at:
+            return item
+    return None
+
+
+def audit_queue(module, queue, counts, apply, now=None):
+    """Re-check the queue: retire the unevidenced, re-queue the re-sighted, expire the silent.
 
     The gate only looked at undecided items, so everything accepted during the first day - including
     reported preferences and one-offs - was already queued. An accepted item is not evidence either.
+
+    Parked items (blocked/ + a ledger decision of "defer") used to be dead work: nothing ever re-read
+    blocked/, so the rule that parked them never fired again. They now get three outcomes in this same
+    path: a sighting that arrived after the park re-queues the item (and the defer record stays in the
+    ledger, with the second sighting as the evidence that un-parks it); a park with no second sighting
+    after PARK_DAYS days is rejected as low-evidence and its files are moved to a terminal place beside
+    their reasons; anything else is left alone.
     """
+    now = now if now is not None else time.time()
     retired = []
     if not os.path.isdir(queue):
         return retired
@@ -120,7 +194,7 @@ def audit_queue(module, queue, counts, apply):
         decision, reason, why = verdict(work, counts)
         if decision == "accept":
             continue
-        retired.append((item_id, decision, reason, why))
+        retired.append({"id": item_id, "action": "parked", "reason": reason, "why": why})
         if apply:
             blocked = os.path.join(queue, "blocked")
             os.makedirs(blocked, exist_ok=True)
@@ -133,6 +207,68 @@ def audit_queue(module, queue, counts, apply):
             # A deferral is a decision too. Without a ledger row the item stayed `accept` with no action,
             # so the next pass's dispatch step queued it again - the same id in the root and in blocked/.
             module.decide(item_id, "reject" if decision == "reject" else "defer", why, STATE)
+    expired = []
+    blocked_dir = os.path.join(queue, "blocked")
+    try:
+        names = sorted(os.listdir(blocked_dir))
+    except OSError:
+        names = []
+    folded = module.fold(module.read(os.path.join(STATE, "friction.jsonl")))
+    for name in names:
+        if not name.endswith(".json"):
+            continue
+        path = os.path.join(blocked_dir, name)
+        reason_path = os.path.join(blocked_dir, name[:-5] + ".reason")
+        try:
+            with open(path) as handle:
+                work = json.load(handle)
+        except (OSError, ValueError):
+            continue
+        item_id = work.get("friction_id")
+        record = folded.get(item_id)
+        # Only the gate's own parks are re-examined. A worker-parked item or a human's decision is
+        # already somebody else's call, and a defer written long ago is not the same thing as a park.
+        if not item_id or not record or record.get("decision") != "defer":
+            continue
+        parked_at = park_time(record, path, reason_path)
+        sighting = second_sighting(folded, record, parked_at)
+        if sighting is not None:
+            path_part = (record.get("where") or "").split(":")[0].strip() or "(no path)"
+            why = "second sighting of %s (report #%s, %s); the park is waiting for exactly this" % (
+                path_part, sighting.get("id"), sighting.get("at") or "?")
+            retired.append({"id": item_id, "action": "requeued", "reason": "", "why": why})
+            if apply:
+                os.replace(path, os.path.join(queue, name))
+                # The old park note is not evidence anymore; keep it beside the re-queued item only as
+                # a non-active record, so the digest does not list a re-queued item as parked.
+                if os.path.exists(reason_path):
+                    os.replace(reason_path, reason_path + ".requeued")
+                # The defer record stays in the ledger; the second sighting is the evidence that
+                # re-opens the item, and the fold is last-record-wins, so the accept is the new word.
+                module.decide(item_id, "accept", why, STATE)
+            continue
+        if parked_at is None:
+            # A park with no readable time is not aged into rejection - it is simply left alone.
+            continue
+        age_days = (now - parked_at) / 86400.0
+        if age_days > PARK_DAYS:
+            reason = "low-evidence: no second sighting in %d days" % PARK_DAYS
+            expired.append(item_id)
+            retired.append({"id": item_id, "action": "expired", "reason": reason,
+                            "why": "parked %d day(s) with no second sighting" % int(age_days)})
+            if apply:
+                os.replace(path, path + ".rejected")
+                if os.path.exists(reason_path):
+                    os.replace(reason_path, reason_path + ".rejected")
+                module.decide(item_id, "reject", reason, STATE)
+    # The digest reports the outcome of the last run, so each --apply run rewrites this marker with the
+    # count it expired - a fresh page should not carry last week's expiry.
+    if apply:
+        marker_path = os.path.join(STATE, "friction-last-expiry.json")
+        with open(marker_path, "w") as handle:
+            json.dump({"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                       "count": len(expired), "ids": expired}, handle, sort_keys=True)
+            handle.write("\n")
     return retired
 
 
@@ -152,10 +288,13 @@ def main(argv=None):
     counts = recurrence(module, folded.values())
     if args.audit_queue:
         retired = audit_queue(module, args.audit_queue, counts, args.apply)
-        for item_id, decision, reason, why in retired:
-            print("%-4d %-7s %-12s %s" % (item_id, decision, reason, (why or "")[:80]))
-        print("friction-gate: %d queued item(s) without evidence%s"
-              % (len(retired), "" if args.apply else " (dry run)"))
+        for row in retired:
+            print("%-4d %-9s %s" % (row["id"], row["action"], (row.get("why") or "")[:90]))
+        parked = sum(1 for row in retired if row["action"] == "parked")
+        requeued = sum(1 for row in retired if row["action"] == "requeued")
+        expired = sum(1 for row in retired if row["action"] == "expired")
+        print("friction-gate: %d parked, %d re-queued, %d expired%s"
+              % (parked, requeued, expired, "" if args.apply else " (dry run)"))
         return 0
     rows = []
     for item_id in sorted(folded):

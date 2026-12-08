@@ -14,21 +14,12 @@
 set -uo pipefail
 REPO=${FLEET_FILTER_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 STATE=${FLEET_FILTER_STATE:-/var/lib/fleet-filter}
-# Two lanes mint tokens and they disagreed about where: release-cve.sh writes
-# ~/.config/fleet-filter/installation-token, publish-if-drift.sh writes $STATE/installation-token. The
-# push read only the state copy, so on a quiet drift day it had no token and reported the private remote
-# behind. Take whichever is newest; an explicit FLEET_FILTER_TOKEN_FILE still wins.
-TOKEN_FILE=${FLEET_FILTER_TOKEN_FILE:-}
-if [ -z "$TOKEN_FILE" ]; then
-    newest=""
-    for candidate in "${STATE}/installation-token" "${HOME:-}/.config/fleet-filter/installation-token"; do
-        [ -s "$candidate" ] || continue
-        if [ -z "$newest" ] || [ "$candidate" -nt "$newest" ]; then
-            newest=$candidate
-        fi
-    done
-    TOKEN_FILE=${newest:-${STATE}/installation-token}
-fi
+# The token file has one resolver (bin/token-file.sh). This script used to guess "newest of the
+# two wins" over the paths its writers disagreed about, and the guess is what failed in the
+# field: a quiet drift day left no token where the push looked. The resolver is the answer; its
+# legacy window still reads the old path, and the resolver is the only place that may.
+. "${REPO}/bin/token-file.sh"
+TOKEN_FILE=$(token_file_use)
 
 note() { printf 'push-private: %s\n' "$*" >&2; }
 
