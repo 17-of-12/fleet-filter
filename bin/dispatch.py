@@ -33,7 +33,10 @@ Leases
     $FLEET_FILTER_STATE/leases/<resource>.json        {holder, pid, pid_start, started_at,
                                                        expires_at, renewed_at, pgid, pgid_start}
     $FLEET_FILTER_STATE/leases/reclaimed.log          one JSON line per reclaim, with the reason
-    $FLEET_FILTER_STATE/dispatch/outcomes.jsonl       one start row and one closing row per item
+    $FLEET_FILTER_STATE/journal.jsonl                 the dispatch stream: one start row and one
+                                                      closing row per item, appended through
+                                                      bin/journal.py (the legacy
+                                                      dispatch/outcomes.jsonl is read, not written)
 
 Acquire is `os.open(..., O_CREAT | O_EXCL)`: two processes cannot both create the same path, so the
 claim is the file's existence and nothing else. A stale lease is unlinked and recreated under the
@@ -77,10 +80,12 @@ CVE the lane reports it actually worked rather than the one the order named.
 
 How a pass is recorded
 ----------------------
-Each item gets two rows in `dispatch/outcomes.jsonl`: `started` written before the lane runs, and a
-closing row (`ran`, `failed`, `blocked`, `timeout`, `interrupted`) written *before* the leases are
-released - a kill between the release and the record loses the row, and the next pass then believes
-nothing happened while the worktree was already handed on. `run_order` installs a SIGTERM/SIGINT
+Each item gets two rows in the dispatch stream of `bin/journal.py`: `started` written before the lane
+runs, and a closing row (`ran`, `failed`, `blocked`, `timeout`, `interrupted`) written *before* the
+leases are released - a kill between the release and the record loses the row, and the next pass then
+believes nothing happened while the worktree was already handed on. The journal fsyncs each row before
+`record_outcome` returns, so "the row exists" is true before the first release; the legacy
+`dispatch/outcomes.jsonl` is still read while it exists, and is not written. `run_order` installs a SIGTERM/SIGINT
 handler for the length of each item: it stops the lane's process group, writes the `interrupted` row,
 releases the leases and then dies of the signal it was sent, so the unit's stop is recorded rather
 than leaving a lease nobody renews.
@@ -275,7 +280,11 @@ def lease_path(resource, state=None):
 
 
 def outcomes_path(state=None):
-    """Where the dispatcher appends what each item it ran did."""
+    """Where the dispatch stream's legacy file lives: the writer appends through bin/journal.py.
+
+    Kept because the dual read still reads this path while it exists, and the tests use it to say
+    where the old writer wrote - not because anything here opens it for append any more.
+    """
     return os.path.join(state or state_dir(), "dispatch", "outcomes.jsonl")
 
 
@@ -1050,15 +1059,17 @@ def push_private(repo=None, timeout=180, state=None):
 
 
 def record_outcome(state, entry):
-    """Append one line to dispatch/outcomes.jsonl: what ran, for how long, and how it ended.
+    """Append one row to the dispatch stream: what ran, for how long, and how it ended.
 
-    Appended, never rewritten: the journal is the only place a timed-out or blocked lane is visible
-    after its own output has gone to the journal, and a rewrite would lose the run before it.
+    Step 3 of the journal migration: the row is appended through bin/journal.py, which writes it as
+    one O_APPEND line under the journal lock and fsyncs it before returning - so "the row exists" is
+    true when this function returns. That is the property PassGuard.finish is built on: record (and
+    fsync), then release. The payload is the row itself, unchanged; the journal wraps it in its
+    envelope and rows() hands every reader the object it already knew. Appended, never rewritten:
+    the stream is the only place a timed-out or blocked lane is visible after its own output has
+    gone, and a rewrite would lose the run before it.
     """
-    target = outcomes_path(state)
-    os.makedirs(os.path.dirname(target), exist_ok=True)
-    with open(target, "a") as handle:
-        handle.write(json.dumps(entry, sort_keys=True) + "\n")
+    _journal.append("dispatch", entry, state=state)
     return entry
 
 
@@ -1302,8 +1313,10 @@ class PassGuard(object):
         """Record the closing row, then release every lease the item holds; returns the row written.
 
         The order is the point: recording after the release left a window in which the row could be lost
-        while the worktree had already been handed on. Writes once - a second call is a no-op, so a
-        signal arriving just after the normal path cannot produce two closing rows.
+        while the worktree had already been handed on. The record is appended through bin/journal.py,
+        which fsyncs the line before it returns, so the row is durable before the first release runs -
+        append and fsync, then release. Writes once - a second call is a no-op, so a signal arriving
+        just after the normal path cannot produce two closing rows.
         """
         if self.recorded or self.fields is None:
             return None

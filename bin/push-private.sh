@@ -23,15 +23,25 @@ TOKEN_FILE=$(token_file_use)
 
 note() { printf 'push-private: %s\n' "$*" >&2; }
 
+# The repository venv when it exists, otherwise the interpreter on PATH: the same resolver every other
+# shell writer here carries, because an installed copy runs from /usr/local/sbin and the published
+# tree has no .venv at all (publish-if-drift.sh tells why a script needs its own copy).
+repo_python() {
+    if [ -x "${REPO}/.venv/bin/python" ]; then printf '%s' "${REPO}/.venv/bin/python"; else printf 'python3'; fi
+}
+
 # The dispatcher's journal is the only place a lane's result outlives its own output, and a push that
 # only printed was invisible there: #95's review read the commit promise ("a failed push is now an
 # outcomes row instead of a printed line") against the shipped file and found only the line. The row is
 # written here now; the line stays because tests/unit/test_private_push.py pins it.
-OUTCOMES="${STATE}/dispatch/outcomes.jsonl"
-# One row shape for the whole journal: dispatch.py owns the schema ({at, lane, kind, outcome, exit,
-# detail}) and the digest reads `outcome`. This writer used to invent a second shape ({ts, status,
-# repo}), so its rows were counted in the 24h total and in no per-lane outcome - two writers, one file,
-# two truths. Keys and meanings now come from dispatch.record_outcome(), which stays the definition.
+#
+# Step 3 of the journal migration: the row is built by python - json.dumps is the escaper the old
+# printf lacked, so a detail containing a quote or a backslash produces a parseable row instead of a
+# torn one - and appended through bin/journal.py, which fsyncs the line before it returns. The old
+# printf interpolated the detail into dispatch/outcomes.jsonl raw; that file is no longer written.
+# Best effort, as before: the push result is its exit code and its line, and a journal that cannot be
+# written must not change either - but the drop is said, because a silent one is how #95's row went
+# invisible in the first place.
 record_outcome() {  # $1 exit code, $2 what happened
     local at outcome
     at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -39,9 +49,20 @@ record_outcome() {  # $1 exit code, $2 what happened
         0) outcome=pushed ;;
         *) outcome=unpublished ;;
     esac
-    mkdir -p "${STATE}/dispatch" 2>/dev/null || return 0
-    printf '{"at": "%s", "detail": "%s", "exit": %s, "kind": "schedule", "lane": "push-private", "outcome": "%s"}\n' \
-        "$at" "$2" "$1" "$outcome" >>"$OUTCOMES" 2>/dev/null || true
+    if ! "$(repo_python)" - "$at" "$1" "$outcome" "$2" "${REPO}/bin/journal.py" "$STATE" <<'PY' 2>/dev/null
+import importlib.util
+import sys
+
+at, code, outcome, detail, journal_py, state = sys.argv[1:7]
+spec = importlib.util.spec_from_file_location("journal_for_push_private", journal_py)
+journal = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(journal)
+journal.append("dispatch", {"at": at, "detail": detail, "exit": int(code), "kind": "schedule",
+                            "lane": "push-private", "outcome": outcome}, state=state)
+PY
+    then
+        note "the outcome row could not be written to the journal at ${STATE}"
+    fi
 }
 finish() {  # every exit goes through here, so no outcome is reported without being journalled
     record_outcome "$1" "$2"

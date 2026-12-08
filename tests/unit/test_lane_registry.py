@@ -28,6 +28,13 @@ import sys
 import tempfile
 import unittest
 
+def scratch_dir():
+    """A scratch directory under the repository, created if a fresh export has no tmp/ yet."""
+    base = pathlib.Path(os.environ.get("FLEET_FILTER_TMP") or REPO / "tmp")
+    base.mkdir(parents=True, exist_ok=True)
+    return tempfile.mkdtemp(dir=str(base))
+
+
 REPO = pathlib.Path(__file__).resolve().parents[2]
 BIN = REPO / "bin"
 
@@ -215,7 +222,7 @@ class TheUnitsAndAgentsExist(unittest.TestCase):
                      "description": "Ghost lane", "timer_description": "Ghost timer",
                      "environment": {"HOME": "/home/ghost"}, "nice": None,
                      "timeout_start_sec": 3600, "schedule": {"OnCalendar": "*-*-* *:00:00"}}}
-        agents = tempfile.mkdtemp(dir=str(REPO / "tmp"))
+        agents = scratch_dir()
         self.addCleanup(os.rmdir, agents)
         problems = REGISTRY.check(document=document, agents_directory=agents)
         self.assertTrue(any("ghost" in problem and "service" in problem for problem in problems),
@@ -255,7 +262,7 @@ class TheGeneratedUnitsMatch(unittest.TestCase):
 
     def test_emit_units_writes_the_same_bytes_back(self):
         """Running emit-units twice is a no-op; a change means the renderer is not deterministic."""
-        scratch = pathlib.Path(tempfile.mkdtemp(dir=str(REPO / "tmp")))
+        scratch = pathlib.Path(scratch_dir())
         self.addCleanup(shutil.rmtree, str(scratch), True)
         (scratch / "systemd").mkdir()
         before = {unit: text for unit, text in REGISTRY.render_units().items()}

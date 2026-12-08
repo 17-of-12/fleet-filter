@@ -76,6 +76,7 @@ def load(filename):
 
 PRECONDITIONS = load("lane-preconditions.py")
 DISPATCH = load("dispatch.py")
+JOURNAL = load("journal.py")
 
 
 def scratch():
@@ -202,6 +203,16 @@ def closing_rows(rows):
     one row per item, so it asks here rather than repeating the filter in every assertion.
     """
     return [row for row in rows if row.get("outcome") not in ("started", "missing-script")]
+
+
+def recorded_rows(state):
+    """Every row one state directory recorded for the dispatch stream, read the way readers read it.
+
+    The writer cut over to bin/journal.py (step 3 of the migration), so a test asking "what did the
+    pass record" asks the stream through the journal's dual read - the same question the digest and
+    last_run ask - rather than opening the legacy file the writer no longer touches.
+    """
+    return JOURNAL.rows("dispatch", state=str(state))
 
 
 def proc_start_time(pid):
@@ -469,13 +480,12 @@ class Concurrency(unittest.TestCase):
         self.assertEqual(first.returncode, 0, first_err)
         self.assertEqual(self.marker.read_text().splitlines(), ["ran"],
                          "both dispatchers ran the lane; the lease did not hold")
-        recorded_rows = [json.loads(line) for line in
-                         (Path(self.state) / "dispatch" / "outcomes.jsonl").read_text().splitlines()]
+        recorded = recorded_rows(self.state)
         # Only the one item-driven outcome belongs to this pass; the cadence lanes in the scratch
         # checkout have no script and record "missing-script", and every item opens with a start row.
         # Filtered on the parsed field, not on a substring of the line: a lane whose output happened to
         # contain that word used to be dropped.
-        rows = closing_rows(recorded_rows)
+        rows = closing_rows(recorded)
         self.assertEqual(len(rows), 1, first_out)
 
 
@@ -502,8 +512,7 @@ class Order(unittest.TestCase):
         """Exit 3 from the worker is recorded, and the review lane still gets its turn."""
         with mock.patch.dict(os.environ, self.env):
             code = DISPATCH.main(["run"])
-            outcomes = [json.loads(line) for line in
-                        (Path(self.state) / "dispatch" / "outcomes.jsonl").read_text().splitlines()]
+            outcomes = recorded_rows(self.state)
 
         self.assertEqual(code, 3, "a blocked lane, and nothing failed")
         self.assertEqual(self.blocked_marker.read_text().splitlines(), ["tried"])
@@ -1404,11 +1413,8 @@ class PassRecording(unittest.TestCase):
         self.env = lane_env(self.repo, self.state)
 
     def journal(self):
-        """Every row the pass appended to dispatch/outcomes.jsonl, parsed; [] when it wrote none."""
-        path = Path(self.state) / "dispatch" / "outcomes.jsonl"
-        if not path.exists():
-            return []
-        return [json.loads(line) for line in path.read_text().splitlines()]
+        """Every row the pass appended to the dispatch stream, read through the journal; [] when none."""
+        return recorded_rows(self.state)
 
     def test_the_journal_opens_with_a_start_row_and_closes_with_the_outcome(self):
         """Two rows per item, in that order: the start row cannot be written after the lane."""
@@ -1482,9 +1488,7 @@ class RetiredQueueItem(unittest.TestCase):
             code = DISPATCH.main(["run", "--lane", "cve-worker"])
         self.assertEqual(0, code, printed.getvalue())
         self.assertFalse(self.marker.exists(), "a lane was started for a record with no queue item")
-        skipped = [row for row in
-                   [json.loads(line) for line in
-                    (Path(self.state) / "dispatch" / "outcomes.jsonl").read_text().splitlines()]
+        skipped = [row for row in recorded_rows(self.state)
                    if row["outcome"] == "skipped"]
         self.assertEqual(1, len(skipped), skipped)
         self.assertEqual("CVE-2026-0041", skipped[0]["cve"])
@@ -1498,7 +1502,7 @@ class RetiredQueueItem(unittest.TestCase):
             code = DISPATCH.main(["order", "--no-review"])
         self.assertEqual(0, code, printed.getvalue())
         self.assertIn("no readable queue item", printed.getvalue())
-        self.assertFalse((Path(self.state) / "dispatch" / "outcomes.jsonl").exists(),
+        self.assertEqual([], recorded_rows(self.state),
                          "an order that only looked wrote a journal row")
 
 
