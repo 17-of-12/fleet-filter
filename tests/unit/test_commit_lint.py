@@ -108,6 +108,31 @@ class TheRange(unittest.TestCase):
         """A release branch with no commits of its own must not fail the gate."""
         self.assertEqual(LINT.log("HEAD..HEAD"), [])
 
+    def test_a_failed_git_call_exits_two_not_one(self):
+        """1 is somebody's bad commit subject, 2 is the tool failing; a caller has to tell them apart.
+
+        The module header documents the two codes and `log` now implements them, which is what pins it.
+        The first version raised `SystemExit(message)` - and `sys.exit(<str>)` exits 1 - so a tree the
+        tool could not read was reported as a tree whose commits break the rules, the same word for two
+        different answers (friction-58; the shape friction-35 names: a contract the file states and no
+        test held, so the next change to it goes red here rather than in CI).
+        """
+        bogus = "deadbeef" * 5  # well-formed 40 hex with no object behind it, as an exported baseline is
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            with self.assertRaises(SystemExit) as raised:
+                LINT.log(bogus)
+        self.assertEqual(raised.exception.code, 2, err.getvalue())
+        self.assertIn("git log %s failed" % bogus, err.getvalue())
+        # The same number through main(), the entry point bin/check.sh and CI run. The range names the
+        # bogus sha on the *head* side on purpose: a range with an unknown base is repaired by
+        # range_spec() before it reaches git (the case above), so `deadbeef..HEAD` would exit 0 and prove
+        # nothing about what git failures do.
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            with self.assertRaises(SystemExit) as raised:
+                LINT.main(["--range", "HEAD..%s" % bogus])
+        self.assertEqual(raised.exception.code, 2, err.getvalue())
+        self.assertIn("git log HEAD..%s failed" % bogus, err.getvalue())
+
 
 class TheMergeCommitCIChecksOut(unittest.TestCase):
     """friction-50: the commit CI lints is the one nobody wrote.

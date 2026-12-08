@@ -72,11 +72,20 @@ def log(range_spec):
 
     Record and field separators are the ASCII ones (0x1e, 0x1f): an empty field is still a field, which a
     NUL-split with a fixed stride is not - the first version read bodies as subjects.
+
+    A failed git call prints its message and exits 2, the code the module header reserves for it. The
+    first version raised `SystemExit(message)`, and `sys.exit(<str>)` prints the message and exits 1
+    (measured: `python3 -c 'import sys; sys.exit("x")'` prints `x` and answers 1) - the code for "a commit
+    breaks a rule". So every git failure answered as a lint finding, and the tool that reports on the
+    tree could not tell a bad subject from a tree it could not read: friction-58's report quotes "exits
+    2" while the run it recorded exited 1, and nothing pinned the number until now (friction-35's shape,
+    a contract the docstring states and no test holds).
     """
     out = subprocess.run(["git", "-C", REPO, "log", "--reverse", "--no-merges",
                           "--format=%H%x1f%s%x1f%b%x1e", range_spec], capture_output=True, text=True)
     if out.returncode != 0:
-        raise SystemExit("commit-lint: git log %s failed: %s" % (range_spec, out.stderr.strip()[:200]))
+        print("commit-lint: git log %s failed: %s" % (range_spec, out.stderr.strip()[:200]), file=sys.stderr)
+        raise SystemExit(2)
     commits = []
     for record in out.stdout.split("\x1e"):
         record = record.strip("\n")
