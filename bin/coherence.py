@@ -583,8 +583,10 @@ def code_references(root, scripts, relpath):
     else:
         for script in scripts:
             if script != relpath and os.path.basename(script) in code:
-                # A bare name in shell code counts only when the script is actually named as a
-                # path fragment; "cve-worker.sh" alone is too weak, so require a path shape.
+                # A bare name in shell code counts only when the script is named as its own word:
+                # at the start of a line, after whitespace or a quote, or as a path fragment such as
+                # bin/foo.sh. A name merely embedded inside a longer token (my-cve-worker.sh) never
+                # matches; a plain "cve-worker.sh" on its own does.
                 if re.search(r"(bin/|^|[\s\"'/])%s([\s\"']|$)" % re.escape(os.path.basename(script)),
                              code, re.M):
                     referenced.add(script)
@@ -691,7 +693,7 @@ def lane_surfaces(root, document, registry_module):
         lanes_report.append({"lane": name, "surfaces": surfaces,
                              "dispatcher_driven": bool(lane.get("dispatcher_driven"))})
     # Byte equality between the registry's rendering and systemd/ is a private-tree invariant. The
-    # export rewrites deployment identifiers on purpose (User=operator becomes User=operator), so a
+    # export rewrites deployment identifiers on purpose (login account becomes service account), so a
     # published tree can never match the renderer byte for byte - comparing there fails the public gate
     # for a change that is correct, and the schedule itself is still checkable by eye.
     if PUBLISH_MARKER in os.listdir(root):
