@@ -1008,6 +1008,15 @@ class ProcessGroup(unittest.TestCase):
         self.repo = Path(self.state) / "repo"
         (self.repo / "bin").mkdir(parents=True)
 
+    def test_a_refusal_printed_on_stdout_reaches_the_journal(self):
+        """publish-if-drift refuses with `echo`, so a detail built from stderr alone said only `exit 1`."""
+        script = write_script(self.repo / "bin" / "lane.sh",
+                              "echo 'the working tree has 2 path(s) differing from HEAD'\nexit 1\n")
+        code, detail = DISPATCH.invoke(str(script), repo=str(self.repo), timeout=10,
+                                       state=str(self.state))
+        self.assertEqual(1, code)
+        self.assertIn("2 path(s) differing from HEAD", detail)
+
     def test_a_timed_out_lane_leaves_no_grandchild_behind(self):
         """The lane's own child has to be dead once the timeout has fired, not sleeping on."""
         pid_file = Path(self.state) / "grandchild.pid"
