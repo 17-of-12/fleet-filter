@@ -7,8 +7,9 @@
 # is not a pipeline.
 #
 # What it will not do: publish a tree the gate has not passed, publish over an open release pull
-# request, or publish when the only difference is state files that belong to the run rather than the
-# source.
+# request, publish an export that holds fewer paths than bin/export-public.py says the tree publishes
+# (friction-68), or publish when the only difference is state files that belong to the run rather
+# than the source.
 set -u -o pipefail
 
 REPO="${FLEET_FILTER_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
@@ -103,6 +104,23 @@ EXPORT_DIR=$(build_export) || {
 # including the early exits below, so a refused publish leaves no directory behind to be mistaken for
 # the next one.
 trap 'rm -rf "${EXPORT_DIR:-}"' EXIT
+
+# Friction-68. One export is built per run and its path count ends up in the pull request title, but
+# the only thing ever checked about that directory was that README.md exists - and an export can hold
+# seven of the eleven paths a tree publishes and still have a README. PR #88's head (4533a05f) was
+# reviewed on the strength of `tmp/review-88/files.txt`, seven paths, while `bin/publish-public.sh`
+# listed eleven for the same tree; a review can be unanimous about a release that did not ship what the
+# tree had. So the export is now measured against the exporter's own list - `bin/export-public.py
+# --check`, asked of the one tool that decides what is published, not a second copy of the publish rule
+# written in bash, which is the pattern friction-12 blames - and a short export is refused instead of
+# shipped. Fails closed: refusing costs one timer tick, a silent narrow publish costs a review cycle
+# and a release.
+if ! COVERAGE=$("$(repo_python)" "${REPO}/bin/export-public.py" --check "$EXPORT_DIR" 2>&1); then
+    echo "publish-if-drift: the export holds fewer paths than bin/export-public.py publishes for $(git rev-parse --short HEAD); refusing to publish" >&2
+    printf '%s\n' "$COVERAGE" | sed -n '1,10p' >&2
+    exit 1
+fi
+
 OUT=$(bin/publish-public.sh --worktree "$CLONE" --export-dir "$EXPORT_DIR" --dry-run \
     --message "drift check" 2>&1) || {
     echo "publish-if-drift: the export check failed:"; echo "$OUT" | tail -5; exit 1; }

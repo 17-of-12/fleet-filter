@@ -484,6 +484,168 @@ class PublicationNoteTest(unittest.TestCase):
 
 
 @unittest.skipUnless(exporter_present(), "the exporter is not published; this test covers it only")
+class ManifestAndCheckTest(unittest.TestCase):
+    """`--manifest` and `--check`: what the export publishes, and whether a tree holds all of it.
+
+    Friction-68. PR #88's head (4533a05f) was published from an export carrying seven paths where the
+    tree it was built from published eleven, and every review of that packet was unanimous about a
+    release that had not shipped them. `bin/publish-if-drift.sh` had one test on the export directory:
+    that `README.md` exists - and a short export always has one. `--check` is the exporter's own list
+    (`published_name()` over `git ls-tree`), so the publisher can measure an export against the tree it
+    claims to be without restating the publish rule in bash (friction-12), and this class is the test
+    that would have caught it.
+
+    Both flags are exercised on a scratch checkout with the exporter copied into its `bin/`: `REPO` is
+    derived from the script's own location, so the copy answers for its own repository, and neither
+    flag builds a tree, so neither needs the Rust toolchain.
+    """
+
+    # The four shapes `published_name()` answers for, in one tree: a published script, an excluded one,
+    # an allowlisted document, an internal document, a kept file under an excluded root, and a rename.
+    TREE = {
+        "bin/check.sh": "#!/bin/sh\n",
+        "bin/publish-review.py": "#!/usr/bin/env python3\n",
+        "docs/README.md": "# docs\n",
+        "docs/PUBLISHING.md": "# publishing\n",
+        "data/run.log": "a run log under an excluded root\n",
+        "data/lab/sessions/example.json": "{}\n",
+        "apache/lab-web01.httpd.conf": "# a vhost that ships as lab-web01\n",
+    }
+    PUBLISHED = ["bin/check.sh", "docs/README.md", "data/lab/sessions/example.json",
+                 "apache/lab-web01.httpd.conf"]
+
+    @classmethod
+    def setUpClass(cls):
+        """A scratch repository at `bin/export-public.py`, committed as one revision."""
+        scratch = os.path.join(ROOT, "tmp") if os.path.isdir(os.path.join(ROOT, "tmp")) else None
+        cls._tmp = tempfile.TemporaryDirectory(prefix="ff-manifest-", dir=scratch)
+        cls.repo = cls._tmp.name
+        cls.git("init", "-q", "-b", "main")
+        os.makedirs(os.path.join(cls.repo, "bin"), exist_ok=True)
+        shutil.copy(os.path.join(ROOT, "bin", "export-public.py"),
+                    os.path.join(cls.repo, "bin", "export-public.py"))
+        for rel, body in cls.TREE.items():
+            path = os.path.join(cls.repo, rel)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(body)
+        cls.git("add", "-A")
+        cls.git("commit", "-q", "-m", "chore(test): a tree with one of each publish shape")
+        cls.first_rev = cls.git("rev-parse", "HEAD").strip()
+
+    @classmethod
+    def tearDownClass(cls):
+        """Drop the scratch repository built for this class."""
+        cls._tmp.cleanup()
+
+    @classmethod
+    def git(cls, *args):
+        """Run git in the scratch repository, or fail the test with git's own words."""
+        done = subprocess.run(["git", "-C", cls.repo,
+                               "-c", "user.name=test", "-c", "user.email=test@example.com", *args],
+                              capture_output=True, text=True)
+        if done.returncode != 0:
+            raise AssertionError("git %s failed: %s" % (" ".join(args), done.stderr.strip()))
+        return done.stdout
+
+    @classmethod
+    def add(cls, rel, body=""):
+        """Commit one new file, so a revision can be compared with the one before it."""
+        path = os.path.join(cls.repo, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(body)
+        cls.git("add", "-A")
+        cls.git("commit", "-q", "-m", "chore(test): add %s" % rel)
+
+    def export(self, *args):
+        """Run the scratch exporter with `args`, returning (exit status, stdout+stderr)."""
+        done = subprocess.run([sys.executable,
+                               os.path.join(self.repo, "bin", "export-public.py"), *args],
+                              capture_output=True, text=True)
+        return done.returncode, done.stdout + done.stderr
+
+    def export_at(self, rev):
+        """The manifest lines for `rev`."""
+        status, output = self.export("--manifest", "--rev", rev)
+        self.assertEqual(0, status, output)
+        return output.split()
+
+    def test_manifest_lists_exactly_the_paths_the_exporter_publishes(self):
+        """The list is `published_name()` over the revision, not a shorter list someone maintained.
+
+        The four answers that a careless list gets wrong are all here: the excluded script and the
+        non-allowlisted document must be absent, the kept file under the excluded `data` root must be
+        present, and the renamed file must appear under its published name, never its private one.
+        """
+        self.assertEqual(sorted(self.PUBLISHED), self.export_at(self.first_rev))
+
+    def test_manifest_names_a_revision_and_answers_for_that_revision_alone(self):
+        """`--rev` is the tree being asked about, which is how a stale export shows up.
+
+        PR #88's export was built from one commit while the tree had moved to another, and nothing in
+        the pipeline could say which tree the export came from. Asking for a revision explicitly is what
+        makes the comparison possible at all.
+        """
+        self.add("tests/unit/test_review_claim.py", "# the four cases of an expired claim\n")
+        self.assertNotIn("tests/unit/test_review_claim.py", self.export_at(self.first_rev),
+                         "--rev still answers for HEAD; the first revision had no such file")
+        self.assertIn("tests/unit/test_review_claim.py", self.export("--manifest")[1],
+                      "the manifest does not follow HEAD")
+
+    def test_a_path_the_tree_has_and_the_export_lacks_is_refused(self):
+        """The friction-68 failure, reproduced: an export narrower than the tree it was built from.
+
+        The export holds everything but `tests/unit/test_review_claim.py` - the exact path the ledger
+        records as `exists on disk, but not in 4533a05f` - so the publisher cannot call the tree
+        published and move on.
+        """
+        self.add("tests/unit/test_review_claim.py", "# the four cases of an expired claim\n")
+        missing_path = os.path.join(self.repo, "export")
+        for rel in [p for p in self.export("--manifest")[1].split()
+                    if p != "tests/unit/test_review_claim.py"]:
+            path = os.path.join(missing_path, rel)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("# exported\n")
+        with open(os.path.join(missing_path, ".published-tree"), "w", encoding="utf-8") as handle:
+            handle.write("Private commit: %s\n" % self.git("rev-parse", "HEAD").strip())
+        status, output = self.export("--check", missing_path)
+        self.assertEqual(1, status, output)
+        self.assertIn("missing    tests/unit/test_review_claim.py", output)
+        self.assertIn("refuse", output.lower())
+
+    def test_a_complete_export_is_accepted_and_generated_files_are_not_refused(self):
+        """A directory holding every published path passes, and the extras an export writes are noted.
+
+        `.published-tree` and the `PUBLICATION.md` notices are generated rather than tracked, so the
+        guard refuses only what is missing; a guard that also refused the extras would invent a new
+        failure mode instead of closing the one it was written for.
+        """
+        complete = os.path.join(self.repo, "complete")
+        for rel in self.export("--manifest")[1].split():
+            path = os.path.join(complete, rel)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("# exported\n")
+        for extra in (".published-tree", "data/lab/sessions/PUBLICATION.md"):
+            path = os.path.join(complete, extra)
+            os.makedirs(os.path.dirname(path) or complete, exist_ok=True)
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("# generated by the exporter\n")
+        status, output = self.export("--check", complete)
+        self.assertEqual(0, status, output)
+        self.assertIn("complete", output)
+        self.assertIn("generated  1 path", output, "PUBLICATION.md is generated, and must not be refused")
+
+    def test_the_export_command_still_needs_a_destination(self):
+        """Making --out optional must not turn a bare call into a silent success."""
+        status, output = self.export()
+        self.assertEqual(2, status, output)
+        self.assertIn("--out", output)
+
+
+@unittest.skipUnless(exporter_present(), "the exporter is not published; this test covers it only")
 @unittest.skipUnless(cargo_present(), "cargo is not reachable, so no export can be built here")
 class ExportedTreeChecksItsOwnLinksTest(unittest.TestCase):
     """Check the artifact that ships, not only the tree it is built from.

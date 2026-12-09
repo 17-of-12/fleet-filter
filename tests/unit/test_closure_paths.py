@@ -151,6 +151,27 @@ class AStuckReleaseDoesNotBlockPublishing(unittest.TestCase):
         source = read("bin", "ops-watch.py")
         self.assertIn("fetch.returncode", source)
 
+    def test_the_export_is_measured_against_the_tree_it_was_built_from(self):
+        """Friction-68: PR #88 shipped seven paths from a tree that published eleven, and was green.
+
+        The publisher checked one thing about the export directory - that `README.md` is there - which a
+        short export always passes, so a release narrower than its own tree could be reviewed, approved
+        and shipped without anybody noticing. The behaviour is replayed as lane J of the rehearsal; what
+        is pinned here is the shape that makes it impossible: the export the run publishes is the one it
+        measures, the measurement is the exporter's own list rather than a second publish rule written
+        in bash (friction-12), and the refusal happens before the publish call, not after it.
+        """
+        source = read("bin", "publish-if-drift.sh")
+        self.assertIn('--check "$EXPORT_DIR"', source)
+        self.assertIn("refusing to publish", source)
+        self.assertLess(source.index("EXPORT_DIR=$(build_export)"), source.index('--check "$EXPORT_DIR"'),
+                        "the check has to judge the export the run built, not another one")
+        self.assertLess(source.index('--check "$EXPORT_DIR"'),
+                        source.index('--export-dir "$EXPORT_DIR" --dry-run'),
+                        "the check has to gate the publish, not follow it")
+        # The answer comes from the exporter itself, so it cannot drift from the tool that ships files.
+        self.assertIn('"${REPO}/bin/export-public.py" --check', source)
+
 
 class TheDigestKnowsWhenItIsBlind(unittest.TestCase):
     """OA8: a failed journal read printed 'nothing failed', which is a claim the run did not earn.
