@@ -188,7 +188,7 @@ RECORDS = (
         "name": "candidate decisions ledger",
         "tokens": ("candidate-decisions",),
         "writers": ("bin/cve-dispatch.py", "bin/candidate-review.sh", "bin/loop-state.py",
-                    "bin/journal.py"),
+                    "bin/journal.py", "bin/cve-backlog.py"),
         "readers": ("bin/loop-state.py", "bin/candidate-intake.sh", "bin/journal.py"),
         "roles": {"bin/journal.py":
                   "the append/read chokepoint; verdict shape stays loop-state.py's"},

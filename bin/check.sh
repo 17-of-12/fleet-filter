@@ -32,10 +32,11 @@
 # Usage
 # -----
 #   bin/check.sh                 # rust + python, read-only
-#   bin/check.sh --rust          # gateway only (fmt, clippy, tests)
+#   bin/check.sh --rust          # gateway only (fmt, clippy, tests) - no python or doc step runs
 #   bin/check.sh --python        # ruff + every test suite under each interpreter
 #   bin/check.sh --fix           # apply cargo fmt and ruff --fix first, then check
 #   TIMEOUT=120 bin/check.sh     # per-step ceiling in seconds (default 900)
+#   LOCK_WAIT=60 bin/check.sh    # seconds to wait for the cargo lock before failing (default 900)
 #   PYTHONS="/usr/bin/python3.11" bin/check.sh  # override the interpreter matrix
 
 set -euo pipefail
@@ -44,6 +45,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 GATEWAY_DIR="${REPO_ROOT}/gateway"
 VENV="${VENV:-${REPO_ROOT}/.venv}"
 TIMEOUT="${TIMEOUT:-900}"
+LOCK_WAIT="${LOCK_WAIT:-900}"
 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-${HOME}/.cache/fleet-filter-gateway/target}"
 LOG_DIR="${TMPDIR:-/tmp}/fleet-filter-check.$$"
 
@@ -96,6 +98,21 @@ run_step() {
     fi
 }
 
+# fail_step NAME REASON - record a failure for a step that could not be run at all.
+#
+# The report shape is the same as a failing run_step: one status line, then the evidence. It exists
+# because a step that refuses to run has no command output to show, and silently skipping it - the
+# old behaviour of the cargo lock - is how a gate reports green having checked nothing.
+fail_step() {
+    local name="$1" reason="$2"
+    printf '%-34s ' "$name"
+    echo "FAIL"
+    echo "--- output (${name}) ---"
+    printf '%s\n' "$reason"
+    echo "----------------------"
+    FAILURES=$((FAILURES + 1))
+}
+
 # main_checkout ROOT - the primary checkout ROOT was linked from, or nothing when ROOT is not a
 # worktree. `git worktree list --porcelain` names the main checkout first from any worktree of the
 # repository, so one line answers "which repository owns this checkout?". `rev-parse --git-common-dir`
@@ -132,6 +149,36 @@ venv_guidance() {
     fi
 }
 
+# cargo_lock - take the exclusive cargo lock for the rest of this script, or say why it could not.
+#
+# One cargo at a time per target directory. Several actors run this gate at once - a release, the
+# drift publisher, an agent session - and two cargo invocations sharing a target directory produced
+# intermittent test failures that looked like flaky code. They were ours.
+#
+# This used to be `exec 7>"$CARGO_TARGET_DIR/.check.lock" && flock -w 900 7 || echo "waiting"`: the
+# directory might not exist yet, the redirect and the flock might both fail, and either way the gate
+# carried on and ran cargo unlocked - failing open is worse than the race it was meant to stop,
+# because it looks like the lock is held. The lock is now mandatory: the directory is created first,
+# and a lock that cannot be taken is a FAILED step (fail_step) with no cargo run behind it.
+CARGO_LOCK_ERROR=""
+cargo_lock() {
+    local lock="${CARGO_TARGET_DIR}/.check.lock"
+    CARGO_LOCK_ERROR=""
+    if ! mkdir -p "$CARGO_TARGET_DIR"; then
+        CARGO_LOCK_ERROR="cannot create the cargo target directory $CARGO_TARGET_DIR"
+        return 1
+    fi
+    if ! exec 7>"$lock"; then
+        CARGO_LOCK_ERROR="cannot open the cargo lock $lock"
+        return 1
+    fi
+    if ! flock -w "$LOCK_WAIT" 7; then
+        CARGO_LOCK_ERROR="another cargo run holds $lock; waited ${LOCK_WAIT}s and refused to share the target directory rather than race it (set LOCK_WAIT=0 to give up at once)"
+        return 1
+    fi
+    return 0
+}
+
 # /tmp on this host is a tmpfs with a per-user quota; accumulated exports have exhausted it and the
 # export step then fails with tar's "Disk quota exceeded", which reads like a broken exporter. The
 # exporter now names the cause itself. Pointing TMPDIR at the repository wholesale is not the fix: the
@@ -143,16 +190,18 @@ if [ "$DO_RUST" -eq 1 ]; then
         echo "rust:    $(rustc --version) / $(cargo --version)"
         export CARGO_TARGET_DIR
         cd "$GATEWAY_DIR"
-        # One cargo at a time per target directory. The loop now runs this gate from several actors at
-        # once - a release, the drift publisher, an agent session - and two cargo invocations sharing a
-        # target dir produced intermittent test failures that looked like flaky code. They were ours.
-        exec 7>"${CARGO_TARGET_DIR}/.check.lock" && flock -w 900 7 || echo "rust:    waiting for another cargo run" >&2
-        if [ "$FIX" -eq 1 ]; then
-            run_step "rust: cargo fmt (apply)" cargo fmt --all
+        if cargo_lock; then
+            if [ "$FIX" -eq 1 ]; then
+                run_step "rust: cargo fmt (apply)" cargo fmt --all
+            fi
+            run_step "rust: cargo fmt --check" cargo fmt --all -- --check
+            run_step "rust: cargo clippy" cargo clippy --all-targets -- -D warnings
+            run_step "rust: cargo test" cargo test
+        else
+            # No lock, no cargo: a shared target directory is the failure this lock exists for, so
+            # the rust steps are reported as failed rather than run unlocked.
+            fail_step "rust: cargo lock" "$CARGO_LOCK_ERROR"
         fi
-        run_step "rust: cargo fmt --check" cargo fmt --all -- --check
-        run_step "rust: cargo clippy" cargo clippy --all-targets -- -D warnings
-        run_step "rust: cargo test" cargo test
     else
         echo "rust:    cargo not on PATH"
         FAILURES=$((FAILURES + 1))
@@ -207,7 +256,13 @@ fi
 
 # The exploit ledger is a claim about the lab, so it is checked with the same gate as the code. It
 # reads the tree only - no host, no container - which is what makes it safe to run on every change.
-if [ -x "$REPO_ROOT/bin/exploit-regress.py" ] && [ -n "${VENV:-}" ] && [ -x "$VENV/bin/python" ]; then
+#
+# Every step below is a Python or documentation check (a ledger claim, a relative doc link, a
+# rehearsed failure path, a commit subject, a site ticker), so the whole block is gated on the
+# Python selection. It used to sit outside every branch: `check.sh --rust` ran seven non-Rust gates,
+# and a dead documentation link failed the Rust lane - a lane that is supposed to answer one question.
+if [ "$DO_PYTHON" -eq 1 ] && [ -x "$REPO_ROOT/bin/exploit-regress.py" ] \
+        && [ -n "${VENV:-}" ] && [ -x "$VENV/bin/python" ]; then
     # Deliberately not `lab-inventory.py`: that talks to the lab over SSH, and the gate has to pass
     # on a box with no lab reachable. The ledger check is offline by construction.
     run_step "ledger: exploit coverage claims" "$VENV/bin/python" "$REPO_ROOT/bin/exploit-regress.py"

@@ -47,3 +47,7 @@ class ScratchLocation(unittest.TestCase):
         sample = 'WORK=$(mktemp -d /tmp/x.XXXXXX)\nwith tempfile.TemporaryDirectory():\n'
         hits = [why for pattern, why in PATTERNS for line in sample.splitlines() if pattern.search(line)]
         self.assertEqual(len(hits), 2, hits)
+
+
+if __name__ == "__main__":
+    unittest.main()

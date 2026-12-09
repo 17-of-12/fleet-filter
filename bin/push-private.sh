@@ -11,6 +11,12 @@
 # be retried.
 #
 # Exit codes: 0 up to date or pushed; 1 could not push; 2 could not look.
+#
+# The journal row's `outcome` is a word this script chooses, and it is not the exit code: exit 0 covers
+# two different facts, "the push happened" and "there was nothing to push", and reading `pushed` off
+# the status made 17 of the last 20 rows claim a push that never ran. The three words are `pushed`,
+# `up-to-date` and `unpublished`; the digest counts (lane, outcome) pairs, so a quiet day reads as a
+# quiet day instead of as twenty pushes.
 set -uo pipefail
 REPO=${FLEET_FILTER_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 STATE=${FLEET_FILTER_STATE:-/var/lib/fleet-filter}
@@ -42,14 +48,13 @@ repo_python() {
 # Best effort, as before: the push result is its exit code and its line, and a journal that cannot be
 # written must not change either - but the drop is said, because a silent one is how #95's row went
 # invisible in the first place.
-record_outcome() {  # $1 exit code, $2 what happened
-    local at outcome
+#
+# The outcome word is passed in, not derived from the status: only the call site knows whether a push
+# happened or there was nothing to push, and a mapping from the exit code cannot know.
+record_outcome() {  # $1 exit code, $2 outcome word, $3 what happened
+    local at
     at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-    case "$1" in
-        0) outcome=pushed ;;
-        *) outcome=unpublished ;;
-    esac
-    if ! "$(repo_python)" - "$at" "$1" "$outcome" "$2" "${REPO}/bin/journal.py" "$STATE" <<'PY' 2>/dev/null
+    if ! "$(repo_python)" - "$at" "$1" "$2" "$3" "${REPO}/bin/journal.py" "$STATE" <<'PY' 2>/dev/null
 import importlib.util
 import sys
 
@@ -64,31 +69,33 @@ PY
         note "the outcome row could not be written to the journal at ${STATE}"
     fi
 }
-finish() {  # every exit goes through here, so no outcome is reported without being journalled
-    record_outcome "$1" "$2"
-    note "$2"
+finish() {  # $1 exit code, $2 outcome word, $3 the line to say
+    record_outcome "$1" "$2" "$3"
+    note "$3"
     exit "$1"
 }
 
-git -C "$REPO" fetch -q origin || finish 2 "could not reach the private remote"
+git -C "$REPO" fetch -q origin || finish 2 unpublished "could not reach the private remote"
 # The contract is main -> origin/main, so only main may be published under that name. The first version
 # pushed HEAD:main, which retitled the private main to whatever the checkout happened to sit on (a
 # detached or parked HEAD, a lane's own branch); refusing costs nothing and keeps one answer.
 BRANCH=$(git -C "$REPO" symbolic-ref --short -q HEAD) \
-    || finish 2 "HEAD is detached; refusing to guess which branch belongs on origin/main"
-[ "$BRANCH" = main ] || finish 2 "HEAD is on ${BRANCH}, not main; refusing to publish it as origin/main"
-AHEAD=$(git -C "$REPO" rev-list --count origin/main..main 2>/dev/null) || finish 2 "could not count"
+    || finish 2 unpublished "HEAD is detached; refusing to guess which branch belongs on origin/main"
+[ "$BRANCH" = main ] || finish 2 unpublished "HEAD is on ${BRANCH}, not main; refusing to publish it as origin/main"
+AHEAD=$(git -C "$REPO" rev-list --count origin/main..main 2>/dev/null) || finish 2 unpublished "could not count"
 if [ "${AHEAD:-0}" -eq 0 ]; then
-    finish 0 "private origin/main is at main"
+    # Nothing was sent. This is the path the dispatcher takes on every quiet tick - the majority of
+    # them - and it used to journal `pushed`, so the record claimed a publish twenty times over.
+    finish 0 up-to-date "private origin/main is at main"
 fi
 if [ ! -s "$TOKEN_FILE" ]; then
-    finish 1 "${AHEAD} commit(s) ahead and no token at ${TOKEN_FILE}"
+    finish 1 unpublished "${AHEAD} commit(s) ahead and no token at ${TOKEN_FILE}"
 fi
 # The token goes to git through the environment, never into argv: a command line is world-readable in ps.
 export GIT_CONFIG_COUNT=1
 export GIT_CONFIG_KEY_0=http.extraheader
 export GIT_CONFIG_VALUE_0="Authorization: Bearer $(cat "$TOKEN_FILE")"
 if git -C "$REPO" -c credential.helper= push -q origin main:main; then
-    finish 0 "pushed ${AHEAD} commit(s) to origin/main"
+    finish 0 pushed "pushed ${AHEAD} commit(s) to origin/main"
 fi
-finish 1 "the push failed; ${AHEAD} commit(s) are still unpublished"
+finish 1 unpublished "the push failed; ${AHEAD} commit(s) are still unpublished"

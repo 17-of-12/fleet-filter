@@ -116,6 +116,26 @@ class AStuckReleaseDoesNotBlockPublishing(unittest.TestCase):
         source = read("bin", "publish-if-drift.sh")
         self.assertIn("/check-runs?per_page=100", source)
         self.assertIn('r.get("name") == "gate"', source)
+
+    def test_the_stale_measurement_reads_the_review_verdict_too(self):
+        """A green gate is not a merge candidate on its own: the verdict is the other half.
+
+        The guard measured `gate` alone, so a release pull request whose agent-review verdict was a
+        failure was never closed and never published past - every hour, for ever - and it blocked every
+        drift publish behind it, because this lane defers to every open release branch. Lane case I of
+        the rehearsal replays it end to end; pinned here is the shape: the same check-run read looks for
+        `agent-review`, and the close reason carries whichever measurement decided it.
+        """
+        source = read("bin", "publish-if-drift.sh")
+        self.assertIn('r.get("name") == "agent-review"', source)
+        self.assertIn("verdict_said in FAILING", source)
+        # The reason is one string for both measurements, and the record quotes it: a reason that can
+        # only say "the gate was red" is a lie when the gate was green and the verdict was not.
+        self.assertIn("the agent-review verdict is %s", source)
+        self.assertIn('${AGE_HOURS}h: ${GATE_STATE}; re-cut from current main', source)
+        self.assertIn('limit, and ${GATE_STATE}', source)
+        self.assertNotIn("without a green gate", source,
+                         "the record claims a red gate for a close the verdict decided")
         # The close request is the one that ends with a line continuation; the reads above it end in
         # `2>/dev/null`. Anchoring on that keeps the assertion about the release close, not the drift
         # one earlier in the same file.

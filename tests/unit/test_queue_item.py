@@ -13,6 +13,7 @@ on it; and no producer carries its own copy of the schema.
 """
 
 import importlib.util
+import datetime
 import json
 import pathlib
 import re
@@ -82,6 +83,9 @@ class Scratch(unittest.TestCase):
             "FLEET_FILTER_STATE": str(self.state),
             "FLEET_FILTER_DECISIONS": str(self.tmp / "decisions.jsonl"),
             "CVE_WORKER_LOG_DIR": str(self.tmp / "worker-logs"),
+            # Worktrees are run state. Without this the drain deletes the real tmp/worktrees/<CVE>,
+            # which is exactly what happened when this test first ran against the removal fix.
+            "FLEET_FILTER_WORKTREES": str(self.tmp / "worktrees"),
         }
         values.update(extra)
         return values
@@ -239,6 +243,97 @@ class TheDrainParksWhatItCannotWork(Scratch):
         self.assertFalse((self.queue / (CVE + ".attempts")).exists(),
                          "an attempt was counted for a session that never started")
         self.assertNotIn("worker session spawned", json.dumps(result.stderr + result.stdout))
+
+
+class TheDrainBlocksAMissingVerdictWithoutRejecting(Scratch):
+    """`missing` is not a decision: the drain blocks the item and says why, and records nothing.
+
+    A reject is a review's no, and the lifecycle says rejected. A missing fold means no path
+    reviewed the CVE yet, and recording rejected for it would burn the state before a review
+    ever happened - the only way out of rejected is a person retracting a decision that was
+    never made.
+    """
+
+    def test_missing_blocks_the_item_but_records_no_rejection(self):
+        """The item parks in blocked/ with the reason, and the lifecycle record stays untouched."""
+        path = self.build_drift_item()
+        result = self.drain()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse(path.exists(), "the item was left queued for a session")
+        parked = self.queue / "blocked" / (CVE + ".json")
+        self.assertTrue(parked.exists(), "the item was neither queued nor parked")
+        reason = (self.queue / "blocked" / (CVE + ".reason")).read_text()
+        self.assertIn("missing", reason, "the reason does not say the ledger is undecided")
+        self.assertIn("missing", result.stderr)
+        record = self.state / "lifecycle" / (CVE + ".json")
+        if record.exists():
+            self.assertNotEqual(json.loads(record.read_text()).get("state"), "rejected",
+                                "missing was recorded as a rejection")
+
+    def test_a_reject_still_records_rejected(self):
+        """The reject half of the same branch keeps its contract: the lifecycle says rejected."""
+        self.build_drift_item()
+        (self.tmp / "decisions.jsonl").write_text(
+            json.dumps({"id": CVE, "decision": "reject", "reason": "not-http",
+                        "why": "the proxy does not parse it"}) + "\n")
+        result = self.drain()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue((self.queue / "blocked" / (CVE + ".json")).exists())
+        record = self.state / "lifecycle" / (CVE + ".json")
+        self.assertTrue(record.exists(), "a reject is a decision and must be recorded")
+        self.assertEqual(json.loads(record.read_text()).get("state"), "rejected")
+
+
+class TheDrainRefusesAnUnreadableBudget(Scratch):
+    """Exit 2 from the budget check is "cannot look", not "the day is spent".
+
+    The old block collapsed the two into the spent branch and exited 0 either way, and the spend
+    beside it was swallowed by `|| true`: a corrupt counter bought a full day of sessions against
+    a number nobody had measured, and a failed spend ran the session unbudgeted.
+    """
+
+    def day(self):
+        """Today's UTC date, as bin/budget.py names the counter file."""
+        return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+
+    def test_an_unreadable_counter_fails_loudly_and_starts_no_session(self):
+        """Check exit 2 is not the check's exit 1: the run refuses, and the reason says why."""
+        self.build_drift_item()
+        # An accept, so the run reaches the budget check instead of stopping at the verdict gate.
+        (self.tmp / "decisions.jsonl").write_text(
+            json.dumps({"id": CVE, "decision": "accept", "reason": "", "why": "review accepted"}) + "\n")
+        counter = self.state / "budget" / (self.day() + "-worker.json")
+        counter.parent.mkdir(parents=True, exist_ok=True)
+        counter.write_text("not json at all\n")
+        result = self.drain()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("budget", result.stderr.lower())
+        self.assertIn("could not be read", result.stderr)
+        self.assertTrue((self.queue / (CVE + ".json")).exists(),
+                        "the item was retired without a budget decision")
+        self.assertFalse((self.queue / "blocked" / (CVE + ".json")).exists())
+
+    def test_the_spent_day_still_exits_zero(self):
+        """The other half of the contract: exit 1 is the honest no, said quietly and once."""
+        self.build_drift_item()
+        (self.tmp / "decisions.jsonl").write_text(
+            json.dumps({"id": CVE, "decision": "accept", "reason": "", "why": "review accepted"}) + "\n")
+        counter = self.state / "budget" / (self.day() + "-worker.json")
+        counter.parent.mkdir(parents=True, exist_ok=True)
+        counter.write_text(json.dumps({"spent": 0, "ceiling": 12}))
+        env = self.env(FLEET_FILTER_SESSION_BUDGET="0")
+        result = subprocess.run(["bash", str(DRAIN)], capture_output=True, text=True, env=env, timeout=120)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("budget is spent", result.stderr)
+        self.assertTrue((self.queue / (CVE + ".json")).exists(), "a spent day leaves the item queued")
+
+    def test_a_failed_spend_refuses_the_session(self):
+        """The old `|| true` ran the session unbudgeted; a spend that fails must not do that."""
+        drain = read("cve-worker-drain.sh")
+        spend = drain.index("--kind worker --spend")
+        self.assertNotIn("|| true", drain[spend:spend + 120],
+                         "a failed spend is swallowed and the session runs unbudgeted")
+        self.assertIn("refusing to run unbudgeted", drain)
 
 
 class TheSchemaHasOneDefinition(Scratch):

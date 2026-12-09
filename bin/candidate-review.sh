@@ -30,9 +30,14 @@ repo_python() {
 }
 
 
-QUEUE="${FLEET_FILTER_QUEUE:-/var/lib/fleet-filter/workqueue}"
-DECISIONS="${FLEET_FILTER_DECISIONS:-/var/lib/fleet-filter/candidate-decisions.jsonl}"
-LOG_DIR="${FLEET_FILTER_REVIEW_LOG:-/var/lib/fleet-filter/candidate-review}"
+# The run-state root, resolved the way bin/candidate-intake.sh resolves it: one variable moves the
+# whole install, and each path stays overridable on its own. Hardcoding /var/lib/fleet-filter here
+# split this lane from its producer on any non-default state root: the intake folded a ledger the
+# review never wrote, and a scratch run logged its four transcripts into the live state directory.
+STATE="${FLEET_FILTER_STATE:-/var/lib/fleet-filter}"
+QUEUE="${FLEET_FILTER_QUEUE:-$STATE/workqueue}"
+DECISIONS="${FLEET_FILTER_DECISIONS:-$STATE/candidate-decisions.jsonl}"
+LOG_DIR="${FLEET_FILTER_REVIEW_LOG:-$STATE/candidate-review}"
 TIMEOUT="${CANDIDATE_REVIEW_TIMEOUT:-1800}"
 REJECT_REASONS="needs-authentication local-only no-request-shape not-http already-covered"
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
@@ -47,9 +52,10 @@ usage: candidate-review.sh <candidates.json> [--dry-run] [--replay <decisions.js
                    is tested, and how a decision is reapplied after a queue directory is lost - the
                    judgement was the expensive part and it is reproducible.
 
-Decisions append to $FLEET_FILTER_DECISIONS (default /var/lib/fleet-filter/candidate-decisions.jsonl);
-accepted items are written to $FLEET_FILTER_QUEUE (default /var/lib/fleet-filter/workqueue),
-rejected ones never reach it.
+Decisions append to $FLEET_FILTER_DECISIONS (default $FLEET_FILTER_STATE/candidate-decisions.jsonl);
+accepted items are written to $FLEET_FILTER_QUEUE (default $FLEET_FILTER_STATE/workqueue),
+rejected ones never reach it. Every path defaults under the state root $FLEET_FILTER_STATE, the
+same root bin/candidate-intake.sh reads from.
 USAGE
 }
 

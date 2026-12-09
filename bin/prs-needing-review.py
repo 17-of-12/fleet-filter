@@ -24,6 +24,15 @@ one refused bump parked forever at the front of the queue also starved every pul
 
 Nothing here merges anything: merging needs a verdict, and a verdict comes from a reviewer or from the
 deterministic check, never from this script.
+
+One pull request, asked directly
+--------------------------------
+
+`--verdict-of PR` answers a different question - what is the `agent-review` conclusion on this pull
+request's head - and exits 0 with the conclusion, 1 when there is none, and 2 when the read cannot be
+answered. The review worker's post-session check needs that question: the queue's own answer cannot
+say whether a pull request it did not name has a verdict, because a pull request is absent from the
+queue for four reasons and only one of them is "it has one".
 """
 
 import argparse
@@ -136,18 +145,100 @@ def classify(pull, state):
     return True, "review"
 
 
+def run_rank(run):
+    """Ordering key for the runs of one check name: a run still going outranks every finished one.
+
+    Ranking by `completed_at` alone is the defect it replaces. An in-progress run has no completion
+    time, so it sorted as older than everything else and a re-triggered check read as the verdict
+    before it: a new run that is going to fail read as the previous success, and a pull request whose
+    verdict is being re-decided was handed mode `merge` on a pass that no longer stands. `started_at`
+    is present on every run the API has queued, so it orders the concluded ones the way the API's own
+    history does; the liveness flag in front of it puts a live run ahead of all of them, whatever its
+    start time says.
+    """
+    live = 0 if run.get("completed_at") else 1
+    return (live, run.get("started_at") or "", run.get("completed_at") or "")
+
+
 def checks(sha, value):
-    """The check runs on a commit, keyed by name, with when each finished."""
+    """The check runs on a commit, keyed by name, as (conclusion, completed_at) of the newest one.
+
+    Newest per name, by the rank above rather than by position: the API's ordering is not something
+    this may depend on, and a stale PASS masking a newer FAIL is exactly the mistake it would cause.
+    A run that has not concluded yet is that newest run, and its conclusion is None - which is the
+    honest answer: nothing has failed yet, and nothing has passed either.
+    """
     payload = get("/commits/%s/check-runs" % sha, value)
-    # Newest per name, by completion time rather than by position: the API's ordering is not something
-    # this may depend on, and a stale PASS masking a newer FAIL is exactly the mistake it would cause.
     newest = {}
     for run in payload.get("check_runs", []):
         name = run.get("name")
-        stamp = run.get("completed_at") or ""
-        if name not in newest or stamp > (newest[name][1] or ""):
-            newest[name] = (run.get("conclusion"), run.get("completed_at"))
-    return newest
+        rank = run_rank(run)
+        if name not in newest or rank > newest[name][0]:
+            newest[name] = (rank, (run.get("conclusion"), run.get("completed_at")))
+    return {name: pair for name, (_rank, pair) in newest.items()}
+
+
+# How far back the post-session check walks when the head carries no verdict. A review is allowed to
+# pin its verdict to the commit it read rather than the branch tip (`publish-review.py --head`, and the
+# review prompt tells the session to), so a fix pushed during the review leaves the verdict on an
+# ancestor and the tip clean. Thirty commits is far more than a release pull request carries and far
+# fewer API calls than an unbounded walk of somebody else's branch.
+VERDICT_SCAN = 30
+
+
+def verdict_of(pr_number, value):
+    """The `agent-review` conclusion on this pull request, or None when there is none.
+
+    Raises RuntimeError when either read cannot be answered, which is the caller's "could not look"
+    and never an empty answer: the two are opposite, and the worker's alarm depends on telling them
+    apart. The same `checks()` ranking the queue uses answers this, so a run still in progress reads
+    as no conclusion here too rather than as the verdict it is replacing.
+
+    The head is asked first and is where the answer normally is. When it carries no verdict the pull
+    request's own commits are walked, newest first and up to VERDICT_SCAN of them: a verdict pinned to
+    the commit the review read survives a fix the session pushed afterwards, and reading "no verdict
+    on the tip" as "the session wrote nothing" would fail a release that finished.
+    """
+    pull = get("/pulls/%s" % pr_number, value)
+    head = ((pull or {}).get("head") or {}).get("sha") or ""
+    if not head:
+        raise RuntimeError("pull request %s names no head commit" % pr_number)
+    conclusion = (checks(head, value).get("agent-review") or (None, None))[0]
+    if conclusion:
+        return conclusion
+    commits = get("/pulls/%s/commits?per_page=100" % pr_number, value)
+    if not isinstance(commits, list):
+        raise RuntimeError("pull request %s answered no commit list" % pr_number)
+    for commit in reversed(commits[-VERDICT_SCAN:]):
+        sha = (commit or {}).get("sha") or ""
+        if not sha or sha == head:
+            continue
+        found = (checks(sha, value).get("agent-review") or (None, None))[0]
+        if found:
+            return found
+    return None
+
+
+def verdict_status(pr_number, value):
+    """0 with the conclusion, 1 when this pull request has no verdict, 2 when it cannot be looked up.
+
+    The worker's post-session question has three answers and it used to treat two of them as
+    success: a session that wrote no verdict, and a verdict that could not be read. Both are failures
+    of the release, and a check that cannot fail is not a check.
+    """
+    try:
+        conclusion = verdict_of(pr_number, value)
+    except Exception as problem:
+        print("prs-needing-review: cannot read the verdict of pull request %s: %s" % (pr_number,
+                                                                                    problem),
+              file=sys.stderr)
+        return 2
+    if not conclusion:
+        print("prs-needing-review: pull request %s has no agent-review verdict" % pr_number,
+              file=sys.stderr)
+        return 1
+    print(conclusion)
+    return 0
 
 
 def recent_failure(verdict, backoff_minutes):
@@ -244,9 +335,17 @@ def main(argv=None):
                         help="leave a release PR alone while the session that opened it is still live")
     parser.add_argument("--claim", action="store_true",
                         help="claim the chosen pull request so a second lane cannot take it too")
+    parser.add_argument("--verdict-of", type=int, metavar="PR",
+                        help="print this pull request's agent-review conclusion, from its head or from "
+                             "the commit its review was pinned to; 0 has one, 1 has none, 2 could not "
+                             "look")
     args = parser.parse_args(argv)
 
     value = token()
+    if args.verdict_of is not None:
+        # The single-pull-request mode. It is answered before the queue is listed at all: no pull
+        # request list, no per-commit reads, and no claim - the question is about one number.
+        return verdict_status(args.verdict_of, value)
     try:
         pulls = get_all_pages("/pulls?state=open&per_page=100", value)
     except Exception as problem:
