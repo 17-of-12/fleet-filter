@@ -417,8 +417,14 @@ class TheRulesAreStatedWhereTheyRefuse(unittest.TestCase):
         friction-58 shape again, a stated contract and a check that never held it.
         """
         text = LINT.rules_text()
-        self.assertIn(str(LINT.SUBJECT_LIMIT), text)
-        self.assertIn(str(LINT.BODY_LIMIT), text)
+        # Whole lines, not substrings: `assertIn(str(SUBJECT_LIMIT), text)` matched anything carrying the
+        # digits - a retuned 172, a width quoted in prose - so the generated subject line could be
+        # deleted and the test still passed. Pin the line the generator builds.
+        self.assertIn("the rules bin/commit-lint.py enforces", text.splitlines()[0])
+        self.assertIn("  types:   %s" % "|".join(LINT.TYPES), text)
+        self.assertIn("  subject: at most %d characters" % LINT.SUBJECT_LIMIT, text)
+        self.assertIn("  body:    every line at most %d characters" % LINT.BODY_LIMIT, text)
+        self.assertIn("  refused: %s" % ", ".join(why for _, why in LINT.SMELLS), text)
         for type_name in LINT.TYPES:
             self.assertIn(type_name, text, "the rules omit %r" % type_name)
         for _, why in LINT.SMELLS:
@@ -481,8 +487,44 @@ class TheRulesAreStatedWhereTheyRefuse(unittest.TestCase):
         """--compose refuses a message it cannot repair; that answer is printed with the same block."""
         status, output = self.lint_message("fix(x): we fixed it\n", "--compose")
         self.assertEqual(status, 1, output)
-        self.assertIn("first person", output)
+        # `assertIn("first person")` alone is circular: that string is a SMELLS entry, so it reaches the
+        # output through the rules block whether or not compose said anything. Name the line only
+        # print_composed emits, and the finding line only findings() emits.
+        self.assertIn("cannot compose a message from", output)
+        self.assertIn("subject: first person", output)
         self.assertIn("at most %d characters" % LINT.BODY_LIMIT, output)
+
+    def test_a_failing_range_report_prints_the_rules_too(self):
+        """The fifth surface: `bin/check.sh` lints a range and the commits in it fail.
+
+        Every other test here reaches the rules through `--rules`, `--help`, `--message-file` or
+        `--compose`; the range path - the one the gate actually runs - printed `FAIL <sha> <subject>` and
+        the tally and nothing else, so the print the change added after `if failures:` went unheld. A
+        scratch repository with one bad-subject commit pins it without touching this checkout's history.
+        """
+        repo = tempfile.mkdtemp(prefix="commit-lint-report-")
+        try:
+            git = ["git", "-C", repo]
+            subprocess.run(git + ["init", "-q", "--initial-branch=main"], check=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            with open(os.path.join(repo, "f"), "w") as handle:
+                handle.write("f")
+            subprocess.run(git + ["add", "f"], check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(git + ["-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit",
+                                  "-q", "-m", "Bad subject"], check=True, stdout=subprocess.DEVNULL)
+            module = load(repo)
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                status = module.main(["--range", "HEAD"])
+        finally:
+            subprocess.run(["rm", "-rf", repo], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        output = stdout.getvalue()
+        self.assertEqual(status, 1, output)
+        self.assertIn("Bad subject", output)
+        self.assertIn("1 commit(s), 1 with findings", output)
+        for line in module.rules_text().splitlines():
+            self.assertIn("commit-lint: %s" % line, output,
+                          "the failing range report did not print the rule set: %r" % line)
 
     def test_the_help_output_carries_the_same_block(self):
         """`--help` prints the rules verbatim, which is what pins RawDescriptionHelpFormatter.
