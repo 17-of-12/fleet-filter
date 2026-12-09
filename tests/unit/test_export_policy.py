@@ -500,8 +500,9 @@ class ManifestAndCheckTest(unittest.TestCase):
     flag builds a tree, so neither needs the Rust toolchain.
     """
 
-    # The four shapes `published_name()` answers for, in one tree: a published script, an excluded one,
-    # an allowlisted document, an internal document, a kept file under an excluded root, and a rename.
+    # The six shapes `published_name()` answers for, in seven entries: a published script, an excluded
+    # one, an allowlisted document, an internal document, a kept file under an excluded root, and a
+    # rename (private `apache/lab-web01.httpd.conf` published as `apache/lab-web01.httpd.conf`).
     TREE = {
         "bin/check.sh": "#!/bin/sh\n",
         "bin/publish-review.py": "#!/usr/bin/env python3\n",
