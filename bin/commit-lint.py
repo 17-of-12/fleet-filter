@@ -26,8 +26,11 @@ while the recipe that tells a session to commit names neither: the #87 fix commi
 80-character subject, and the rewrite that fixed the subject was refused for a 535-character body - two
 rounds to learn two numbers. `--rules` prints the rule set as text, every refusal prints it beside the
 findings, and `--help` prints it under the flags, so a message can be written once instead of learned one
-refusal at a time. The block is generated from SUBJECT_LIMIT, BODY_LIMIT, TYPES and SMELLS, so the
-explanation cannot disagree with the check the way a second copy in bash could.
+refusal at a time. Four of its lines are generated from the constants they name - `types:` from TYPES,
+`subject:` from SUBJECT_LIMIT, `body:` from BODY_LIMIT, `refused:` from SMELLS - so those cannot disagree
+with the check the way a second copy in bash could; the `prefix:`, `scope:`, `skipped:` and `compose:`
+lines are prose about SUBJECT, SCOPE, AUTO_MERGE and compose(), pinned by tests/unit/test_commit_lint.py
+rather than generated.
 """
 
 import argparse
@@ -85,9 +88,12 @@ def rules_text():
     refusal now prints the whole set beside the findings, and `--rules` prints it for anybody who wants
     to ask before writing (`--help` prints the same block under the flags).
 
-    Generated from the constants and the SMELLS table rather than written out a second time here, for the
-    reason bin/publish-public.sh asks this file instead of keeping its own copy of the width
-    (friction-49): every extra copy of a rule is a future disagreement between the gate and its docs.
+    Generated rather than written out a second time here, for the reason bin/publish-public.sh asks this
+    file instead of keeping its own copy of the width (friction-49): every extra copy of a rule is a
+    future disagreement between the gate and its docs. Four lines are generated from the constants they
+    name (TYPES, SUBJECT_LIMIT, BODY_LIMIT, SMELLS) and the tests pin them as whole lines; the `prefix:`,
+    `scope:`, `skipped:` and `compose:` lines paraphrase SUBJECT, SCOPE, AUTO_MERGE and compose(), so a
+    grammar change there has to be caught by those tests rather than by generation.
     """
     # Built as one string per rule and joined, never wrapped to the file's own 120 columns: a folded
     # `first\n person` is not findable by the reader who is looking for the rule that refused them

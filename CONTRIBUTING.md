@@ -62,7 +62,8 @@ that is exactly the kind of feedback that should change a process.
     be a work item, a path or an issue reference (`fix(review #81):`, `docs(#89):`); anything else
     inside the parentheses is a sentence wearing a prefix.
   - **Printed on demand**: `bin/commit-lint.py --rules` prints the rules the code enforces - the same
-    block every refusal prints - so the two widths are readable without opening this file. Friction-65:
+    block every refusal prints, there with a `commit-lint: ` prefix on each line - so the two widths are
+    readable without opening this file. Friction-65:
     a session following the review recipe's `git commit -m "<what changed>"` learned the subject width
     from one refusal and the body width from the next, because the recipe named neither and the old
     refusal named only the rule it had just hit.
