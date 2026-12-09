@@ -383,5 +383,121 @@ class ABaselineFromAnotherRepository(unittest.TestCase):
         self.assertEqual(module.baseline_range(), "%s..HEAD" % self.head)
 
 
+class TheRulesAreStatedWhereTheyRefuse(unittest.TestCase):
+    """friction-65: a refusal that names one rule makes the rest of the ruleset a discovery process.
+
+    The #87 fix commit was refused for an 80-character subject; the rewrite that fixed the subject was
+    then refused for a 535-character body. Both numbers live in this file, and the recipe that tells a
+    session to run `git commit -m "<what changed>"` quoted neither, so the two rounds of lock-and-commit
+    bought what one line of output could have said. `rules_text()` is now generated from the constants and
+    printed by `--rules`, by `--help` and by every refusal; these tests pin the surfaces and where their
+    numbers come from.
+    """
+
+    def lint_message(self, message, *flags):
+        """Run main() with `message` on stdin and return (exit_code, stdout), the way the hook does.
+
+        stdin is how every caller reaches these paths (the commit-msg hook passes a file, the publisher
+        pipes the message), so the tests use the same door rather than calling the internals.
+        """
+        stdout, saved = io.StringIO(), sys.stdin
+        sys.stdin = io.StringIO(message)
+        try:
+            with contextlib.redirect_stdout(stdout):
+                status = LINT.main(["--message-file", "-"] + list(flags))
+        finally:
+            sys.stdin = saved
+        return status, stdout.getvalue()
+
+    def test_the_rules_text_is_generated_from_the_constants_it_states(self):
+        """A rule the code enforces and the explanation omits is a doc that lies about the gate.
+
+        `rules_text()` builds its lines from TYPES, SUBJECT_LIMIT, BODY_LIMIT and SMELLS, so this is what
+        notices when one of them is renamed, retuned or dropped without the summary noticing - the
+        friction-58 shape again, a stated contract and a check that never held it.
+        """
+        text = LINT.rules_text()
+        self.assertIn(str(LINT.SUBJECT_LIMIT), text)
+        self.assertIn(str(LINT.BODY_LIMIT), text)
+        for type_name in LINT.TYPES:
+            self.assertIn(type_name, text, "the rules omit %r" % type_name)
+        for _, why in LINT.SMELLS:
+            self.assertIn(why, text, "the rules omit %r" % why)
+
+    def test_contributing_states_the_same_numbers_the_code_enforces(self):
+        """CONTRIBUTING.md is the prose copy of these rules; check its numbers against the code's.
+
+        The document is where a refusal used to send people ("the rules are in CONTRIBUTING.md"), so a
+        number that moves in one file and not the other is the drift this repository keeps hitting -
+        publish-public.sh's copied width (friction-49), liveness's command that does nothing (friction-58).
+        """
+        with open(os.path.join(ROOT, "CONTRIBUTING.md")) as handle:
+            contributing = handle.read()
+        self.assertRegex(contributing, r"%d characters or fewer" % LINT.SUBJECT_LIMIT)
+        self.assertRegex(contributing, r"Wrap at %d\b" % LINT.BODY_LIMIT)
+
+    def test_the_rules_flag_answers_without_a_git_checkout(self):
+        """Asking what the gate wants cannot depend on resolving a ref - the range path can, and did.
+
+        `--range` on a checkout git cannot answer exits 2 (see TheRange), so a rule lookup that went through
+        the range would fail exactly where the answer is needed most. `--rules` returns before the range is
+        resolved; the empty directory proves nothing but constants were read.
+        """
+        empty = tempfile.mkdtemp(prefix="commit-lint-rules-")
+        try:
+            module = load(empty)
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                status = module.main(["--rules"])
+        finally:
+            subprocess.run(["rm", "-rf", empty], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.assertEqual(status, 0, stdout.getvalue())
+        self.assertEqual(stdout.getvalue().strip(), module.rules_text())
+
+    def test_a_refusal_prints_the_rules_the_message_did_not_break(self):
+        """The measured cost, reproduced: one refusal has to teach both limits, not the one it hit.
+
+        An 80-character subject with no body is the exact message friction-65's repro commits. The old
+        output named the subject and sent the author to CONTRIBUTING.md, where the body limit was waiting
+        for the next round; the new output states the body width on the first refusal, and states the
+        subject width on a refusal whose subject was fine.
+        """
+        subject_only = "fix(x): " + " ".join(["word"] * 15)  # 8 + 74 = 82 characters, over SUBJECT_LIMIT
+        self.assertGreater(len(subject_only), LINT.SUBJECT_LIMIT)
+        status, output = self.lint_message(subject_only)
+        self.assertEqual(status, 1, output)
+        self.assertIn("subject is %d characters" % len(subject_only), output)
+        self.assertIn("at most %d characters" % LINT.BODY_LIMIT, output,
+                      "a subject-only refusal still has to state the body limit")
+
+        good_subject_long_body = "fix(x): a thing\n\n" + "x" * 140
+        status, output = self.lint_message(good_subject_long_body)
+        self.assertEqual(status, 1, output)
+        self.assertIn("body line", output)
+        self.assertIn("at most %d characters" % LINT.SUBJECT_LIMIT, output,
+                      "a body-only refusal still has to state the subject limit")
+
+    def test_the_compose_refusal_prints_the_rules_too(self):
+        """--compose refuses a message it cannot repair; that answer is printed with the same block."""
+        status, output = self.lint_message("fix(x): we fixed it\n", "--compose")
+        self.assertEqual(status, 1, output)
+        self.assertIn("first person", output)
+        self.assertIn("at most %d characters" % LINT.BODY_LIMIT, output)
+
+    def test_the_help_output_carries_the_same_block(self):
+        """`--help` prints the rules verbatim, which is what pins RawDescriptionHelpFormatter.
+
+        argparse's default formatter re-wraps the epilog, so the block would arrive reflowed and a reader
+        grepping for `subject: at most 72 characters` would find nothing; the raw formatter is the part
+        this test holds.
+        """
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            with self.assertRaises(SystemExit) as raised:
+                LINT.main(["--help"])
+        self.assertEqual(raised.exception.code, 0)
+        self.assertIn(LINT.rules_text(), stdout.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

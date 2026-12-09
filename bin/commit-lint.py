@@ -20,6 +20,14 @@ caller's one-line --message as the subject, so a 94-character line became a subj
 A scope may now carry the references the history actually contains, and `--compose` answers "what should
 this message be" - so the tool that writes release commits asks this file instead of keeping a second
 copy of the width and the prefix rules in bash.
+
+The report's third half (friction-65) was that the rules were only readable here or in CONTRIBUTING.md,
+while the recipe that tells a session to commit names neither: the #87 fix commit was refused for an
+80-character subject, and the rewrite that fixed the subject was refused for a 535-character body - two
+rounds to learn two numbers. `--rules` prints the rule set as text, every refusal prints it beside the
+findings, and `--help` prints it under the flags, so a message can be written once instead of learned one
+refusal at a time. The block is generated from SUBJECT_LIMIT, BODY_LIMIT, TYPES and SMELLS, so the
+explanation cannot disagree with the check the way a second copy in bash could.
 """
 
 import argparse
@@ -65,6 +73,47 @@ SMELLS = (
     (re.compile(r"\b(I|we|my|our)\b", re.I), "first person"),
     (re.compile(r"[—–]|\bvery\b|\bjust\b|\breally\b|\bsimply\b"), "flowery punctuation or filler"),
 )
+
+
+def rules_text():
+    """The rules this file enforces, as text: the answer to "why was my message refused".
+
+    friction-65: a refusal used to name only the rule it had just hit, and the recipe that tells a
+    session to run `git commit -m "<what changed>"` names no rule at all. The #87 fix commit was refused
+    for an 80-character subject; the rewrite that satisfied the subject was then refused for a
+    535-character body. Two lock-and-commit rounds bought two numbers that live in this file, so every
+    refusal now prints the whole set beside the findings, and `--rules` prints it for anybody who wants
+    to ask before writing (`--help` prints the same block under the flags).
+
+    Generated from the constants and the SMELLS table rather than written out a second time here, for the
+    reason bin/publish-public.sh asks this file instead of keeping its own copy of the width
+    (friction-49): every extra copy of a rule is a future disagreement between the gate and its docs.
+    """
+    # Built as one string per rule and joined, never wrapped to the file's own 120 columns: a folded
+    # `first\n person` is not findable by the reader who is looking for the rule that refused them
+    # (the first version of this function wrapped it, and the suite caught it).
+    lines = [
+        "the rules bin/commit-lint.py enforces (full text: CONTRIBUTING.md)",
+        "  types:   %s" % "|".join(TYPES),
+        "  prefix:  `type(scope):`, or a bare `scope:` naming the work item (friction-21:, gh.md:)",
+        "  scope:   lowercase name, optionally ` #123`, or `(#123)` alone; anything else is a sentence",
+        "  subject: at most %d characters" % SUBJECT_LIMIT,
+        "  body:    every line at most %d characters" % BODY_LIMIT,
+        "  refused: %s" % ", ".join(why for _, why in SMELLS),
+        '  skipped: subjects git writes (Merge branch \'x\' into y, Revert "x"): no author chose them',
+        "  compose: `--message-file - --compose` rewrites a draft message into this shape",
+    ]
+    return "\n".join(lines)
+
+
+def print_rules():
+    """Print the rule set with this tool's usual `commit-lint: ` prefix, one line per rule.
+
+    Used by the paths that refuse a message, so a refusal explains the rules the message did not break as
+    well as the one it did (friction-65); `--rules` and `--help` print the same block unprefixed.
+    """
+    for line in rules_text().splitlines():
+        print("commit-lint: %s" % line)
 
 
 def log(range_spec):
@@ -156,7 +205,7 @@ def print_composed(composed, given):
     print("commit-lint: cannot compose a message from %r" % given.split("\n")[0].strip()[:SUBJECT_LIMIT])
     for problem in problems:
         print("commit-lint: %s" % problem)
-    print("commit-lint: rewrite the message; the rules are in CONTRIBUTING.md")
+    print_rules()
     return 1
 
 
@@ -254,7 +303,12 @@ def baseline_range():
 
 def main(argv=None):
     """Check the range and print what breaks."""
-    parser = argparse.ArgumentParser(description="Lint commit messages")
+    parser = argparse.ArgumentParser(description="Lint commit messages",
+                                     formatter_class=argparse.RawDescriptionHelpFormatter,
+                                     epilog=rules_text())
+    parser.add_argument("--rules", action="store_true",
+                        help="print the rules this file enforces and exit 0 - the same block a refusal "
+                             "prints, and it works without a git checkout (friction-65)")
     parser.add_argument("--range", default=None,
                         help="git range to check (default: from the recorded baseline)")
     parser.add_argument("--all", action="store_true", help="check every commit, not just a range")
@@ -267,6 +321,11 @@ def main(argv=None):
                         help="with --compose, the type(scope) to add when the message has none "
                              "(default: %s; pass '' to add no prefix)" % DEFAULT_PREFIX)
     args = parser.parse_args(argv)
+    if args.rules:
+        # Answered before the range is resolved: the rules are constants, so asking what the gate wants
+        # never depends on whether this checkout can resolve a git ref.
+        print(rules_text())
+        return 0
     if args.message_file is None and args.compose:
         # --compose without --message-file still has to get the text from somewhere: read stdin rather
         # than ignoring the flag and falling through to a range lint that composes nothing.
@@ -291,7 +350,7 @@ def main(argv=None):
         for problem in problems:
             print("commit-lint: %s" % problem)
         if problems:
-            print("commit-lint: rewrite the message; the rules are in CONTRIBUTING.md")
+            print_rules()
         return 1 if problems else 0
     args.range = args.range or baseline_range()
 
@@ -309,6 +368,8 @@ def main(argv=None):
             for problem in problems:
                 print("     %s" % problem)
     print("commit-lint: %d commit(s), %d with findings" % (len(commits), failures))
+    if failures:
+        print_rules()
     return 1 if failures else 0
 
 

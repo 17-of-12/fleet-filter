@@ -61,6 +61,11 @@ that is exactly the kind of feedback that should change a process.
     `type(scope):` prefix. It states what the commit does, not what was thought about it. A scope may
     be a work item, a path or an issue reference (`fix(review #81):`, `docs(#89):`); anything else
     inside the parentheses is a sentence wearing a prefix.
+  - **Printed on demand**: `bin/commit-lint.py --rules` prints the rules the code enforces - the same
+    block every refusal prints - so the two widths are readable without opening this file. Friction-65:
+    a session following the review recipe's `git commit -m "<what changed>"` learned the subject width
+    from one refusal and the body width from the next, because the recipe named neither and the old
+    refusal named only the rule it had just hit.
   - **Written by a script**: `bin/commit-lint.py --message-file - --compose [--prefix chore(release)]`
     returns the message these rules want for the text you pipe in - it adds a prefix, folds a subject
     over 72 characters into the body and re-wraps long body lines. `bin/publish-public.sh` uses it so a
