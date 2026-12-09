@@ -2298,3 +2298,265 @@ signatures:
             - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/policies/policy?format=rawxml&api-version=2024-05-01
             - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourceGroups/rg-fleet-prod/providers/Microsoft.ApiManagement/service/ff-lab-apim/apis/echo-api/policies/policy?format=rawxml&api-version=2024-05-01
             - /subscriptions/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/resourcegroups/rg-fleet-prod/providers/microsoft.apimanagement/service/ff-lab-apim/apis/echo-api/policies/policy?format=rawxml&api-version=2024-05-01
+
+  # ------------------------------------------------------------------
+  # CVE-2026-130196 - Microsoft SharePoint Server SE, published by Microsoft on 2026-12-08 and
+  # published to NVD the same day (assigning CNA secure@microsoft.com, vulnStatus "Awaiting
+  # Analysis"; description "Deserialization of untrusted data in Microsoft Office SharePoint
+  # allows an unauthorized attacker to execute code over a network."; weaknesses: CWE-502;
+  # CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H = 9.8 CRITICAL as Microsoft's *Secondary*
+  # metric; SSVC from the CISA Coordinator the same evening: exploitation=none, automatable=yes,
+  # technicalImpact=total). Affected, from the same record's affectedData: Microsoft SharePoint
+  # Server Subscription Edition, x64-based Systems, version 16.0.0 lessThan 16.0.20326.20440 -
+  # so the fixing build is 16.0.20326.20440 and every build below it is in range. The queue's
+  # `severity: high` is the vendor's word for the same CVE; NVD carries the 9.8 vector above.
+  #
+  # Not in CISA KEV (the queue says kev: false and EPSS 0.1078), no CVE-level request detail,
+  # no published PoC, no nuclei template, no Exploit-DB entry - the acceptance says the route
+  # "has to be identified in a session (the SPSE CU file list / patch diff is the next source)
+  # rather than guessed here". That is what this entry records, and it says how far the evidence
+  # reaches.
+  #
+  # Where the request literals come from, and how far they reach.
+  #
+  # 1. The range gives the two builds, and both are published packages. NVD's `lessThan:
+  #    16.0.20326.20440` is the December 2026 cumulative update for SE, KB5002953, whose file list
+  #    (download.microsoft.com/download/44ce7f5e-cf60-4416-ab68-45342ab536a0/SPSE_5002953.csv,
+  #    fetched 2026-12-09, kept at lab/spse-130196/SPSE_5002953.csv) carries
+  #    `File version 16.0.20326.20440` on 1,999 of its rows; the last build still in range is
+  #    November's CU, KB5002945 / 16.0.20326.20278 (1,016 rows carry it in
+  #    lab/spse-130196/5002945.csv). Those two strings come from Microsoft's own lists, not from
+  #    the lab, and they are what the two victims advertise in `X-SharePoint-Version` - so step 0
+  #    of the skill ("confirm the affected version is in range") is answered by a header in the
+  #    recorded response rather than by an assertion in a manifest.
+  #
+  # 2. The CU diff cannot name a route, and the entry says so instead of pretending.
+  #    lab/spse-130196/patch-diff.py (-> patch-diff-2026-11-vs-12.txt) diffs the two lists: 3,385
+  #    names appear in both, 3,164 of those publish a hash on both sides, and 1,517 of those 3,164
+  #    changed hash while 1,029 also got a new `File version` - because a monthly CU rebuilds the
+  #    package and re-stamps almost every file. KB5002953 carries ~45 CVEs, so "file X changed"
+  #    cannot be attributed to one CVE (the position CVE-2026-139934's entry ended in after its
+  #    review, one revision earlier than this one, and the same over-claim its PR #63 review made
+  #    of CVE-2026-120705). What narrows the surface is the smaller set: 521 files changed hash
+  #    while keeping their `File version`, and only 118 of those have a real version string at all
+  #    (the rest say `na`/`Not Applicable`, where "unchanged" means nothing). A file that changed
+  #    bytes without a version bump is what a targeted source fix leaves, and
+  #    `MICROSOFT.SHAREPOINT.INTERNAL.FEDERATION.DLL` is one of the 118: 1.0.3728.1,
+  #    361,808 -> 361,816 bytes, md5 0DB081EAA4520DB5E92E4374194A79D5 ->
+  #    B659BE8C13802DD761B6982D52919276, with its `.GAC` twin row changing identically (two copies
+  #    of one assembly moving together is a source change, not a restamp).
+  #
+  # 3. What that proves and what it does not. It does not prove the December CVE is fixed in that
+  #    assembly: KB5002953 is a monthly security update covering many CVEs and 117 other files
+  #    changed bytes the same way, so the file list cannot attribute a change to one CVE (the apim
+  #    entry's position, stated here rather than discovered in a later review). What it does is
+  #    name the only assembly in the package whose job is
+  #    to read the token on the WFE's WS-Federation sign-in page - `/_trust/default.aspx` - which
+  #    is also (a) the SharePoint surface on which an *unauthenticated* caller's data is
+  #    deserialised, matching the NVD wording field for field, (b) the endpoint the two public
+  #    PoCs for the July 2026 CVE of the same wording in the same product (CVE-2026-50522,
+  #    "before 16.0.19725.20434": WismanSec/sharepoint-2026-poc and 4minx/CVE-2026-50522) POST a
+  #    BinaryFormatter payload to, and (c) the endpoint whose token formats Microsoft has already
+  #    narrowed once for a deserialization flaw (WismanSec's write-up records the fix replacing
+  #    `DeflateCookieTransform` with a `NotSupportedCookieTransform` so `ReadToken()` refuses
+  #    before deserialising). An SSVC `automatable: yes` with `exploitation: none` is the profile
+  #    of a GET-or-one-POST unauthenticated read, which is the same conclusion from the other
+  #    direction. The alternative readings - the December fix being in
+  #    `Microsoft.SharePoint.Internal.common.dll` (also in the 118, 1.0.3728.1, 182,088 ->
+  #    182,080) and the surface being a `_layouts` page this entry does not claim - are named in the
+  #    manifest's `next:` with the observation that would settle each.
+  #
+  # Case spelling, once for the entry: IIS/ASP.NET path matching is case-insensitive and the
+  # gateway lowercases the whole request target before comparing a stored prefix
+  # (gateway/src/main.rs fold_for_matching), so a camel-case-only prefix can never match a real
+  # request. Each path is declared in Microsoft's spelling and the lowercase/camel foldings, the
+  # way CVE-2026-120705's PR #63 review required and CVE-2026-139934 now does; the victim answers
+  # every declared spelling as its own file.
+  #
+  # Why the URL carries the query string in the pattern. The WS-Federation passive sign-in request
+  # is `?wa=wsignin1.0&wctx=<context>[&wresult=<token>]` - the `wa` parameter names the action and
+  # the `wctx` carries the context the endpoint hands back, and WismanSec's hunting rule (the
+  # detection page beside the PoC) keys on exactly `wa=wsignin1.0` plus the token in the body.
+  # CVE-2026-119618 and CVE-2026-120705 both show that a path-only projection inherits every
+  # request the site ever served for that path - which for a WFE's sign-in URL means every
+  # anonymous visitor of a claims-authenticated web app - so the pattern states the query the
+  # request must carry. That leaves the bare `GET /_trust/default.aspx` (a browser loading the
+  # sign-in page) unclaimed by design, and the measured-but-unclaimed list says so.
+  # ------------------------------------------------------------------
+  - id: CVE-2026-130196
+    cve: CVE-2026-130196
+    title: SharePoint Server SE deserialises the WS-Federation sign-in token an anonymous caller presents
+    source: https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-130196
+    class: exploit
+    # `app`: the code that deserialises is SharePoint's own federation assembly behind IIS, not a
+    # module or the request parser, so a match on these URLs is a virtual patch - refuse the URL
+    # and the vulnerable page never runs (docs/spec/DETECTION-INPUTS.md section 3a).
+    vuln_layer: app
+    response_profile_default: slow_404_app_shaped
+    verdict_to_report: vulnerable
+    applies_to: [all]
+    fp_guard: []
+    ttl: 259200
+    added: 2026-12-09
+    # Six months, the default for an entry with no KEV remediation date to inherit (the rule
+    # CVE-2026-87887 set and CVE-2026-139934 followed by using the KEV due date instead).
+    review_by: 2027-06-09
+    evidence_max_bytes: 512
+
+    variants:
+      # The sign-in request itself: the WS-Federation URL a claims-authenticated SharePoint web
+      # application's identity provider redirects the browser to, and the URL a scanner POSTs a
+      # forged token to. `method: [GET, POST]` is the pair the protocol allows (a passive sign-in
+      # response arrives as a POST, the PoCs use a POST, and following the redirect arrives as a
+      # GET); a prefix projection carries no method, so both are claimed by one rule - the same
+      # over-match CVE-2026-63030 documents for its batch route, and the reason the body of the
+      # request is a separate variant below rather than a condition on this one.
+      - name: wsfed_signin_request
+        tier: [1, 2]
+        match:
+          method: [GET, POST]
+          uri_regex: '^(?:/sites/[Ff][Ll][Ee][Ee][Tt])?/(?:(?:_trust|_TRUST|_Trust)/(?:default|DEFAULT|Default)\.(?:aspx|ASPX))\?wa=wsignin1\.0&wctx=[A-Za-z0-9%._~+/=-]+(?:&.*)?$'
+        gateway_prefixes:
+          - /sites/fleet/_trust/default.aspx?wa=wsignin1.0&wctx=
+          - /_trust/default.aspx?wa=wsignin1.0&wctx=
+          - /_TRUST/DEFAULT.ASPX?wa=wsignin1.0&wctx=
+          - /_Trust/Default.aspx?wa=wsignin1.0&wctx=
+          - /sites/Fleet/_Trust/Default.aspx?wa=wsignin1.0&wctx=
+        response_profile: slow_404_app_shaped
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        verify: >-
+          Measured at the victim twins by lab/spse-130196/poc.py and through both gateway arms by
+          lab/spse-130196/gw-ab.py; the runs recorded in lab/exploits/CVE-2026-130196/manifest.json
+          are the ones this entry's claim rests on.
+        tests:
+          # Both fixture keys first, before the long positives, so a reader (and
+          # bin/exploit-status.py's earlier 8 KB window, friction-57) sees the pair the variant
+          # actually declares. Every string here is a request target run through the evaluator by
+          # tests/unit/test_signatures.py; the reason for each is a comment, as the apim entry
+          # learned when its fixtures were a mapping and the harness died with a TypeError.
+          negative:
+            # The refusal rule: a pattern that matches every session on the vhost is a site-wide
+            # quarantine, not a signature (docs/spec/DETECTION-INPUTS.md section 3).
+            - "/"
+            # The web application's home page and a site page: served to every browser, and this
+            # CVE does not put the whole ASP.NET application in range.
+            - "/default.aspx"
+            - "/sites/fleet/SitePages/Home.aspx"
+            # The sign-in page with no WS-Federation query: a browser loading the form. The entry
+            # claims the sign-in *request*, whose shape the protocol forces, not the page - the
+            # reason this row is a negative and not a positive is in the "Why the URL carries the
+            # query string" paragraph above.
+            - "/_trust/default.aspx"
+            # The .bak lesson from CVE-2026-87887 and CVE-2026-120705: a scanner's usual next probe,
+            # refused by the pattern's boundary rather than by luck.
+            - "/_trust/default.aspx.bak?wa=wsignin1.0&wctx=rmg0qDAkAAADAAAAAQ%3D%3D"
+            # `wa` names the action; a value the protocol does not use is not a WS-Federation
+            # sign-in, whatever the path says.
+            - "/_trust/default.aspx?wa=wsignin1.1&wctx=rmg0qDAkAAADAAAAAQ%3D%3D"
+            # A site page that merely carries the WS-Federation query string.
+            - "/sites/fleet/default.aspx?wa=wsignin1.0&wctx=rmg0qDAkAAADAAAAAQ%3D%3D"
+            # The sign-out endpoint: the second variant's surface, not this one's.
+            - "/sites/fleet/_trust/logout.aspx?wa=wsignout1.0"
+            # SharePoint's own REST and static surfaces: same origin, different code path.
+            - "/sites/fleet/_api/site?wa=wsignin1.0&wctx=rmg0qDAkAAADAAAAAQ%3D%3D"
+            # The site's redirect-to-home page. Written without the `#/sites/fleet` fragment a
+            # browser appends, because a URI-Match variant compares the request target and a
+            # fragment is never transmitted (nginx would carry it in a `location` literally, the
+            # way CVE-2026-139934's generator found for its own fixture set).
+            - "/_layouts/15/start.aspx"
+          positive:
+            # The documented spelling of the endpoint on the web application's root and on the
+            # lab's path-based site collection (Microsoft's own URL shape:
+            # `https://www.contoso.com/sites/marketing/_trust/default.aspx`).
+            - /_trust/default.aspx?wa=wsignin1.0&wctx=rmg0qDAkAAADAAAAAQ%3D%3D
+            - /sites/fleet/_trust/default.aspx?wa=wsignin1.0&wctx=rmg0qDAkAAADAAAAAQ%3D%3D
+            # The same URL with the token the PoC posts in the query string, the form a GET sign-in
+            # response takes (`wresult` = the RequestSecurityTokenResponse).
+            - /_trust/default.aspx?wa=wsignin1.0&wctx=rmg0qDAkAAADAAAAAQ%3D%3D&wresult=%3Ct%3ARequestSecurityTokenResponse%20xmlns%3At%3D%22http%3A%2F%2Fschemas.xmlsoap.org%2Fws%2F2005%2F02%2Ftrust%22%3E%3C%2Ft%3ARequestSecurityTokenResponse%3E
+            # The case-folded spellings the gateway actually compares against.
+            - /_TRUST/DEFAULT.ASPX?wa=wsignin1.0&wctx=rmg0qDAkAAADAAAAAQ%3D%3D
+            - /_Trust/Default.aspx?wa=wsignin1.0&wctx=rmg0qDAkAAADAAAAAQ%3D%3D
+            - /sites/Fleet/_Trust/Default.aspx?wa=wsignin1.0&wctx=rmg0qDAkAAADAAAAAQ%3D%3D
+
+      # The same endpoint's sign-out sibling, and the reason it is tier 2 only. `/_trust/logout.aspx`
+      # is the other page of the IIS `_trust` virtual directory a claims-enabled web application
+      # installs (`https://host/sites/marketing/_trust/logout.aspx`), and `wa=wsignout1.0` is the
+      # only request shape it answers. It is a *signal* rather than an enforcement target: a source
+      # that asks for it after the sign-in URL has walked the whole `_trust` directory (which is
+      # what a scanner does), and a source that asks for it alone (which is what a browser doing
+      # single-sign-out does) are not the same client, and a URI prefix cannot tell them apart - the
+      # same argument CVE-2026-139934's `arm_credential_collection_reads` and CVE-2026-133469's
+      # `token_listing_route` make about their read-only routes. So the entry records the spelling
+      # and lets the A/B answer it from the origin, rather than claiming it at tier 1.
+      - name: wsfed_signout_request
+        tier: [2]
+        match:
+          method: [GET, POST]
+          uri_regex: '^(?:/sites/[Ff][Ll][Ee][Ee][Tt])?/(?:(?:_trust|_TRUST|_Trust)/(?:logout|LOGOUT|Logout)\.(?:aspx|ASPX))\?wa=wsignout1\.0(?:&.*)?$'
+        gateway_prefixes:
+          - /sites/fleet/_trust/logout.aspx?wa=wsignout1.0
+          - /_trust/logout.aspx?wa=wsignout1.0
+          - /_TRUST/LOGOUT.ASPX?wa=wsignout1.0
+          - /_Trust/Logout.aspx?wa=wsignout1.0
+        response_profile: slow_404_app_shaped
+        verdict_to_report: vulnerable
+        verify: >-
+          Probed by lab/spse-130196/poc.py at both victim twins (it answers in both arms, which is
+          the point: the entry does not claim it at tier 1) and proxied in both arms of
+          lab/spse-130196/gw-ab.py; see the run set in lab/exploits/CVE-2026-130196/manifest.json.
+        tests:
+          negative:
+            - "/"
+            # The sign-in endpoint is the first variant's surface.
+            - "/_trust/default.aspx?wa=wsignin1.0&wctx=rmg0qDAkAAADAAAAAQ%3D%3D"
+            # SharePoint's non-WS-Federation sign-out (forms authentication): same word, different
+            # endpoint, not this entry's surface.
+            - "/_layouts/15/signout.aspx"
+            # `wa` must be wsignout1.0 for the sign-out endpoint.
+            - "/sites/fleet/_trust/logout.aspx?wa=wsignout1.1"
+            - "/sites/fleet/SitePages/Home.aspx"
+          positive:
+            - /_trust/logout.aspx?wa=wsignout1.0
+            - /sites/fleet/_trust/logout.aspx?wa=wsignout1.0
+            - /sites/fleet/_trust/logout.aspx?wa=wsignout1.0&wctx=rmg0qDAkAAADAAAAAQ%3D%3D
+            - /_TRUST/LOGOUT.ASPX?wa=wsignout1.0
+            - /_Trust/Logout.aspx?wa=wsignout1.0
+
+      # The token, as the body the request carries it in. This is the literal the exploit cannot
+      # avoid and the reason a path rule is not enough on its own: the endpoint accepts a
+      # RequestSecurityTokenResponse and the code this CVE is about reads the
+      # SecurityContextToken inside it. WismanSec's hunting rule keys on the same three strings
+      # (`wa=wsignin1.0`, `RequestSecurityTokenResponse`, `SecurityContextToken`) and names the
+      # false-positive control in one comment - "legit sign-in carries a SAML assertion" - which is
+      # why the SAML-shaped body below is a negative and the WS-Trust 1.3 one is a positive. The
+      # two positives are the two wire forms the reference PoCs build: 4minx's builder percent-encodes
+      # the XML into the `wresult=` field, WismanSec's script posts it with the markup raw, and the
+      # marker is present in both because percent-encoding never escapes a letter.
+      - name: wsfed_token_body
+        tier: [1]
+        match:
+          body_marker: SecurityContextToken
+        response_profile: slow_400
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        tests:
+          positive:
+            # The body 4minx/CVE-2026-50522 posts to /_trust/default.aspx: `wa`, `wctx`, and the
+            # RequestSecurityTokenResponse around a SecurityContextToken whose Cookie element holds
+            # the base64(zlib(BinaryFormatter bytes)) the endpoint deserialises.
+            - 'wa=wsignin1.0&wctx=rmg0qDAkAAADAAAAAQ%3D%3D&wresult=%3Ct%3ARequestSecurityTokenResponse%20xmlns%3At%3D%22http%3A%2F%2Fschemas.xmlsoap.org%2Fws%2F2005%2F02%2Ftrust%22%3E%3Ct%3ARequestedSecurityToken%3E%3Csc%3ASecurityContextToken%20xmlns%3Asc%3D%22http%3A%2F%2Fschemas.xmlsoap.org%2Fws%2F2005%2F02%2Fsc%22%3E%3Csc%3AIdentifier%3Eurn%3Aunique-id%3Asecuritycontext%3A3f7c1a52-8d4e-4b26-9c0f-2a6e5d1b4c88%3C%2Fsc%3AIdentifier%3E%3CCookie%20xmlns%3D%22http%3A%2F%2Fschemas.microsoft.com%2Fws%2F2006%2F05%2Fsecurity%22%3EQVFBQUFBQUFCQ0RFRg%3D%3D%3C%2FCookie%3E%3C%2Fsc%3ASecurityContextToken%3E%3C%2Ft%3ARequestedSecurityToken%3E%3C%2Ft%3ARequestSecurityTokenResponse%3E'
+            # The same request with the markup unencoded, the form c# /curl send it in.
+            - 'wa=wsignin1.0&wctx=rmg0qDAkAAADAAAAAQ%3D%3D&wresult=<t:RequestSecurityTokenResponse xmlns:t="http://schemas.xmlsoap.org/ws/2005/02/trust"><t:RequestedSecurityToken><sc:SecurityContextToken xmlns:sc="http://schemas.xmlsoap.org/ws/2005/02/sc"><sc:Identifier>urn:unique-id:securitycontext:3f7c1a52-8d4e-4b26-9c0f-2a6e5d1b4c88</sc:Identifier><Cookie xmlns="http://schemas.microsoft.com/ws/2006/05/security">QUFBQUFBQUFCQ0RFRg==</Cookie></sc:SecurityContextToken></t:RequestedSecurityToken></t:RequestSecurityTokenResponse>'
+          negative:
+            # A legitimate WS-Federation sign-in response: the token it carries is a SAML assertion,
+            # so the marker is absent and only the URL variants can claim the request. This is the
+            # false-positive control the reference's own hunting rule names.
+            - 'wa=wsignin1.0&wctx=rmg0qDAkAAADAAAAAQ%3D%3D&wresult=%3Ct%3ARequestSecurityTokenResponse%20xmlns%3At%3D%22http%3A%2F%2Fschemas.xmlsoap.org%2Fws%2F2005%2F02%2Ftrust%22%3E%3Ct%3ARequestedSecurityToken%3E%3Csaml%3AAssertion%20xmlns%3Asaml%3D%22urn%3Aoasis%3Anames%3Atc%3ASAML%3A2.0%3Aassertion%22%3EQUJDRA%3D%3D%3C%2Fsaml%3AAssertion%3E%3C%2Ft%3ARequestedSecurityToken%3E%3C%2Ft%3ARequestSecurityTokenResponse%3E'
+            - 'a=1&b=2'
+            # GET and HEAD: no body to search.
+            - ''

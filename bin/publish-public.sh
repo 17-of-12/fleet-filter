@@ -21,10 +21,11 @@
 # * A publish that changes nothing makes no commit, so the log stays a record of releases rather than
 #   of timer firings.
 # * A publish onto an existing release branch stacks its commit on that branch's existing head
-#   instead of cutting fresh from origin/main: the commit a reviewer already read stays an ancestor
-#   of the head, so bin/publish-review.py's --head can still pin the verdict to the commit it read.
-#   The published tree is identical either way - only the ancestry changes. A branch that does not
-#   exist yet is still cut from origin/main.
+#   instead of cutting fresh from origin/main (friction item 71, PR #91: its fix commit 1997c5e8f75a
+#   replaced d28275788c00 as the head of release/drift-20261207, both children of the base
+#   c0e543dff3c4, so the commit the review read became a sibling and bin/publish-review.py's --head
+#   refused to pin the verdict to it). The published tree is identical either way - only the ancestry
+#   changes. A branch that does not exist yet is still cut from origin/main.
 # * The message is the caller's, so the log says why the release happened - and it is composed into the
 #   shape bin/commit-lint.py enforces before it is committed. The first version of this script passed
 #   --message straight to git, so a caller's one-line sentence became the subject, and the published
@@ -68,10 +69,11 @@ while [ $# -gt 0 ]; do
         --export-dir) EXPORT_DIR=${2:?--export-dir needs a path}; shift 2 ;;
         --dry-run) DRY_RUN=1; shift ;;
         --pr) VIA_PR=1; shift ;;
-        # The range is the header block: lines 3 to the end of the comment (41), which moved when the
-        # message rule above was written and again when the stacking rule joined the design list. A
-        # fixed range is how --help silently drops the usage lines.
-        --help|-h) sed -n '3,41p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        # The range is the header block: lines 3 to the end of the comment (42), which moved when the
+        # message rule above was written, when the stacking rule joined the design list, and again when
+        # that rule was credited to friction item 71. A fixed range is how --help silently drops the
+        # usage lines.
+        --help|-h) sed -n '3,42p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "unknown argument: $1" ;;
     esac
 done

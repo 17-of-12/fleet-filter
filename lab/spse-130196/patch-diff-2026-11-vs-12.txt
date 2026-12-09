@@ -1,0 +1,167 @@
+CVE-2026-130196 - SharePoint Server SE cumulative-update file diff
+  in-range build  5002945.csv  KB5002945 / 16.0.20326.20278
+  fixing build    SPSE_5002953.csv  KB5002953 / 16.0.20326.20440   <- NVD's `lessThan` value
+
+unique file names, older list                     3386
+unique file names, newer list                     3390
+names in both                                     3385
+names only in the older list                      1
+names only in the newer list                      5
+names publishing a hash on both sides             3164   <- the comparable set
+  ... of which the hash changed                   1517
+  ... of which the File version was bumped        1029   (a rebuild re-stamps the package)
+  ... of which the size changed                   799
+size changed across all shared names              837
+hash changed, File version unchanged              521
+  ... where File version is a real version string  118   <- the targeted-fix shape
+
+The 118 files that changed bytes while keeping a real File version:
+  CACHECONFIGURATION.EXE                                           1.0.4657.7                      31992 14066542 ->      31984 14EE4EA3
+  CIL.CORE.DLL                                                     3.1                            234736 0E32AA8F ->     234736 F0D5AB6D
+  CIL.SHAREPOINTONLINE.DLL                                         3.1                             29424 C30873B4 ->      29504 4C292B1B
+  CONNUI.DLL                                                       8.0.50727.3053 (netfxsp.05      16432 E769FD33 ->      16240 A4114871
+  CONNUIDLG.DLL                                                    8.0.50727.3053 (netfxsp.05     403504 BCAC75F9 ->     403272 98335DD9
+  DISTRIBUTEDCACHESERVICE.EXE                                      1.0.4657.7                     193896 F0FC946F ->     193816 68E630F0
+  ECSCLIENT.DLL                                                    16.6.0.995                     241432 9F347570 ->     241520 824D5615
+  ECSCORE.DLL                                                      1.37.1.8299                    474472 7AF5BE18 ->     474392 3A055186
+  ECSDOTNETAPPCLIENT.DLL                                           2025.8.18.1                     78040 3700B7BC ->      78040 BEB50617
+  MICROSOFT.ASPNET.ODATA.7.8.2.DLL                                 7.5.8.20430                    983824 A9FF7E95 ->     983816 99686D89
+  MICROSOFT.DATA.SQLCLIENT.DLL                                     5.15.24027.2                  2059536 80181F4C ->    2059616 D1CAE5C1
+  MICROSOFT.DATA.SQLCLIENT.DLL.RUNTIME                             5.15.24027.2                  2059536 80181F4C ->    2059616 D1CAE5C1
+  MICROSOFT.DATA.SQLCLIENT.SNI.X64.DLL                             5.1.1.0                        515872 4B600B35 ->     515872 50E448C3
+  MICROSOFT.IDENTITY.CLIENT.DLL                                    4.56.0.0                      1663336 84A2AD88 ->    1663328 04C680EA
+  MICROSOFT.IDENTITYMODEL.ABSTRACTIONS.DLL                         6.22.0.30727                    30096 C880D99D ->      30016 94576AB7
+  MICROSOFT.IDENTITYMODEL.ABSTRACTIONS634.DLL                      6.34.0.41017                    30104 2EDC873B ->      30096 4978027A
+  MICROSOFT.IDENTITYMODEL.JSONWEBTOKENS.DLL                        6.34.0.41017                   122688 94D46B84 ->     122776 7C25BFF7
+  MICROSOFT.IDENTITYMODEL.LOGGING.DLL                              6.34.0.41017                    49448 C2A99290 ->      49528 FE30EAA7
+  MICROSOFT.IDENTITYMODEL.TOKENS.DLL                               6.34.0.41017                  1002360 9530F06C ->    1002368 CE36A760
+  MICROSOFT.ODATA.CORE.7.8.2.DLL                                   7.8.2.20215                   1555728 3E80D516 ->    1555728 9D0FF95D
+  MICROSOFT.ODATA.EDM.7.8.2.DLL                                    7.8.2.20215                    910088 44FB3F27 ->     910096 FCB83481
+  MICROSOFT.OFFICE.OFC.DLL                                         16.0.0.0                       278264 A5E22848 ->     278256 6489C876
+  MICROSOFT.OWIN.3.0.1.DLL                                         4.200.222.26002                133352 CBDDEA97 ->     133352 5DEA1858
+  MICROSOFT.SHAREPOINT.INTERNAL.CACHING.CLIENT.DLL                 1.0.4657.7                     171872 132540C7 ->     171872 8C01F991
+  MICROSOFT.SHAREPOINT.INTERNAL.CACHING.CLIENT.DLL.GAC             1.0.4657.7                     171872 132540C7 ->     171872 8C01F991
+  MICROSOFT.SHAREPOINT.INTERNAL.CACHING.CONFIGURATION              1.0.4657.7                      95104 A69CF07A ->      95112 70318299
+  MICROSOFT.SHAREPOINT.INTERNAL.CACHING.CONFIGURATION.DLL          1.0.4657.7                      95104 A69CF07A ->      95112 70318299
+  MICROSOFT.SHAREPOINT.INTERNAL.CACHING.CONFIGURATION.DLL.GAC      1.0.4657.7                      95104 A69CF07A ->      95112 70318299
+  MICROSOFT.SHAREPOINT.INTERNAL.CACHING.CONFIGURATION.RESOURCES.DL 1.0.4657.7                      32128 9FF36092 ->      32208 255BAC9A
+  MICROSOFT.SHAREPOINT.INTERNAL.CACHING.CONFIGURATION.RESOURCES.DL 1.0.4657.7                      32128 9FF36092 ->      32208 255BAC9A
+  MICROSOFT.SHAREPOINT.INTERNAL.CACHING.CORE.DLL                   1.0.4657.7                     818936 E396E6CF ->     818928 AA95A8F1
+  MICROSOFT.SHAREPOINT.INTERNAL.CACHING.CORE.DLL.GAC               1.0.4657.7                     818936 E396E6CF ->     818928 AA95A8F1
+  MICROSOFT.SHAREPOINT.INTERNAL.CACHING.CORE.RESOURCES.DLL         1.0.4657.7                      61760 D0FBCD34 ->      61680 221FC2EB
+  MICROSOFT.SHAREPOINT.INTERNAL.CACHING.CORE.RESOURCES.DLL.GAC     1.0.4657.7                      61760 D0FBCD34 ->      61680 221FC2EB
+  MICROSOFT.SHAREPOINT.INTERNAL.CACHING.MANAGEMENT.DLL             1.0.4657.7                     102352 D7B6ED4F ->     102272 B587BC06
+  MICROSOFT.SHAREPOINT.INTERNAL.CACHING.MANAGEMENT.DLL.GAC         1.0.4657.7                     102352 D7B6ED4F ->     102272 B587BC06
+  MICROSOFT.SHAREPOINT.INTERNAL.CACHING.MANAGEMENTPS               1.0.4657.7                      86912 4CEE6CD0 ->      86920 97FD5BF7
+  MICROSOFT.SHAREPOINT.INTERNAL.CACHING.MANAGEMENTPS.DLL           1.0.4657.7                      86912 4CEE6CD0 ->      86920 97FD5BF7
+  MICROSOFT.SHAREPOINT.INTERNAL.CACHING.MANAGEMENTPS.DLL.GAC       1.0.4657.7                      86912 4CEE6CD0 ->      86920 97FD5BF7
+  MICROSOFT.SHAREPOINT.INTERNAL.CACHING.SERVER.DLL                 1.0.4657.7                     417640 45B41E07 ->     417720 C619A68F
+  MICROSOFT.SHAREPOINT.INTERNAL.CACHING.SERVER.DLL.GAC             1.0.4657.7                     417640 45B41E07 ->     417720 C619A68F
+  MICROSOFT.SHAREPOINT.INTERNAL.COMMON.DLL                         1.0.3728.1                     182088 E1D1F219 ->     182080 70EDC58B
+  MICROSOFT.SHAREPOINT.INTERNAL.COMMON.DLL.GAC                     1.0.3728.1                     182088 E1D1F219 ->     182080 70EDC58B
+  MICROSOFT.SHAREPOINT.INTERNAL.DATA.COMMON.DLL                    1.0.3728.1                      57256 B5B3AE27 ->      57176 A93E3085
+  MICROSOFT.SHAREPOINT.INTERNAL.DATA.COMMON.DLL.GAC                1.0.3728.1                      57256 B5B3AE27 ->      57176 A93E3085
+  MICROSOFT.SHAREPOINT.INTERNAL.DATA.DLL                           1.0.4604.0                     341816 66AB07D2 ->     341896 0E2061F0
+  MICROSOFT.SHAREPOINT.INTERNAL.DATA.DLL.GAC                       1.0.4604.0                     341816 66AB07D2 ->     341896 0E2061F0
+  MICROSOFT.SHAREPOINT.INTERNAL.FEDERATION.DLL                     1.0.3728.1                     361808 0DB081EA ->     361816 B659BE8C
+  MICROSOFT.SHAREPOINT.INTERNAL.FEDERATION.DLL.GAC                 1.0.3728.1                     361808 0DB081EA ->     361816 B659BE8C
+  MICROSOFT.SPATIAL.7.8.2.DLL                                      7.8.2.20215                    153432 6D82BD3B ->     153344 C4B4377E
+  MSBCLASYNCINTERFACES.DLL                                         6.0.21.52210                    34088 11BFB8C2 ->      34168 D07F8DE3
+  MSEXTCONFIG.DLL                                                  2.2.0.18315                     38208 1553E934 ->      38200 048025AC
+  MSEXTCONFIGBINDER.DLL                                            2.2.0.18315                     37800 C2CB453C ->      37800 9F32B609
+  MSEXTCONFIGURATIONABSTRACTIONS.DLL                               2.2.0.18315                     32632 A56A61A5 ->      32704 E9B7262F
+  MSEXTDEPINJ.DLL                                                  2.2.0.18315                     72536 21F88E7B ->      72528 80D1BBB8
+  MSEXTDEPINJABS.DLL                                               2.2.0.18315                     49632 A46667AA ->      49624 4C0925A5
+  MSEXTFILEPROVIDERSABSTRACTIONS.DLL                               2.2.0.18315                     30064 D75C220B ->      30144 38923B4A
+  MSEXTHOSTINGABSTRACTIONS.DLL                                     2.2.0.18316                     35240 A178CC83 ->      35160 137A662C
+  MSEXTHTTP.DLL                                                    2.2.0.18316                     66920 33ED6A5F ->      66912 F8D0AF9E
+  MSEXTHTTPPOLLY.DLL                                               2.2.0.18316                     37168 171A76A5 ->      37160 D5C4AD7C
+  MSEXTLOGGING.DLL                                                 2.2.0.18315                     43816 C608496C ->      43808 840C5C02
+  MSEXTLOGGINGABSTRACTIONS.DLL                                     2.2.0.18315                     60248 074461CC ->      60248 25BC143C
+  MSEXTOBJECTPOOL.DLL                                              2.2.0.18315                     31536 84DCB8A7 ->      31528 17B4BE2A
+  MSEXTOPTIONS.DLL                                                 2.2.0.18315                     55584 EA033132 ->      55672 19DB4C8C
+  MSEXTOPTIONSCONFIGURATIONEXTENSIONS.DLL                          2.2.0.18315                     30680 299021CF ->      30600 D8F23A67
+  MSEXTPRIMITIVES.DLL                                              2.2.0.18315                     48512 AFBDFA58 ->      48432 A37D03A1
+  MSIDENTITYMODELABSTRACTIONS.DLL                                  6.22.0.30727                    30016 63CC2910 ->      30096 217701B0
+  MSIORECYCLABLEMEMORYSTREAM.DLL                                   2.2.0.0                         69432 CABF3F45 ->      69432 9D810FA7
+  MSR9EXTBUFFERSABSTRACTIONS.DLL                                   1.27.0.0                        43880 F7EBA21B ->      43960 D6F4A177
+  MSR9EXTDATACLASSIFICATION.DLL                                    1.27.0.0                        60768 B950649F ->      60768 222A973D
+  MSR9EXTDATACOMPLIANCEABSTRACTIONS.DLL                            1.27.0.0                        46984 1D54D4B8 ->      46984 07C687F2
+  MSR9EXTDEPENDENCYINJECTIONAUTOACTIVATION.DLL                     1.27.0.0                        46064 FA17ACEC ->      45992 55635C97
+  MSR9EXTDEPENDENCYINJECTIONNAMEDSERVICE.DLL                       1.27.0.0                        47000 BDCB4CA2 ->      47000 B57B9408
+  MSR9EXTDEPENDENCYINJECTIONPOOLS.DLL                              1.27.0.0                        45440 7AC856D5 ->      45512 868D8CD9
+  MSR9EXTDIAGNOSTICSEXCEPTIONSUMMARY.DLL                           1.27.0.0                        88968 C7C3FDD2 ->      88968 E8393586
+  MSR9EXTDIAGNOSTICSEXCEPTIONSUMMARYABSTRACTIONS.DLL               1.27.0.0                        46616 5E6A3F24 ->      46528 DD6ED650
+  MSR9EXTDIAGNOSTICSEXCEPTIONSUMMARYHTTP.DLL                       1.27.0.0                        92144 3407CC30 ->      92144 C67CFF17
+  MSR9EXTENRICHMENTABSTRACTIONS.DLL                                1.27.0.0                        41272 48639E86 ->      41352 E9549829
+  MSR9EXTENUMSTRINGS.DLL                                           1.27.0.0                        42440 0D6AA33F ->      42360 E0EE3B54
+  MSR9EXTHTTPCLIENTRESILIENCE.DLL                                  1.27.0.0                        96616 A84768E9 ->      96616 90F2AABC
+  MSR9EXTHTTPCLIENTRESILIENCEHEDGING.DLL                           1.27.0.0                       104336 949EFA90 ->     104336 A7A51304
+  MSR9EXTHTTPCLIENTRESILIENCEHEDGINGPOLLY.DLL                      1.27.0.0                        73688 A8916F9B ->      73680 75803F4A
+  MSR9EXTLEGACYRUNTIMESUPPORT.DLL                                  1.27.0.0                        40808 894CD96D ->      40880 D0E79860
+  MSR9EXTLOGGINGABSTRACTIONS.DLL                                   1.27.0.0                        47544 DCAF59B4 ->      47464 0434AE07
+  MSR9EXTMETERINGABSTRACTIONS.DLL                                  1.27.0.0                        81768 8317485B ->      81776 D572B53B
+  MSR9EXTOPTIONSVALIDATION.DLL                                     1.27.0.0                       110944 036F39F9 ->     110944 278F69F0
+  MSR9EXTPOOLS.DLL                                                 1.27.0.0                        46880 8D74AFF9 ->      46960 DAF92952
+  MSR9EXTPOOLSABSTRACTIONS.DLL                                     1.27.0.0                        40368 61BAF1FB ->      40280 5B836253
+  MSR9EXTREDACTION.DLL                                             1.27.0.0                        93064 85B313CF ->      93064 F3319811
+  MSR9EXTREDACTIONABSTRACTIONS.DLL                                 1.27.0.0                        47984 7CB2BD86 ->      47984 D078A594
+  MSR9EXTRESILIENCE.DLL                                            1.27.0.0                       171832 1D53DA68 ->     171832 59E32948
+  MSR9EXTRESILIENCEPOLLY.DLL                                       1.27.0.0                       155048 DA0A21F3 ->     155048 C7E185CE
+  MSR9EXTTELEMETRY.DLL                                             1.27.0.0                        95032 66943EA4 ->      95032 C377C32F
+  MSR9EXTTELEMETRYABSTRACTIONS.DLL                                 1.27.0.0                        39872 20F55109 ->      39792 6FF7E143
+  MSR9EXTTELEMETRYINTERNAL.DLL                                     1.27.0.0                        79192 BAD5A14F ->      79280 1246826B
+  MSR9EXTTIME.DLL                                                  1.27.0.0                        56616 881DB6BB ->      56688 082942B2
+  NEWTONSOFT.JSON.12.0.3.DLL                                       13.0.1.25517                   715552 32CF7950 ->     715472 70E4FA59
+  NEWTONSOFT.JSON.13.0.1.DLL                                       13.0.1.25517                   715552 32CF7950 ->     715472 70E4FA59
+  POLLY.DLL                                                        7.2.3.0                        296648 165D263C ->     296640 D2430BFA
+  POLLYCONTRIBWAITANDRETRY.DLL                                     1.1.1.0                         36120 58C34ED9 ->      36120 F379DD3C
+  POLLYEXTHTTP.DLL                                                 2.0.1.0                         27400 6BC5E855 ->      27392 CB5B2E3A
+  SEATBELTCORE.DLL                                                 6.4.0.0                         98680 79BBCBF7 ->      98600 2CFCCB7E
+  SEATBELTCORECLIENTHELPERS.DLL                                    8.7.0.0                        126304 9E717589 ->     126304 D34D9C61
+  SYSTEM.IDENTITYMODEL.TOKENS.JWT.DLL                              6.34.0.41017                    88360 56AE9ADC ->      88368 39408A9C
+  SYSTEMCOLLECTIONSIMMUTABLE.5.0.0.DLL                             5.0.20.51904                   201592 FA8DDFF7 ->     201504 1DE73B4C
+  SYSTEMCONFIGCONFIGURATIONMANAGER.DLL                             6.0.922.41905                   98136 4FA3D3C1 ->      98136 685F1AD1
+  SYSTEMDIAGNOSTICSDIAGNOSTICSOURCE.DLL                            7.0.22.51805                   184640 A426F4E5 ->     184640 60602475
+  SYSTEMMEMORY.4.5.4.DLL                                           4.6.28619.01                   153320 82A0489F ->     153320 C6F368A8
+  SYSTEMMEMORY.DLL                                                 4.6.31308.01                   153320 D90E4CCF ->     153312 1160007F
+  SYSTEMNUMERICSVECTORS.DLL                                        4.6.26515.06                   121184 959B5766 ->     121104 6D1908FE
+  SYSTEMRUNTIMECOMPILERSERVICESUNSAFE.4.5.3.DLL                    4.6.28619.01                    29000 282083DC ->      29080 84FB0DAD
+  SYSTEMRUNTIMECOMPILERSERVICESUNSAFE.DLL                          6.0.21.52210                    30032 94DF5935 ->      30032 B3326841
+  SYSTEMSECURITYACCESSCONTROL.DLL                                  6.0.21.52210                    47992 79C4E250 ->      47912 C96BBFFB
+  SYSTEMSECURITYPERMISSIONS.DLL                                    6.0.21.52210                    39712 A938F476 ->      39792 1A01B055
+  SYSTEMSECURITYPRINCIPALWINDOWS.DLL                               5.0.20.51904                    30520 FEF70353 ->      30512 8EDA5783
+  SYSTEMTEXTENCODINGSWEB.DLL                                       6.0.21.52210                    88856 3B33883C ->      88936 B5933DE7
+  SYSTEMTEXTJSON.DLL                                               6.0.121.56705                  525040 FD460843 ->     525040 B137A382
+  SYSTEMTHREADINGTASKSEXTENSIONS.DLL                               4.6.28619.01                    38192 6BA12568 ->      38200 BDDFD560
+
+Names present in only one of the two lists:
+  older only: sts
+  newer only: INTERNAL.XSL
+  newer only: MAIN.XSL
+  newer only: ONIFILTR.DLL.x64
+  newer only: REQUIRE.JS
+  newer only: sts-x-none
+
+watch 'federation' - 2 shared names  - reads the WS-Federation token on the WFE sign-in page - the flagged candidate
+  MICROSOFT.SHAREPOINT.INTERNAL.FEDERATION.DLL                     v 1.0.3728.1                     361808 0DB081EA  ->      361816 B659BE8C  CHANGED
+  MICROSOFT.SHAREPOINT.INTERNAL.FEDERATION.DLL.GAC                 v 1.0.3728.1                     361808 0DB081EA  ->      361816 B659BE8C  CHANGED
+
+watch 'trust' - 0 shared names  - the `/_trust/` virtual directory that hosts that page
+
+watch 'token' - 4 shared names  - token handling: the class family CWE-502 names
+  MICROSOFT.CERES.NLPBASE.INDEXTOKENIZER.DLL                       v 16.0.20326.20278                44904 081A5AA6  ->       44824 D05C9F3D  CHANGED
+  MICROSOFT.IDENTITYMODEL.JSONWEBTOKENS.DLL                        v 6.34.0.41017                   122688 94D46B84  ->      122776 7C25BFF7  CHANGED
+  MICROSOFT.IDENTITYMODEL.TOKENS.DLL                               v 6.34.0.41017                  1002360 9530F06C  ->     1002368 CE36A760  CHANGED
+  SYSTEM.IDENTITYMODEL.TOKENS.JWT.DLL                              v 6.34.0.41017                    88360 56AE9ADC  ->       88368 39408A9C  CHANGED
+
+watch 'auth' - 4 shared names  - authentication plumbing on the web front end
+  AUTHEN.ASX                                                       v na                              13813 43CF7437  ->       13813 43CF7437  same
+  AUTHOR.DLL_0001                                                  v 16.0.20326.20278                40320 1B95517E  ->       40240 0DDF2539  CHANGED
+  MICROSOFT.SEARCHAUTHORITYINPUTFLOW.DLL                           v 16.0.20326.20278                28952 BB4FDEF1  ->       28952 ADCFDDC4  CHANGED
+  WEXAUTH.JS                                                       v na                             897336 157D87ED  ->      897336 157D87ED  same
+
+watch 'serial' - 2 shared names  - the word the CWE is named after
+  MICROSOFT.CERES.CONTENTENGINE.DATAMODEL.RECORDSERIALIZER.DLL     v 16.0.20326.20278                62752 728F8194  ->       62744 49F03A4E  CHANGED
+  SERIALIZ_JS                                                      v na                               3221 505BFEBB  ->        3221 4B8C06FD  CHANGED
+
