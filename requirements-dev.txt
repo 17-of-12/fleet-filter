@@ -22,4 +22,4 @@ pytest==9.2.0
 # detector imports needs either - pinned so a token minted next month validates like one minted today.
 PyJWT==2.15.0
 # PyJWT needs it for RS256, which is how the App key signs.
-cryptography==50.0.2
+cryptography==51.0.1
