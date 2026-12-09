@@ -143,6 +143,12 @@ merge_cve_into_main() {
     # Explicit failure clauses inside the locked function: the lock call runs the function in a
     # context where set -e is ignored, so a bare `git fetch` would fall through to the merge on a
     # stale origin instead of aborting.
+    # The merge lands on main, not on whatever branch the primary checkout is on: a lane runs beside
+    # it and the primary's HEAD is the lane's branch, and an unguarded merge there moved the commit
+    # onto the lane branch while the push below still sent main - an unrelated main, or a misleading
+    # failure. An uncommitted checkout refuses the switch, and that is the truth: the release must
+    # not land on top of a half-finished lane.
+    git -C "$REPO" checkout -q main || die "could not checkout main: the primary checkout is not on main or is dirty"
     git -C "$REPO" fetch -q origin || die "could not fetch origin"
     git -C "$REPO" merge --ff-only "cve/${CVE}" || die "not a fast-forward; rebase the branch on main first"
     git -C "$REPO" push -q origin main || die "could not push main"

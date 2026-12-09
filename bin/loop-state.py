@@ -328,6 +328,21 @@ def fold(decisions_path=None):
     return verdicts
 
 
+def candidate_rows(decisions_path=None):
+    """The decision ledger's rows in write order, unfolded.
+
+    fold() answers "what was the last decision"; the intake's missing-cap count needs the whole
+    streak of unanswered reviews, and this is its read of the same dual-read source, so the two
+    cannot disagree. A source nobody can read answers as empty, the way fold() does: a failed read
+    re-offers the candidates, it does not block them.
+    """
+    decisions_path = decisions_path or DECISIONS
+    try:
+        return _journal_module().rows("candidate", state=STATE, old_path=decisions_path)
+    except OSError:
+        return []
+
+
 def main(argv=None):
     """CLI entry point."""
     parser = argparse.ArgumentParser(description="The state of record for one CVE")

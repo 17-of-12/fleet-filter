@@ -1,10 +1,18 @@
 """Tests for the deferred-CVE ledger: the decision, the record, and the promotion it writes."""
 
+import contextlib
+import datetime
 import importlib.util
+import io
 import json
+import os
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(REPO / "bin"))
@@ -143,6 +151,122 @@ class DryRunOutput(unittest.TestCase):
         self.assertEqual(action, "expire")
         # ... and main() overrides that to "keep" when the lookup did not happen.
         self.assertIn("offline", "not checked this run (offline), so not expired")
+
+
+class PromotionIsWorkable(unittest.TestCase):
+    """The promoted item and its accept row, as the drain reads them.
+
+    The defect: the promotion wrote the work item and popped the deferred ledger, but never the
+    accept row the dispatcher writes, so the drain folded the decision ledger to "missing" -
+    nobody decided - and rejected the promotion on its first pass. The case drives the real drain
+    against the scratch queue with the day's worker budget already spent: far enough in to prove
+    the item passed the verdict gate, not far enough to start a session.
+    """
+
+    def setUp(self):
+        """A scratch queue, state root and ledger, with one deferred record ready to promote."""
+        base = os.environ.get("FLEET_FILTER_TMP") or str(REPO / "tmp")
+        os.makedirs(base, exist_ok=True)
+        self.work = Path(tempfile.mkdtemp(dir=base))
+        self.addCleanup(shutil.rmtree, str(self.work), True)
+        self.state = self.work / "state"
+        self.queue = self.work / "workqueue"
+        self.queue.mkdir(parents=True)
+        self.decisions = self.work / "decisions.jsonl"
+        self.ledger = self.work / "deferred.jsonl"
+        self.run_dir = self.work / "run"
+        self.run_dir.mkdir()
+        # A deferred record that now has reference code: the promotion case.
+        self.ledger.write_text(json.dumps(
+            {"cve": "CVE-2026-00001", "product": "drupal", "epss": 0.9, "kev": False,
+             "first_seen": "2026-11-01", "last_checked": "2026-11-01", "checks": 1}) + "\n")
+        # The day's worker budget is spent, so the drain stops at the budget check: the run reaches
+        # the verdict gate without starting a session.
+        day = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+        budget = self.state / "budget"
+        budget.mkdir(parents=True)
+        (budget / (day + "-worker.json")).write_text(json.dumps({"spent": 0, "ceiling": 12}))
+
+    def run_backlog(self):
+        """The re-check pass, with a lookup that found the reference code the promotion keys on."""
+        with mock.patch.object(BACKLOG, "reference_code", return_value={"CVE-2026-00001": ["nvd"]}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            code = BACKLOG.main(["--run", str(self.run_dir), "--ledger", str(self.ledger),
+                                 "--queue-dir", str(self.queue), "--decisions", str(self.decisions)])
+        self.assertEqual(code, 0)
+
+    def drain(self):
+        """One pass of the real bin/cve-worker-drain.sh against the scratch queue and state."""
+        env = {
+            "PATH": "/usr/bin:/bin:/usr/local/bin",
+            "FLEET_FILTER_REPO": str(REPO),
+            "FLEET_FILTER_QUEUE": str(self.queue),
+            "FLEET_FILTER_STATE": str(self.state),
+            "FLEET_FILTER_DECISIONS": str(self.decisions),
+            "FLEET_FILTER_SESSION_BUDGET": "0",
+        }
+        return subprocess.run(["bash", str(REPO / "bin" / "cve-worker-drain.sh")],
+                              capture_output=True, text=True, env=env, timeout=120)
+
+    def test_a_promoted_item_passes_the_drain_verdict_gate(self):
+        """The ledger row is what the drain folds; without it the promotion reads as "missing"."""
+        self.run_backlog()
+        # The promotion left the item queued and the accept row recorded, in the dispatcher's shape.
+        self.assertTrue((self.queue / "CVE-2026-00001.json").exists(), "the item was not queued")
+        rows = [json.loads(line) for line in self.decisions.read_text().splitlines() if line.strip()]
+        self.assertEqual([r["decision"] for r in rows if r["id"] == "CVE-2026-00001"], ["accept"],
+                         "the promotion did not record its acceptance")
+        # ... and the drain says usable: the spent budget stops the run, the item stays queued, and
+        # nothing was blocked or rejected.
+        result = self.drain()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue((self.queue / "CVE-2026-00001.json").exists(),
+                        "the promoted item was moved: %s" % result.stderr)
+        self.assertFalse((self.queue / "blocked" / "CVE-2026-00001.json").exists(),
+                         "the drain blocked the promotion as undecided: %s" % result.stderr)
+        record = self.state / "lifecycle" / "CVE-2026-00001.json"
+        if record.exists():
+            self.assertNotEqual(json.loads(record.read_text()).get("state"), "rejected",
+                                "the promotion was recorded as rejected before a review happened")
+
+
+class TheInterpreterFallsBackWithoutAVenv(unittest.TestCase):
+    """The reference lookup must find an interpreter in every tree the backlog runs in.
+
+    The lookup hardcoded REPO/.venv/bin/python, and a published tree ships no venv: the lookup
+    failed there, and a failed lookup keeps every record deferred, so the promotion was dead in
+    any tree without a venv. The resolver follows the repo_python pattern the shell scripts use:
+    the venv when it is there and executable, otherwise python3.
+    """
+
+    def tree(self, venv="none"):
+        """A scratch checkout stand-in, with an optional .venv/bin/python of a given nature."""
+        base = os.environ.get("FLEET_FILTER_TMP") or str(REPO / "tmp")
+        work = Path(tempfile.mkdtemp(dir=base))
+        self.addCleanup(shutil.rmtree, str(work), True)
+        if venv != "none":
+            (work / ".venv" / "bin").mkdir(parents=True)
+            stub = work / ".venv" / "bin" / "python"
+            stub.write_text("#!/bin/sh\n")
+            if venv == "exec":
+                stub.chmod(0o755)
+        return work
+
+    def test_a_venv_less_tree_falls_back_to_python3(self):
+        """No venv in the tree, and the lookup must still have an interpreter to use."""
+        with mock.patch.object(BACKLOG, "REPO", self.tree()):
+            self.assertEqual(BACKLOG.repo_python(), "python3")
+
+    def test_a_non_executable_venv_stub_is_not_an_interpreter(self):
+        """A file named python that cannot execute is not one: the fallback applies."""
+        with mock.patch.object(BACKLOG, "REPO", self.tree("present")):
+            self.assertEqual(BACKLOG.repo_python(), "python3")
+
+    def test_an_executable_venv_is_preferred(self):
+        """The venv is still the interpreter of choice when it is there and runnable."""
+        tree = self.tree("exec")
+        with mock.patch.object(BACKLOG, "REPO", tree):
+            self.assertEqual(BACKLOG.repo_python(), str(tree / ".venv" / "bin" / "python"))
 
 
 if __name__ == "__main__":

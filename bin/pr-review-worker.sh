@@ -333,22 +333,34 @@ if [ -f "$LOG.stalled" ]; then
     exit 1
 fi
 
-# Whatever the session did, the queue answers for it: if the pull request is still open without a
-# verdict, say so instead of reporting success.
 if [ "$STATUS" -ne 0 ]; then
     note "review session exited ${STATUS}; pull request #${PR} may still be open"
     exit "$STATUS"
 fi
-STILL=$("${REPO}/bin/prs-needing-review.py" 2>/dev/null || true)
-STILL_PR=${STILL%% *}
-if [ "$STILL_PR" = "$PR" ]; then
-    note "pull request #${PR} still has no verdict after the session"
-    exit 1
-fi
-if [ -n "$STILL" ]; then
-    note "pull request #${PR} is done; pull request #${STILL_PR} is next"
-fi
-note "pull request #${PR} has a verdict"
+#
+# Whatever the session did, the pull request answers for it: a verdict that is not there is said out
+# loud instead of reported as success. This block used to ask the queue, and the queue could not answer
+# it. The selector was run WITHOUT
+# --claim, so claim() looked at this worker's own claim file - written minutes ago above, and released
+# by the EXIT trap only after this line - read it as another holder's, skipped the pull request as
+# "claimed", and printed either nothing or a different pull request. "Not in the output" was then read
+# as "it has a verdict", which made the alarm below unreachable: it fired for no session, including
+# one that wrote nothing at all, and the selector's own exit 2 (could not look) was swallowed by
+# `|| true` and read the same way.
+#
+# So the question is asked of the pull request instead: --verdict-of reads this pull request's own
+# agent-review check run, the read classify() already makes, and answers in three codes. 1 (no
+# verdict) and 2 (could not look) both fail the unit, because a session that exits 0 having written
+# nothing is the outcome this lane exists to catch.
+VERDICT_STATUS=0
+VERDICT=$("$(repo_python)" "${REPO}/bin/prs-needing-review.py" --verdict-of "$PR") || VERDICT_STATUS=$?
+case "$VERDICT_STATUS" in
+    0) note "pull request #${PR} has an agent-review verdict: ${VERDICT}" ;;
+    1) note "pull request #${PR}: the session exited 0 and posted no agent-review verdict; the release is not finished"
+       exit 1 ;;
+    *) note "cannot look: the verdict of #${PR} could not be read (exit ${VERDICT_STATUS}); this is not a success"
+       exit 2 ;;
+esac
 
 # The verdict merges on GitHub; the commits the session made are in this checkout. Nothing used to push
 # them to the private remote, so private origin/main lagged its own working main after every review -

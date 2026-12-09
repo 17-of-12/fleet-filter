@@ -5,9 +5,12 @@
 # "a worker session is queued" was two commands somebody ran by hand. That is the difference between a
 # pipeline and a toolkit, and it is why nothing happened on days nobody typed them.
 #
-# Two rules it follows:
+# Rules it follows:
 #   - the decision ledger is the record of what has been reviewed, so a candidate that already has a
 #     decision is never sent to another session;
+#   - a candidate whose reviews have produced no decision three times in a row is blocked with a
+#     recorded reason in that ledger: "missing" is not a decision, but re-offering it costs a fresh
+#     review session on every hourly run;
 #   - no candidates is a no-op, not an error, because most runs of this will find nothing.
 set -u -o pipefail
 
@@ -53,12 +56,15 @@ ARGS=(--nvd "$NVD" --json "$WORK/candidates.json" --generated "$(basename "$LATE
 # only read of it, so this selector and the dispatcher ask the same function and a retraction moves both
 # their answers or neither. The revision before this one kept a second, inline fold here - a `try:`
 # without an `except`, which did not parse - and the two folds disagreed about malformed rows.
-"$(repo_python)" - "$WORK/candidates.json" "$DECISIONS" "$WORK/new.json" "${REPO}/bin/loop-state.py" <<'PY'
+"$(repo_python)" - "$WORK/candidates.json" "$DECISIONS" "$WORK/new.json" "${REPO}/bin/loop-state.py" "$DRY_RUN" <<'PY'
+import datetime
 import importlib.util
 import json
 import sys
 
 candidates, decisions, out, state_module = sys.argv[1:5]
+# The shell's DRY_RUN is a 0/1 string, and a non-empty string is truthy: compare, do not cast.
+dry_run = sys.argv[5] == "1"
 rows = (json.load(open(candidates)).get("queue") or [])
 spec = importlib.util.spec_from_file_location("loop_state", state_module)
 loop_state = importlib.util.module_from_spec(spec)
@@ -69,9 +75,37 @@ spec.loader.exec_module(loop_state)
 # for the life of the project.
 verdicts = loop_state.fold(decisions)
 seen = {cve for cve, row in verdicts.items() if row.get("decision") in ("accept", "reject")}
-new = [row for row in rows if row.get("id") not in seen]
+# But re-offering an unanswered candidate on every hourly run is not free: each offering is a fresh
+# review session, and a question that has gone unanswered three times in a row is a question a person
+# has to look at. The streak counts consecutive "missing" rows only - accept, reject and a retraction
+# all end it - and once it is spent the candidate is blocked in the shared ledger with the reason,
+# which is what keeps every later run, and the other intake path, from offering it.
+streak = {}
+for row in loop_state.candidate_rows(decisions):
+    cve = row.get("id")
+    if not cve:
+        continue
+    streak[cve] = streak.get(cve, 0) + 1 if row.get("decision") == "missing" else 0
+MISSING_CAP = 3
+blocked = []
+for row in rows:
+    cve = row.get("id")
+    if not cve or cve in seen or streak.get(cve, 0) < MISSING_CAP:
+        continue
+    blocked.append(cve)
+    if not dry_run:
+        entry = {"id": cve, "decision": "reject", "reason": "review-never-answered",
+                 "why": "blocked after %d consecutive reviews with no decision; a person has to "
+                        "re-review it (bin/loop-state.py retract %s restores it)" % (streak[cve], cve),
+                 "at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                 "by": "candidate-intake",
+                 "product": row.get("product"), "kev": row.get("kev"), "epss": row.get("epss")}
+        with open(decisions, "a") as ledger:
+            ledger.write(json.dumps(entry) + "\n")
+new = [row for row in rows if row.get("id") not in seen and row.get("id") not in blocked]
 json.dump({"queue": new}, open(out, "w"), indent=2)
-print("candidate-intake: %d candidate(s), %d new" % (len(rows), len(new)))
+print("candidate-intake: %d candidate(s), %d new, %d blocked at the missing cap"
+      % (len(rows), len(new), len(blocked)))
 PY
 
 NEW=$("$(repo_python)" -c "import json;print(len(json.load(open('$WORK/new.json')).get('queue') or []))")

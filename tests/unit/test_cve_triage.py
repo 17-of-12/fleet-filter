@@ -223,10 +223,6 @@ class TriageTest(unittest.TestCase):
             self.assertEqual(outputs[0], outputs[1])
 
 
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
-
-
 class AnyVersion(unittest.TestCase):
     """An estate entry that declares a product without a version matches any CVE naming it."""
 
@@ -263,3 +259,7 @@ class AnyVersion(unittest.TestCase):
         matched, _, _ = self.triage_module.estate_match(cve, {"estate": [
             {"name": "wp", "vendor": "wordpress", "product": "wordpress", "any_version": True}]}, [])
         self.assertFalse(matched)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

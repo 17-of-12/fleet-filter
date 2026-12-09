@@ -235,6 +235,18 @@ if [ -n "$OPEN_RELEASE" ]; then
         # So the gate is measured here, from the head commit's check runs, and it decides the close.
         # Absent counts as not green (nothing is reviewing it); a run still in progress does not, because
         # nothing has failed yet and the next tick will see the conclusion.
+        #
+        # The gate alone was still the wrong measurement. `agent-review` is the check that carries the
+        # review's verdict, and a pull request whose gate is green and whose verdict is a FAIL is not a
+        # merge candidate either - it is work that was refused. Measuring only the gate left it open
+        # past the limit forever, unclosed, unpublished past and blocking every drift publish behind it:
+        # the one state in which the guard has to act and the one it could not see. So both conclusions
+        # are read, a failing verdict closes the same way a failing gate does, and the reason names the
+        # check that decided it.
+        #
+        # Each check's newest run is the one that counts, and a run with no completion time is the newest
+        # fact about it - the same rule bin/prs-needing-review.py applies, for the same reason: ranking by
+        # `completed_at` alone puts a re-triggered run behind the verdict it replaces.
         STALE_SHA=$(curl -sS -m 30 -H "Authorization: Bearer $TOKEN" \
             -H "Accept: application/vnd.github+json" -H "User-Agent: publish-if-drift" \
             "https://api.github.com/repos/17-of-12/fleet-filter/pulls/${STALE_PR}" 2>/dev/null \
@@ -249,6 +261,7 @@ except Exception:
                 -H "Accept: application/vnd.github+json" -H "User-Agent: publish-if-drift" \
                 "https://api.github.com/repos/17-of-12/fleet-filter/commits/${STALE_SHA}/check-runs?per_page=100" \
                 2>/dev/null | python3 -c 'import json, sys
+FAILING = ("failure", "timed_out", "cancelled", "action_required", "startup_failure")
 try:
     runs = json.load(sys.stdin).get("check_runs", [])
 except Exception:
@@ -256,19 +269,33 @@ except Exception:
 if runs is None:
     print("")
 else:
-    gate = next((r for r in runs if r.get("name") == "gate"), None)
-    if gate is None:
+    def newest(selected):
+        """The newest run of one check: a run with no completion time is the newest fact about it."""
+        best = None
+        for r in selected:
+            key = (0 if r.get("completed_at") else 1, r.get("started_at") or "")
+            if best is None or key > best[0]:
+                best = (key, r)
+        return best[1] if best else None
+    def said(run):
+        """What a run concluded, or its status while it has not concluded, or nothing at all."""
+        return (run.get("conclusion") or run.get("status") or "unknown") if run else ""
+    gate = newest([r for r in runs if r.get("name") == "gate"])
+    verdict = newest([r for r in runs if r.get("name") == "agent-review"])
+    gate_said, verdict_said = said(gate), said(verdict)
+    if verdict_said in FAILING:
+        print("close the agent-review verdict is %s while the gate reads %s"
+              % (verdict_said, gate_said or "absent"))
+    elif gate_said in FAILING:
+        print("close measured the gate as not green - the gate reported %s" % gate_said)
+    elif gate is None:
         print("close no gate check was reported for this commit")
+    elif gate_said == "success":
+        print("keep the gate passed, so this is a merge candidate and not a stale branch")
     else:
-        conclusion = gate.get("conclusion") or gate.get("status") or "unknown"
-        if conclusion == "success":
-            print("keep the gate passed, so this is a merge candidate and not a stale branch")
-        elif conclusion in ("failure", "timed_out", "cancelled", "action_required", "startup_failure"):
-            print("close the gate reported %s" % conclusion)
-        else:
-            print("keep the gate is %s, so nothing has failed yet" % conclusion)' 2>/dev/null || true)
+        print("keep the gate is %s, so nothing has failed yet" % gate_said)' 2>/dev/null || true)
         fi
-        [ -n "$GATE_VERDICT" ] || GATE_VERDICT="keep the check runs of the head commit could not be read, so the gate was not measured"
+        [ -n "$GATE_VERDICT" ] || GATE_VERDICT="keep the check runs of the head commit could not be read, so neither the gate nor the verdict was measured"
         case "$GATE_VERDICT" in
             close\ *)
                 GATE_STATE=${GATE_VERDICT#close }
@@ -305,13 +332,15 @@ print(found.group(0).upper() if found else "")' 2>/dev/null || true)
         [ -n "$STALE_CVE" ] || REQUEUE_MSG="the branch is kept; the CVE could not be read from the title, so nothing was requeued"
         curl -sS -X POST -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
             "https://api.github.com/repos/17-of-12/fleet-filter/issues/${STALE_PR}/comments" \
-            -d "{\"body\":\"Closed automatically: measured open ${AGE_HOURS}h, past the ${LIMIT_HOURS}h stale-release limit, and measured the gate as not green - ${GATE_STATE}; ${REQUEUE_MSG}.\"}" >/dev/null || true
-        # A red release PR is usually red because of a defect in the lane, not in the CVE - the gate it
-        # ran was the gate of a tree that has since been fixed. Returning the work to the queue is the
-        # repair; parking it hands a person a queue entry the loop can clear itself.
+            -d "{\"body\":\"Closed automatically: measured open ${AGE_HOURS}h, past the ${LIMIT_HOURS}h stale-release limit, and ${GATE_STATE}; ${REQUEUE_MSG}.\"}" >/dev/null || true
+        # A release PR that is not mergeable is usually so because of a defect in the lane, not in the
+        # CVE - the gate it ran, or the review it failed, judged a tree that has since been fixed.
+        # Returning the work to the queue is the repair; parking it hands a person a queue entry the
+        # loop can clear itself. The reason carries whichever measurement decided the close, because
+        # "the gate was red" is a lie when the gate was green and the verdict was not.
         if [ -n "$STALE_CVE" ]; then
             "$(repo_python)" bin/loop-state.py record "$STALE_CVE" --to decided --force \
-                --because "release pull request #${STALE_PR} closed after ${AGE_HOURS}h with ${GATE_STATE}; re-cut from current main" \
+                --because "release pull request #${STALE_PR} closed after ${AGE_HOURS}h: ${GATE_STATE}; re-cut from current main" \
                 --owner drift >/dev/null 2>&1 || true
             # The item is written by the one definition of a work item, bin/queue-item.py. This block used
             # to printf five fields of its own ({id, cve, reason, source, queued_at}), and the worker
@@ -327,7 +356,7 @@ print(found.group(0).upper() if found else "")' 2>/dev/null || true)
         fi
         for cve in $(printf '%s' "$OPEN_RELEASE" | sed -n 's#release/\(cve-[0-9]*-[0-9]*\)$#\1#p' | tr 'a-z' 'A-Z'); do
             "$(repo_python)" bin/loop-state.py record "$cve" --to decided --force \
-                --because "release pull request #${STALE_PR} was open ${AGE_HOURS}h without a green gate" \
+                --because "release pull request #${STALE_PR} was open ${AGE_HOURS}h: ${GATE_STATE}" \
                 --owner drift >/dev/null 2>&1 || true
         done
     else

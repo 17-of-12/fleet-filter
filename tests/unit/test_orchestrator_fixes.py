@@ -116,7 +116,9 @@ class AttemptsAreEarned(unittest.TestCase):
         """The file is the fallback the migration reads; a phantom becomes authoritative there."""
         drain = read("bin", "cve-worker-drain.sh")
         budget = drain.index("--kind worker --check")
-        write = drain.index('echo "$attempts" > "$attempts_file"')
+        # The attempts write is guarded (the file is created 0664 and a failed write exits 1 with
+        # the reason); what the test pins is the order: the write follows the budget check.
+        write = drain.index('> "$attempts_file"')
         self.assertLess(budget, write)
 
 

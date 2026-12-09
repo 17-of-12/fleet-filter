@@ -5,6 +5,7 @@ because the review lane merges on GitHub and commits its fixes to this checkout 
 them. That is the state where "are we checked in?" has two answers.
 """
 
+import json
 import os
 import re
 import shutil
@@ -116,6 +117,83 @@ class ThePusher(unittest.TestCase):
                       "a detached HEAD was published under the name main")
 
 
+class TheQuietTick(unittest.TestCase):
+    """A tick with nothing to push is the common case, and it must not journal a push.
+
+    Measured: 17 of the last 20 dispatch rows for this lane said `pushed` while the script's own line
+    said "private origin/main is at main" - the zero-ahead path exits 0, and the row took its outcome
+    from the exit code. The dispatcher runs this at the end of every pass, so the quiet days are the
+    majority of the rows, and the digest counts (lane, outcome) pairs: a lane that published nothing
+    read as a lane that published twenty times.
+    """
+
+    def build(self):
+        """A scratch origin and checkout whose origin/main is already at main."""
+        home = scratch()
+        self.addCleanup(shutil.rmtree, home, True)
+        origin, work = os.path.join(home, "origin.git"), os.path.join(home, "work")
+        self.assertEqual(0, git(home, "init", "--quiet", "--bare", "origin.git").returncode)
+        self.assertEqual(0, git(home, "init", "--quiet", "-b", "main", "work").returncode)
+        self.assertEqual(0, git(work, "remote", "add", "origin", origin).returncode)
+        # The journal writer is resolved from the checkout the script serves, exactly as the shipped
+        # one is: a scratch checkout without bin/journal.py drops the row instead of writing it.
+        os.makedirs(os.path.join(work, "bin"))
+        for name in ("token-file.sh", "journal.py"):
+            shutil.copy(os.path.join(ROOT, "bin", name), os.path.join(work, "bin", name))
+        with open(os.path.join(work, "a.txt"), "w") as handle:
+            handle.write("first\n")
+        self.assertEqual(0, git(work, "add", "-A").returncode)
+        self.assertEqual(0, git(work, "commit", "-qm", "first").returncode)
+        self.assertEqual(0, git(work, "push", "-q", "origin", "main").returncode)
+        token = os.path.join(home, "token")
+        with open(token, "w") as handle:
+            handle.write("s3cr3t\n")
+        env = dict(os.environ, FLEET_FILTER_REPO=work, FLEET_FILTER_STATE=home,
+                   FLEET_FILTER_TOKEN_FILE=token)
+        return home, work, env
+
+    def rows(self, home):
+        """The dispatch rows the script journalled, in write order."""
+        with open(os.path.join(home, "journal.jsonl")) as handle:
+            return [json.loads(line)["rec"] for line in handle.read().splitlines() if line.strip()]
+
+    def test_the_up_to_date_path_journals_up_to_date_not_pushed(self):
+        """Zero commits ahead: the row says nothing was sent, and the detail still says why."""
+        home, work, env = self.build()
+        done = subprocess.run(["bash", os.path.join(ROOT, "bin", "push-private.sh")], env=env,
+                              capture_output=True, text=True)
+        self.assertEqual(0, done.returncode, done.stderr)
+        self.assertIn("private origin/main is at main", done.stderr)
+        rows = self.rows(home)
+        self.assertEqual(1, len(rows), rows)
+        self.assertEqual("up-to-date", rows[0]["outcome"],
+                         "a quiet tick claimed a push that did not happen")
+        self.assertEqual(0, rows[0]["exit"])
+        self.assertEqual("private origin/main is at main", rows[0]["detail"],
+                         "the detail is what tells the two exit-0 paths apart")
+        self.assertEqual(("schedule", "push-private"), (rows[0]["kind"], rows[0]["lane"]))
+
+    def test_a_real_push_still_says_pushed(self):
+        """The control: with a commit to send, the same reader gets the word it got before."""
+        home, work, env = self.build()
+        with open(os.path.join(work, "b.txt"), "w") as handle:
+            handle.write("second\n")
+        self.assertEqual(0, git(work, "add", "-A").returncode)
+        self.assertEqual(0, git(work, "commit", "-qm", "second").returncode)
+        done = subprocess.run(["bash", os.path.join(ROOT, "bin", "push-private.sh")], env=env,
+                              capture_output=True, text=True)
+        self.assertEqual(0, done.returncode, done.stderr)
+        row = self.rows(home)[0]
+        self.assertEqual("pushed", row["outcome"])
+        self.assertEqual("pushed 1 commit(s) to origin/main", row["detail"])
+        # And the tick after it is quiet: origin/main is now at main, which is the state the defect
+        # mislabelled on every one of those runs.
+        again = subprocess.run(["bash", os.path.join(ROOT, "bin", "push-private.sh")], env=env,
+                               capture_output=True, text=True)
+        self.assertEqual(0, again.returncode, again.stderr)
+        self.assertEqual(["pushed", "up-to-date"], [row["outcome"] for row in self.rows(home)])
+
+
 class OneJournalShape(unittest.TestCase):
     """Two writers, one file: the row must mean what every other row means."""
 
@@ -128,10 +206,19 @@ class OneJournalShape(unittest.TestCase):
         self.assertNotIn('\\"status\\"', source, "status was the digest-invisible twin of outcome")
 
     def test_the_outcome_words_match_the_digest(self):
-        """The digest reads `outcome`; a push must say pushed or unpublished, not 0 or 1."""
+        """The digest reads `outcome`; a push must say pushed or unpublished, not 0 or 1.
+
+        `up-to-date` is the third word and the one the defect was about: the digest counts
+        (lane, outcome) pairs, so the quiet path has to carry a word of its own rather than borrow
+        `pushed`. The value is passed to the row by the call site, so the word appears next to the
+        exit it belongs to.
+        """
         source = read("bin", "push-private.sh")
         self.assertIn("pushed", source)
         self.assertIn("unpublished", source)
+        self.assertIn("finish 0 up-to-date", source)
+        self.assertNotRegex(source, r"case \"\$1\" in\s*\n\s*0\) outcome=pushed",
+                            "the outcome is derived from the exit code again")
 
 
 if __name__ == "__main__":
