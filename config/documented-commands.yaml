@@ -32,6 +32,13 @@ commands:
     command: ["bin/friction.py", "list"]
     expect: {exit: 0, stdout_nonempty: true}
 
+  # The commit rules, printed on demand (friction-65: the recipe said `git commit -m "<what changed>"` and
+  # the limits were only in CONTRIBUTING.md, so a session learned them one refusal at a time). The entry
+  # proves the documented flag answers, and answers with the rule set rather than nothing.
+  - name: the commit rules can be printed
+    command: ["bin/commit-lint.py", "--rules"]
+    expect: {exit: 0, stdout_nonempty: true, contains: ["the rules bin/commit-lint.py enforces"]}
+
   - name: the state record can be read
     command: ["bin/loop-state.py", "show", "CVE-2026-120705"]
     expect: {exit: 0, stdout_nonempty: true, contains: ["attempts"]}
