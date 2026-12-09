@@ -511,6 +511,68 @@ def recovered_by_dispatch(unit, recent):
     return bool(ran)
 
 
+def section_interventions(days=14):
+    """How many of the last N days had a lane failure - the operator's own measure of the loop.
+
+    "It ran unattended" is not something to remember; it is a count. A day counts as clean when no
+    dispatch row in it ended failed, blocked, timed-out or cannot-look. The dispatch stream is read
+    through the journal's dual read, so the count spans the writer cutover.
+    """
+    path = os.path.join(STATE, "dispatch", "outcomes.jsonl")
+    rows = []
+    try:
+        with open(path) as handle:
+            rows = [json.loads(line) for line in handle.read().splitlines() if line.strip()]
+    except (OSError, ValueError):
+        rows = []
+    try:
+        spec = importlib.util.spec_from_file_location(
+            "journal_for_digest", os.path.join(REPO, "bin", "journal.py"))
+        journal = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(journal)
+        rows = journal.rows("dispatch", old_path=path, state=STATE)
+    except (OSError, ValueError, AttributeError):
+        note_blind("the intervention count (the journal could not be read)")
+        return ["- interventions: could not be counted"]
+    bad = ("failed", "blocked", "timeout", "cannot-look")
+    today = datetime.datetime.now(datetime.timezone.utc).date()
+    counted = {}
+    for row in rows:
+        if not isinstance(row, dict) or row.get("outcome") not in bad:
+            continue
+        at = (row.get("at") or "")[:10]
+        try:
+            day = datetime.datetime.strptime(at, "%Y-%m-%d").date()
+        except ValueError:
+            continue
+        if (today - day).days < days:
+            counted.setdefault(day, set()).add(row.get("lane") or "?")
+    # Only days the journal actually covers can be called clean. Before the journal existed there was no
+    # record, and counting silence as a clean day is the same overclaim as a blind read reporting zero.
+    covered = set()
+    for row in rows:
+        at = (row.get("at") or "")[:10] if isinstance(row, dict) else ""
+        try:
+            covered.add(datetime.datetime.strptime(at, "%Y-%m-%d").date())
+        except ValueError:
+            continue
+    if not covered:
+        return ["- days with no lane failure: no dispatch history to count yet"]
+    first = min(covered)
+    # Today is not a full day yet, so it cannot be counted clean: a morning with no failures is not the
+    # bar ("a day of work without intervention"), and counting it would flatter the number every morning.
+    window = [today - datetime.timedelta(days=n) for n in range(1, days + 1)]
+    window = [day for day in window if day >= first]
+    clean = [day for day in window if day not in counted]
+    lines = ["- days with no lane failure: **%d of %d recorded** (since %s)"
+             % (len(clean), len(window), first.isoformat())]
+    if today in counted:
+        lines.append("- today so far: %s" % ", ".join(sorted(counted[today])))
+    for day in sorted((d for d in counted if d != today), reverse=True)[:5]:
+        lines.append("- %s: %s" % (day.isoformat(), ", ".join(sorted(counted[day]))))
+    return lines
+
+
 def section_dispatch():
     """What the dispatcher did in the last day, and what it refused to do.
 
@@ -612,6 +674,7 @@ def build():
     changed = section_changed()
     waiting = section_waiting()
     friction = section_friction() + friction_queue()
+    interventions = section_interventions()
     health = section_health()
     # An empty section because a source could not be read is not the finding of an empty section
     # because nothing happened, and the page has to say which one the reader is looking at.
@@ -628,7 +691,8 @@ def build():
              ["", "## Changed in the last day", ""] + changed +
              ["", "## Waiting", ""] + waiting +
              ["", "## Friction reported by sessions", ""] + friction +
-             ["", "## Loop health", ""] + health + [""])
+             ["", "## Loop health", ""] + health +
+             ["", "## Running unattended", ""] + interventions + [""])
     # The count comes from the lines that were written. main() used to call section_failures() a
     # second time just to count, which doubled the GitHub and journalctl reads and could print a
     # finding count the page itself disagreed with.

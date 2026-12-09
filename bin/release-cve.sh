@@ -148,7 +148,12 @@ merge_cve_into_main() {
     # onto the lane branch while the push below still sent main - an unrelated main, or a misleading
     # failure. An uncommitted checkout refuses the switch, and that is the truth: the release must
     # not land on top of a half-finished lane.
-    git -C "$REPO" checkout -q main || die "could not checkout main: the primary checkout is not on main or is dirty"
+    # Quote git rather than restating it: the failure a lane host actually hits is
+    # "fatal: 'main' is already used by worktree at ...", which the fixed message described as
+    # "not on main or is dirty" and sent the operator looking at the wrong checkout.
+    if ! reason=$(git -C "$REPO" checkout -q main 2>&1); then
+        die "could not checkout main: ${reason}"
+    fi
     git -C "$REPO" fetch -q origin || die "could not fetch origin"
     git -C "$REPO" merge --ff-only "cve/${CVE}" || die "not a fast-forward; rebase the branch on main first"
     git -C "$REPO" push -q origin main || die "could not push main"
