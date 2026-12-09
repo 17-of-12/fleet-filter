@@ -258,8 +258,9 @@ def verdict(rows):
                                   "SecurityTokenException IDX10720 before the page ran"
                                   % (len(voting), len(voting)))
     if all(k.startswith("token-deserialised") for k in kinds):
-        return "EXPLOITED", ("%d/%d tier-1 sign-in requests were answered with a session cookie "
-                             "minted from the token the caller presented without proving anything"
+        return "EXPLOITED", ("%d/%d tier-1 sign-in requests were answered 200 with the arm's "
+                             "`SPRoger` cookie - a render-time constant the endpoint sets on any POST, "
+                             "so it stands for a session minted from a token nobody proved"
                              % (len(voting), len(voting)))
     if all(k.startswith("gateway-inline") for k in kinds):
         return "CONTROL-ANSWERED", ("%d/%d tier-1 sign-in requests were answered by the gateway's "
