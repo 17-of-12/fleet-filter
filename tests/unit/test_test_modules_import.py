@@ -58,6 +58,38 @@ def is_main_guard(node):
     return "__name__" in dumped and "__main__" in dumped
 
 
+def calls_unittest_main(node):
+    """True when a statement runs `unittest.main(...)`.
+
+    Named rather than inlined because the runner a `__main__` block names decides what counts as a
+    test: `unittest.main()` collects `TestCase` subclasses and nothing else, while a pytest module
+    is run by pytest.
+    """
+    for call in (n for n in ast.walk(node) if isinstance(n, ast.Call)):
+        func = call.func
+        if (isinstance(func, ast.Attribute) and func.attr == "main"
+                and isinstance(func.value, ast.Name) and func.value.id == "unittest"):
+            return True
+    return False
+
+
+def declares_a_unittest_case(tree):
+    """True when the module declares a class `unittest.main()` would actually collect.
+
+    The pytest shape - module-level `def test_foo():` functions and nothing else - is invisible to
+    `unittest.main()`: it reports `Ran 0 tests`, prints OK and exits 0 on the 3.11 interpreter in
+    `bin/check.sh`'s matrix. That is the defect this gate exists to catch, wearing the other half of
+    the same shape: `declares_a_test` accepts a `test_*` function because every *other* runner runs
+    it, and the named runner silently does not.
+    """
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef):
+            for base in node.bases:
+                if getattr(base, "id", None) == "TestCase" or getattr(base, "attr", None) == "TestCase":
+                    return True
+    return False
+
+
 def declares_a_test(tree):
     """True when the module declares something a runner can execute.
 
@@ -101,6 +133,10 @@ def entry_findings(source, name="<source>"):
                 "running it directly imports the module and exits 0 having executed nothing" % name]
     if not any(isinstance(node, ast.Call) for node in ast.walk(last)):
         return ["%s: the `__main__` block calls nothing, so it runs no test" % name]
+    if calls_unittest_main(last) and not declares_a_unittest_case(tree):
+        return ["%s: the `__main__` block runs `unittest.main()`, which collects only TestCase "
+                "subclasses, and the module declares none: it reports `Ran 0 tests`, prints OK and "
+                "exits 0 having executed nothing" % name]
     if not declares_a_test(tree):
         return ["%s: declares no test a runner would collect (no test_* function, no test case "
                 "class, no script-style check() call)" % name]
@@ -214,6 +250,25 @@ class Runnable(unittest.TestCase):
             "test_empty.py")
         self.assertEqual(len(findings), 1, findings)
         self.assertIn("declares no test", findings[0])
+
+    def test_a_unittest_main_over_pytest_functions_is_rejected(self):
+        """`unittest.main()` runs zero tests over module-level `test_*` functions, and used to be
+        accepted here because a `test_` function is a test to every runner except the named one."""
+        findings = entry_findings(
+            '"""A suite in the pytest shape with a unittest runner."""\n'
+            "\n"
+            "import unittest\n"
+            "\n"
+            "\n"
+            "def test_it_works():\n"
+            '    """A pytest-style function."""\n'
+            "    assert True\n"
+            "\n"
+            'if __name__ == "__main__":\n'
+            "    unittest.main()\n",
+            "test_pytest_shape.py")
+        self.assertEqual(len(findings), 1, findings)
+        self.assertIn("collects only TestCase", findings[0])
 
     def test_the_two_shapes_the_tree_uses_are_accepted(self):
         """The legitimate shapes: unittest.main() and the script-style exit with its pass/fail count."""

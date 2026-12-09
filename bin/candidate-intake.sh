@@ -90,7 +90,10 @@ MISSING_CAP = 3
 blocked = []
 for row in rows:
     cve = row.get("id")
-    if not cve or cve in seen or streak.get(cve, 0) < MISSING_CAP:
+    # A triage window lists a CVE once per NVD entry, so the same id can appear on two rows. The
+    # ledger is append-only: without the `blocked` check the second occurrence appended a second,
+    # byte-identical reject row and the run reported "2 blocked" for one candidate.
+    if not cve or cve in seen or cve in blocked or streak.get(cve, 0) < MISSING_CAP:
         continue
     blocked.append(cve)
     if not dry_run:

@@ -77,5 +77,52 @@ class DispatcherRecoveryTest(unittest.TestCase):
         self.assertFalse(self.digest.recovered_by_dispatch("fleet-filter-pr-review.timer", recent))
 
 
+
+class InterventionCount(unittest.TestCase):
+    """The digest must count days without a lane failure, and must not count unrecorded days."""
+
+    def setUp(self):
+        """A scratch state with one dispatch journal and no legacy file."""
+        self.root = tempfile.mkdtemp()
+        self.digest = load_digest()
+        self.digest.STATE = self.root
+        os.makedirs(os.path.join(self.root, "dispatch"))
+
+    def tearDown(self):
+        """Remove the scratch state."""
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def write(self, rows):
+        """Append dispatch rows to the legacy file the dual read still consults."""
+        with open(os.path.join(self.root, "dispatch", "outcomes.jsonl"), "a") as handle:
+            for row in rows:
+                handle.write(json.dumps(row) + "\n")
+
+    def test_a_day_with_a_failure_is_not_clean(self):
+        """One failed row makes its day count as an intervention day, named by lane."""
+        import datetime
+        yesterday = (datetime.datetime.now(datetime.timezone.utc).date()
+                     - datetime.timedelta(days=1)).isoformat()
+        self.write([{"at": yesterday + "T01:00:00+00:00", "lane": "friction", "outcome": "failed"},
+                    {"at": yesterday + "T02:00:00+00:00", "lane": "friction", "outcome": "ran"}])
+        text = "\n".join(self.digest.section_interventions(days=3))
+        self.assertIn("friction", text)
+        self.assertNotIn("no dispatch history", text)
+
+    def test_days_before_the_record_are_not_called_clean(self):
+        """Silence before the journal existed is not a clean day; the window starts at the first row."""
+        import datetime
+        today = datetime.datetime.now(datetime.timezone.utc).date()
+        self.write([{"at": (today - datetime.timedelta(days=1)).isoformat() + "T00:00:00+00:00",
+                     "lane": "pr-review", "outcome": "ran"}])
+        text = "\n".join(self.digest.section_interventions(days=14))
+        self.assertIn("recorded", text)
+        self.assertIn("1 of 1 recorded", text)
+
+    def test_an_empty_history_says_so_instead_of_zero_of_n(self):
+        """No rows at all is not 0 of 14: nothing was recorded, which is a different statement."""
+        text = "\n".join(self.digest.section_interventions(days=14))
+        self.assertIn("no dispatch history", text)
+
 if __name__ == "__main__":
     unittest.main()
