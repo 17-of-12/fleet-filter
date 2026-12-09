@@ -14,7 +14,7 @@ CVE-2026-136716's), and the reasons are the reasons those files carry:
   as shipped and not a copy of it;
 * **a fresh source address per probe**, because the gateway answers a quarantined source from its map
   (`on_quarantined = "inline"`, `map_memo_ttl = 300`): once an address is claimed, every later request
-  from it is answered from the map and not by the rule under test. With 53 fixtures on one entry, the
+  from it is answered from the map and not by the rule under test. With 57 fixtures on one entry, the
   first claimed path would otherwise decide every later row.
 
 The two arms

@@ -2476,7 +2476,13 @@ signatures:
             # The same URL with the token the PoC posts in the query string, the form a GET sign-in
             # response takes (`wresult` = the RequestSecurityTokenResponse).
             - /_trust/default.aspx?wa=wsignin1.0&wctx=rmg0qDAkAAADAAAAAQ%3D%3D&wresult=%3Ct%3ARequestSecurityTokenResponse%20xmlns%3At%3D%22http%3A%2F%2Fschemas.xmlsoap.org%2Fws%2F2005%2F02%2Ftrust%22%3E%3C%2Ft%3ARequestSecurityTokenResponse%3E
-            # The case-folded spellings the gateway actually compares against.
+            # The spellings IIS serves. The gateway folds the request target to ASCII lowercase
+            # before comparing it with the stored prefixes (main.rs:fold_for_matching), so the
+            # uppercase forms below are here for the vhost's route set - the lowercase prefix
+            # above is the one the matcher can claim. Percent-encoded path spellings
+            # (/%5ftrust/default.aspx) are the other shape this URI rule cannot reach: the fold
+            # never decodes, so only wsfed_token_body catches such a POST, and only if the body
+            # carries the marker.
             - /_TRUST/DEFAULT.ASPX?wa=wsignin1.0&wctx=rmg0qDAkAAADAAAAAQ%3D%3D
             - /_Trust/Default.aspx?wa=wsignin1.0&wctx=rmg0qDAkAAADAAAAAQ%3D%3D
             - /sites/Fleet/_Trust/Default.aspx?wa=wsignin1.0&wctx=rmg0qDAkAAADAAAAAQ%3D%3D

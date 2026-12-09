@@ -153,13 +153,40 @@ the control, not half an exploit. The first version counted both and printed `PA
 
 ```
 bin/render-topology.py --topology behind-lb-plain --host build01.lab \
-    --backend http://127.0.0.1:8080 --out var/deploy/policy.toml
-# → sha256 5b2f0acf9c20f4435811457983435cf449c9db7864fdbc58e61faf11f451ae51
+    --backend http://10.20.0.226:8122 --trusted-proxy 10.20.0.0/24 \
+    --bind 127.0.0.1:8806 --spool-dir var/deploy/spool --map var/deploy/quarantine.map \
+    --source-commit ff2c82722d36559bbe9db4ffd4ef9dc1e9895a91
+# → var/deploy/policy.toml, sha256 5b2f0acf35eed9510b26a0a7ed4963820ffc6027672a4f4f281256ca47a0dd8f
 ```
 
-Unit `fleet-filter-gateway.service` restarted from this checkout at 2026-12-09T18:46:33Z; the reload
-line it answered is `policy reload: policy sha256 5b2f0acf… source_commit 6269f0b691071689ed203f1c50bb6410a9e195ab`
-(pid 3807567) — note the `source_commit` is the main checkout's, which is the `FLEET_FILTER_REPO`
-resolution quirk above, not a mistake about which tree was deployed. Before this, the unit pointed at
-CVE-2026-139934's worktree; the 139934 entry's caution about a re-pointed unit was written for this
-host.
+Two things that command refuses to do, both of which cost time: `behind-lb-plain` **requires** at
+least one `--trusted-proxy` (`bin/render-topology.py:115-119`, "sits behind a load balancer and needs at
+least one --trusted-proxy prefix"), so the short `--topology X --host Y --backend Z --out F` form that
+works for `edge-tls` exits 2 here; and with `FLEET_FILTER_REPO` set the tool resolves the *main*
+checkout rather than the worktree (friction 95), which is why `--source-commit` is passed explicitly
+instead of being read from the tree being deployed.
+
+```
+bin/gateway-reload.sh --pid var/deploy/gateway.pid --log $PWD/var/deploy/gateway.log
+# → gateway-reload: sent SIGHUP
+# → gateway-reload: confirmed: policy reload: unchanged (policy
+#   version=behind-lb-plain-build01.lab mode=serve posture=standard bind=127.0.0.1:8806
+#   backend=http://10.20.0.226:8122 tls=no alpn=http/1.1 on_quarantined=inline
+#   deception=inline(detected=exploit-probe,quarantined=generic,drips=32)
+#   sha256=5b2f0acf35eed9510b26a0a7ed4963820ffc6027672a4f4f281256ca47a0dd8f)
+```
+
+`unchanged` is the correct shape (gateway/src/main.rs:2315 prints `policy reload: unchanged (…)` when
+the reloaded file equals the running one): the process had just been *started* from that file, so the
+SIGHUP changes nothing. An earlier version of this section quoted a `policy reload: policy sha256
+5b2f0acf9c20… source_commit 6269f0b…` line, which the binary cannot emit and which matched no
+artifact — recorded as correction 3 in `lab/exploits/CVE-2026-130196/manifest.json`, and the lesson is
+to copy a deploy record from the manifest and the log, never from memory.
+
+The unit itself: `fleet-filter-gateway.service`, recreated from this checkout with `systemd-run
+--unit=fleet-filter-gateway --uid=operator --property=WorkingDirectory=$PWD
+--property=StandardOutput/StandardError=append:$PWD/var/deploy/gateway.log` at 2026-12-09T18:46:33Z,
+having named CVE-2026-139934's policy before that (journalctl shows the `Stopped …/CVE-2026-139934/…`
+then `Started …/CVE-2026-130196/…` pair); `var/deploy/gateway.pid` holds the MainPID read back with
+`systemctl show -p MainPID --value`, not `$!`. For the per-host rendering rules and the shared-listener
+caveat, see `lab/apps/apache.md` and `lab/apps/apim.md`, "Deploys from this worktree".
