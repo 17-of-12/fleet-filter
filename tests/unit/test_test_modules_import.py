@@ -118,6 +118,11 @@ def entry_findings(source, name="<source>"):
 
     The rule is deliberately about the *shape* a runner needs: the last top-level statement is an
     `if __name__ == "__main__":` block, that block calls something, and the module declares a test.
+    The two rules about declaring a test are ordered: first whether the module declares a test at all,
+    then whether the runner its `__main__` block names would collect the one it has. A module that
+    declares nothing and a module whose runner cannot see its only test need different fixes, and the
+    message has to name the right one.
+
     Running the module for real would be the only stronger check, and that is what `bin/check.sh`
     does with each suite - this rule is what stops a suite from reaching it empty.
     """
@@ -133,13 +138,13 @@ def entry_findings(source, name="<source>"):
                 "running it directly imports the module and exits 0 having executed nothing" % name]
     if not any(isinstance(node, ast.Call) for node in ast.walk(last)):
         return ["%s: the `__main__` block calls nothing, so it runs no test" % name]
+    if not declares_a_test(tree):
+        return ["%s: declares no test a runner would collect (no test_* function, no test case "
+                "class, no script-style check() call)" % name]
     if calls_unittest_main(last) and not declares_a_unittest_case(tree):
         return ["%s: the `__main__` block runs `unittest.main()`, which collects only TestCase "
                 "subclasses, and the module declares none: it reports `Ran 0 tests`, prints OK and "
                 "exits 0 having executed nothing" % name]
-    if not declares_a_test(tree):
-        return ["%s: declares no test a runner would collect (no test_* function, no test case "
-                "class, no script-style check() call)" % name]
     return []
 
 
