@@ -788,11 +788,19 @@ def stub_repo_root(root, diff_body="stub diff\n"):
     return root
 
 
-def write_packet(packet_dir, meta):
-    """Create a packet directory holding exactly `meta` as its meta.json, and return the directory."""
+def write_packet(packet_dir, meta, extra=None):
+    """Create a packet directory holding `meta` as its meta.json plus any `extra` files; return it.
+
+    `extra` exists because a packet is more than its stamp: the reuse rule refuses a directory whose
+    diff.patch is missing, and a fixture that only ever writes meta.json cannot tell "reused" from
+    "rebuilt into a directory that happens to hold the stamp".
+    """
     os.makedirs(packet_dir, exist_ok=True)
     with open(os.path.join(packet_dir, "meta.json"), "w") as handle:
         json.dump(meta, handle, indent=2)
+    for name, text in sorted((extra or {}).items()):
+        with open(os.path.join(packet_dir, name), "w") as handle:
+            handle.write(text)
     return packet_dir
 
 
@@ -906,21 +914,44 @@ class CachedPacketReuse(unittest.TestCase):
         """The half of the rule that saves work, asserted by the absence of a rebuild.
 
         The stub root's `bin/publish-review.py` writes a fixture diff on every build, so "nothing was
-        rebuilt" is checkable: the run exits 0, says it is reusing, the meta.json is byte for byte the one
-        that was on disk, and there is no diff.patch to be found.
+        rebuilt" is checkable: the run exits 0, says it is reusing, and both files that were on disk -
+        the stamp *and* the diff - are byte for byte what this fixture wrote. The diff is what proves the
+        build did not run: a rebuild would have replaced it with the stub's own text.
         """
         pull = self.live_pull()
         pull_path = write_pull(os.path.join(self.root, "pull-83.json"), pull)
-        packet = write_packet(os.path.join(self.root, "tmp", "review-83"), self.packet_meta(pull))
+        packet = write_packet(os.path.join(self.root, "tmp", "review-83"), self.packet_meta(pull),
+                              extra={"diff.patch": "the diff this packet was built from\n"})
         before = self.read(packet, "meta.json")
         status, out, err = self.build(83, packet, pull_path)
         self.assertEqual(0, status, "reusing a current packet failed: %s" % err[-300:])
         self.assertIn("reusing", out.lower(),
                       "a current packet was accepted without saying so: %r" % out.strip())
-        self.assertFalse(os.path.exists(os.path.join(packet, "diff.patch")),
+        self.assertEqual("the diff this packet was built from\n", self.read(packet, "diff.patch"),
                          "the build ran anyway; a current packet has to be reused, not rebuilt")
         self.assertEqual(before, self.read(packet, "meta.json"),
                          "meta.json changed even though the packet was reported as reused")
+
+    def test_a_fresh_packet_without_a_diff_is_rebuilt_not_reused(self):
+        """FRESH describes the stamp, not the packet: a stamped directory with no diff.patch is not reviewable.
+
+        meta.json is the last product a build writes, so a run killed after the stamp leaves exactly this
+        shape - the right pull request, the right head, nothing to review - and `--check` still answers
+        FRESH on it. The same lesson friction item 35 recorded for a fix that ran only its own new test:
+        a check passes for the wrong reason when it reads one file and vouches for seven.
+        """
+        pull = self.live_pull()
+        pull_path = write_pull(os.path.join(self.root, "bare-83.json"), pull)
+        packet = write_packet(os.path.join(self.root, "tmp", "review-83-bare"),
+                              self.packet_meta(pull))          # stamped, and nothing else
+        status, out, err = self.build(83, packet, pull_path)
+        self.assertNotIn("reusing", out.lower(),
+                         "a packet with no diff was reused anyway: %r" % out.strip())
+        self.assertIn("diff.patch is missing or empty", err,
+                      "the rebuild did not name the product it is missing: %r" % err.strip()[:400])
+        self.assertNotEqual(0, status, "a build that cannot reach the API exited green")
+        self.assertEqual("stub diff\n", self.read(packet, "diff.patch"),
+                         "it said rebuilding and then did not build: the diff is not the fixture's")
 
     def test_a_packet_behind_the_head_is_rebuilt_and_every_difference_is_named(self):
         """The defect in one assertion: PR 83's cached packet was reviewed instead of being rebuilt.
