@@ -7,7 +7,10 @@
 #
 # Reuse: a packet is a snapshot, so a build asks the packet in --out whether it still matches the pull
 # request *before* it writes anything (friction item 64). A current one is reused and nothing is
-# rebuilt; a stale one, or one that cannot be judged, is rebuilt. The rule the skill gave instead -
+# rebuilt; a stale one, or one that cannot be judged, or one whose diff.patch is gone, is rebuilt. A
+# current verdict is only ever read off a packet that still holds the product it is a verdict about, so
+# reuse also requires a non-empty diff.patch - the stamp is written last and says nothing about the
+# rest of the directory. The rule the skill gave instead -
 # reuse tmp/review-N whenever it exists - could not tell those two apart, and it contradicted this
 # script's own test, which deletes a scratch packet because "a stale one reads as a packet for
 # whatever pull request is next": PR 83 was reviewed from a cached packet describing head 4f11164
@@ -109,11 +112,20 @@ if [ -f "$OUT/meta.json" ]; then
     verdict=$(ask_freshness 2>&1) || status=$?
     answer=$(printf '%s\n' "$verdict" | head -n 1)             # "pull request 83: FRESH", or the error
     reasons=$(printf '%s\n' "$verdict" | tail -n +2 | sed 's/^/  /')   # one line per way it differs
-    if [ "$status" = "0" ]; then
+    # FRESH proves the stamp describes this pull request; it says nothing about whether the packet is
+    # still whole. meta.json is the last product written, so a build killed after the stamp - or a
+    # directory someone emptied by hand - is stamped, describes the right pull request, and has no
+    # diff.patch to review. Reading that as "current" hands a reviewer an empty packet and pins a verdict
+    # to it, so the reuse also asks for the file the verdict is about (friction item 35's shape: a check
+    # that passes because it looks at one file instead of at everything it claims to cover).
+    if [ "$status" = "0" ] && [ -s "$OUT/diff.patch" ]; then
         echo "review-packet: $answer - $OUT is current, reusing it without a rebuild"
         exit 0
     fi
-    if [ -n "$reasons" ]; then
+    if [ "$status" = "0" ]; then
+        printf 'review-packet: %s - %s/diff.patch is missing or empty, rebuilding %s\n' \
+               "$answer" "$OUT" "$OUT" >&2
+    elif [ -n "$reasons" ]; then
         printf 'review-packet: %s - rebuilding %s:\n%s\n' "$answer" "$OUT" "$reasons" >&2
     else
         printf 'review-packet: %s - rebuilding %s\n' "$answer" "$OUT" >&2
