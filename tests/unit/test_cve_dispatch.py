@@ -39,11 +39,20 @@ class SharedLedger(unittest.TestCase):
     """Two selectors feed one queue: the estate funnel and the web-surface review."""
 
     def setUp(self):
-        """A scratch ledger and queue directory."""
-        self.tmp = tempfile.mkdtemp()
+        """A scratch ledger, queue directory and state root - the journal lives in the last one."""
+        os.makedirs(str(REPO / "tmp"), exist_ok=True)
+        self.tmp = tempfile.mkdtemp(dir=str(REPO / "tmp"))
         self.ledger = os.path.join(self.tmp, "decisions.jsonl")
         self.queue = os.path.join(self.tmp, "workqueue")
         os.makedirs(self.queue)
+        # The candidate stream's journal is `$FLEET_FILTER_STATE/journal.jsonl`, which is not the ledger
+        # path: a writer told only where the ledger is resolves the state root from the environment, so
+        # a test that named a scratch ledger and left the environment alone would append to the host's
+        # real state directory. Both are pointed at the scratch tree here, and restored afterwards.
+        patcher = mock.patch.dict(os.environ, {"FLEET_FILTER_STATE": self.tmp,
+                                               "FLEET_FILTER_DECISIONS": self.ledger})
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def tearDown(self):
         """Remove the scratch tree."""

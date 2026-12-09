@@ -27,6 +27,12 @@ def load_backlog():
 
 
 BACKLOG = load_backlog()
+# The candidate stream, read the way every reader reads it: the old ledger while it exists, the journal
+# once it does not. The promotion's row goes to the journal, so asserting on the old file would assert on
+# a file the writer no longer opens.
+_JOURNAL_SPEC = importlib.util.spec_from_file_location("backlog_journal", REPO / "bin" / "journal.py")
+JOURNAL = importlib.util.module_from_spec(_JOURNAL_SPEC)
+_JOURNAL_SPEC.loader.exec_module(JOURNAL)
 ENTRY = {"id": "CVE-2026-00001", "product": "php", "epss": 0.4, "kev": False}
 
 
@@ -188,12 +194,22 @@ class PromotionIsWorkable(unittest.TestCase):
         (budget / (day + "-worker.json")).write_text(json.dumps({"spent": 0, "ceiling": 12}))
 
     def run_backlog(self):
-        """The re-check pass, with a lookup that found the reference code the promotion keys on."""
+        """The re-check pass, with a lookup that found the reference code the promotion keys on.
+
+        The state root is patched too: the promotion appends through bin/journal.py, whose journal lives
+        in $FLEET_FILTER_STATE and not beside the `--decisions` file, so a test that named only the
+        ledger would file the accept row in the host's real state directory.
+        """
         with mock.patch.object(BACKLOG, "reference_code", return_value={"CVE-2026-00001": ["nvd"]}), \
+                mock.patch.dict(os.environ, {"FLEET_FILTER_STATE": str(self.state)}), \
                 contextlib.redirect_stdout(io.StringIO()):
             code = BACKLOG.main(["--run", str(self.run_dir), "--ledger", str(self.ledger),
                                  "--queue-dir", str(self.queue), "--decisions", str(self.decisions)])
         self.assertEqual(code, 0)
+
+    def decision_rows(self):
+        """The decision rows a reader gets for the scratch ledger, through the dual read."""
+        return JOURNAL.rows("candidate", state=str(self.state), old_path=str(self.decisions))
 
     def drain(self):
         """One pass of the real bin/cve-worker-drain.sh against the scratch queue and state."""
@@ -213,9 +229,11 @@ class PromotionIsWorkable(unittest.TestCase):
         self.run_backlog()
         # The promotion left the item queued and the accept row recorded, in the dispatcher's shape.
         self.assertTrue((self.queue / "CVE-2026-00001.json").exists(), "the item was not queued")
-        rows = [json.loads(line) for line in self.decisions.read_text().splitlines() if line.strip()]
+        rows = self.decision_rows()
         self.assertEqual([r["decision"] for r in rows if r["id"] == "CVE-2026-00001"], ["accept"],
                          "the promotion did not record its acceptance")
+        self.assertFalse(self.decisions.exists(),
+                         "the promotion still appended to the old decision ledger")
         # ... and the drain says usable: the spent budget stops the run, the item stays queued, and
         # nothing was blocked or rejected.
         result = self.drain()

@@ -396,12 +396,14 @@ class Leases(unittest.TestCase):
         self.assertEqual(outcome, "reclaimed")
         self.assertEqual(record["holder"], "dispatch:1")
 
-        log = (Path(self.state) / "leases" / "reclaimed.log").read_text().splitlines()
+        log = JOURNAL.rows("reclaim", state=self.state)
         self.assertEqual(len(log), 1)
-        entry = json.loads(log[0])
+        entry = log[0]
         self.assertEqual(entry["resource"], DISPATCH.CHECKOUT)
         self.assertIn("gone", entry["why"])
         self.assertEqual(entry["previous"]["holder"], "killed")
+        self.assertFalse((Path(self.state) / "leases" / "reclaimed.log").exists(),
+                         "the writer still appended to the legacy reclaim log")
 
     def test_an_expired_lease_is_reclaimed_even_when_its_pid_is_alive(self):
         """A holder that overstated its expiry has given the lease up; the expiry is the statement."""
@@ -411,7 +413,7 @@ class Leases(unittest.TestCase):
                                             "started_at": stamp(-7200), "expires_at": stamp(-3600)}))
         _record, outcome = DISPATCH.acquire("lane:pr-review", "dispatch:2", ttl=60, state=self.state)
         self.assertEqual(outcome, "reclaimed")
-        entry = json.loads((Path(self.state) / "leases" / "reclaimed.log").read_text().splitlines()[-1])
+        entry = JOURNAL.rows("reclaim", state=self.state)[-1]
         self.assertIn("expired", entry["why"])
 
     def test_the_reclaim_log_survives_and_counts(self):
@@ -423,7 +425,7 @@ class Leases(unittest.TestCase):
                                                 "started_at": stamp(-60), "expires_at": stamp(60)}))
             DISPATCH.acquire(DISPATCH.CHECKOUT, "dispatch:3", ttl=60, state=self.state)
             DISPATCH.release(DISPATCH.CHECKOUT, state=self.state)
-        self.assertEqual(len((Path(self.state) / "leases" / "reclaimed.log").read_text().splitlines()), 2)
+        self.assertEqual(len(JOURNAL.rows("reclaim", state=self.state)), 2)
 
     def test_a_lane_does_not_see_the_checkout_lease_of_its_own_dispatcher(self):
         """The dispatcher holds the checkout while a lane runs; that must not read as a conflict."""
@@ -1275,7 +1277,7 @@ class LeaseIdentity(unittest.TestCase):
         held, outcome = DISPATCH.acquire(DISPATCH.CHECKOUT, "dispatch:8", ttl=60, state=self.state)
         self.assertIsNone(held)
         self.assertEqual("held", outcome)
-        self.assertFalse((Path(self.state) / "leases" / "reclaimed.log").exists(),
+        self.assertEqual([], JOURNAL.rows("reclaim", state=self.state),
                          "a live holder's lease was reclaimed because a stamp said so")
 
     def test_a_pid_reused_by_another_process_does_not_prove_liveness(self):

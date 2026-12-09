@@ -117,28 +117,31 @@ timeout "$TIMEOUT" "$PI_BIN" -p "$PROMPT" 2>&1 | tee -a "$LOG" >/dev/null || STA
 
 # The decisions are whatever the ledger can parse. An item the session did not answer stays undecided,
 # which is not an accept: the next run sees it again rather than a session spending a hour on it.
-"$(repo_python)" - "$LOG" "$LEDGER" <<'PY'
-import json, os, pathlib, sys, time
+"$(repo_python)" - "$LOG" "$LEDGER" "$REPO" <<'PY'
+import importlib.util, json, os, pathlib, sys, time
 
-log, ledger = sys.argv[1], sys.argv[2]
+log, ledger, repo = sys.argv[1], sys.argv[2], sys.argv[3]
 ALLOWED = {"already-fixed", "not-a-defect", "duplicate", "scope-call", "unactionable"}
 raw = pathlib.Path(log).read_text(errors="replace")
 
-known = {}
-for line in pathlib.Path(ledger).read_text().splitlines() if os.path.exists(ledger) else []:
-    line = line.strip()
-    if not line:
-        continue
-    try:
-        record = json.loads(line)
-    except ValueError:
-        continue
-    if "id" in record:
-        known[record["id"]] = record
+# One writer per stream, and for this stream that writer is bin/friction.py: it owns the record shape,
+# the last-record-wins fold and the ledger lock, and both writers of the stream - a session reporting an
+# obstacle and this lane filing the ruling on one - go through it. Two hand-written appends is how the
+# fold and the id allocation drifted apart before (friction-3: an unlocked read-modify-write erased a
+# decision in 11 of 40 measured runs), so the appends move to the journal *through that module* rather
+# than through a second copy of the same logic here. `ledger` is only the stream's old file name now.
+spec = importlib.util.spec_from_file_location("friction_ledger",
+                                              os.path.join(repo, "bin", "friction.py"))
+friction = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(friction)
 
 filed = 0
 now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-with open(ledger, "a") as out:
+# The read and the appends are one critical section, the way friction.py's own revise() is: the fold
+# decides what is already decided, so a report landing between the read and the write would be judged
+# against a fold that never saw it.
+with friction.lock(ledger):
+    known = friction.fold(friction.read(ledger))
     for line in raw.splitlines():
         line = line.strip()
         if not line.startswith("{") or '"decision"' not in line:
@@ -160,7 +163,7 @@ with open(ledger, "a") as out:
             # A reject with an off-list reason is not a decision; leaving it undecided is honest.
             continue
         record.update({"id": item_id, "at": now})
-        out.write(json.dumps({**known[item_id], **record}, sort_keys=True) + "\n")
+        friction.write_record({**known[item_id], **record}, ledger)
         filed += 1
 
 print("friction-review: %d decision(s) filed" % filed)

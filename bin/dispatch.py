@@ -32,7 +32,8 @@ Leases
 ------
     $FLEET_FILTER_STATE/leases/<resource>.json        {holder, pid, pid_start, started_at,
                                                        expires_at, renewed_at, pgid, pgid_start}
-    $FLEET_FILTER_STATE/leases/reclaimed.log          one JSON line per reclaim, with the reason
+    $FLEET_FILTER_STATE/leases/reclaimed.log          the reclaim stream's old file: read through
+                                                      bin/journal.py, not written any more
     $FLEET_FILTER_STATE/journal.jsonl                 the dispatch stream: one start row and one
                                                       closing row per item, appended through
                                                       bin/journal.py (the legacy
@@ -40,7 +41,8 @@ Leases
 
 Acquire is `os.open(..., O_CREAT | O_EXCL)`: two processes cannot both create the same path, so the
 claim is the file's existence and nothing else. A stale lease is unlinked and recreated under the
-table lock, and the reclaim is appended to `reclaimed.log`, because a lease taken from a process that
+table lock, and the reclaim is appended to the journal's `reclaim` stream (through
+bin/journal.py, beside `leases/reclaimed.log`'s history), because a lease taken from a process that
 is still alive would be the bug this table exists to prevent and somebody has to be able to see that
 it happened. An unreadable lease file is not reclaimed until it is `UNREADABLE_GRACE` seconds old: a
 holder killed between creating and writing it leaves exactly that file, and reclaiming it instantly
@@ -530,17 +532,20 @@ def lease_state(record, when=None):
 
 
 def log_reclaim(state, resource, previous, why, holder, pid):
-    """Append one line to leases/reclaimed.log: a lease changed hands, and this is why.
+    """Append one reclaim row to the journal's reclaim stream: a lease changed hands, and this is why.
 
-    Appended with O_APPEND so a reader and a writer never need a lock for it, and JSON so a report
-    counts reclaims instead of grepping prose.
+    The last writer on this stream moved over: the row is appended through bin/journal.py like every
+    other event row, so a reclaim has one writer and one reader. The payload is unchanged - `resource`,
+    `reclaimed_at`, `why`, the `previous` lease record, `holder`, `pid` - so a report that counted
+    reclaims in `leases/reclaimed.log` counts the same rows from `journal.rows("reclaim")`. The row
+    never goes to the old file; `state` names the state tree, and the journal's dual read is what still
+    answers from the old file while it exists. JSON rather than prose so a report counts reclaims
+    instead of grepping.
     """
-    directory = leases_dir(state)
-    os.makedirs(directory, exist_ok=True)
-    line = json.dumps({"resource": resource, "reclaimed_at": stamp(), "why": why,
-                       "previous": previous, "holder": holder, "pid": pid}, sort_keys=True)
-    with open(os.path.join(directory, "reclaimed.log"), "a") as handle:
-        handle.write(line + "\n")
+    rec = {"resource": resource, "reclaimed_at": stamp(), "why": why,
+           "previous": previous, "holder": holder, "pid": pid}
+    _journal.append("reclaim", rec, state=state)
+    return rec
 
 
 def _create_lease(resource, holder, ttl, pid, state, pgid=None):
