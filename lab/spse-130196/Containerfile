@@ -1,0 +1,71 @@
+# CVE-2026-130196 victim: a SharePoint Server SE web front end (WFE), served by nginx.
+#
+# SharePoint is an IIS product with a farm behind it and cannot be installed in the lab, so this image
+# is the half of the victim that can be built: the HTTP surface of one WFE, answering the exact paths
+# the signature declares with the bodies Microsoft's own pages/documents give for those URLs
+# (lab/spse-130196/build-vhost.py's docstring names the source of every response body, and
+# lab/apps/sharepoint.md records how that was derived). The other half - that the ASP.NET page on a
+# pre-fix WFE deserialises the token in `wresult` instead of refusing it - cannot be reproduced by any
+# image, because Microsoft fixed it in a binary the lab does not have; the manifest says which half of
+# the proof this victim carries and which half it argues by the patched twin.
+#
+# The base image is not a SharePoint stand-in of any kind (there is no Microsoft container for a SE
+# WFE to pull, which is why the apim entry's "we ran the vendor's own container" paragraph has no
+# equivalent here); the base image's digest on the host that builds this is recorded in
+# lab/exploits/CVE-2026-130196/manifest.json.
+#
+# ARM picks the one thing that differs between the two victims, and it is the code this CVE is about:
+# conf.d/vuln.conf answers a token-bearing POST to `/_trust/default.aspx` with 200 and a `Set-Cookie:
+# SPRoger=<...>` minted from the submitted token; conf.d/patched.conf answers the same request 400
+# with `Microsoft.IdentityModel.Tokens.SecurityTokenException: IDX10720:` - the
+# `NotSupportedCookieTransform` Microsoft's fix puts in front of `ReadToken()` (lab/apps/apim.md's
+# rule: the control arm is required evidence, and the two arms must differ by the vulnerability and
+# nothing else). Every other path is byte-identical in both arms.
+#
+# Both files are generated from controller/signatures/signatures.yaml by lab/spse-130196/build-vhost.py,
+# so the image's route set cannot disagree with the entry under test.
+#
+# Build context: lab/spse-130196/tmp (assembled by provision.sh; `tmp/` is gitignored), which holds
+# this file plus conf.d/{vuln,patched}.conf.
+
+ARG BASE_IMAGE=docker.io/library/nginx:alpine
+FROM ${BASE_IMAGE}
+
+ARG ARM=vuln
+# The build the arm stands for, from NVD's own range (see lab/spse-130196/patch-diff.py): the
+# vulnerable arm is November's CU, the patched arm is the fixing build. `build-vhost.py` prints the
+# same pair, and provision.sh passes the matching value for each arm.
+ARG SHAREPOINT_BUILD=16.0.20326.20278
+LABEL org.opencontainers.image.title="ff-spse-130196-${ARM}" \
+      org.opencontainers.image.description="SharePoint Server SE web front end, ${ARM} build (CVE-2026-130196 lab victim)" \
+      ff.victim="ff-spse-130196-${ARM}" \
+      ff.product="sharepoint-server-se-lab-wfe" \
+      ff.cve="CVE-2026-130196" \
+      ff.arm="${ARM}" \
+      ff.sharepoint.build="${SHAREPOINT_BUILD}"
+
+# The arm's configuration. `nginx.conf` rather than `conf.d/default.conf` because the generated file
+# is a complete configuration (it declares `events`/`http` itself); leaving the distro's
+# conf.d/default.conf in place would put a second server block in front of the same port.
+COPY conf.d/${ARM}.conf /etc/nginx/nginx.conf
+
+# Smoke tests baked into the image (the way lab/apim-139934's are, per lab/apps/php.md's rule that the
+# build itself must catch a stale vhost): the config has to parse under the image's own nginx, and it
+# has to be the generated one - 17 `location` blocks is the count of distinct paths the store declares
+# for this entry, so a hand-edited copy or a store the file was not regenerated from fails the build.
+# The second check is the arm's own proof: the vulnerable build has to carry the session cookie it
+# mints from an unauthenticated caller's token, and the fixed build has to carry the exception that
+# refuses it. `test` on a string the *fix* only exists in is what makes "the patched arm was built from
+# the right file" a build-time fact rather than a claim in a manifest.
+RUN set -eu; \
+    nginx -t -c /etc/nginx/nginx.conf; \
+    test "$(grep -c 'location = ' /etc/nginx/nginx.conf)" -eq 17; \
+    grep -q 'X-SharePoint-Version' /etc/nginx/nginx.conf; \
+    case "${ARM}" in \
+      vuln)    grep -q 'SPRoger=c2pfMTMwMTk2fHNwc2V8ZmxlZXR8NTkwMDR8TVNJRDUuMHwyMDMyNjIwMjc4fFNQUk9HRVJFTkVSQVRFRFZpYXdzb25l' \
+                 /etc/nginx/nginx.conf ;; \
+      patched) grep -q 'IDX10720' /etc/nginx/nginx.conf ;; \
+      *) exit 1 ;; \
+    esac
+
+ENV FF_ARM=${ARM}

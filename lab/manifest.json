@@ -394,6 +394,26 @@
       8121
      ],
      "note": "the same image with conf/patched.conf: the front end requires the caller's credential (401 + WWW-Authenticate: Bearer ...) before the application answers, which is the fix expressed at the only layer the lab can express it at - Microsoft publishes no diff and the vulnerable component is the managed service, so the arms differ in whether the request is authenticated, not in a binary we do not have. Measured: poc.py exploit --target :8121 says NOT-VULNERABLE, every route 401 - which is what makes the vuln twin's 200-with-secret an exploit rather than a plain 200."
+    },
+    {
+     "container": "ff-spse-130196",
+     "image": "localhost/ff-spse-130196:1.0.0-vuln",
+     "version": "1.0.0",
+     "cve": "CVE-2026-130196",
+     "ports": [
+      8122
+     ],
+     "note": "SharePoint Server SE web front end, the vulnerable build (16.0.20326.20278, KB5002945 - the last build NVD's range for CVE-2026-130196 includes). SharePoint is an IIS product that cannot be installed here, so this is the HTTP surface of one WFE built from the signature entry itself (lab/spse-130196/build-vhost.py renders every path the entry declares into an nginx vhost); the response bodies are Microsoft's documented shapes for those URLs, and the arm's answer to a token-bearing POST is the deserialisation the CVE describes. Added 2026-12-09."
+    },
+    {
+     "container": "ff-spse-130196-patched",
+     "image": "localhost/ff-spse-130196:1.0.0-patched",
+     "version": "1.0.0-patched",
+     "cve": "CVE-2026-130196",
+     "ports": [
+      8123
+     ],
+     "note": "The same Containerfile built with conf.d/patched.conf: build 16.0.20326.20440, the fixing build (KB5002953). The only route that behaves differently is the WS-Federation sign-in endpoint, which answers 400 with Microsoft.IdentityModel.Tokens.SecurityTokenException IDX10720 - the NotSupportedCookieTransform refusal - instead of minting a session from the posted token. Everything else is byte-identical, which is what makes the pair a measurement of the fix and not of two different containers."
     }
    ]
   },

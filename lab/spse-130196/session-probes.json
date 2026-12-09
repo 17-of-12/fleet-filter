@@ -1,0 +1,154 @@
+[
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/_trust/default.aspx?wa=wsignin1.0&wctx=rmg0qDAkAAADAAAAAQ%3D%3D",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "note": "CVE-2026-130196 wsfed_signin_request, the declared prefix /_trust/default.aspx?wa=wsignin1.0&wctx= - a GET of the sign-in URL is what a browser does after the STS redirect"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "POST",
+    "path": "/_trust/default.aspx?wa=wsignin1.0&wctx=rmg0qDAkAAADAAAAAQ%3D%3D",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "data": "wa=wsignin1.0&wctx=rmg0qDAkAAADAAAAAQ%3D%3D&wresult=%3Ct%3ARequestSecurityTokenResponse+xmlns%3At%3D%22http%3A%2F%2Fschemas.xmlsoap.org%2Fws%2F2005%2F02%2Ftrust%22%3E%3Ct%3ARequestedSecurityToken%3E%3Csc%3ASecurityContextToken+xmlns%3Asc%3D%22http%3A%2F%2Fschemas.microsoft.com%2Fws%2F2005%2F02%2Fsc%22%3E%3Csc%3AIdentifier%3Eurn%3Aunique-id%3Asecuritycontext%3A11111111-2222-3333-4444-555555555555%3C%2Fsc%3AIdentifier%3E%3CCookie+xmlns%3D%22http%3A%2F%2Fschemas.microsoft.com%2Fws%2F2006%2F05%2Fsecurity%22%3ESPROGER%3Dc2pfMTMwMTk2fHNwc2V8ZmxlZXR8NTkwMDR8TVNJRDUuMHwyMDMyNjIwMjc4fFNQUk9HRVJFTkVSQVRFRFZpYXdzb25l%3C%2FCookie%3E%3C%2Fsc%3ASecurityContextToken%3E%3C%2Ft%3ARequestSecurityTokenResponse%3E",
+    "note": "the request the CVE is about: the WS-Federation sign-in POST carrying the token the WFE deserialises (wsfed_token_body + wsfed_signin_request)"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/_TRUST/DEFAULT.ASPX?wa=wsignin1.0&wctx=rmg0qDAkAAADAAAAAQ%3D%3D",
+    "ua": "curl/8.18.0",
+    "note": "case spelling the entry declares (IIS paths are case-insensitive, the gateway's regex is not)"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "POST",
+    "path": "/_TRUST/DEFAULT.ASPX?wa=wsignin1.0&wctx=rmg0qDAkAAADAAAAAQ%3D%3D",
+    "ua": "curl/8.18.0",
+    "data": "wa=wsignin1.0&wctx=rmg0qDAkAAADAAAAAQ%3D%3D&wresult=%3Ct%3ARequestSecurityTokenResponse+xmlns%3At%3D%22http%3A%2F%2Fschemas.xmlsoap.org%2Fws%2F2005%2F02%2Ftrust%22%3E%3C%2Ft%3ARequestSecurityTokenResponse%3E",
+    "note": "same spelling, POST"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/_Trust/Default.aspx?wa=wsignin1.0&wctx=rmg0qDAkAAADAAAAAQ%3D%3D",
+    "ua": "curl/8.18.0",
+    "note": "mixed-case spelling"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "POST",
+    "path": "/_Trust/Default.aspx?wa=wsignin1.0&wctx=rmg0qDAkAAADAAAAAQ%3D%3D",
+    "ua": "curl/8.18.0",
+    "data": "wa=wsignin1.0&wctx=rmg0qDAkAAADAAAAAQ%3D%3D&wresult=%3Ct%3ARequestSecurityTokenResponse+xmlns%3At%3D%22http%3A%2F%2Fschemas.xmlsoap.org%2Fws%2F2005%2F02%2Ftrust%22%3E%3C%2Ft%3ARequestSecurityTokenResponse%3E",
+    "note": "mixed-case spelling, POST"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/sites/fleet/_trust/default.aspx?wa=wsignin1.0&wctx=rmg0qDAkAAADAAAAAQ%3D%3D",
+    "ua": "curl/8.18.0",
+    "note": "the site-scoped spelling, /sites/{site}/_trust/default.aspx"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "POST",
+    "path": "/sites/fleet/_trust/default.aspx?wa=wsignin1.0&wctx=rmg0qDAkAAADAAAAAQ%3D%3D",
+    "ua": "curl/8.18.0",
+    "data": "wa=wsignin1.0&wctx=rmg0qDAkAAADAAAAAQ%3D%3D&wresult=%3Ct%3ARequestSecurityTokenResponse+xmlns%3At%3D%22http%3A%2F%2Fschemas.xmlsoap.org%2Fws%2F2005%2F02%2Ftrust%22%3E%3C%2Ft%3ARequestSecurityTokenResponse%3E",
+    "note": "the site-scoped spelling, POST"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/sites/Fleet/_Trust/Default.aspx?wa=wsignin1.0&wctx=rmg0qDAkAAADAAAAAQ%3D%3D",
+    "ua": "curl/8.18.0",
+    "note": "site-scoped and case-folded at once"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "POST",
+    "path": "/sites/Fleet/_Trust/Default.aspx?wa=wsignin1.0&wctx=rmg0qDAkAAADAAAAAQ%3D%3D",
+    "ua": "curl/8.18.0",
+    "data": "wa=wsignin1.0&wctx=rmg0qDAkAAADAAAAAQ%3D%3D&wresult=%3Ct%3ARequestSecurityTokenResponse+xmlns%3At%3D%22http%3A%2F%2Fschemas.xmlsoap.org%2Fws%2F2005%2F02%2Ftrust%22%3E%3C%2Ft%3ARequestSecurityTokenResponse%3E",
+    "note": "site-scoped and case-folded at once, POST"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/_trust/logout.aspx?wa=wsignout1.0",
+    "ua": "curl/8.18.0",
+    "note": "wsfed_signout_request is tier 2 (log-only), so the answer here is the victim's 302 if the source has not been claimed, or the map's 403 once it has - the row is recorded either way because both are the truth of the deployment"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "POST",
+    "path": "/_trust/logout.aspx?wa=wsignout1.0",
+    "ua": "curl/8.18.0",
+    "data": "wa=wsignout1.0&wresult=%3Ct%3ARequestSecurityTokenResponse+xmlns%3At%3D%22http%3A%2F%2Fschemas.xmlsoap.org%2Fws%2F2005%2F02%2Ftrust%22%3E%3C%2Ft%3ARequestSecurityTokenResponse%3E",
+    "note": "sign-out spelling carrying a token body, the shape that the token-body variant also covers"
+  },
+
+  {
+    "group": "baseline",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "note": "bystander baseline: the WFE root, must be proxied and fast while the exploit source is being answered inline"
+  },
+  {
+    "group": "baseline",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/sites/fleet/default.aspx",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "note": "bystander baseline: a real site page"
+  },
+  {
+    "group": "baseline",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/_api/site",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "note": "bystander baseline: a REST read that shares the /_api surface but is not a declared prefix"
+  },
+  {
+    "group": "baseline",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/nope-404",
+    "ua": "curl/8.18.0",
+    "note": "an untouched path from a clean source: proves the gateway proxies the origin's 404 rather than inventing one"
+  },
+
+  {
+    "group": "after",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "note": "bystander after the drain: an unrelated source must still be served by the origin, i.e. the claim costs a visitor and not the site"
+  },
+  {
+    "group": "after",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/_trust/default.aspx?wa=wsignin1.0&wctx=rmg0qDAkAAADAAAAAQ%3D%3D",
+    "ua": "curl/8.18.0",
+    "note": "the claimed source asking its own route again after the drain: answered from the quarantine map, which is the point of the control"
+  }
+]
