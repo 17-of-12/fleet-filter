@@ -52,10 +52,11 @@ usage: candidate-review.sh <candidates.json> [--dry-run] [--replay <decisions.js
                    is tested, and how a decision is reapplied after a queue directory is lost - the
                    judgement was the expensive part and it is reproducible.
 
-Decisions append to $FLEET_FILTER_DECISIONS (default $FLEET_FILTER_STATE/candidate-decisions.jsonl);
-accepted items are written to $FLEET_FILTER_QUEUE (default $FLEET_FILTER_STATE/workqueue),
-rejected ones never reach it. Every path defaults under the state root $FLEET_FILTER_STATE, the
-same root bin/candidate-intake.sh reads from.
+Decisions append to the journal's candidate stream ($FLEET_FILTER_STATE/journal.jsonl, through
+bin/journal.py). $FLEET_FILTER_DECISIONS (default $FLEET_FILTER_STATE/candidate-decisions.jsonl) is the
+stream's old file: still read while it exists, not written any more. Accepted items are written to
+$FLEET_FILTER_QUEUE (default $FLEET_FILTER_STATE/workqueue), rejected ones never reach it. Every path
+defaults under the state root $FLEET_FILTER_STATE, the same root bin/candidate-intake.sh reads from.
 USAGE
 }
 
@@ -149,15 +150,22 @@ fi
 
 # Parse the decisions out of the transcript and file each one. A line that does not parse is treated
 # as a missing decision, not as an accept: silence must not start work.
-"$(repo_python)" - "$LOG" "$QUEUE" "$DECISIONS" "$CANDIDATES" "$REJECT_REASONS" "$REPO" <<'PY'
+"$(repo_python)" - "$LOG" "$QUEUE" "$DECISIONS" "$CANDIDATES" "$REJECT_REASONS" "$REPO" "$STATE" <<'PY'
 import json, os, pathlib, sys, datetime, importlib.util
-log, queue_dir, decisions_path, candidates_path, reasons_arg, repo = sys.argv[1:7]
+log, queue_dir, decisions_path, candidates_path, reasons_arg, repo, state = sys.argv[1:8]
 # The one definition of a work item (bin/queue-item.py), loaded by path because bin/ is not a package.
 # The dict literal that used to be here spelled a sixth shape of the same item, and a sixth shape is
 # how the worker ended up reading a field one of the producers never wrote.
 spec = importlib.util.spec_from_file_location("queue_item", os.path.join(repo, "bin", "queue-item.py"))
 queue_item = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(queue_item)
+# Every verdict goes into the journal's candidate stream through its one writer path, so this lane and
+# bin/candidate-intake.sh cannot describe the same CVE differently. Two paths, not one: `state` is where
+# the journal lives, `decisions_path` is where this stream's old file lived - the ledger may legitimately
+# be moved elsewhere by FLEET_FILTER_DECISIONS, and the journal does not move with it.
+spec = importlib.util.spec_from_file_location("candidate_journal", os.path.join(repo, "bin", "journal.py"))
+journal = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(journal)
 REJECT_REASONS = set(reasons_arg.split())
 raw = pathlib.Path(log).read_text()
 items = {i.get("id"): i for i in (json.load(open(candidates_path)).get("queue", [])
@@ -183,36 +191,36 @@ for line in raw.splitlines():
         # be argued with later, and `"reason": ""` on a reject is exactly the opinion that cannot be.
         seen[record["id"]] = record
 
-with open(decisions_path, "a") as ledger:
-    for cve_id, item in items.items():
-        record = seen.get(cve_id) or {"id": cve_id, "decision": "missing",
-                                      "reason": "", "why": "the review produced no decision"}
-        ledger.write(json.dumps({**record, "at": datetime.datetime.now(
-            datetime.timezone.utc).isoformat(), "product": item.get("product"),
-            "kev": item.get("kev"), "epss": item.get("epss")}) + "\n")
-        if record["decision"] != "accept":
-            print("  %-16s %-8s %s" % (cve_id, record["decision"], record.get("reason", "")))
-            continue
-        # A drain may be reading the item while it is written; write_item() puts the file in place with
-        # one rename, so a reader sees the whole item or none of it.
-        target = pathlib.Path(queue_dir) / (cve_id + ".json")
-        if target.exists():
-            # Another intake path got there first. Recording it keeps the ledger honest about what
-            # decided this CVE, and not overwriting keeps that path's provenance intact.
-            print("  %-16s already queued by another intake path; left alone" % cve_id)
-            continue
-        # The review's own word travels twice: `decision` is what the ledger and the review read back,
-        # and `reason` is the same sentence in the field every item carries.
-        why = "accepted by candidate review: " + (record.get("why") or "")
-        document = queue_item.build_item(
-            cve_id, "candidate-review",
-            reason=why, decision=why,
-            product=item.get("product"), kev=item.get("kev"), epss=item.get("epss"),
-            matched_via=item.get("matched_via", "candidate-review"),
-            description=item.get("description", ""),
-            reference_code=item.get("poc") or [])
-        queue_item.write_item(str(target), document)
-        print("  %-16s accepted  %s" % (cve_id, record.get("why", "")))
+for cve_id, item in items.items():
+    record = seen.get(cve_id) or {"id": cve_id, "decision": "missing",
+                                  "reason": "", "why": "the review produced no decision"}
+    entry = {**record, "at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+             "product": item.get("product"), "kev": item.get("kev"),
+             "epss": item.get("epss")}
+    journal.append("candidate", entry, state=state, old_path=decisions_path)
+    if record["decision"] != "accept":
+        print("  %-16s %-8s %s" % (cve_id, record["decision"], record.get("reason", "")))
+        continue
+    # A drain may be reading the item while it is written; write_item() puts the file in place with
+    # one rename, so a reader sees the whole item or none of it.
+    target = pathlib.Path(queue_dir) / (cve_id + ".json")
+    if target.exists():
+        # Another intake path got there first. Recording it keeps the ledger honest about what
+        # decided this CVE, and not overwriting keeps that path's provenance intact.
+        print("  %-16s already queued by another intake path; left alone" % cve_id)
+        continue
+    # The review's own word travels twice: `decision` is what the ledger and the review read back,
+    # and `reason` is the same sentence in the field every item carries.
+    why = "accepted by candidate review: " + (record.get("why") or "")
+    document = queue_item.build_item(
+        cve_id, "candidate-review",
+        reason=why, decision=why,
+        product=item.get("product"), kev=item.get("kev"), epss=item.get("epss"),
+        matched_via=item.get("matched_via", "candidate-review"),
+        description=item.get("description", ""),
+        reference_code=item.get("poc") or [])
+    queue_item.write_item(str(target), document)
+    print("  %-16s accepted  %s" % (cve_id, record.get("why", "")))
 PY
 
 echo "== exit $STATUS at $(date -u +%Y%m%dT%H%M%SZ)" >> "$LOG"

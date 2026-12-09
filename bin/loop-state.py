@@ -249,9 +249,10 @@ def retract(cve, because, owner="loop", decisions_path=None):
     entry = {"id": cve, "decision": "retracted", "reason": "", "why": because, "at": now(),
              "by": owner}
     target = decisions_path or DECISIONS
-    os.makedirs(os.path.dirname(target), exist_ok=True)
-    with open(target, "a") as handle:
-        handle.write(json.dumps(entry) + "\n")
+    # Appended through the journal's candidate stream, like every other decision: `target` is that
+    # stream's old file (read while it exists, never written), and STATE is where the journal lives.
+    # The row is a new record rather than an edit, which is what makes a retraction revisitable.
+    _journal_module().append("candidate", entry, state=STATE, old_path=target)
     return entry
 
 

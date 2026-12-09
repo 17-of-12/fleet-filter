@@ -18,15 +18,22 @@ class Records(unittest.TestCase):
     """One record per CVE, and one place that may move it."""
 
     def setUp(self):
-        """A scratch state directory."""
-        self.tmp = tempfile.mkdtemp()
+        """A scratch state directory, which is also the state root the journal lives in."""
+        os.makedirs(str(REPO / "tmp"), exist_ok=True)
+        self.tmp = tempfile.mkdtemp(dir=str(REPO / "tmp"))
         self.old_records, self.old_decisions = STATE.RECORDS, STATE.DECISIONS
+        self.old_state = STATE.STATE
         STATE.RECORDS = os.path.join(self.tmp, "lifecycle")
         STATE.DECISIONS = os.path.join(self.tmp, "decisions.jsonl")
+        # The ledger and the journal are two paths: the fold reads the ledger this test names, and the
+        # live rows from STATE's journal. Pointing one at scratch and not the other folds the host's
+        # real journal into the test's answers.
+        STATE.STATE = self.tmp
 
     def tearDown(self):
         """Restore module paths and remove the scratch tree."""
         STATE.RECORDS, STATE.DECISIONS = self.old_records, self.old_decisions
+        STATE.STATE = self.old_state
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_a_new_cve_starts_as_a_candidate_with_no_history(self):
@@ -102,13 +109,17 @@ class Observation(unittest.TestCase):
 
     def setUp(self):
         """A scratch state directory and an empty repository root."""
-        self.tmp = tempfile.mkdtemp()
+        os.makedirs(str(REPO / "tmp"), exist_ok=True)
+        self.tmp = tempfile.mkdtemp(dir=str(REPO / "tmp"))
         self.old_records = STATE.RECORDS
+        self.old_state = STATE.STATE
         STATE.RECORDS = os.path.join(self.tmp, "lifecycle")
+        STATE.STATE = self.tmp
 
     def tearDown(self):
         """Restore the record path and remove the scratch tree."""
         STATE.RECORDS = self.old_records
+        STATE.STATE = self.old_state
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_a_queued_item_with_no_worktree_is_not_parked(self):

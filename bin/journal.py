@@ -92,8 +92,8 @@ answers and the digest prints a BLIND line for the second one.
 Migration, and the only condition for removing an old file
 ---------------------------------------------------------
 The rollout is per stream, one stream per deploy, in the order reclaim, candidate, friction, dispatch:
-switch the writers, then run `backfill` and `verify` for that stream against the state directory. No old
-file is renamed or deleted by any of this. The old file may be renamed *to `<name>.migrated`* (never
+switch the writers, then run `backfill` and `verify` for that stream against the state directory. Neither
+of those two renames or deletes anything. The old file may be renamed *to `<name>.migrated`* (never
 unlinked - it is the evidence for `verify`) once all four of these hold, and not before:
 
   1. the cutover has been frozen for 7 days: no writer has touched the old file for a week, so a
@@ -109,12 +109,23 @@ unlinked - it is the evidence for `verify`) once all four of these hold, and not
 still be re-proved after the rename; `rows()` deliberately does not, because a `.migrated` file is not
 the old file the dual-read rule talks about.
 
+`migrate` is the one command that performs the rename, and it performs exactly the mechanical half of
+that list: it refuses when there is no old file to migrate, it backfills, it re-proves payload-hash
+multiset equality (`verify`), it refuses to rename when the proof fails, and only then renames the old
+file to `<name>.migrated`. It never unlinks. Running it twice is safe - the second run sees the frozen
+copy and says `already-migrated` - and `--dry-run` says what it would do without writing a byte or
+moving a file. Conditions 1 (a frozen cutover), 3 (a replay through the readers) and 4 (no direct
+reader) are judgements about the tree that this module cannot make: `migrate` proves that the journal
+holds the history, not that the history has stopped growing.
+
 Usage
 -----
     bin/journal.py rows STREAM                    # the rows a reader gets, one JSON object per line
     bin/journal.py append STREAM                  # append one JSON object read from stdin
     bin/journal.py backfill STREAM [--old PATH]   # copy STREAM's old file in, tagged src="backfill"
     bin/journal.py verify STREAM [--old PATH]     # prove payload-hash multiset equality
+    bin/journal.py migrate --stream STREAM|all [--dry-run]
+                                                  # backfill, verify, then rename to <name>.migrated
     bin/journal.py state [--json]                 # which legacy files still exist, and the counts
 
 Every command takes `--state DIR` (default `$FLEET_FILTER_STATE`).
@@ -145,6 +156,10 @@ JOURNAL_NAME = "journal.jsonl"
 LIVE = "live"
 BACKFILL = "backfill"
 STREAMS = ("dispatch", "friction", "candidate", "reclaim")
+# The order `migrate --stream all` walks the four streams in: the rollout order stated in the module
+# docstring, which is the order the writers were cut over in. It is not STREAMS' order on purpose -
+# `all` is an operator's single command, and it has to run the streams in the sequence the plan names.
+MIGRATE_ORDER = ("reclaim", "candidate", "friction", "dispatch")
 
 # Where each stream's history lived before the journal, as path parts under the state directory. The
 # depth matters: a legacy path also names the state directory it belongs to (see _state_for), and
@@ -503,6 +518,80 @@ def verify(old_path, stream, state=None):
             "extra": sorted(extra.elements())}
 
 
+def migrate(stream, state=None, old_path=None, dry_run=False):
+    """Backfill one stream, verify it, and rename the old file to `<name>.migrated`; never unlink.
+
+    The mechanical half of the four conditions in the module docstring, in the order that makes a
+    failure cheap: refuse when there is nothing to migrate, copy the history in, prove the payload-hash
+    multiset is equal, and only then rename. A failed proof leaves the old file exactly where it was,
+    because the rename is the one step that cannot be undone by re-running the command, and the frozen
+    copy it leaves behind is the evidence a later `verify` compares against.
+
+    Idempotent by the frozen copy's existence: a second run finds `<old>.migrated` and reports
+    `already-migrated` instead of backfilling again or renaming over the evidence. `dry_run` returns
+    the same report with the predicted count and moves nothing.
+
+    Returns a report dict: `stream`, `old`, `frozen`, `status` (migrated, dry-run, already-migrated,
+    refused, verify-failed), `legacy`, `added`, `backfilled`, and the sentence `detail` for the operator.
+    """
+    if stream not in STREAMS:
+        raise ValueError("journal: %r is not a stream; use one of %s" % (stream, ", ".join(STREAMS)))
+    state = _state_for(stream, old_path, state)
+    old_path = old_path or legacy_path(stream, state)
+    frozen = old_path + ".migrated"
+    report = {"stream": stream, "old": old_path, "frozen": frozen, "status": None,
+              "legacy": 0, "added": 0, "backfilled": 0, "detail": ""}
+    if not os.path.exists(old_path):
+        if os.path.exists(frozen):
+            report.update(status="already-migrated",
+                          backfilled=len(_backfilled(stream, state)),
+                          detail="%s is the frozen history; nothing to do" % frozen)
+            return report
+        report.update(status="refused", detail="no old file at %s, so there is nothing to migrate"
+                                                 % old_path)
+        return report
+    if os.path.exists(frozen):
+        # The frozen copy is the evidence `verify` compares against. Renaming over it would destroy
+        # the only remaining proof of what the history was, so this is a refusal and not a retry.
+        report.update(status="refused",
+                      detail="%s already exists; refusing to overwrite the frozen copy" % frozen)
+        return report
+    legacy, _present = _legacy_rows(old_path)
+    report["legacy"] = len(legacy)
+    if dry_run:
+        wanted = collections.Counter(payload_hash(row) for row in legacy)
+        have = collections.Counter(payload_hash(row) for row in _backfilled(stream, state))
+        report.update(status="dry-run", added=sum((wanted - have).values()),
+                      backfilled=sum(have.values()),
+                      detail="would backfill %d row(s) from %s and rename it to %s"
+                             % (sum((wanted - have).values()), old_path, frozen))
+        return report
+    # One critical section: a live row landing between the proof and the rename would still be fine
+    # (it is not part of the proof), but a reader must never see the old file half-renamed, and the
+    # lock is what the rest of this module already serialises on.
+    with _lock(state):
+        report["added"] = backfill(old_path, stream, state)
+        result = verify(old_path, stream, state)
+        report["backfilled"] = result["backfilled"]
+        if not result["ok"]:
+            report.update(status="verify-failed",
+                          detail="%d payload hash(es) missing from the journal and %d extra in it; "
+                                 "%s was left in place"
+                                 % (len(result["missing"]), len(result["extra"]), old_path))
+            return report
+        os.rename(old_path, frozen)
+        try:
+            _fsync_dir(os.path.dirname(os.path.abspath(frozen)))
+        except OSError:
+            # The rename has happened; failing the command now would report a completed migration as
+            # a failure, which is worse than the directory entry surviving a crash on its own.
+            pass
+        report.update(status="migrated",
+                      detail="backfilled %d row(s) from %s and renamed it to %s"
+                             % (report["added"], old_path, frozen))
+        return report
+
+
 def migration_state(state=None):
     """Which streams still have their old file, and what the journal holds for each.
 
@@ -546,7 +635,29 @@ def main(argv=None):
     reporter = sub.add_parser("state", help="which old files still exist, and the journal's counts")
     reporter.add_argument("--json", action="store_true", help="print the report as one JSON object")
 
+    migrator = sub.add_parser("migrate", help="backfill, verify and rename one stream's old file")
+    migrator.add_argument("--stream", required=True, choices=STREAMS + ("all",),
+                          help="one stream, or all four in the order the rollout names")
+    # SUPPRESS, not a default: the parent parser already owns --state, and a plain default here would
+    # overwrite the value a caller passed before the subcommand with None.
+    migrator.add_argument("--state", default=argparse.SUPPRESS,
+                          help="state directory (default: $FLEET_FILTER_STATE)")
+    migrator.add_argument("--dry-run", action="store_true",
+                          help="report what would be backfilled and renamed, and change nothing")
+
     args = parser.parse_args(argv)
+    if args.command == "migrate":
+        streams = MIGRATE_ORDER if args.stream == "all" else (args.stream,)
+        status = 0
+        for stream in streams:
+            report = migrate(stream, state=args.state, dry_run=args.dry_run)
+            print("journal: %s %s: %s" % (report["stream"], report["status"], report["detail"]))
+            if report["status"] in ("refused", "verify-failed"):
+                # `--stream all` stops here: a state directory with one unprovable stream is not a
+                # state directory the remaining streams should be migrated in.
+                status = 1
+                break
+        return status
     if args.command == "state":
         state = migration_state(args.state)
         if args.json:

@@ -35,6 +35,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -186,6 +187,76 @@ class PushPrivateWriterCutover(unittest.TestCase):
                          "the shell writer still appended to the legacy outcomes file")
 
 
+class ReclaimWriterCutover(unittest.TestCase):
+    """The lease table's writer: a reclaim reads back through journal.rows, and the old log is untouched.
+
+    The reclaim row is the evidence that a lease was taken from a holder somebody believed was gone, so
+    the two things worth measuring are that it is readable through the one reader and that the file it
+    used to land in is no longer written. The row's payload is pinned field for field: it is what a
+    report counts, and the migration promised not to reshape it.
+    """
+
+    # One row of the old log, in the shape `leases/reclaimed.log` was written in.
+    LEGACY_ROW = {"resource": "checkout", "reclaimed_at": "2026-12-08T07:00:00+00:00",
+                  "why": "holder pid 4242 is gone", "previous": {"holder": "gone", "pid": 4242},
+                  "holder": "dispatch:0", "pid": 4242}
+
+    def setUp(self):
+        """A scratch state directory whose old reclaim log already holds one row."""
+        self.state = scratch()
+        self.addCleanup(shutil.rmtree, self.state, True)
+        self.legacy = JOURNAL.legacy_path("reclaim", self.state)
+        os.makedirs(os.path.dirname(self.legacy), exist_ok=True)
+        with open(self.legacy, "w") as handle:
+            handle.write(json.dumps(self.LEGACY_ROW, sort_keys=True) + "\n")
+
+    def dead_pid(self):
+        """A pid that certainly names no process: a child this test started and reaped."""
+        child = subprocess.Popen([sys.executable, "-c", "pass"])
+        child.wait()
+        return child.pid
+
+    def reclaim(self):
+        """Put a stale lease on disk and take it, the way the next pass does; return the lease record."""
+        target = DISPATCH.lease_path(DISPATCH.CHECKOUT, self.state)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, "w") as handle:
+            json.dump({"holder": "killed", "pid": self.dead_pid(),
+                       "started_at": DISPATCH.stamp(DISPATCH.utcnow()),
+                       "expires_at": DISPATCH.stamp(DISPATCH.utcnow() + datetime.timedelta(seconds=600))},
+                      handle)
+        record, outcome = DISPATCH.acquire(DISPATCH.CHECKOUT, "dispatch:1", ttl=60, state=self.state)
+        self.assertEqual("reclaimed", outcome)
+        return record
+
+    def test_a_reclaim_reads_back_and_the_old_log_is_untouched(self):
+        """The dual read answers with the old log's history first, then the live reclaim row."""
+        with open(self.legacy) as handle:
+            before = handle.read()
+        self.reclaim()
+        rows = JOURNAL.rows("reclaim", state=self.state)
+        self.assertEqual(2, len(rows), "the reclaim did not read back beside the old log's row")
+        self.assertEqual(self.LEGACY_ROW, rows[0], "the old log's history moved or changed")
+        row = rows[1]
+        self.assertEqual(["holder", "pid", "previous", "reclaimed_at", "resource", "why"],
+                         sorted(row), "the reclaim payload was reshaped on the way in")
+        self.assertEqual(("checkout", "killed"), (row["resource"], row["previous"]["holder"]))
+        self.assertIn("gone", row["why"])
+        self.assertTrue(row["reclaimed_at"], "the row carries no stamp")
+        with open(self.legacy) as handle:
+            self.assertEqual(before, handle.read(),
+                             "the writer still appended to the old reclaim log")
+
+    def test_the_row_lands_in_the_reclaim_stream_of_the_journal(self):
+        """The envelope's stream is `reclaim` and its src is `live`: what the dual read filters on."""
+        self.reclaim()
+        with open(JOURNAL.journal_path(self.state)) as handle:
+            envelope = json.loads(handle.read().splitlines()[-1])
+        self.assertEqual((1, "reclaim", "live"),
+                         (envelope["v"], envelope["stream"], envelope["src"]))
+        self.assertEqual("killed", envelope["rec"]["previous"]["holder"])
+
+
 class FrictionWriterCutover(unittest.TestCase):
     """The friction writer: the journal reads the row and the fold still folds it."""
 
@@ -209,6 +280,93 @@ class FrictionWriterCutover(unittest.TestCase):
         folded = FRICTION.fold(FRICTION.read(ledger))
         self.assertEqual("accept", folded[1]["decision"], "the decision did not fold")
         self.assertFalse(os.path.exists(ledger), "a writer still wrote the old ledger file")
+
+
+class FrictionReviewWriterCutover(unittest.TestCase):
+    """The review lane's writer: its ruling is readable, folds, and the old ledger is untouched.
+
+    `bin/friction-review.sh` appended to the ledger from a heredoc of its own. It now files the decision
+    through bin/friction.py - the one writer of the stream, which owns the fold and the lock - and the
+    journal is what that writer appends to. The script is run for real against a scratch checkout whose
+    four collaborators are stubs and whose session is a stub binary, so what is measured is the script's
+    own wiring at the end of a run: the row that reaches the journal and the file that does not.
+    """
+
+    # The report the review rules on, in the shape bin/friction.py writes.
+    REPORT = {"id": 1, "at": "2026-12-08T09:00:00Z", "lane": "worker", "kind": "gate",
+              "what": "the gate cannot see what it claims to check", "where": "bin/gate.py:41",
+              "proof": {}, "head": "abc1234"}
+
+    def stub(self, repo, name, body):
+        """Write one executable stand-in into the scratch checkout's bin/."""
+        path = os.path.join(repo, "bin", name)
+        with open(path, "w") as handle:
+            handle.write(body)
+        os.chmod(path, 0o755)
+
+    def build(self):
+        """A scratch checkout, state directory and session, and the environment the lane runs in."""
+        home = scratch()
+        self.addCleanup(shutil.rmtree, home, True)
+        repo, state = os.path.join(home, "repo"), os.path.join(home, "state")
+        os.makedirs(os.path.join(repo, "bin"))
+        os.makedirs(os.path.join(state, "logs"))
+        # The two modules the decision actually goes through, copied so the lane's REPO is the scratch
+        # checkout and nothing it loads can reach the real state directory.
+        for name in ("friction.py", "journal.py"):
+            shutil.copy(os.path.join(ROOT, "bin", name), os.path.join(repo, "bin", name))
+        self.stub(repo, "friction-gate.py", "import sys\nsys.exit(0)\n")
+        self.stub(repo, "budget.py", "import sys\nsys.exit(0)\n")
+        self.stub(repo, "friction-report.py", (
+            "import json, sys\n"
+            "args = sys.argv[1:]\n"
+            "if '--pending' in args:\n"
+            "    print(json.dumps([%r]))\n"
+            "else:\n"
+            "    print('1 gate bin/gate.py:41 [1]')\n") % (self.REPORT,))
+        session = os.path.join(home, "pi")
+        with open(session, "w") as handle:
+            handle.write("#!/bin/bash\nprintf '%s\\n' '" + json.dumps(
+                {"id": 1, "decision": "accept",
+                 "why": "the gate greps prose and can never fail"}) + "'\nexit 0\n")
+        os.chmod(session, 0o755)
+        ledger = os.path.join(state, "friction.jsonl")
+        with open(ledger, "w") as handle:
+            handle.write(json.dumps(self.REPORT) + "\n")
+        env = dict(os.environ, FLEET_FILTER_REPO=repo, FLEET_FILTER_STATE=state,
+                   FLEET_FILTER_FRICTION=ledger,
+                   FLEET_FILTER_FRICTION_LOCK=os.path.join(state, "friction.lock"),
+                   FLEET_FILTER_LOG_DIR=os.path.join(state, "logs"), PI_BIN=session)
+        return home, repo, state, ledger, env
+
+    def test_a_ruling_reads_back_and_the_old_ledger_is_untouched(self):
+        """The decision is in the friction stream, folds over the report, and the ledger is unchanged."""
+        _home, _repo, state, ledger, env = self.build()
+        with open(ledger) as handle:
+            before = handle.read()
+        done = subprocess.run(["bash", os.path.join(ROOT, "bin", "friction-review.sh")], env=env,
+                              capture_output=True, text=True, timeout=120)
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.assertIn("friction-review: 1 decision(s) filed", done.stdout)
+        rows = JOURNAL.rows("friction", state=state)
+        self.assertEqual(2, len(rows), "the ruling did not read back beside the report")
+        self.assertEqual(self.REPORT, rows[0], "the report was rewritten on the way out")
+        ruling = rows[1]
+        self.assertEqual(("accept", "friction-review"),
+                         (ruling["decision"], ruling["decided_by"]))
+        self.assertEqual("the gate greps prose and can never fail", ruling["why"])
+        self.assertEqual(self.REPORT["what"], ruling["what"],
+                         "the ruling lost the report it rules on")
+        self.assertTrue(ruling["at"], "the ruling carries no stamp")
+        self.assertEqual("accept", FRICTION.fold(FRICTION.read(ledger))[1]["decision"],
+                         "the fold did not see the ruling")
+        with open(ledger) as handle:
+            self.assertEqual(before, handle.read(),
+                             "the writer still appended to the old friction ledger")
+        with open(JOURNAL.journal_path(state)) as handle:
+            envelope = json.loads(handle.read().splitlines()[-1])
+        self.assertEqual((1, "friction", "live"),
+                         (envelope["v"], envelope["stream"], envelope["src"]))
 
 
 class RevertedWriter(unittest.TestCase):

@@ -234,9 +234,13 @@ not review. Hold to this:
     procedure of a protocol change.
 
 STAGE 0 - the packet, once.
-  bin/review-packet.sh --pr ${PR} --out tmp/review-${PR}   (if it exists, ask it first:
-  bin/review-packet.sh --pr ${PR} --out tmp/review-${PR} --check - a packet the drift timer overtook
-  reviews a tree the pull request no longer has, which is how friction-41 lost a verdict on PR 80)
+  bin/review-packet.sh --pr ${PR} --out tmp/review-${PR}
+  Run the command; do not go looking for a packet in tmp/. The script decides whether to rebuild: it
+  reuses tmp/review-${PR} only when bin/packet-freshness.py can prove that packet still matches pull
+  request ${PR}, and it prints "reusing" or "rebuilding" with the reasons. That replaces "reuse it if it
+  exists", which cost two reviews - friction-41, a verdict posted on a commit the drift timer had
+  replaced, and friction-64, a stage 1 that reviewed PR 83's old head while the pull request had been
+  recut - because a packet cannot be trusted for its age just by existing.
   meta.json is what the author claims; commits.txt is what the commits claim; files.txt is scope;
   diff.patch is the content; structure.txt is where each definition sits; published.txt says how to
   read the head exactly as published (the head commit is not in the private checkout). These six are

@@ -56,19 +56,29 @@ ARGS=(--nvd "$NVD" --json "$WORK/candidates.json" --generated "$(basename "$LATE
 # only read of it, so this selector and the dispatcher ask the same function and a retraction moves both
 # their answers or neither. The revision before this one kept a second, inline fold here - a `try:`
 # without an `except`, which did not parse - and the two folds disagreed about malformed rows.
-"$(repo_python)" - "$WORK/candidates.json" "$DECISIONS" "$WORK/new.json" "${REPO}/bin/loop-state.py" "$DRY_RUN" <<'PY'
+"$(repo_python)" - "$WORK/candidates.json" "$DECISIONS" "$WORK/new.json" "${REPO}/bin/loop-state.py" "$DRY_RUN" "$STATE" <<'PY'
 import datetime
 import importlib.util
 import json
+import os
 import sys
 
-candidates, decisions, out, state_module = sys.argv[1:5]
+candidates, decisions, out, state_module, dry_run_arg, state = sys.argv[1:7]
 # The shell's DRY_RUN is a 0/1 string, and a non-empty string is truthy: compare, do not cast.
-dry_run = sys.argv[5] == "1"
+dry_run = dry_run_arg == "1"
 rows = (json.load(open(candidates)).get("queue") or [])
 spec = importlib.util.spec_from_file_location("loop_state", state_module)
 loop_state = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(loop_state)
+# The block row below is written through the journal's candidate stream, the same writer path every
+# other decision uses - the ledger `decisions` names is that stream's old file, and the journal lives
+# in `state`. Writing the old file here would put this lane's rows where the dual read stops looking
+# the moment the file is renamed.
+spec = importlib.util.spec_from_file_location("candidate_journal",
+                                              os.path.join(os.path.dirname(state_module),
+                                                           "journal.py"))
+journal = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(journal)
 # fold() gives one verdict per id, last record winning, with a "retracted" row removing the verdict it
 # names. Only a real disposition counts as decided: a "missing" row means the review session never
 # answered (usually a timeout) and treating that as permanent is how a candidate is silently dropped
@@ -103,8 +113,7 @@ for row in rows:
                  "at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
                  "by": "candidate-intake",
                  "product": row.get("product"), "kev": row.get("kev"), "epss": row.get("epss")}
-        with open(decisions, "a") as ledger:
-            ledger.write(json.dumps(entry) + "\n")
+        journal.append("candidate", entry, state=state, old_path=decisions)
 new = [row for row in rows if row.get("id") not in seen and row.get("id") not in blocked]
 json.dump({"queue": new}, open(out, "w"), indent=2)
 print("candidate-intake: %d candidate(s), %d new, %d blocked at the missing cap"

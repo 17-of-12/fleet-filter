@@ -5,6 +5,16 @@
 # files it does not touch, unrelated edits can ride along, and a branch can be based on yesterday's
 # main - none of that is visible in a patch. A reviewer that only sees the diff can pass all three.
 #
+# Reuse: a packet is a snapshot, so a build asks the packet in --out whether it still matches the pull
+# request *before* it writes anything (friction item 64). A current one is reused and nothing is
+# rebuilt; a stale one, or one that cannot be judged, is rebuilt. The rule the skill gave instead -
+# reuse tmp/review-N whenever it exists - could not tell those two apart, and it contradicted this
+# script's own test, which deletes a scratch packet because "a stale one reads as a packet for
+# whatever pull request is next": PR 83 was reviewed from a cached packet describing head 4f11164
+# (285 files) after the pull request had been recut to 044b588 (1 file), and stage 3 had to build a
+# second packet to see the diff it was supposed to review. The decision now lives here, in the one
+# command every caller already runs, instead of in prose a caller may not follow.
+#
 # Produces, under --out:
 #   diff.patch      the content, as before
 #   commits.txt     the pull request's commits with their bodies, plus every private commit that
@@ -28,6 +38,10 @@
 #        review-packet.sh --pr 12 --out tmp/review-12 --check
 #                   ask only whether the packet in --out still matches pull request 12 (friction item
 #                   41) and change nothing, instead of rebuilding a packet to find out
+#        review-packet.sh --pr 12 --out tmp/review-12 --pull pr.json
+#                   answer that question from a saved pull request payload instead of the API - the
+#                   offline seam bin/packet-freshness.py documents, so a test (or a reviewer holding a
+#                   fetched payload) can ask it without a token
 
 set -euo pipefail
 
@@ -41,6 +55,7 @@ CLONE=${FLEET_FILTER_CLONE:-$REPO/tmp/public-clone}
 PR=""
 OUT=""
 CHECK=0
+PULL=""
 
 die() { echo "review-packet: $*" >&2; exit 1; }
 
@@ -49,6 +64,10 @@ while [ $# -gt 0 ]; do
         --pr) PR=${2:?--pr needs a number}; shift 2 ;;
         --out) OUT=${2:?--out needs a directory}; shift 2 ;;
         --check) CHECK=1; shift ;;
+        # The offline answer to the freshness question, passed straight to bin/packet-freshness.py.
+        # Without it the question can only be asked of the live API, and nothing outside this script -
+        # a test, or a reviewer holding a fetched payload - can check a cached packet at all.
+        --pull) PULL=${2:?--pull needs a file}; shift 2 ;;
         # The whole comment block, from the title line to the blank line that closes it: a fixed line
         # range (`3,16p`) silently truncated the help the moment the header grew, which is how the
         # header still advertised four files after the packet had grown to eight.
@@ -56,20 +75,51 @@ while [ $# -gt 0 ]; do
         *) die "unknown argument: $1" ;;
     esac
 done
-# --check answers one question about a packet that already exists and writes nothing. It is answered by
-# bin/packet-freshness.py - the same code that stamps the packet when it is built and the same code the
-# tests run - so the flag, the file and the tests cannot disagree. Doing it here rather than by
-# rebuilding matters: a build starts with a diff fetch, which fails outright on a pull request over 300
-# files (friction item 60), so without this flag the freshness question costs a rebuild to ask.
+# --check answers one question about a packet that already exists and writes nothing, and the build path
+# below asks the same question before it decides whether to rebuild (friction item 64). One argv, built
+# here, is what keeps the flag and the rule from answering it two different ways - the rule friction
+# item 12 recorded after a script printed one value and computed another. The answer comes from
+# bin/packet-freshness.py, the module that stamps the packet when it is built and the module the tests
+# run. Asking without rebuilding matters on its own too: a build starts with a diff fetch, which fails
+# outright on a pull request over 300 files (friction item 60), so the question used to cost a rebuild.
+[ -n "$OUT" ] || die "--out is required"
+question=(--packet "$OUT")
+[ -n "$PR" ] && question+=(--pr "$PR")        # omit it and the packet's own `number` is used
+[ -n "$PULL" ] && question+=(--pull "$PULL")  # the saved answer; without it, the live API is asked
+ask_freshness() { python3 "$REPO/bin/packet-freshness.py" --repo "$REPO" "${question[@]}"; }
+
 if [ "$CHECK" = "1" ]; then
-    [ -n "$OUT" ] || die "--check needs --out, the packet to answer about"
-    command=(python3 "$REPO/bin/packet-freshness.py" --repo "$REPO" --packet "$OUT")
-    [ -n "$PR" ] && command+=(--pr "$PR")      # omit it and the packet's own `number` is used
-    exec "${command[@]}"
+    status=0
+    ask_freshness || status=$?
+    exit "$status"
 fi
 
+# Only --check can read the number out of the packet, so this sits after it and not before it.
 [ -n "$PR" ] || die "--pr is required"
-[ -n "$OUT" ] || die "--out is required"
+
+# A packet already in --out is a claim, not a fact (friction item 64): reuse it only if it can prove it
+# still describes this pull request, and say which half of the rule ran either way. The conservative
+# direction is the rebuild - "stale" and "unknown" both rebuild, and only a packet the freshness module
+# answers FRESH on is left standing - because rebuilding is what this script did unconditionally before
+# the reuse rule existed, so nothing is lost except the case the rule was written to save. What would
+# change the call: a --force flag that rebuilds a fresh packet anyway, worth adding the first time
+# someone needs a packet re-cut for a reason freshness cannot see (a rebuilt clone, a changed exporter).
+if [ -f "$OUT/meta.json" ]; then
+    status=0
+    verdict=$(ask_freshness 2>&1) || status=$?
+    answer=$(printf '%s\n' "$verdict" | head -n 1)             # "pull request 83: FRESH", or the error
+    reasons=$(printf '%s\n' "$verdict" | tail -n +2 | sed 's/^/  /')   # one line per way it differs
+    if [ "$status" = "0" ]; then
+        echo "review-packet: $answer - $OUT is current, reusing it without a rebuild"
+        exit 0
+    fi
+    if [ -n "$reasons" ]; then
+        printf 'review-packet: %s - rebuilding %s:\n%s\n' "$answer" "$OUT" "$reasons" >&2
+    else
+        printf 'review-packet: %s - rebuilding %s\n' "$answer" "$OUT" >&2
+    fi
+fi
+
 mkdir -p "$OUT"
 
 python3 "$REPO/bin/publish-review.py" --pr "$PR" --show-diff > "$OUT/diff.patch" ||

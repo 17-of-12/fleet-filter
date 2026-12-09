@@ -184,10 +184,12 @@ bin/lane-preconditions.py --lane pr-review --check clean-tree,budget,token-minta
 Resources are `checkout` (the shared git checkout: one writer at a time) and `lane:<name>` (the same
 lane must not run twice, whatever started it). Acquire is `O_CREAT | O_EXCL`, so the file's existence
 *is* the claim. A stale lease - the holder's pid is gone, or its expiry has passed - is reclaimed, and
-the reclaim is appended to `$FLEET_FILTER_STATE/leases/reclaimed.log` with the reason, because a lease
-taken from a process that is still alive is the bug the table exists to prevent and somebody has to be
-able to see that it happened. An unreadable lease file is not reclaimed until it is a few seconds old:
-a holder killed between creating it and writing it leaves exactly that file.
+the reclaim is appended to the journal's `reclaim` stream (`$FLEET_FILTER_STATE/journal.jsonl`,
+through `bin/journal.py`; `leases/reclaimed.log` is that stream's old file and is read, not written)
+with the reason, because a lease taken from a process that is still alive is the bug the table exists
+to prevent and somebody has to be able to see that it happened. An unreadable lease file is not
+reclaimed until it is a few seconds old: a holder killed between creating it and writing it leaves
+exactly that file.
 
 ### The work order
 

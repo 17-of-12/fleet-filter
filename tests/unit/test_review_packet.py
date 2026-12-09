@@ -53,6 +53,15 @@ packet could not even name the tree it had described. `structure.txt` now outlin
 wherever the clone can read it, labels every section with the content it used, and `meta.json` carries
 `private_head` and `structure_sources`; `PacketShape` re-derives both from git so a label that lies fails
 as loudly as a missing section.
+
+A tenth gap, from friction item 64: the skill told a session to reuse `tmp/review-N` whenever it existed,
+which is the opposite of what this file's own `PacketShape.tearDownClass` does ("a stale one reads as a
+packet for whatever pull request is next"). PR 83 was reviewed from a cached packet headed `4f11164dfd23`
+with 285 files after the pull request had been recut to `044b588` with 1, and stage 3 had to build a
+second packet to find the real diff. `bin/review-packet.sh` now decides reuse instead of leaving it to
+prose - it asks `bin/packet-freshness.py` about `--out` before it writes anything, reuses what answers
+FRESH and rebuilds what answers STALE or UNKNOWN - and `CachedPacketReuse` runs the real script against a
+throwaway repository root, so it needs no pull request either.
 """
 
 import ast
@@ -748,6 +757,248 @@ class ExcludedPathsMarked(unittest.TestCase):
                          "the annotation made an exclusion claim with no exporter to ask")
         self.assertEqual({self.mixed[1], self.clean[1]}, private_shas(without),
                          "asking about exclusions changed which commits get named")
+
+
+# The two bin/ modules a throwaway root has to *contain* for the script to run as itself: `--check` runs
+# the first, and the builder calls the second. Linked rather than copied, so the test runs the same code a
+# review runs and cannot pass by testing a fixture that only exists in the test.
+LINKED_MODULES = ("packet-freshness.py", "private-commits.py")
+
+
+def stub_repo_root(root, diff_body="stub diff\n"):
+    """A throwaway $FLEET_FILTER_REPO whose bin/ lets the real script run without a pull request.
+
+    `bin/review-packet.sh:35` resolves everything - the freshness module, the annotator, the diff, the
+    token - from `$FLEET_FILTER_REPO` before it falls back to its own directory, so that variable is the
+    seam: link the modules the script imports, stub the two calls that would otherwise reach GitHub
+    (`bin/publish-review.py --show-diff` and `bin/github-token.py`), and the script under test can be run
+    as itself on a fixture instead of on whatever pull request happens to be open.
+    """
+    os.makedirs(os.path.join(root, "bin"), exist_ok=True)
+    for module in LINKED_MODULES:
+        os.symlink(os.path.join(ROOT, "bin", module), os.path.join(root, "bin", module))
+    with open(os.path.join(root, "bin", "publish-review.py"), "w") as handle:
+        handle.write("#!/usr/bin/env python3\n# Stub for bin/publish-review.py: writes the fixture diff.\n"
+                     "import sys\nsys.stdout.write(%r)\n" % diff_body)
+    with open(os.path.join(root, "bin", "github-token.py"), "w") as handle:
+        handle.write("#!/usr/bin/env python3\n# Stub for bin/github-token.py: a token that is not one.\n"
+                     "print('faketoken')\n")
+    for stub in ("publish-review.py", "github-token.py"):
+        os.chmod(os.path.join(root, "bin", stub), 0o755)
+    return root
+
+
+def write_packet(packet_dir, meta):
+    """Create a packet directory holding exactly `meta` as its meta.json, and return the directory."""
+    os.makedirs(packet_dir, exist_ok=True)
+    with open(os.path.join(packet_dir, "meta.json"), "w") as handle:
+        json.dump(meta, handle, indent=2)
+    return packet_dir
+
+
+def write_pull(path, pull):
+    """Write a saved pull request payload for `--pull`, and return its path."""
+    with open(path, "w") as handle:
+        json.dump(pull, handle, indent=2)
+    return path
+
+
+class CachedPacketReuse(unittest.TestCase):
+    """What the script does with a packet that is already sitting in --out (friction item 64).
+
+    The skill's rule was "reuse tmp/review-N if it exists"; this file's own `PacketShape.tearDownClass`
+    deletes a scratch packet for the opposite reason, because "a stale one reads as a packet for whatever
+    pull request is next". Both cannot be right, and the cost of the wrong one is measured: PR 83's stage
+    1 reviewed head `4f11164dfd23` (285 files) after the pull request had been recut to `044b588` (1
+    file), and stage 3 built a second packet to find the diff it was supposed to review.
+
+    `bin/review-packet.sh` now makes that call itself, in the one command every caller already runs: the
+    packet in `--out` is asked (through `bin/packet-freshness.py`, the module `--check` runs) whether it
+    still describes `--pr`, and a packet that cannot answer FRESH is rebuilt. The conservative half is
+    that "unknown" rebuilds too - a packet with no stamp, or one written for another pull request, is not
+    the packet this build is for, and rebuilding is what the script did before any reuse rule existed.
+
+    Every case runs the real script inside a throwaway repository root (see `stub_repo_root`), so none of
+    them needs a pull request and none can report green by running nothing (friction item 46).
+    """
+
+    # The pair the friction entry names: the head the cached packet holds, and the head the pull request
+    # was recut to. Both full length, because `bin/packet-freshness.py` refuses anything under seven
+    # characters as not-a-sha (tests/unit/test_packet_freshness.py::ShaComparison).
+    CACHED_HEAD = "4f11164" + "0" * 33
+    LIVE_HEAD = "044b588" + "0" * 33
+
+    @classmethod
+    def setUpClass(cls):
+        """One throwaway repository root, shared by the cases: the script and its modules are linked in."""
+        cls.root = stub_repo_root(scratch())
+        cls.script = os.path.join(cls.root, "bin", "review-packet.sh")
+        os.symlink(SCRIPT, cls.script)
+
+    @classmethod
+    def tearDownClass(cls):
+        """Remove the throwaway root, following the rule this suite applies to its own packets."""
+        import shutil
+        shutil.rmtree(cls.root, ignore_errors=True)
+
+    def build(self, pr, packet_dir, pull_path=None, check=False):
+        """Run the real script against the throwaway root and return (exit status, stdout, stderr).
+
+        `--pull` is how the freshness question gets answered without the network, and `check=True` runs
+        the `--check` path, which writes nothing and whose exit status *is* the answer.
+        """
+        command = ["bash", self.script, "--pr", str(pr), "--out", packet_dir]
+        if check:
+            command.append("--check")
+        if pull_path:
+            command += ["--pull", pull_path]
+        env = dict(os.environ, FLEET_FILTER_REPO=self.root)
+        done = subprocess.run(command, capture_output=True, text=True, env=env, timeout=120)
+        return done.returncode, done.stdout, done.stderr
+
+    def read(self, packet_dir, name):
+        """One file from a packet directory."""
+        with open(os.path.join(packet_dir, name)) as handle:
+            return handle.read()
+
+    def live_pull(self, number=83):
+        """The pull request payload GitHub answers for the recut PR 83, in the shape `--pull` takes."""
+        return {"number": number,
+                "title": "Publish drift: 1 path(s) behind the private tree",
+                "head": {"ref": "release/drift-20261204", "sha": self.LIVE_HEAD},
+                "base": {"sha": "a243b3fa74b4" + "1" * 28},
+                "updated_at": "2026-12-06T18:00:00Z", "changed_files": 1, "commits": 1}
+
+    def packet_meta(self, pull, head=None, changed_files=None):
+        """The summary meta.json `bin/review-packet.sh` would have written for `pull`, or for an older head.
+
+        Built with `bin/packet-freshness.py.stamp()` rather than written by hand, the same way
+        `test_packet_freshness.py` builds one: a fixture that drifts from what the builder writes would
+        test a shape no packet has. `head_sha` follows `head`, because that is what `stamp()` does and
+        what `recorded()` reads first - a fixture that set the twelve-character field alone would be a
+        packet the script never writes.
+        """
+        recorded_head = (head or pull["head"]["sha"])[:40]
+        meta = dict(FRESHNESS.stamp(pull, "2026-12-06T18:30:00Z"))
+        meta.update({"number": pull["number"], "title": pull["title"],
+                     "base": pull["base"]["sha"][:12], "head": recorded_head[:12],
+                     "head_sha": recorded_head})
+        if changed_files is not None:
+            meta["changed_files"] = changed_files
+        return meta
+
+    def test_the_published_help_states_the_reuse_rule(self):
+        """The rule has to be in the header `--help` prints, not only in the code that implements it.
+
+        friction item 31 and friction item 2 were both documents the running tool contradicted, and the
+        fix both times was to publish the rule from the script itself. The reuse rule is the same kind of
+        promise: a reviewer who runs `--help` has to be told their cached packet may be the wrong one.
+        """
+        help_text = subprocess.run([SCRIPT, "--help"], capture_output=True, text=True).stdout
+        self.assertIn("Reuse:", help_text,
+                      "the header documents the products and the usage but not when a packet may be reused")
+        self.assertIn("friction item 64", help_text,
+                      "the reuse rule does not name the defect it guards, so it reads as a preference")
+        self.assertIn("--pull", help_text,
+                      "the offline answer the tests run on is not documented in the usage block")
+
+    def test_a_packet_that_still_matches_is_reused_and_nothing_is_rebuilt(self):
+        """The half of the rule that saves work, asserted by the absence of a rebuild.
+
+        The stub root's `bin/publish-review.py` writes a fixture diff on every build, so "nothing was
+        rebuilt" is checkable: the run exits 0, says it is reusing, the meta.json is byte for byte the one
+        that was on disk, and there is no diff.patch to be found.
+        """
+        pull = self.live_pull()
+        pull_path = write_pull(os.path.join(self.root, "pull-83.json"), pull)
+        packet = write_packet(os.path.join(self.root, "tmp", "review-83"), self.packet_meta(pull))
+        before = self.read(packet, "meta.json")
+        status, out, err = self.build(83, packet, pull_path)
+        self.assertEqual(0, status, "reusing a current packet failed: %s" % err[-300:])
+        self.assertIn("reusing", out.lower(),
+                      "a current packet was accepted without saying so: %r" % out.strip())
+        self.assertFalse(os.path.exists(os.path.join(packet, "diff.patch")),
+                         "the build ran anyway; a current packet has to be reused, not rebuilt")
+        self.assertEqual(before, self.read(packet, "meta.json"),
+                         "meta.json changed even though the packet was reported as reused")
+
+    def test_a_packet_behind_the_head_is_rebuilt_and_every_difference_is_named(self):
+        """The defect in one assertion: PR 83's cached packet was reviewed instead of being rebuilt.
+
+        The script has to name the commit it is replacing and the one it is building for - the reasons
+        `--check` gives - and then start the build, which is visible here as the stub diff appearing. That
+        build cannot finish in a throwaway root (its API call gets `Bad credentials` from the stub token,
+        which is the honest answer for a token that is not one), so this case asserts the decision and the
+        artifact it produced; the green-exit half of a real build is `PacketShape`'s job.
+        """
+        pull = self.live_pull()
+        pull_path = write_pull(os.path.join(self.root, "live-83.json"), pull)
+        packet = write_packet(os.path.join(self.root, "tmp", "review-83-stale"),
+                              self.packet_meta(pull, head=self.CACHED_HEAD, changed_files=285))
+        status, _, err = self.build(83, packet, pull_path)
+        self.assertIn("rebuilding", err.lower(),
+                      "a superseded packet was not reported as rebuilding: %r" % err.strip()[:400])
+        self.assertIn("head moved: the packet holds 4f1116400000, pull request #83 is now at 044b58800000",
+                      err, "the rebuild does not name the way it differs: %r" % err.strip()[:400])
+        self.assertEqual("stub diff\n", self.read(packet, "diff.patch"),
+                         "it said rebuilding and then did not build: the diff is not the fixture's")
+        self.assertNotEqual(0, status, "a build that cannot reach the API exited green")
+
+    def test_a_packet_for_another_pull_request_is_not_answered_for_this_one(self):
+        """"A stale one reads as a packet for whatever pull request is next" - the pairing half.
+
+        tmp/ is full of `review-<n>` directories from past releases, so the packet in `tmp/review-83` is
+        not necessarily pull request 83's. `bin/packet-freshness.py` answers UNKNOWN when the packet and
+        the pull request name different numbers, and UNKNOWN rebuilds: reading another pull request's
+        packet as this one's, or writing over it unnoticed, both go through this branch.
+        """
+        pull = self.live_pull()
+        pull_path = write_pull(os.path.join(self.root, "live-84.json"), self.live_pull(number=84))
+        packet = write_packet(os.path.join(self.root, "tmp", "review-83-mismatch"),
+                              self.packet_meta(pull))           # the packet on disk is pull request 83's
+        status, _, err = self.build(84, packet, pull_path)        # the build is for pull request 84
+        self.assertIn("rebuilding", err.lower(),
+                      "a packet for another pull request was reused: %r" % err.strip()[:400])
+        self.assertIn("the packet describes pull request 83 and the answer is for 84", err,
+                      "the refusal to answer for the wrong pull request is missing: %r" % err.strip()[:400])
+        self.assertNotEqual(0, status, "a build that cannot reach the API exited green")
+
+    def test_a_packet_that_cannot_be_judged_is_rebuilt_not_reused(self):
+        """Unknown is not fresh, and the script has to say so instead of trusting the file.
+
+        A packet with no head commit - the shape every pre-friction-41 packet in tmp/ still has, and the
+        shape an interrupted build leaves behind - cannot prove it describes anything. Rebuilding is what
+        the script did before any reuse rule existed, so the fallback costs nothing and guesses nothing.
+        """
+        pull = self.live_pull()
+        pull_path = write_pull(os.path.join(self.root, "judgeable.json"), pull)
+        packet = write_packet(os.path.join(self.root, "tmp", "review-83-unjudged"),
+                              {"number": 83, "title": "no head here"})
+        status, _, err = self.build(83, packet, pull_path)
+        self.assertIn("rebuilding", err.lower(),
+                      "an unanswerable packet was reused: %r" % err.strip()[:400])
+        self.assertIn("rebuild it", err,
+                      "the answer does not tell the caller why: %r" % err.strip()[:400])
+        self.assertNotEqual(0, status, "a build that cannot reach the API exited green")
+
+    def test_check_still_answers_from_a_saved_payload(self):
+        """The `--pull` passthrough cannot break the flag it borrows: --check still prints and exits the answer.
+
+        `--check` is what friction item 41 shipped and what `bin/pr-review-worker.sh` tells a session to
+        run, and its contract is stdout plus an exit code. The build path now shares that one call, so the
+        two answers a reviewer depends on are asserted here from fixtures too.
+        """
+        pull = self.live_pull()
+        pull_path = write_pull(os.path.join(self.root, "check-83.json"), pull)
+        fresh = write_packet(os.path.join(self.root, "tmp", "review-83-check"), self.packet_meta(pull))
+        status, out, _ = self.build(83, fresh, pull_path, check=True)
+        self.assertEqual((0, "pull request 83: FRESH"), (status, out.strip()),
+                         "--check --pull changed what a current packet answers")
+        stale = write_packet(os.path.join(self.root, "tmp", "review-83-check-stale"),
+                             self.packet_meta(pull, head=self.CACHED_HEAD))
+        status, out, _ = self.build(83, stale, pull_path, check=True)
+        self.assertEqual(1, status, "--check calls a stale packet fresh: %r" % out.strip())
+        self.assertIn("STALE", out)
 
 
 class PacketShape(unittest.TestCase):

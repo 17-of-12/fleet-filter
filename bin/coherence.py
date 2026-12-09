@@ -137,8 +137,9 @@ RECORDS = (
         "writers": ("bin/dispatch.py",),
         "readers": ("bin/dispatch.py",),
         "roles": {"bin/install-runtime.sh": "provisioner: creates the state directories",
-                  "bin/journal.py": "records the reclaim stream under leases/reclaimed.log; it never "
-                                    "creates, renews or releases a lease"},
+                  "bin/journal.py": "records the reclaim stream in journal.jsonl; the "
+                                    "leases/reclaimed.log path in its LEGACY table is that stream's "
+                                    "old file, and it never creates, renews or releases a lease"},
         "fact": {"owner": "bin/dispatch.py", "appenders": {},
                  "claim": "the checkout lease and every lane lease are dispatch.py's alone"},
     },

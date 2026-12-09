@@ -11,6 +11,7 @@ The cases drive the real bin/candidate-intake.sh against a scratch state root: a
 with one KEV-listed candidate, and a ledger the selector folds the way production does.
 """
 
+import importlib.util
 import json
 import os
 import pathlib
@@ -22,6 +23,12 @@ import unittest
 REPO = pathlib.Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "bin" / "candidate-intake.sh"
 CVE = "CVE-2099-0101"
+
+# The candidate stream, read the way every reader reads it. The intake's block row goes to the journal,
+# so reading the ledger file back would assert on a file the writer no longer opens.
+_SPEC = importlib.util.spec_from_file_location("intake_journal", REPO / "bin" / "journal.py")
+JOURNAL = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(JOURNAL)
 
 # One KEV-listed candidate: the exploitation signal that puts a row in the window's queue.
 NVD = {"vulnerabilities": [{"cve": {"id": CVE,
@@ -66,10 +73,8 @@ class Intake(unittest.TestCase):
                               env=env, timeout=120, cwd=str(REPO))
 
     def rows(self):
-        """The decision ledger, read back as rows."""
-        if not self.decisions.exists():
-            return []
-        return [json.loads(line) for line in self.decisions.read_text().splitlines() if line.strip()]
+        """The decision rows a reader gets, through the journal's dual read."""
+        return JOURNAL.rows("candidate", state=str(self.state), old_path=str(self.decisions))
 
     def test_three_consecutive_missing_verdicts_block_the_candidate(self):
         """The cap is three: the offering that would be the fourth is the one the fix refuses to make."""
@@ -96,10 +101,14 @@ class Intake(unittest.TestCase):
                    if r["decision"] == "reject" and r.get("by") == "candidate-intake"]
         self.assertEqual(len(blocked), 1, "the blocked reason was not recorded: %s" % result.stdout)
         self.assertIn("no decision", blocked[0]["why"])
-        # A retraction re-offers the candidate, because the streak reset with it.
-        rows = self.rows() + [{"id": CVE, "decision": "retracted", "reason": "",
-                               "why": "re-review requested", "at": "2026-12-07T00:00:00Z"}]
-        self.decisions.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+        # A retraction re-offers the candidate, because the streak reset with it. It is appended the way
+        # the shipped writer appends one - as a live row, newer than the block row it undoes - and not by
+        # rewriting the old file, which is frozen history the moment the journal holds the decision.
+        JOURNAL.append("candidate", {"id": CVE, "decision": "retracted", "reason": "",
+                                     "why": "re-review requested",
+                                     "at": "2026-12-07T00:00:00Z"},
+                       state=str(self.state),
+                       old_path=str(self.decisions))
         again = self.run_intake("--dry-run")
         self.assertEqual(again.returncode, 0, again.stdout + again.stderr)
         self.assertIn("would review 1 candidate(s)", again.stdout)
