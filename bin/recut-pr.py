@@ -24,9 +24,15 @@ REPO = "https://github.com/17-of-12/fleet-filter.git"
 OWNER_REPO = "17-of-12/fleet-filter"
 
 
-def run(args, cwd=None, check=True):
-    """Run a command, returning stdout; raise with its stderr when it fails and check is set."""
-    done = subprocess.run(args, cwd=cwd, capture_output=True, text=True)
+def run(args, cwd=None, check=True, env=None):
+    """Run a command, returning stdout; raise with its stderr when it fails and check is set.
+
+    `env` is passed through unchanged when given and left as None otherwise, which subprocess
+    treats as "inherit". It exists because auth_push carries the App token in the environment:
+    the parameter was omitted here once and every stale-base re-cut died with a TypeError before
+    touching git, which the mocked push test could not see (a `**kwargs` fake accepts anything).
+    """
+    done = subprocess.run(args, cwd=cwd, capture_output=True, text=True, env=env)
     if check and done.returncode != 0:
         raise RuntimeError("%s failed: %s" % (" ".join(args), done.stderr.strip()[:400]))
     return done.stdout.strip()

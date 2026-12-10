@@ -143,9 +143,32 @@ class ScratchCase(unittest.TestCase):
             "FLEET_FILTER_STATE": str(self.root / "state"),
             "FLEET_FILTER_DECISIONS": str(self.root / "decisions.jsonl"),
             "CVE_WORKER_LOG_DIR": str(self.root / "logs"),
+            # Never the host's own unit: these cases run on the same machine that serves the lab,
+            # and a test must not be able to read - let alone stop - the listener a real CVE owns.
+            "FLEET_FILTER_GATEWAY_UNIT": "fleet-filter-gateway-lifecycle-test",
         }
         values.update(extra)
         return values
+
+
+def merged_fixture(case):
+    """A scratch repo, an accepted item and a worktree whose branch is already at origin/main.
+
+    Shared by the cases that drive a terminal path, so each one asserts the thing it is about
+    instead of rebuilding twenty lines of fixture.
+    """
+    case.repo = make_scratch_repo(case.root)
+    case.queue = case.root / "queue"
+    case.queue.mkdir()
+    # The ledger entry a live queue item carries: without it the drain parks the item as
+    # "missing" before the item is ever validated.
+    case.root.joinpath("decisions.jsonl").write_text(
+        json.dumps({"id": CVE, "decision": "accept", "reason": "", "why": "review accepted"}) + "\n")
+    case.worktree = make_worktree(case.repo)
+    # The branch is already at origin/main: the work is merged and there is nothing to release.
+    git(case.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    case.item = make_item(case.queue)
+    (case.root / "state").mkdir()
 
 
 class AMergedWorktreeIsRemoved(ScratchCase):
@@ -154,18 +177,7 @@ class AMergedWorktreeIsRemoved(ScratchCase):
     def setUp(self):
         """A scratch repository with a worktree and an accepted item, no network."""
         super().setUp()
-        self.repo = make_scratch_repo(self.root)
-        self.queue = self.root / "queue"
-        self.queue.mkdir()
-        # The ledger entry a live queue item carries: without it the drain parks the item as
-        # "missing" before the item is ever validated.
-        self.root.joinpath("decisions.jsonl").write_text(
-            json.dumps({"id": CVE, "decision": "accept", "reason": "", "why": "review accepted"}) + "\n")
-        self.worktree = make_worktree(self.repo)
-        # The branch is already at origin/main: the work is merged and there is nothing to release.
-        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
-        self.item = make_item(self.queue)
-        (self.root / "state").mkdir()
+        merged_fixture(self)
 
     def test_a_terminal_path_leaves_no_registered_worktree(self):
         """Drain a fake merged item: the worktree goes, the branch stays."""
@@ -180,6 +192,87 @@ class AMergedWorktreeIsRemoved(ScratchCase):
         self.assertIn(BRANCH, branch, "the branch holding the work was removed")
         self.assertTrue((self.queue / (CVE + ".json.done")).exists(),
                         "the item was not retired as done")
+
+
+class TheGatewayIsStoppedBeforeItsWorktreeIsRemoved(ScratchCase):
+    """A per-CVE lab listener whose policy lives in the worktree is stopped before the removal.
+
+    This is the shape that recorded two released CVEs as failures. The deploy starts
+    `systemd-run --unit=fleet-filter-gateway ... StandardOutput=append:$PWD/var/deploy/gateway.log`,
+    so the unit holds an open descriptor on a log inside the worktree. Unlinking it while open does
+    not free the file: on the NFS home this checkout lives on the client renames it to `.nfs<inode>`
+    and `rm -rf` gets EBUSY - after the CVE has already merged.
+    """
+
+    def gateway_fixture(self, owner="worktree"):
+        """A merged scratch item, a live holder process and stub systemctl/sudo on PATH."""
+        merged_fixture(self)
+        if owner == "worktree":
+            policy = self.worktree / "var" / "deploy" / "policy.toml"
+        else:
+            # Another CVE's deploy owns the shared listener: its policy is not in this worktree.
+            policy = self.root / "other-cve" / "var" / "deploy" / "policy.toml"
+        policy.parent.mkdir(parents=True, exist_ok=True)
+        policy.write_text("stub policy\n")
+        log = policy.parent / "gateway.log"
+        log.write_text("")
+        # A process with the deployed argv: the drain reads --policy from /proc rather than from
+        # var/deploy/gateway.pid, so the holder carries the same shape the real unit has.
+        code = "import time\nf = open(%r, 'ab')\nf.write(b'x')\nf.flush()\ntime.sleep(120)\n" % str(log)
+        holder = subprocess.Popen([sys.executable, "-c", code, "--policy", str(policy)])
+
+        def stop_holder():
+            """Leave no process behind, whatever the assertions did."""
+            if holder.poll() is None:
+                holder.kill()
+            holder.wait(timeout=30)
+
+        self.addCleanup(stop_holder)
+        self.marker = self.root / "stop-order.txt"
+        stubs = self.root / "stub-bin"
+        # `stop` records whether the worktree still existed when it ran: that is the ordering the
+        # real fix depends on, so it is the thing the test asserts rather than the exit status.
+        make_stub(self.root, "stub-bin/systemctl", (
+            "#!/bin/bash\n"
+            "if [ \"$1\" = show ]; then printf '%%s\\n' %d; exit 0; fi\n"
+            "if [ \"$1\" = stop ]; then\n"
+            "  if [ -d %r ]; then echo present; else echo gone; fi > %r\n"
+            "  kill %d 2>/dev/null\n"
+            "  exit 0\n"
+            "fi\n"
+            "exit 0\n"
+        ) % (holder.pid, str(self.worktree), str(self.marker), holder.pid), executable=True)
+        make_stub(self.root, "stub-bin/sudo",
+                  '#!/bin/bash\nwhile [ "${1#-}" != "$1" ]; do shift; done\nexec "$@"\n',
+                  executable=True)
+        self.holder = holder
+        self.stub_bin = stubs
+        return self.holder
+
+    def drain(self):
+        """Run the drain with the stubs first on PATH; return its completed process."""
+        return subprocess.run(["bash", str(DRAIN)], capture_output=True, text=True,
+                              env=self.env(PATH="%s:/usr/bin:/bin" % self.stub_bin), timeout=120)
+
+    def test_the_unit_holding_the_policy_is_stopped_before_the_worktree_goes(self):
+        """Stop happens while the worktree still exists, and the drain reports success."""
+        holder = self.gateway_fixture()
+        result = self.drain()
+        self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
+        self.assertTrue(self.marker.exists(), "the gateway was never asked to stop")
+        self.assertEqual(self.marker.read_text().strip(), "present",
+                         "the worktree was removed before the gateway that owns its log was stopped")
+        self.assertIsNotNone(holder.poll(), "the gateway process outlived the drain")
+        self.assertNotIn(CVE, git(self.repo, "worktree", "list", check=False).stdout)
+
+    def test_a_unit_running_another_cve_policy_is_left_alone(self):
+        """The shared listener belongs to whichever CVE deployed it; another CVE's teardown is not it."""
+        holder = self.gateway_fixture("other")
+        result = self.drain()
+        self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
+        self.assertFalse(self.marker.exists(),
+                         "a teardown stopped a listener that was serving another CVE")
+        self.assertIsNone(holder.poll(), "the other CVE's listener was killed")
 
 
 class WorktreeCreationAttachesAnExistingBranch(ScratchCase):

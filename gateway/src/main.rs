@@ -979,10 +979,18 @@ fn gateway_status_response(
 /// use a provider ADR-0001 rejected. Explicit selection is the difference between a pin and a
 /// hope. ALPN advertises `h2` then `http/1.1`, which is what makes "the client negotiated h2
 /// with the gateway" observable from the client side.
+///
+/// rustls 0.23.48 marks `ring::default_provider` deprecated because ring has no post-quantum
+/// algorithms. That is a real limitation and it is accepted knowingly: ADR-0001 selects ring, and
+/// `aws-lc-rs` would replace it with a larger native tree plus cmake-class build tooling on a host
+/// whose C toolchain is already a supply-chain dependency. `-D warnings` in CI turns the notice
+/// into a build failure, so it is acknowledged here with the reason rather than silenced globally;
+/// moving providers is a change to this line *and* to ADR-0001, not a dependency bump.
 fn build_server_config(
     material: &TlsMaterial,
     policy: Option<&policy::Policy>,
 ) -> Result<rustls::ServerConfig, String> {
+    #[allow(deprecated)]
     let provider = rustls::crypto::ring::default_provider();
     let mut cert_reader = BufReader::new(
         File::open(&material.cert_path).map_err(|e| format!("{}: {e}", material.cert_path))?,
