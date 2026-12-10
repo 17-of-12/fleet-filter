@@ -4,10 +4,17 @@ The review lane found this by failing: prune of a stale base reached `git push` 
 a public repository and died with "Invalid username or token", which left a dependabot pull request open
 for seventeen hours with no verdict. The push now carries a one-shot header, and this test asserts the
 shape rather than the credentials - a test that needs a token cannot run in CI.
+
+There is a second failure recorded here because the first test let it through. It patched
+`RECUT.run` with a `fake_run(args, **kwargs)`, which accepts any keyword; the production `run()`
+did not, so `auth_push` raised `TypeError: run() got an unexpected keyword argument 'env'` every
+single time and the suite stayed green for three days. This now patches `subprocess.run`, the one
+call `run()` actually makes, so the real signature is on the path being tested.
 """
 
 import importlib.util
 import os
+import subprocess
 import unittest
 from unittest import mock
 
@@ -33,12 +40,17 @@ class PushAuthentication(unittest.TestCase):
         """A bare push on an anonymous clone is what failed in production."""
         calls = []
 
-        def fake_run(args, **kwargs):
-            """Record each command and its kwargs instead of running it; return the minted token."""
-            calls.append((args, kwargs))
-            return ""
+        def fake_subprocess_run(args, **kwargs):
+            """Record each command and its kwargs; answer the token mint with a token.
 
-        with mock.patch.object(RECUT, "run", side_effect=fake_run):
+            This is the real boundary `run()` calls, so a keyword `run()` cannot forward raises
+            here the way it raised in production - which is exactly what the previous mock of
+            `RECUT.run` could not do.
+            """
+            calls.append((args, kwargs))
+            return subprocess.CompletedProcess(args, 0, stdout="fake-token\n", stderr="")
+
+        with mock.patch.object(RECUT.subprocess, "run", side_effect=fake_subprocess_run):
             RECUT.auth_push("/tmp/clone", "release/recut-1")
         # Two calls: mint the token, then push with it. The last is the push.
         self.assertEqual(len(calls), 2)
