@@ -415,6 +415,14 @@ happened here for a day; `ops-watch` now compares the binary's mtime with the st
 - A virtual patch needs a **detectable attack characteristic**. A race with no request shape is not
   patchable at the request layer, and the entry says so instead of shipping a rule that matches ordinary
   traffic.
+- A merge made **only on the published tree is not propagated back**. The public repository is a derived
+  export of the private one and publication compares the export against it path by path, so a pull
+  request that merges only on the public side - every dependabot bump - is a difference the next publish
+  reverts, and has: the 2026-12-02 rust-minor bump was undone by the 2026-12-03 publish and reopened by
+  dependabot a week later, and the 2026-12-10 cycles needed the pins replayed by hand. Nothing reads
+  merged public pull requests; until something does, treat each merged dependabot pull request as a
+  step to replay privately (`gateway/Cargo.toml`, `gateway/Cargo.lock`, `requirements*.txt`) or the
+  export will keep undoing it.
 - The estate is **declared**, not discovered. Products nobody declared are invisible to the funnel;
   `web-candidates.py` covers that gap for exploitation-signalled CVEs but does not replace an inventory.
 - Cross-host attacker classification is **not bundled**. Signed policy delivery and local quarantine
