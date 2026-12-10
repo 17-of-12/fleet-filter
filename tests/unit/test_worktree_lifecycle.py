@@ -273,6 +273,13 @@ class TheGatewayIsStoppedBeforeItsWorktreeIsRemoved(ScratchCase):
         self.assertFalse(self.marker.exists(),
                          "a teardown stopped a listener that was serving another CVE")
         self.assertIsNone(holder.poll(), "the other CVE's listener was killed")
+        # The two assertions above only prove nothing was stopped; a drain that exited early or
+        # parked the item would pass them too. Assert the work was actually done, the way
+        # AMergedWorktreeIsRemoved does, so this cannot pass for the wrong reason.
+        self.assertNotIn(CVE, git(self.repo, "worktree", "list", check=False).stdout,
+                         "the drain never removed this CVE's worktree, so it never reached the stop")
+        self.assertTrue((self.queue / (CVE + ".json.done")).exists(),
+                        "the drain never retired the item, so it never reached the stop")
 
 
 class WorktreeCreationAttachesAnExistingBranch(ScratchCase):
