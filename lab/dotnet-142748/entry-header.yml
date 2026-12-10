@@ -1,0 +1,72 @@
+  # ── CVE-2026-142748 · NemesIIS ────────────────────────────────────────────────────────────
+  #
+  # ASP.NET compiles the *file name* it was asked for, so a request target is source code.
+  #
+  # A .NET Framework worker invokes its VB.NET compiler at request time: an .aspx page with no
+  # cached assembly becomes a compilation unit, and ASP.NET wraps the file it found in generated
+  # code that carries the path itself (`#ExternalSource("<the path>",1)`). The PoC puts executable
+  # VB inside a file name using characters Windows allows in a name but the parser does not: U+201C
+  # and U+201D close a string literal the generated code never opened, U+2028 ends that
+  # #ExternalSource line, and the `(X(A))` / `(S(a1b2c3d4))` in the path is an ASP.NET cookieless
+  # session token that needs no cookie to be honoured. The injected `Shared Sub New` runs before
+  # ASP.NET raises its own "leading .." error, so the request both executes and 400s.
+  #
+  # Why a signature rather than a patch (63030's and 120705's rule). The vendor fixes this in .NET
+  # Framework - servicing a framework on every Windows box is the T0 question; this entry is the T1
+  # virtual patch that answers the probe while the patch ring fills. The signature does not stop
+  # the RCE on an unpatched host that gets the request some other way; it turns the attacker's
+  # confirmation request into a lie (vuln arm: `NEMESIIS-RCE:<hostname>` and `X-NemesIIS:<nonce>`;
+  # patched arm: IIS's own 11-byte `Bad Request`) so the attacker cannot tell a 4.8 box from a
+  # patched one from a fake one.
+  #
+  # Where the fingerprint comes from. The reference implementation builds its path from constants
+  # (`_UNIVERSAL_BODY`, `WINSXS_DIRS`, `path_universal()`), so every URI in this entry is generated
+  # by `lab/dotnet-142748/gen_store_entry.py` from that vendored file rather than retyped -
+  # 119618's and 120705's rule that the pattern must come from the tool that produces the traffic.
+  # The same script's output also feeds `lab/dotnet-142748/build-vhost.py`, so the entry and the
+  # victim are one list (63030's rule) and the A/B harness walks the same strings the store proves.
+  #
+  # Three variants, split by where the injection sits, because one regex cannot hold all three
+  # without lying:
+  #   aspnet_webadmin_vb_page    the carrier file itself - the Web Administration Tool's
+  #                              default.aspx, in all 46 WinSxS directory spellings plus the four
+  #                              non-WinSxS roots Microsoft ships that tool under. tier 2: on a
+  #                              patched host this file is real traffic, and the 404-variant lesson
+  #                              from 87887 is that a pattern which also matches the legitimate file
+  #                              cannot be inline.
+  #   cookieless_vb_injection    the exploit request - the cookieless token carrying the injected
+  #                              source. tier 1: nothing legitimate asks for
+  #                              `/defaultpages/(S(a1b2c3d4))/a%22b.aspx`, so it can be claimed.
+  #   quoted_aspx_filename       the general rule Akamai publishes for this CVE - any .aspx whose
+  #                              name carries a quote or a line separator, before or after the
+  #                              extension. tier 1 and 3: it is a superset of the second variant and
+  #                              the cheapest thing to enforce, but it is not the whole exploit.
+  #
+  # What this entry does not claim. The 46 WinSxS names are the reference's list for
+  # Server 2016/2019/2022/2025 and Windows 10/8.1/8 plus the offline installers; only the six the
+  # lab pair and the .NET Framework reference pair stand for are labelled with a build, and the
+  # other 40 are covered by the regex without being asserted as tested. The reference PoC's own
+  # header says so in as many words ("not tested here") and `next` carries the rest.
+  - id: CVE-2026-142748
+    cve: CVE-2026-142748
+    title: ASP.NET compiles the quoted file name in a cookieless request path into VB.NET and runs it
+    source: https://github.com/dinosn/CVE-2026-142748
+    class: exploit
+    # `app`, not `protocol`: the code that runs is ASP.NET's, behind IIS. A rewrite match on these
+    # paths is a virtual patch (docs/spec/DETECTION-INPUTS.md §3a: app-layer = mitigation *and*
+    # deception), which is why this entry can be enforced at tier 1 while a protocol-layer CVE of
+    # the same CVSS is only ever logged.
+    vuln_layer: app
+    response_profile_default: slow_404_app_shaped
+    verdict_to_report: vulnerable
+    applies_to: [all]
+    # No fp_guard: a host that really serves /aspnet_webadmin/default.aspx is a Windows IIS box,
+    # and this lab hosts fake surfaces, not a real one (87887's lesson is that fp_guard is for real
+    # local paths, of which there are none here).
+    fp_guard: []
+    ttl: 259200
+    added: 2026-12-10
+    review_by: 2026-12-30          # the KEV remediation date (listed 2026-12-09), not the half-year
+                                   # default - 139934's and 87887's rule
+    evidence_max_bytes: 512
+    variants:

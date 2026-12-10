@@ -416,6 +416,26 @@
      "note": "The same Containerfile built with conf.d/patched.conf: build 16.0.20326.20440, the fixing build (KB5002953). The only route that behaves differently is the WS-Federation sign-in endpoint, which answers 400 with Microsoft.IdentityModel.Tokens.SecurityTokenException IDX10720 - the NotSupportedCookieTransform refusal - instead of minting a session from the posted token. Everything else is byte-identical, which is what makes the pair a measurement of the fix and not of two different containers."
     },
     {
+     "container": "ff-dotnet-142748-vuln",
+     "image": "localhost/ff-dotnet-142748:1.0.0-vuln",
+     "version": "1.0.0",
+     "cve": "CVE-2026-142748",
+     "ports": [
+      8124
+     ],
+     "note": "Added 2026-12-10. The .NET Framework / IIS victim for CVE-2026-142748: an nginx vhost whose location set and answer bodies are generated from the store entry by lab/dotnet-142748/build-vhost.py (one Containerfile, ARM=vuln), answering an exploit-shaped request with the marker the injected VB.NET prints, `NEMESIIS-RCE:<hostname>`. The estate has no real IIS to point at, so this is a built victim the way ff-apim-139934 and ff-spse-130196 are. 8124/8125 are the pair this lane was given; f5's entry notes it asked the host for them."
+    },
+    {
+     "container": "ff-dotnet-142748-patched",
+     "image": "localhost/ff-dotnet-142748:1.0.0-patched",
+     "version": "1.0.0-patched",
+     "cve": "CVE-2026-142748",
+     "ports": [
+      8125
+     ],
+     "note": "the fixed twin, same Containerfile with ARM=patched: the same paths answer `400 Bad Request` with `X-AspNet-Error` instead of compiling the quoted file name"
+    },
+    {
      "container": "ff-apm-145717-vuln",
      "image": "localhost/ff-apm-145717:1.0.0-vuln",
      "version": "1.0.0",

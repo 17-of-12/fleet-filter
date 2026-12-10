@@ -116,6 +116,27 @@ def variant_reference(signature_id, variant):
     return "%s:%s" % (signature_id, variant.get("name", "unnamed"))
 
 
+def fold_uri(target):
+    """Fold a request target into the form the gateway's matcher compares prefixes against.
+
+    `gateway/src/main.rs::fold_for_matching` ASCII-lowercases the path (and the hex digits of every
+    percent escape) before testing `prefix.starts_with(...)`, while a prefix from this renderer is
+    used raw. A prefix that carries an upper-case ASCII letter therefore names a request the engine
+    can never produce: the store writes `/_TRUST/DEFAULT.ASPX?wa=wsignin1.0` and `/subscriptions/A1B2...`
+    because that is the spelling the exploit and the vendor document, and the fold turns the request
+    into `/subscriptions/a1b2...`. Measured on CVE-2026-142748 (2026-12-10): 77 of the 98 prefixes
+    that entry declares were upper-case spellings, the A/B answered only the 18 lower-case ones, and
+    the reference PoC's own path - `/Windows/WinSxS/.../default.aspx/ssss.../..`, upper case `X`, `A`
+    and hex - was proxied to the victim instead of being deceived. The same shape exists in every
+    merged entry that ships a mixed-case prefix (CVE-2026-139934 24 of 48, CVE-2026-130196 5 of 9,
+    CVE-2026-129243 4 of 8), which is why the fold belongs in the renderer and not in each entry:
+    the entry should state the literal the vendor published, and the projection has to be written the
+    way the engine reads it. For ASCII this is `str.lower()`; non-ASCII characters are left alone,
+    exactly as the Rust fold leaves them.
+    """
+    return "".join(char.lower() if char.isascii() else char for char in target)
+
+
 def classify_variant(signature_id, variant):
     """Decide what the gateway can do with one variant.
 
@@ -184,16 +205,19 @@ def classify_variant(signature_id, variant):
                 return reference, "unsupported", [], (
                     "gateway_prefixes entry %r looks like a regex, not a literal" % prefix
                 )
-            prefixes.append(prefix)
+            if fold_uri(prefix) not in prefixes:
+                prefixes.append(fold_uri(prefix))
         # A declared prefix has to describe a request the store proves matches. Without this check
-        # the declaration is a claim, and the claim is what drifts.
+        # the declaration is a claim, and the claim is what drifts. Both sides are folded, because
+        # the matcher only ever sees the folded request (see `fold_uri`).
         fixtures = list((variant.get("tests", {}) or {}).get("positive", [])) + \
             [line.split(" ")[1] for line in (variant.get("tests", {}) or {}).get("log_positive", [])
              if line.count(" ") > 1]
         if not fixtures:
             return reference, "unsupported", [], "gateway_prefixes declared but the variant has no positive fixtures"
+        folded_fixtures = [fold_uri(fixture) for fixture in fixtures]
         for prefix in prefixes:
-            if not any(fixture.startswith(prefix) for fixture in fixtures):
+            if not any(fixture.startswith(prefix) for fixture in folded_fixtures):
                 return reference, "unsupported", [], (
                     "gateway_prefixes entry %r matches no positive fixture of %s" % (prefix, reference)
                 )
@@ -204,7 +228,7 @@ def classify_variant(signature_id, variant):
         return reference, "unsupported", [], (
             "uri_regex %r has no literal prefix; declare gateway_prefixes to enforce it" % uri_regex
         )
-    return reference, "enforced", [derived], "derived from uri_regex"
+    return reference, "enforced", [fold_uri(derived)], "derived from uri_regex"
 
 
 def shape_line(signature_id, variant):
@@ -387,7 +411,10 @@ def render(store_text, store_path, selected=None, excluded=(), generated_at=None
            sum(1 for r in rows if r[1] == "disabled")),
         "#",
         "# `prefixes` is the literal projection the gateway matches (it pins no regex crate, so it",
-        "# cannot match a pattern - only the literals the store declares). `signatures` lists every",
+        "# cannot match a pattern - only the literals the store declares), written in the case-folded",
+        "# form the matcher compares against (`fold_uri`, mirroring the gateway's own fold): the store",
+        "# keeps the spelling the vendor published and the projection keeps the one the engine reads.",
+        "# `signatures` lists every",
         "# variant the store contains, in `ID:variant` form, so the policy states what the store",
         "# knows even where the gateway cannot enforce it.",
         "[detection]",

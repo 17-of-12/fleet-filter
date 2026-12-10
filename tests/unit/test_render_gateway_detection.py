@@ -55,6 +55,25 @@ check(rgd.literal_prefix(r"^/a\?b$") == "/a?b",
 check(rgd.literal_prefix("") is None and rgd.literal_prefix("^") is None,
       "empty and anchor-only patterns yield None")
 
+# --- fold_uri: the case form every emitted prefix has to be written in ---------------------------------
+# gateway/src/main.rs::fold_for_matching ASCII-lowercases the request target before it tests
+# `prefix.starts_with`, and a prefix is otherwise used raw. A mixed-case prefix is a rule that can
+# never fire, and every entry in the store used to emit some of them (77 of CVE-2026-142748's 98).
+check(rgd.fold_uri("/a%22b.aspx") == "/a%22b.aspx", "an already-lowercase target is unchanged")
+check(rgd.fold_uri("/A%2Ephp") == "/a%2ephp", "upper-case ASCII and upper-case percent hex both fold")
+check(rgd.fold_uri("/VDESK/INDEX.PHP3?resource=lab-desktop&cmd=") == "/vdesk/index.php3?resource=lab-desktop&cmd=",
+      "the upper-case spelling and the lower-case spelling of a path fold to one string (120705's rule)")
+check(rgd.fold_uri("/caf\u00e9.aspx") == "/caf\u00e9.aspx",
+      "non-ASCII bytes are left alone, exactly as the Rust `to_ascii_lowercase` leaves them")
+check(rgd.fold_uri("/a%2") == "/a%2" and rgd.fold_uri("%") == "%",
+      "a truncated percent escape at the end of a target is not lost")
+check(rgd.classify_variant("CVE-1", {"name": "upper", "tier": [1],
+                                     "match": {"uri_regex": "^/WINDOWS/WinSxS$"},
+                                     "gateway_prefixes": ["/WINDOWS/WinSxS"],
+                                     "tests": {"positive": ["/WINDOWS/WinSxS/Default.aspx"]}})[2]
+      == ["/windows/winsxs"],
+      "a mixed-case variant is enforced with the folded prefix (the dead-rule case this fixes)")
+
 # --- toml_string: the quoting rule for every value placed in a TOML array ----------------------------
 # The `[detection]` lists used to be built with `'%s'`, which is fine until a value contains a
 # double quote: CVE-2026-129243's body marker is `service="x/WFS"`, quotes and all, and it
@@ -103,7 +122,13 @@ check("store_sha256" in rendered, "the render records the store digest it was ge
 check(all(ref in rendered for ref, _, _, _ in rows),
       "every variant in the store is named in the render, enforced or not")
 for prefix in (p for _, prefixes in enforced for p in prefixes):
-    check('"%s"' % prefix in rendered, "enforced prefix is present: %s" % prefix)
+    # `toml_string`, not '"%s"': a prefix holding a quote or a backslash (`/a"b.aspx`, and the
+    # `\..\..` spelling CVE-2026-142748 declares) is emitted escaped, so asking the rendered file
+    # for the unescaped form asked for a string it never writes - 15 false failures on that entry
+    # while the same check passed on every entry whose prefixes happened to be quote-free.
+    check(rgd.toml_string(prefix) in rendered, "enforced prefix is present: %s" % prefix)
+check(all(prefix == rgd.fold_uri(prefix) for _, prefixes in enforced for prefix in prefixes),
+      "every enforced prefix is emitted in the form the gateway compares against (no dead rule)")
 check(sum(1 for line in rendered.split("\n") if line.strip() == "[detection]") == 1,
       "exactly one [detection] table header is emitted")
 try:
