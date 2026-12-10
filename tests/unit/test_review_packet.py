@@ -212,6 +212,11 @@ def private_shas(text):
 # The note `bin/private-commits.py` prints under a commit whose paths the export does not publish.
 EXCLUSION_NOTE = re.compile(r"^#\s+excluded from the export by (\S+) \((\d+) of (\d+) paths\): (.*)$")
 
+# The line `bin/export-public.py:698` writes into `.published-tree`: which private commit was exported.
+# Spelled out here as the other formats in this file are (COMMIT_LINE, EXCLUSION_NOTE) - a test that
+# asked the script for its own answer could not notice the answer being the wrong commit.
+STAMPED_PRIVATE = re.compile(r"^Private commit:\s*([0-9a-f]{40})\s*$", re.MULTILINE)
+
 
 def exclusion_note(text, short):
     """The exclusion note attached to one commit line, or '' when that commit has none.
@@ -229,21 +234,38 @@ def exclusion_note(text, short):
     return ""
 
 
-def private_commits(repo, paths_file, head="HEAD", export_public=None):
-    """Run bin/private-commits.py and return its output; a non-zero exit is a failure, not a skip.
+def private_commits_run(argv):
+    """Run bin/private-commits.py with `argv` and return (stdout, stderr); a non-zero exit is a failure.
 
-    `export_public` names the exporter the annotation asks about exclusions. Left out, the script looks
-    beside itself - `<repo>/bin/export-public.py` - which a throwaway repository does not have.
+    The pair is returned because half of what the annotator has to say - a stamp it could not read, a
+    `--head` that contradicts the export - is on stderr, and the other half is the annotation itself.
     """
-    command = [sys.executable, PRIVATE_COMMITS, "--repo", repo, "--paths-file", paths_file,
-               "--head", head]
-    if export_public:
-        command += ["--export-public", export_public]
-    done = subprocess.run(command, capture_output=True, text=True)
+    done = subprocess.run([sys.executable, PRIVATE_COMMITS] + list(argv), capture_output=True, text=True)
     if done.returncode != 0:
         raise AssertionError("bin/private-commits.py exited %d: %s"
                              % (done.returncode, done.stderr.strip()[:300]))
-    return done.stdout
+    return done.stdout, done.stderr
+
+
+def private_commits(repo, paths_file, head="HEAD", export_public=None, public_clone=None,
+                    published_head=None):
+    """Run bin/private-commits.py and return its stdout; a non-zero exit is a failure, not a skip.
+
+    `export_public` names the exporter the annotation asks about exclusions. Left out, the script looks
+    beside itself - `<repo>/bin/export-public.py` - which a throwaway repository does not have.
+    `head=None` omits `--head` so the annotator resolves the exported commit itself (friction item 102);
+    `public_clone`/`published_head` name the published tree it reads that answer from.
+    """
+    argv = ["--repo", repo, "--paths-file", paths_file]
+    if head is not None:
+        argv += ["--head", head]
+    if export_public:
+        argv += ["--export-public", export_public]
+    if public_clone is not None:
+        argv += ["--public-clone", public_clone]
+    if published_head is not None:
+        argv += ["--published-head", published_head]
+    return private_commits_run(argv)[0]
 
 
 def make_repo(root, specs):
@@ -305,6 +327,29 @@ def script_text():
     """The text of bin/review-packet.sh itself."""
     with open(SCRIPT) as handle:
         return handle.read()
+
+
+def folded_shell(text=None):
+    """bin/review-packet.sh as bash is told to run it: comment lines dropped, continuations folded.
+
+    Assertions that read the prose can pass on a sentence mentioning a flag nobody passes - friction item
+    31's shape, a documented behaviour and a different implementation - so a claim about *how* the script
+    calls something has to read the command. Folding `\\` continuations into one line keeps a command that
+    spans two source lines assertable as one string; comments are dropped so a comment naming a flag
+    cannot satisfy a test that means to check the call.
+    """
+    raw = (script_text() if text is None else text).splitlines()
+    folded, index = [], 0
+    while index < len(raw):
+        line = raw[index].strip()
+        index += 1
+        if not line or line.startswith("#"):
+            continue
+        while line.endswith("\\") and index < len(raw):
+            line = line[:-1].rstrip() + " " + raw[index].strip()
+            index += 1
+        folded.append(line)
+    return "\n".join(folded)
 
 
 def header_of(text):
@@ -685,6 +730,156 @@ class PrivateCommitRecord(unittest.TestCase):
                               head=self.commits["bin/beta.sh"][0])
         self.assertEqual({self.commits["bin/beta.sh"][1]}, private_shas(out),
                          "--head was ignored while resolving paths, so the answer came from HEAD's history")
+
+
+class ExportStampRecord(unittest.TestCase):
+    """The packet must name the commit the export was cut from, not whatever HEAD happens to be (friction 102).
+
+    The entry in full: PR 122's `commits.txt` headed itself `the exported commit (HEAD)` above a line for
+    10bed8b9 - committed 16:55:50Z, 51 minutes after the pull request was pushed at 16:04:21Z - while the
+    published tree's own stamp names 29d09d2a, the HEAD at export time. The reviewer spent its pass on the
+    contradiction and the verifier had to `git cat-file` the private repository to settle it. The script
+    supported `--head`; the caller never passed the pull request's own export stamp, so the annotation
+    described the checkout and the packet contradicted itself. Friction item 101 made `structure.txt` read
+    the *content* as published; this is the same fix on the git record.
+
+    The fixture is that pull request in miniature: a private tree with a commit that was exported and a
+    commit made after it, and a published clone whose `.published-tree` names the first. Every case runs
+    the real script, and each one fails against the code it replaces (checked by running this class
+    against the pre-fix `bin/private-commits.py`), so it cannot report green by testing a fixture.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        """Three private commits, an export cut from the middle one, and a clone that says so."""
+        cls.tmp = scratch()
+        cls.repo = os.path.join(cls.tmp, "private")
+        cls.commits = make_repo(cls.repo, {"bin/alpha.py": ("feat: the module the export shipped",
+                                                            "The module body."),
+                                           "bin/beta.sh": ("fix: the change this pull request is", ""),
+                                           "gamma.md": ("docs: a note written after the export was cut",
+                                                        "")})
+        # The export was cut from bin/beta.sh's commit and gamma.md came afterwards, so the live HEAD is
+        # not the exported tree - the exact situation PR 122's packet printed as if it were.
+        cls.exported = cls.commits["bin/beta.sh"][0]
+        cls.head = cls.commits["gamma.md"][0]
+        cls.paths = os.path.join(cls.tmp, "files.txt")
+        with open(cls.paths, "w") as handle:
+            handle.write("bin/alpha.py\nbin/beta.sh\ngamma.md\n")
+        cls.clone, cls.stamp_head = cls.clone_stamping("public-clone", cls.exported)
+
+    @classmethod
+    def clone_stamping(cls, name, sha):
+        """A throwaway published tree whose `.published-tree` names `sha`; returns (path, its head sha).
+
+        `bin/export-public.py:698` writes this file in the same breath as the archive, so naming an
+        unknown sha (or `(unknown)`) reproduces the two ways a stamp can fail to answer.
+        """
+        path = os.path.join(cls.tmp, name)
+        os.makedirs(path, exist_ok=True)
+        subprocess.run(["git", "init", "-q", "-b", "main", path], capture_output=True, text=True,
+                       check=True)
+        marker = ("This tree is the published export of 17-of-12/fleet-filter.\n"
+                  "Private commit: %s\n"
+                  "Files that are internal to the deployment are not present here; see"
+                  " docs/PUBLISHING.md.\n" % sha)
+        head, _ = commit_paths(path, {".published-tree": marker}, "published: the export")
+        return path, head
+
+    @classmethod
+    def tearDownClass(cls):
+        """Remove the throwaway repositories."""
+        import shutil
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def test_the_export_stamp_answers_what_head_only_guessed(self):
+        """The defect in one assertion: HEAD was named as the export, and the exported commit was not.
+
+        Asking about the three paths the pull request carries has to answer with the two commits that were
+        exported. Pre-fix the answer was `gamma.md`'s commit plus `bin/alpha.py`'s - the current HEAD
+        stands in for the export - so the commit the pull request actually ships is the one missing.
+        """
+        out = private_commits(self.repo, self.paths, head=None, public_clone=self.clone,
+                              published_head=self.stamp_head)
+        self.assertEqual({self.commits["bin/alpha.py"][1], self.commits["bin/beta.sh"][1]},
+                         private_shas(out),
+                         "the annotation did not name the commit the export was actually built from")
+
+    def test_the_header_names_a_sha_and_says_which_source_answered(self):
+        """`the exported commit (HEAD)` hid the answer; the sha and the source that produced it replace it.
+
+        The header printed the word HEAD where it meant a commit, so a reader could not tell which commit
+        the annotation described without going to git - the cost friction item 31 counts every time the
+        packet makes a reviewer ask. The resolution is now stated: the sha, and whether it came from
+        `--head`, from the export's stamp, or from the checkout.
+        """
+        out = private_commits(self.repo, self.paths, head=None, public_clone=self.clone,
+                              published_head=self.stamp_head)
+        self.assertIn("# exported commit %s (stamped by %s at %s)" % (self.exported, self.clone,
+                                                                     self.stamp_head), out,
+                      "the header does not name the stamped commit and where it was read from: %r"
+                      % out.splitlines()[:3])
+        self.assertNotIn("(HEAD)", out, "the header still prints the word HEAD where it means a commit")
+
+    def test_an_explicit_head_still_wins_and_the_disagreement_is_reported(self):
+        """`--head` is the caller's word, so the stamp never overrides it - it reports instead.
+
+        PR 122 cost a reviewer and a verifier a turn each deciding which of two shas the packet meant. A
+        caller that names a commit out loud may know something the stamp does not, so the value stands and
+        the contradiction moves to stderr instead of being settled by hand.
+        """
+        out, err = private_commits_run(["--repo", self.repo, "--paths-file", self.paths,
+                                        "--head", self.head, "--public-clone", self.clone,
+                                        "--published-head", self.stamp_head])
+        self.assertIn("# exported commit %s (named with --head)" % self.head, out,
+                      "an explicit --head stopped being the answer: %r" % out.splitlines()[:3])
+        self.assertIn(self.exported, err,
+                      "the stamp that disagrees is not named, so the packet still leaves two shas "
+                      "unexplained: %r" % err.strip()[:300])
+        self.assertIn("not the commit", err, "the disagreement is not reported as one: %r" % err[:300])
+
+    def test_a_stamp_the_checkout_cannot_resolve_is_reported_and_head_is_used(self):
+        """A stamp naming a commit this checkout lacks is a reported fallback, not a silent one.
+
+        The export can be published from a tree this checkout no longer holds (a rebased branch, another
+        fork). Aborting would cost the packet its whole git record, so the annotator says which sha it
+        could not use and falls back to the answer it always gave.
+        """
+        clone, head = self.clone_stamping("unresolvable", "0" * 40)
+        out, err = private_commits_run(["--repo", self.repo, "--paths-file", self.paths,
+                                        "--public-clone", clone, "--published-head", head])
+        self.assertIn("%s at %s stamps %s, which %s does not have"
+                      % (clone, head, "0" * 40, self.repo), err,
+                      "the unusable stamp went unreported: %r" % err.strip()[:300])
+        self.assertIn("# exported commit %s (the checkout's HEAD)" % self.head, out,
+                      "the fallback is not named as a fallback: %r" % out.splitlines()[:3])
+
+    def test_a_marker_that_names_no_commit_is_reported_and_head_is_used(self):
+        """`Private commit: (unknown)` - what the exporter writes when git could not answer - is a no."""
+        clone, head = self.clone_stamping("unknown-stamp", "(unknown)")
+        out, err = private_commits_run(["--repo", self.repo, "--paths-file", self.paths,
+                                        "--public-clone", clone, "--published-head", head])
+        self.assertIn("no .published-tree at %s at %s names a commit; falling back to HEAD"
+                      % (clone, head), err, "the unreadable stamp went unreported: %r" % err.strip()[:300])
+        self.assertIn("# exported commit %s (the checkout's HEAD)" % self.head, out)
+
+    def test_the_packet_hands_the_export_record_to_the_annotator(self):
+        """The caller is the other half of the entry: the flags belong on the command, not in a comment.
+
+        `bin/private-commits.py` has supported `--head` since friction item 34 and the builder never used
+        it, which is why an assertion on the folded command line is the test - a comment describing the
+        flag, or a helper that supports it, would both still let the packet name the wrong commit.
+        """
+        folded = folded_shell()
+        self.assertIn('if ! python3 "$REPO/bin/private-commits.py" --repo "$REPO"'
+                      ' --paths-file "$OUT/files.json" --public-clone "$CLONE"'
+                      ' --published-head "$published_head" >>"$OUT/commits.txt"; then', folded,
+                      "the script does not pass the export record to the annotator: %r"
+                      % [line for line in folded.splitlines() if "private-commits.py" in line])
+        self.assertIn('published_head=$(python3 -c \'import json,sys;'
+                      ' print(json.load(open(sys.argv[1]))["head_sha"])\' "$OUT/meta.json"'
+                      ' 2>/dev/null) || :', folded,
+                      "the published head handed over is not read from the packet's own meta.json stamp")
 
 
 class ExcludedPathsMarked(unittest.TestCase):
@@ -1312,6 +1507,25 @@ class PacketShape(unittest.TestCase):
                 return handle.read()
         return None
 
+    def exported_private_commit(self):
+        """The private commit this packet's export was cut from, as the published tree itself states it.
+
+        The packet's frame of reference moved (friction item 102): `commits.txt` describes the commit the
+        export was built from, which stops being the private HEAD the moment anything is committed after
+        the export was published. Read the way `content_of` reads any published blob - meta.json's head,
+        that head's `.published-tree`, git for the answer - so the expectation stays independent of the
+        annotation it is checking. Before the fix this test compared HEAD with HEAD and could only ever
+        agree with itself; now an annotator that names the wrong commit fails here.
+        """
+        meta = json.loads(self.read("meta.json"))
+        clone = published_row(self.read("published.txt"), "public clone")
+        marker = git_content(clone, meta["head_sha"], ".published-tree") or ""
+        stamped = STAMPED_PRIVATE.search(marker)
+        self.assertIsNotNone(stamped,
+                             "the published head %s names no private commit: %r"
+                             % (meta["head_sha"][:12], marker[:200]))
+        return stamped.group(1)
+
     def test_the_packet_says_where_definitions_sit(self):
         """A hunk shows a class; only the outline says it came after the __main__ guard."""
         text = self.read("structure.txt")
@@ -1522,18 +1736,28 @@ class PacketShape(unittest.TestCase):
     def test_commits_txt_accounts_for_every_changed_path(self):
         """friction item 34 on live data: one private commit cannot account for an eight-path export.
 
-        The live mirror of `PrivateCommitRecord`. Every path the pull request changed, and that this
-        checkout has any history for, must be named by the annotation - not only the head commit. Paths
-        with no private history at all (the exporter generates some, like the `PUBLICATION.md` notes) are
-        skipped here because the annotation reports them in its own line instead.
+        The live mirror of `PrivateCommitRecord`. Every path the pull request changed, and that the
+        *exported* tree has any history for, must be named by the annotation - not only the head commit.
+        Paths with no private history at all (the exporter generates some, like the `PUBLICATION.md`
+        notes) are skipped here because the annotation reports them in its own line instead.
+
+        The history is asked of the commit the export was cut from (friction item 102), not of the
+        checkout's HEAD: when HEAD has moved on since the export was published, HEAD's answer describes
+        commits the pull request cannot contain, and the packet that named them was the complaint. The
+        first run after this fix is the proof the two were different - PR 122 merged, the private tree
+        gained a commit, and the old probe asked for a sha the export never had.
         """
         text = self.read("commits.txt")
         self.assertTrue(private_section(text), "commits.txt carries no private-commit section at all")
         named = private_shas(text)
+        exported = self.exported_private_commit()
+        self.assertIn("# exported commit %s " % exported, text,
+                      "the annotation describes a different commit than the export stamps: %s"
+                      % exported)
         unaccounted = []
         for path in self.changed_files():
-            probe = subprocess.run(["git", "-C", PACKET_REPO, "log", "-1", "--format=%h", "--", path],
-                                   capture_output=True, text=True)
+            probe = subprocess.run(["git", "-C", PACKET_REPO, "log", "-1", "--format=%h", exported,
+                                    "--", path], capture_output=True, text=True)
             sha = probe.stdout.strip()
             if probe.returncode == 0 and sha and sha not in named:
                 unaccounted.append(path)

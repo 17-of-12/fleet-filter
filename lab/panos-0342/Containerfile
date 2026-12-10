@@ -1,0 +1,77 @@
+# CVE-2026-0342 (PAN-OS SAML signature validation) victim: a Palo Alto Networks firewall's
+# management/GlobalProtect HTTP surface, served by the lab's own appliance emulator.
+#
+# PAN-OS is an appliance OS - there is no vendor image for Linux, and the GlobalProtect portal, the
+# management interface and Captive Portal all sit behind the appliance's own web server - so this image
+# is the half of the victim that can be built: the route set and the SAML behaviour, both read out of
+# controller/signatures/signatures.yaml. The other half - that a real 11.2.16-h3 hands out a session
+# for a response whose signature it never verified - is argued by the patched twin rather than
+# asserted: lab/exploits/CVE-2026-0342/manifest.json records which half of the proof this pair carries,
+# and lab/apps/pan-os.md is the runbook.
+#
+# What differs between the two images is one build arg, as lab/dotnet-142748 and lab/apim-139934 do it.
+# ARM=vuln ships app/arms/vuln.json (PAN-OS 11.2.16-h3, `verify_signature: false` - the pre-fix build,
+# which answers every SAML response with the portal session) and ARM=patched ships
+# app/arms/patched.json (11.2.16-h4, `verify_signature: true` - the fixed build, which accepts the
+# assertion the IdP key signs and rejects the forged one with `SAMLResponse is invalid`). Both files are
+# generated from the store by lab/panos-0342/build-vhost.py, so the image's route set cannot disagree
+# with the entry under test.
+#
+# Build context: lab/panos-0342/tmp/stage (assembled by provision.sh; `tmp/` is gitignored), which holds
+# this file plus app/{panos.py,expected-answers.json,arms/*.json} and saml/*. Inside the image the
+# tree is flat - /app/{panos.py,expected-answers.json,arms/<arm>.json,saml/} - which is the layout
+# app/panos.py documents in its own usage line and the reason PANOS_ROOT is /app.
+#
+# The base image digest on the host that runs this build is recorded in
+# lab/exploits/CVE-2026-0342/manifest.json rather than pinned here: a moving tag in a build arg is
+# worth recording per run, and provision.sh can be pointed at a digest with BASE_IMAGE=.
+
+ARG BASE_IMAGE=docker.io/library/python:3.12-alpine
+FROM ${BASE_IMAGE}
+
+ARG ARM=vuln
+LABEL org.opencontainers.image.title="ff-panos-0342-${ARM}" \
+      org.opencontainers.image.description="PAN-OS ${ARM} SAML surface for CVE-2026-0342 lab victim" \
+      ff.victim="ff-panos-0342-${ARM}" \
+      ff.product="paloaltonetworks-pan-os" \
+      ff.cve="CVE-2026-0342" \
+      ff.arm="${ARM}"
+
+COPY app/panos.py /app/panos.py
+COPY app/expected-answers.json /app/expected-answers.json
+COPY app/arms/${ARM}.json /app/arms/${ARM}.json
+COPY saml/ /app/saml/
+
+ENV FF_ARM=${ARM} \
+    PANOS_ARM=${ARM} \
+    PANOS_ROOT=/app \
+    PANOS_ACCESS_LOG=/var/log/panos/access_log \
+    PORT=80
+
+# The checks baked into the image, the way lab/acronis-87887's `php -l` and lab/dotnet-142748's
+# `nginx -t` are - except that here the check runs the code rather than parsing a config, because the
+# vulnerability is a decision the application makes about a request body, not a route table:
+#   1. the interpreter parses the file it is about to run;
+#   2. the arm spec in the image is the generated one, for the arm claimed, and carries the version the
+#      entry claims (a hand-edited spec that quietly changes the version or the verify flag fails
+#      here). `COPY app/arms/${ARM}.json` gives each image only its own arm's spec, so the patched
+#      image cannot answer from a vulnerable spec it happened to ship;
+#   3. `panos.py --self-test` answers every SAML fixture the store declares and checks each answer
+#      against the spec's own expected table, then asserts the arm's behaviour: the vuln arm accepts
+#      all five responses, the patched arm accepts only the two the IdP key signs.
+RUN set -eu; \
+    python -c "import ast; ast.parse(open('/app/panos.py').read())"; \
+    grep -q "\"arm\": \"${ARM}\"," "/app/arms/${ARM}.json"; \
+    grep -q '"generated_by": "lab/panos-0342/build-vhost.py"' "/app/arms/${ARM}.json"; \
+    case "${ARM}" in \
+      vuln)   grep -q '"version": "11.2.16-h3"' /app/arms/vuln.json; \
+              grep -q '"verify_signature": false' /app/arms/vuln.json; \
+              ! grep -q '"verify_signature": true' /app/arms/vuln.json ;; \
+      patched) grep -q '"version": "11.2.16-h4"' /app/arms/patched.json; \
+              grep -q '"verify_signature": true' /app/arms/patched.json ;; \
+      *) exit 1 ;; \
+    esac; \
+    python /app/panos.py --self-test
+
+EXPOSE 80
+CMD ["python3", "-u", "/app/panos.py"]

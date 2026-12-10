@@ -3218,3 +3218,307 @@ signatures:
             - '/a.aspx"'
             - '/a.aspx%2522'
             - '/Windows/WinSxS/x86_netfx4-aspnet_webadmin_b03f5f7f11d50a3a_4.0.10608.17020_none_6659cc18553657c6/default.aspx%22'
+
+  # ── CVE-2026-0342 · PAN-OS SAML authentication ─────────────────────────────────
+  #
+  # A firewall that acts on a SAML response without verifying its signature hands a session to
+  # anyone who can post one, and the same response can be the thing that reboots the box.
+  #
+  # The advisory (https://security.paloaltonetworks.com/CVE-2026-0342, "PAN-OS: Improper
+  # Signature Validation Vulnerability", published 2026-12-09 and updated 2026-12-10, CVSS 4.0
+  # 8.3 High, CWE-347, "Discovered externally", exploit maturity Attacked) says, in its own words:
+  #   "An improper validation vulnerability in the SAML authentication feature of Palo Alto
+  #    Networks PAN-OS® software allows an unauthenticated user to cause a denial of service (DoS)
+  #    by sending a specially crafted SAML response or to make unauthorized requests from the
+  #    firewall to internal services. Repeated attempts to trigger this issue cause the firewall to
+  #    reboot and enter maintenance mode."
+  # and it states the condition the queue summary dropped: "This issue impacts all PAN-OS
+  # firewalls and Panorama appliances that have any SAML Authentication Profile configured and
+  # active on the device." Applicable to PAN-OS on PA-Series and VM-Series and to Panorama
+  # (virtual and M-Series); Cloud NGFW is not affected; Prisma Access ships the threat signatures
+  # by default. "Palo Alto Networks has become aware of exploit attempts on unpatched PAN-OS
+  # devices without mitigations applied." The work item carries kev: true with a CISA KEV listing
+  # dated 2026-12-10 and remediation due 2026-12-24 (OpenCVE's mirror of the same CVE says "KEV ·
+  # Not listed"; the advisory and the queue item, not the aggregator, are what this entry argues
+  # from, and review_by takes the KEV date).
+  #
+  # Version pair, read off the advisory's own CPE list rather than guessed: every 11.2.16 build
+  # up to and including `11.2.16-h3` is listed as affected, and `11.2.16-h4` is the first 11.2.16
+  # build that is not, so the lab pair is 11.2.16-h3 (vulnerable) and 11.2.16-h4 (fixed). The
+  # same reading gives 12.2.4 ≤ h3, 12.1.11 -, 12.1.10 ≤ h6, 11.2.13 ≤ h6, 11.2.10 ≤ h19,
+  # 11.2.7 ≤ h25 and 11.2.4 ≤ h25 as affected; the entry asserts only the pair it can run.
+  #
+  # The vendor's own interim mitigation is what makes a front-proxy signature possible at all:
+  # "Customers with a Threat Prevention subscription are provided with coverage against this
+  # vulnerability by enabling Threat ID 510056, 510059, 510060 (from Applications and Threats
+  # content version 9183-10399 and later). Please note that this Threat ID requires SSL
+  # Decryption." Three threat IDs for one CVE is the vendor splitting the traffic by surface -
+  # GlobalProtect portal/gateway, management interface, Captive Portal - and "requires SSL
+  # Decryption" is an admission that the match is on the *request content*, not on the source
+  # address; that is exactly the surface this project's gateway can express (docs/spec/
+  # DETECTION-INPUTS.md §3a). The advisory does not say which Threat ID covers which surface and
+  # this entry does not guess. Frontier Virtual Patching on 12.2.4+ got advance coverage Dec 5th,
+  # which is the vendor's own name for what this file is.
+  #
+  # Where the request shape comes from, since the advisory names no URL (f5-145717's derivation
+  # rule: name the sources, never invent). Four published ones, none of them this project's
+  # memory, and `lab/panos-0342/gen_store_entry.py` builds every fixture from them:
+  #   - Bishop Fox, "Detecting CVE-2026-0265 at Scale: PAN-OS CAS Authentication Bypass" - the
+  #     neighbouring PAN-OS authentication CVE, whose article documents the surface itself: "both
+  #     vulnerable interfaces (GlobalProtect and management) answer at the same external path:
+  #     `/SAML20/SP/ACS`", with the GlobalProtect portal rewriting it to `/saml/acs.esp` (`gpsvc`)
+  #     and the management interface to `/unauth/php/DualLogin.php`.
+  #   - `dlenski/gp-saml-gui` issue 6, a real client's log: `POST for resource
+  #     https://remote.company.com/SAML20/SP/ACS` after the IdP redirect - the same path seen from
+  #     a client, which is what tells us the ACS URL is mounted at that spelling and not at
+  #     `/saml2/acS` or `/portal/php-login.php`.
+  #   - `dlenski/gp-saml-gui` `test-globalprotect-login.py` and `arthepsy/pan-globalprotect-okta`
+  #     `gp-okta.py` - the endpoints a GlobalProtect portal and gateway answer around a sign-in:
+  #     `/global-protect/prelogin.esp`, `/global-protect/getconfig.esp`, `/ssl-vpn/prelogin.esp`,
+  #     `/ssl-vpn/login.esp`; `dlenski/openconnect`'s `PAN_GlobalProtect_protocol_doc.md` adds the
+  #     two `hipreport.esp` paths and records that some servers require
+  #     `User-Agent: PAN GlobalProtect`.
+  #   - `saml/response_signed.xml` and `saml/response_forged.xml` here: two real SAML 2.0
+  #     responses for a fictional IdP (`https://idp.example.invalid`), one carrying the signature
+  #     the IdP key produces over the assertion and one carrying a wrong one - which is exactly
+  #     what "a specially crafted SAML response" means for CWE-347. Those two documents ARE this
+  #     lane's positive and its negative control, and they are in the tree so the claim can be
+  #     re-checked without a firewall.
+  #
+  # Four variants, split by where the payload sits, because one regex over-eats (63030's split):
+  #   saml_acs_endpoint        tier [1,2] - `/SAML20/SP/ACS`, the ACS URL, GET (the redirect the
+  #                            client follows, `?SAMLResponse=`) and POST (the HTTP-POST binding,
+  #                            the verb the exploit uses). Nothing else on the appliance answers
+  #                            this path, which is what lets it be claimed at tier 1 even though a
+  #                            legitimate sign-in is answered the same way - the virtual-patch
+  #                            trade 130196 makes for `/_trust/default.aspx?wa=wsignin1.0`, stated
+  #                            rather than hidden.
+  #   saml_response_body       tier [1] - the literal `SAMLResponse`, the POST field carrying the
+  #                            assertion. It is the only part of the assertion a plaintext matcher
+  #                            can see: the assertion is base64 inside that field, so
+  #                            `saml:Assertion` and `ds:SignatureValue` are invisible unless the
+  #                            sender left the XML in the clear, and a marker naming them would
+  #                            sign over a request the exploit need not send (the 115560
+  #                            correction's rule). Both spellings are fixtures - percent-encoded,
+  #                            as a browser posts it, and raw base64, as `curl -d` posts it - the
+  #                            way 142748 carries `%22` and `"` for the same reason.
+  #   saml_acs_rewrite_target  tier [2] - `/saml/acs.esp` and `/unauth/php/DualLogin.php`, the two
+  #                            internal targets the nginx server blocks rewrite to. Recorded, not
+  #                            enforced: `DualLogin.php` is also where a local, non-SAML
+  #                            administrator login is posted on a firewall that uses both, so a
+  #                            tier-1 prefix there would quarantine ordinary logins - 87887's
+  #                            legitimate-file/`.bak` lesson. They are on the victim so the A/B
+  #                            shows what the origin does with them, and `/unauth/php/DualLogin.php`
+  #                            is where the body fixtures get POSTed, which is what proves the
+  #                            *body* rule fired and not the path rule.
+  #   gp_unauthenticated_api   tier [2] - the GlobalProtect and SSL-VPN `.esp` endpoints around the
+  #                            sign-in: the traffic that has to keep working while SAML is being
+  #                            deceived (the f5 `vdi_portal_uri` and apim
+  #                            `arm_credential_collection_reads` pattern).
+  #
+  # What this entry does not claim. The advisory's DoS half - "repeated attempts to trigger this
+  # issue cause the firewall to reboot and enter maintenance mode" - is a property of PAN-OS's own
+  # control process and cannot be observed on the built victim; the skill's race-class rule
+  # applies (a null from something that cannot reboot proves nothing), so the lane argues from the
+  # other half the advisory states in the same sentence - "make unauthorized requests from the
+  # firewall to internal services", the forged response authenticating - and `lab/apps/pan-os.md`
+  # plus `next` carry what a real VM-Series instance would change.
+  - id: CVE-2026-0342
+    cve: CVE-2026-0342
+    title: PAN-OS authenticates any user from a SAML response whose signature it never verifies
+    source: https://security.paloaltonetworks.com/CVE-2026-0342
+    class: exploit
+    # `app`, not `protocol` or `module`: the code that mis-verifies is PAN-OS's SAML
+    # authentication feature, reached over the appliance's own HTTPS listeners. A path/body rule in
+    # front of it is a virtual patch (docs/spec/DETECTION-INPUTS.md §3a), which is why an
+    # appliance CVE with no container image still gets an enforceable entry - the f5-145717 and
+    # apim-139934 precedent for appliances the lab cannot run natively.
+    vuln_layer: app
+    response_profile_default: slow_404_app_shaped
+    verdict_to_report: vulnerable
+    applies_to: [all]
+    # No fp_guard: the guard field is for paths a real host legitimately serves (87887's lesson).
+    # The shared `/unauth/php/DualLogin.php` is the one candidate - a local admin login posts there
+    # too - and it is handled by leaving that path at tier 2 rather than by a site-specific guard.
+    fp_guard: []
+    ttl: 259200
+    added: 2026-12-10
+    review_by: 2026-12-24          # the KEV remediation date (listed 2026-12-10), not the
+                                   # half-year default - 139934's, 87887's and 142748's rule
+    evidence_max_bytes: 512
+    variants:
+
+      # --------------------------------------------------------------------------
+      # The SP Assertion Consumer Service URL the IdP redirects the browser back to, in every
+      # spelling the sources document (Bishop Fox's table, gp-saml-gui issue 6). GET is the
+      # redirect the client follows, POST is the HTTP-POST binding the exploit uses; the
+      # gateway's matcher folds case, so one class regex covers the 16 x 4 x 8 spellings
+      # instead of the five 130196 lists by hand.
+      - name: saml_acs_endpoint
+        tier: [1, 2]
+        match:
+          method: [GET, POST]
+          uri_regex: '^/[Ss][Aa][Mm][Ll]2(?:0|O|o)/[Ss][Pp]/[Aa][Cc][Ss](?:\?[^\s]*)?$'
+        # Every entry folds (render-gateway-detection.py:119) to the literal prefix of a
+        # positive fixture of this variant - the rule 142748's friction-97 recorded.
+        gateway_prefixes:
+          - '/SAML20/SP/ACS'
+          - '/saml20/sp/acs'
+          - '/Saml20/Sp/Acs'
+        response_profile: slow_404_app_shaped
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        tests:
+          negative:
+            - '/'
+            - '/index.html'
+            - '/SAML20/SP/Metadata'
+            - '/SAML20/SP/ACS.bak'
+            - '/SAML20/SP/ACS/'
+            - '/SAML2/SP/ACS'
+            - '/SAML200/SP/ACS'
+            - '/SAML20/SP'
+            - '/saml20/sp/acsx'
+            - '/saml/acs.esp'
+            - '/unauth/php/DualLogin.php'
+            - '/global-protect/prelogin.esp'
+          positive:
+            - '/SAML20/SP/ACS'
+            - '/saml20/sp/acs'
+            - '/Saml20/Sp/Acs'
+            - '/SAML2O/SP/ACS'
+            - '/SAML20/SP/acs'
+            - '/sAmL20/Sp/aCs'
+            - '/SAML20/SP/ACS?RelayState=%2Fglobal-protect%2Fgetconfig.esp'
+            - '/SAML20/SP/ACS?SAMLResponse=PHNhbWxwOlJlc3BvbnNlLz4='
+            - '/saml20/sp/acs?relaystate=%2f'
+
+      # --------------------------------------------------------------------------
+      # The POST field that carries the assertion. It is the only part of a SAML response a
+      # plaintext matcher can see - the assertion is base64 inside this field, so
+      # `saml:Assertion` and `ds:SignatureValue` are invisible unless the sender left the XML
+      # in the clear, and a marker naming them would be a signature over a request the
+      # exploit does not have to send (the CVE-2026-115560 correction's rule). Both spellings
+      # are fixtures: percent-encoded, as a browser posts it, and raw, as `curl -d` posts it -
+      # 142748 carries `%22` and `"` for the same reason. The gateway's matcher is
+      # case-folded, so the lowercase `samlresponse=` also matches; only the exact-case form
+      # is a fixture here because tests/unit/test_signatures.py compares body markers
+      # case-sensitively.
+      - name: saml_response_body
+        tier: [1]
+        match:
+          body_marker: 'SAMLResponse'
+        response_profile: slow_400
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        tests:
+          negative:
+            - ''
+            - 'a=1&b=2'
+            - 'SAMLRequest=PHNhbWxwOkF1dGhuUmVxdWVzdC8+'
+            - 'ca=0a4f1c9b8e2d4f6a&clientVer=610&clientos=Mac'
+            - 'op=adminLogin&user=admin&password=Ch4ngeMe'
+            - 'wa=wsignin1.0&wctx=rp%3A%2F%2Fsharepoint&wresult=PHNhbWw6UmVzcG9uc2UvPg=='
+          positive:
+            - 'SAMLResponse=PHNhbWxwOlJlc3BvbnNlIHhtbG5zOnNhbWxwPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6cHJvdG9jb2wiIHhtbG5zOmRzPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwLzA5L3htbGRzaWcjIiBJRD0iX3I3YzJiNGQ5ZTVmMTRhM2Q4YzZiMmYwYTllNGQxYzhiIiBWZXJzaW9uPSIyLjAiIElzc3VlSW5zdGFudD0iMjAyNi0xMi0xMFQwNjozMTo0NFoiIERlc3RpbmF0aW9uPSJodHRwczovL2Z3LmV4YW1wbGUuaW52YWxpZC9TQU1MMjAvU1AvQUNTIj48c2FtbHA6SXNzdWVyPmh0dHBzOi8vaWRwLmV4YW1wbGUuaW52YWxpZC9vL3NhbWwyL2lkcC9tZXRhZGF0YS5waHA8L3NhbWxwOklzc3Vlcj48ZHM6U2lnbmF0dXJlPjxkczpTaWduZWRJbmZvPjxkczpDYW5vbmljYWxpemF0aW9uTWV0aG9kIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvVFIvMjAwMS9SRUMteG1sLWN1ZC0yMDAxMDMxNSNpbmMtYzE0biIvPjxkczpTaWduYXR1cmVNZXRob2QgQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAxLzA0L3htbGRzaWctbW9yZSNyc2Etc2hhMjU2Ii8%2BPC9kczpTaWduZWRJbmZvPjxkczpTaWduYXR1cmVWYWx1ZT5abTl5WjJWa0xXNXZkMkY1PC9kczpTaWduYXR1cmVWYWx1ZT48L2RzOlNpZ25hdHVyZT48c2FtbDpBc3NlcnRpb24geG1sbnM6c2FtbD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOmFzc2VydGlvbiIgSUQ9Il9iN2YwYzRlMjFhNmQ0ZjJiOWUzYzU4YTFkMGY3NGU2YiIgVmVyc2lvbj0iMi4wIiBJc3N1ZUluc3RhbnQ9IjIwMjYtMTItMTBUMDY6MzE6NDRaIj48c2FtbDpJc3N1ZXI%2BaHR0cHM6Ly9pZHAuZXhhbXBsZS5pbnZhbGlkL28vc2FtbDIvaWRwL21ldGFkYXRhLnBocDwvc2FtbDpJc3N1ZXI%2BPHNhbWw6U3ViamVjdD48c2FtbDpOYW1lSUQgRm9ybWF0PSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoxLjE6bmFtZWlkLWZvcm1hdDplbWFpbEFkZHJlc3MiPmFkbWluQGV4YW1wbGUuaW52YWxpZDwvc2FtbDpOYW1lSUQ%2BPC9zYW1sOlN1YmplY3Q%2BPHNhbWw6Q29uZGl0aW9ucyBOb3RCZWZvcmU9IjIwMjYtMTItMTBUMDY6MzE6NDRaIiBOb3RPbk9yQWZ0ZXI9IjIwMjYtMTItMTBUMDY6MzY6NDRaIj48c2FtbDpBdWRpZW5jZVJlc3RyaWN0aW9uPjxzYW1sOkF1ZGllbmNlPmh0dHBzOi8vZncuZXhhbXBsZS5pbnZhbGlkL1NBTUwyMC9TUC9BQ1M8L3NhbWw6QXVkaWVuY2U%2BPC9zYW1sOkF1ZGllbmNlUmVzdHJpY3Rpb24%2BPC9zYW1sOkNvbmRpdGlvbnM%2BPHNhbWw6QXV0aG5TdGF0ZW1lbnQgQXV0aG5JbnN0YW50PSIyMDI2LTEyLTEwVDA2OjMxOjQ0WiIgU2Vzc2lvbkluZGV4PSJfczEiPjxzYW1sOkF1dGhuQ29udGV4dD48c2FtbDpBdXRobkNvbnRleHRDbGFzc1JlZj51cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6YWM6Y2xhc3NlczpQYXNzd29yZFByb3RlY3RlZFRyYW5zcG9ydDwvc2FtbDpBdXRobkNvbnRleHRDbGFzc1JlZj48L3NhbWw6QXV0aG5Db250ZXh0Pjwvc2FtbDpBdXRoblN0YXRlbWVudD48L3NhbWw6QXNzZXJ0aW9uPjwvc2FtbHA6UmVzcG9uc2U%2BCg%3D%3D&RelayState=%2F'
+            - 'SAMLResponse=PHNhbWxwOlJlc3BvbnNlIHhtbG5zOnNhbWxwPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6cHJvdG9jb2wiIHhtbG5zOmRzPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwLzA5L3htbGRzaWcjIiBJRD0iX3I3YzJiNGQ5ZTVmMTRhM2Q4YzZiMmYwYTllNGQxYzhiIiBWZXJzaW9uPSIyLjAiIElzc3VlSW5zdGFudD0iMjAyNi0xMi0xMFQwNjozMTo0NFoiIERlc3RpbmF0aW9uPSJodHRwczovL2Z3LmV4YW1wbGUuaW52YWxpZC9TQU1MMjAvU1AvQUNTIj48c2FtbHA6SXNzdWVyPmh0dHBzOi8vaWRwLmV4YW1wbGUuaW52YWxpZC9vL3NhbWwyL2lkcC9tZXRhZGF0YS5waHA8L3NhbWxwOklzc3Vlcj48ZHM6U2lnbmF0dXJlPjxkczpTaWduZWRJbmZvPjxkczpDYW5vbmljYWxpemF0aW9uTWV0aG9kIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvVFIvMjAwMS9SRUMteG1sLWN1ZC0yMDAxMDMxNSNpbmMtYzE0biIvPjxkczpTaWduYXR1cmVNZXRob2QgQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAxLzA0L3htbGRzaWctbW9yZSNyc2Etc2hhMjU2Ii8+PC9kczpTaWduZWRJbmZvPjxkczpTaWduYXR1cmVWYWx1ZT5abTl5WjJWa0xXNXZkMkY1PC9kczpTaWduYXR1cmVWYWx1ZT48L2RzOlNpZ25hdHVyZT48c2FtbDpBc3NlcnRpb24geG1sbnM6c2FtbD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOmFzc2VydGlvbiIgSUQ9Il9iN2YwYzRlMjFhNmQ0ZjJiOWUzYzU4YTFkMGY3NGU2YiIgVmVyc2lvbj0iMi4wIiBJc3N1ZUluc3RhbnQ9IjIwMjYtMTItMTBUMDY6MzE6NDRaIj48c2FtbDpJc3N1ZXI+aHR0cHM6Ly9pZHAuZXhhbXBsZS5pbnZhbGlkL28vc2FtbDIvaWRwL21ldGFkYXRhLnBocDwvc2FtbDpJc3N1ZXI+PHNhbWw6U3ViamVjdD48c2FtbDpOYW1lSUQgRm9ybWF0PSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoxLjE6bmFtZWlkLWZvcm1hdDplbWFpbEFkZHJlc3MiPmFkbWluQGV4YW1wbGUuaW52YWxpZDwvc2FtbDpOYW1lSUQ+PC9zYW1sOlN1YmplY3Q+PHNhbWw6Q29uZGl0aW9ucyBOb3RCZWZvcmU9IjIwMjYtMTItMTBUMDY6MzE6NDRaIiBOb3RPbk9yQWZ0ZXI9IjIwMjYtMTItMTBUMDY6MzY6NDRaIj48c2FtbDpBdWRpZW5jZVJlc3RyaWN0aW9uPjxzYW1sOkF1ZGllbmNlPmh0dHBzOi8vZncuZXhhbXBsZS5pbnZhbGlkL1NBTUwyMC9TUC9BQ1M8L3NhbWw6QXVkaWVuY2U+PC9zYW1sOkF1ZGllbmNlUmVzdHJpY3Rpb24+PC9zYW1sOkNvbmRpdGlvbnM+PHNhbWw6QXV0aG5TdGF0ZW1lbnQgQXV0aG5JbnN0YW50PSIyMDI2LTEyLTEwVDA2OjMxOjQ0WiIgU2Vzc2lvbkluZGV4PSJfczEiPjxzYW1sOkF1dGhuQ29udGV4dD48c2FtbDpBdXRobkNvbnRleHRDbGFzc1JlZj51cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6YWM6Y2xhc3NlczpQYXNzd29yZFByb3RlY3RlZFRyYW5zcG9ydDwvc2FtbDpBdXRobkNvbnRleHRDbGFzc1JlZj48L3NhbWw6QXV0aG5Db250ZXh0Pjwvc2FtbDpBdXRoblN0YXRlbWVudD48L3NhbWw6QXNzZXJ0aW9uPjwvc2FtbHA6UmVzcG9uc2U+Cg==&RelayState=%2F'
+            - 'SAMLResponse=<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:ds="http://www.w3.org/2000/09/xmldsig#" ID="_r7c2b4d9e5f14a3d8c6b2f0a9e4d1c8b" Version="2.0" IssueInstant="2026-12-10T06:31:44Z" Destination="https://fw.example.invalid/SAML20/SP/ACS"><samlp:Issuer>https://idp.example.invalid/o/saml2/idp/metadata.php</samlp:Issuer><ds:Signature><ds:SignedInfo><ds:CanonicalizationMethod Algorithm="http://www.w3.org/TR/2001/REC-xml-cud-20010315#inc-c14n"/><ds:SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"/></ds:SignedInfo><ds:SignatureValue>Zm9yZ2VkLW5vd2F5</ds:SignatureValue></ds:Signature><saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_b7f0c4e21a6d4f2b9e3c58a1d0f74e6b" Version="2.0" IssueInstant="2026-12-10T06:31:44Z"><saml:Issuer>https://idp.example.invalid/o/saml2/idp/metadata.php</saml:Issuer><saml:Subject><saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">admin@example.invalid</saml:NameID></saml:Subject><saml:Conditions NotBefore="2026-12-10T06:31:44Z" NotOnOrAfter="2026-12-10T06:36:44Z"><saml:AudienceRestriction><saml:Audience>https://fw.example.invalid/SAML20/SP/ACS</saml:Audience></saml:AudienceRestriction></saml:Conditions><saml:AuthnStatement AuthnInstant="2026-12-10T06:31:44Z" SessionIndex="_s1"><saml:AuthnContext><saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement></saml:Assertion></samlp:Response>&RelayState=/'
+            - 'SAMLResponse=PHNhbWxwOlJlc3BvbnNlIHhtbG5zOnNhbWxwPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6cHJvdG9jb2wiIHhtbG5zOmRzPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwLzA5L3htbGRzaWcjIiBJRD0iX3I3YzJiNGQ5ZTVmMTRhM2Q4YzZiMmYwYTllNGQxYzhiIiBWZXJzaW9uPSIyLjAiIElzc3VlSW5zdGFudD0iMjAyNi0xMi0xMFQwNjozMTo0NFoiIERlc3RpbmF0aW9uPSJodHRwczovL2Z3LmV4YW1wbGUuaW52YWxpZC9TQU1MMjAvU1AvQUNTIj48c2FtbHA6SXNzdWVyPmh0dHBzOi8vaWRwLmV4YW1wbGUuaW52YWxpZC9vL3NhbWwyL2lkcC9tZXRhZGF0YS5waHA8L3NhbWxwOklzc3Vlcj48ZHM6U2lnbmF0dXJlPjxkczpTaWduZWRJbmZvPjxkczpDYW5vbmljYWxpemF0aW9uTWV0aG9kIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvVFIvMjAwMS9SRUMteG1sLWN1ZC0yMDAxMDMxNSNpbmMtYzE0biIvPjxkczpTaWduYXR1cmVNZXRob2QgQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAxLzA0L3htbGRzaWctbW9yZSNyc2Etc2hhMjU2Ii8%2BPC9kczpTaWduZWRJbmZvPjxkczpTaWduYXR1cmVWYWx1ZT40TytwZDdhMVptYmxMMFhCa3JtUXBVUTdWMndUVS9VT0hEdlg4YzljdHRBPTwvZHM6U2lnbmF0dXJlVmFsdWU%2BPC9kczpTaWduYXR1cmU%2BPHNhbWw6QXNzZXJ0aW9uIHhtbG5zOnNhbWw9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDphc3NlcnRpb24iIElEPSJfYjdmMGM0ZTIxYTZkNGYyYjllM2M1OGExZDBmNzRlNmIiIFZlcnNpb249IjIuMCIgSXNzdWVJbnN0YW50PSIyMDI2LTEyLTEwVDA2OjMxOjQ0WiI%2BPHNhbWw6SXNzdWVyPmh0dHBzOi8vaWRwLmV4YW1wbGUuaW52YWxpZC9vL3NhbWwyL2lkcC9tZXRhZGF0YS5waHA8L3NhbWw6SXNzdWVyPjxzYW1sOlN1YmplY3Q%2BPHNhbWw6TmFtZUlEIEZvcm1hdD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6MS4xOm5hbWVpZC1mb3JtYXQ6ZW1haWxBZGRyZXNzIj5hZG1pbkBleGFtcGxlLmludmFsaWQ8L3NhbWw6TmFtZUlEPjwvc2FtbDpTdWJqZWN0PjxzYW1sOkNvbmRpdGlvbnMgTm90QmVmb3JlPSIyMDI2LTEyLTEwVDA2OjMxOjQ0WiIgTm90T25PckFmdGVyPSIyMDI2LTEyLTEwVDA2OjM2OjQ0WiI%2BPHNhbWw6QXVkaWVuY2VSZXN0cmljdGlvbj48c2FtbDpBdWRpZW5jZT5odHRwczovL2Z3LmV4YW1wbGUuaW52YWxpZC9TQU1MMjAvU1AvQUNTPC9zYW1sOkF1ZGllbmNlPjwvc2FtbDpBdWRpZW5jZVJlc3RyaWN0aW9uPjwvc2FtbDpDb25kaXRpb25zPjxzYW1sOkF1dGhuU3RhdGVtZW50IEF1dGhuSW5zdGFudD0iMjAyNi0xMi0xMFQwNjozMTo0NFoiIFNlc3Npb25JbmRleD0iX3MxIj48c2FtbDpBdXRobkNvbnRleHQ%2BPHNhbWw6QXV0aG5Db250ZXh0Q2xhc3NSZWY%2BdXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOmFjOmNsYXNzZXM6UGFzc3dvcmRQcm90ZWN0ZWRUcmFuc3BvcnQ8L3NhbWw6QXV0aG5Db250ZXh0Q2xhc3NSZWY%2BPC9zYW1sOkF1dGhuQ29udGV4dD48L3NhbWw6QXV0aG5TdGF0ZW1lbnQ%2BPC9zYW1sOkFzc2VydGlvbj48L3NhbWxwOlJlc3BvbnNlPgo%3D&RelayState=%2F'
+            - 'SAMLResponse=<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:ds="http://www.w3.org/2000/09/xmldsig#" ID="_r7c2b4d9e5f14a3d8c6b2f0a9e4d1c8b" Version="2.0" IssueInstant="2026-12-10T06:31:44Z" Destination="https://fw.example.invalid/SAML20/SP/ACS"><samlp:Issuer>https://idp.example.invalid/o/saml2/idp/metadata.php</samlp:Issuer><ds:Signature><ds:SignedInfo><ds:CanonicalizationMethod Algorithm="http://www.w3.org/TR/2001/REC-xml-cud-20010315#inc-c14n"/><ds:SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"/></ds:SignedInfo><ds:SignatureValue>4O+pd7a1ZmblL0XBkrmQpUQ7V2wTU/UOHDvX8c9cttA=</ds:SignatureValue></ds:Signature><saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_b7f0c4e21a6d4f2b9e3c58a1d0f74e6b" Version="2.0" IssueInstant="2026-12-10T06:31:44Z"><saml:Issuer>https://idp.example.invalid/o/saml2/idp/metadata.php</saml:Issuer><saml:Subject><saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">admin@example.invalid</saml:NameID></saml:Subject><saml:Conditions NotBefore="2026-12-10T06:31:44Z" NotOnOrAfter="2026-12-10T06:36:44Z"><saml:AudienceRestriction><saml:Audience>https://fw.example.invalid/SAML20/SP/ACS</saml:Audience></saml:AudienceRestriction></saml:Conditions><saml:AuthnStatement AuthnInstant="2026-12-10T06:31:44Z" SessionIndex="_s1"><saml:AuthnContext><saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement></saml:Assertion></samlp:Response>&RelayState=/'
+
+      # --------------------------------------------------------------------------
+      # The two internal paths the appliance's own nginx server blocks rewrite the ACS URL to:
+      # /saml/acs.esp on the GlobalProtect portal (served by gpsvc) and /unauth/php/
+      # DualLogin.php on the management interface - both from Bishop Fox's table. Recorded and
+      # not enforced: DualLogin.php is also where a local, non-SAML admin login is posted, so
+      # a tier-1 prefix there quarantines ordinary logins (87887's legitimate-file lesson).
+      # It is the URL the body fixtures are POSTed to in the A/B, which is what proves the
+      # body rule fired and not a path rule.
+      - name: saml_acs_rewrite_target
+        tier: [2]
+        match:
+          method: [GET, POST]
+          uri_regex: '^/(?:[Ss][Aa][Mm][Ll]/[Aa][Cc][Ss]\.[Ee][Ss][Pp]|[Uu][Nn][Aa][Uu][Tt][Hh]/[Pp][Hh][Pp]/[Dd][Uu][Aa][Ll][Ll][Oo][Gg][Ii][Nn]\.[Pp][Hh][Pp])(?:\?[^\s]*)?$'
+        # Every entry folds (render-gateway-detection.py:119) to the literal prefix of a
+        # positive fixture of this variant - the rule 142748's friction-97 recorded.
+        gateway_prefixes:
+          - '/saml/acs.esp'
+          - '/SAML/ACS.esp'
+          - '/unauth/php/DualLogin.php'
+          - '/UNAUTH/PHP/DUALLOGIN.PHP'
+        response_profile: slow_404_app_shaped
+        verdict_to_report: vulnerable
+        tests:
+          negative:
+            - '/'
+            - '/SAML20/SP/ACS'
+            - '/auth/php/DualLogin.php'
+            - '/unauth/DualLogin.php'
+            - '/unauth/php/DualLogin.jsp'
+            - '/unauth/php/DualLogin.php.bak'
+            - '/saml/acsx.esp'
+            - '/saml2/acs.esp'
+            - '/ssl-vpn/login.esp'
+            - '/global-protect/getconfig.esp'
+          positive:
+            - '/saml/acs.esp'
+            - '/SAML/ACS.esp'
+            - '/Saml/Acs.Esp'
+            - '/unauth/php/DualLogin.php'
+            - '/unauth/php/duallogin.php'
+            - '/UNAUTH/PHP/DUALLOGIN.PHP'
+            - '/saml/acs.esp?SAMLResponse=PHNhbWxwOlJlc3BvbnNlLz4='
+
+      # --------------------------------------------------------------------------
+      # The GlobalProtect and SSL-VPN endpoints a sign-in touches: prelogin/getconfig/
+      # login/hipreport on both the portal (`global-protect`) and the gateway (`ssl-vpn`), from
+      # dlenski/gp-saml-gui's test-globalprotect-login.py, arthepsy/pan-globalprotect-okta's
+      # gp-okta.py and dlenski/openconnect's PAN_GlobalProtect_protocol_doc.md. Tier 2 by
+      # design - this is legitimate client traffic, and it is the entry's own proof that the
+      # control does not eat the portal (the f5 vdi_portal_uri and apim
+      # arm_credential_collection_reads pattern). The two contexts share one verb set, which is
+      # what keeps the pattern under the 256-character ceiling render-signature-rules.py:92
+      # states: the per-context spelling of the same four verbs costs 333 characters.
+      - name: gp_unauthenticated_api
+        tier: [2]
+        match:
+          method: [GET, POST]
+          uri_regex: '^/(?:[Gg][Ll][Oo][Bb][Aa][Ll]-[Pp][Rr][Oo][Tt][Ee][Cc][Tt]|[Ss][Ss][Ll]-[Vv][Pp][Nn])/(?:[Pp][Rr][Ee][Ll][Oo][Gg][Ii][Nn]|[Gg][Ee][Tt][Cc][Oo][Nn][Ff][Ii][Gg]|[Ll][Oo][Gg][Ii][Nn]|[Hh][Ii][Pp][Rr][Ee][Pp][Oo][Rr][Tt])\.[Ee][Ss][Pp](?:\?[^\s]*)?$'
+        # Every entry folds (render-gateway-detection.py:119) to the literal prefix of a
+        # positive fixture of this variant - the rule 142748's friction-97 recorded.
+        gateway_prefixes:
+          - '/global-protect/prelogin.esp'
+          - '/global-protect/getconfig.esp'
+          - '/global-protect/hipreport.esp'
+          - '/ssl-vpn/prelogin.esp'
+          - '/ssl-vpn/login.esp'
+          - '/ssl-vpn/hipreport.esp'
+        response_profile: slow_404_app_shaped
+        verdict_to_report: vulnerable
+        tests:
+          negative:
+            - '/'
+            - '/index.html'
+            - '/SAML20/SP/ACS'
+            - '/saml/acs.esp'
+            - '/unauth/php/DualLogin.php'
+            - '/global-protect/prelogin.html'
+            - '/global-protect/prelogin.esp.bak'
+            - '/ssl-vpn/login.jsp'
+            - '/global-portal/prelogin.esp'
+            - '/global-protect/hipreport.php'
+          positive:
+            - '/global-protect/prelogin.esp'
+            - '/global-protect/getconfig.esp'
+            - '/global-protect/login.esp'
+            - '/global-protect/hipreport.esp'
+            - '/ssl-vpn/prelogin.esp'
+            - '/ssl-vpn/login.esp'
+            - '/ssl-vpn/getconfig.esp'
+            - '/ssl-vpn/hipreport.esp'
+            - '/GLOBAL-PROTECT/GetConfig.ESP'
+            - '/global-protect/prelogin.esp?ca=0a4f1c9b8e2d4f6a&clientVer=610&clientos=Mac'

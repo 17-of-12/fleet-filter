@@ -454,6 +454,26 @@
       8127
      ],
      "note": "Added 2026-12-10. The same Containerfile with ARM=patched, advertising build 17.5.1.11.0.177.12 (one of the two hotfix builds K000163963 lists for 17.5.1): the VDI handler validates the request's command parameter instead of evaluating it."
+    },
+    {
+     "container": "ff-panos-0342-vuln",
+     "image": "localhost/ff-panos-0342:11.2.16-h3",
+     "version": "11.2.16-h3",
+     "cve": "CVE-2026-0342",
+     "ports": [
+      8128
+     ],
+     "note": "Added 2026-12-10. PAN-OS 11.2.16-h3, the last build the advisory's CPE list still lists as affected on the 11.2.16 line (11.2.16-h4 is the fix). PAN-OS is an appliance OS with no vendor image, so the container is lab/panos-0342/Containerfile (ARG ARM=vuln, base docker.io/library/python:3.12-alpine@sha256:f78d4aeebc7903c6a445e7480e2d765dc0f67e6d235564e66f1f556172e60612, image id aa47c9475e1f, digest sha256:7f168fe3f4cfe8703ed5f99dcb10f17d347d65a8b86d6a1619d5851ee6df86d5) running the lab's appliance emulator over an arm spec generated from controller/signatures/signatures.yaml; it answers a SAML response the IdP key never signed with `200 auth-status=authenticated@total=612`, which is the bypass CVE-2026-0342 describes. 8128 is this CVE's port (8124/8125 are CVE-2026-142748, 8126/8127 CVE-2026-145717)."
+    },
+    {
+     "container": "ff-panos-0342-patched",
+     "image": "localhost/ff-panos-0342:11.2.16-h4",
+     "version": "11.2.16-h4",
+     "cve": "CVE-2026-0342",
+     "ports": [
+      8129
+     ],
+     "note": "Added 2026-12-10. The same Containerfile with ARM=patched: 11.2.16-h4, the first build on the 11.2.16 line the advisory does not list as affected (image id 157e01a99101, digest sha256:72f895a029047845ab6a40c551bc895f285b01ba14a326dfdaec87e2b21b40ea). One field of the arm spec differs - verify_signature true - so the forged assertion is answered `400 SAMLResponse is invalid` while the signed one still authenticates: that pair is what makes the 400 evidence of a fix rather than of a dead container."
     }
    ]
   },

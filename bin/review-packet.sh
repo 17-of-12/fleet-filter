@@ -584,8 +584,19 @@ PY
 # commit a reviewer could read (friction item 34). bin/private-commits.py is the single place that rule
 # is stated, and it works off the files.json written above; the failure is printed instead of swallowed,
 # because a silent annotation is how friction item 32's dead guard shipped.
-if ! python3 "${REPO}/bin/private-commits.py" --repo "$REPO" --paths-file "$OUT/files.json" \
-        >>"$OUT/commits.txt"; then
+#
+# The packet also hands the annotator the pull request's own export record (friction item 102): the
+# published commit taken from meta.json, and the clone that holds it, so `.published-tree` - the stamp
+# bin/export-public.py writes with the sha it archived - says which private commit was exported instead
+# of the annotator assuming the live HEAD still is it. PR 122's packet named 10bed8b9, committed 51
+# minutes after the pull request was pushed, as "the exported commit", the reviewer spent its pass on the
+# contradiction, and the verifier had to `git cat-file` the private repository to settle it. An empty
+# `head_sha` leaves `--published-head` empty, which the annotator reads as "that clone's own head" and
+# reports when it cannot answer, so this line cannot lose the annotation it has always produced.
+published_head=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["head_sha"])' \
+                 "$OUT/meta.json" 2>/dev/null) || :
+if ! python3 "$REPO/bin/private-commits.py" --repo "$REPO" --paths-file "$OUT/files.json" \
+        --public-clone "$CLONE" --published-head "$published_head" >>"$OUT/commits.txt"; then
     echo "review-packet: could not annotate commits.txt with the private commits" >&2
 fi
 
