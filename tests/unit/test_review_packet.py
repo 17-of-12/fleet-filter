@@ -62,6 +62,18 @@ second packet to find the real diff. `bin/review-packet.sh` now decides reuse in
 prose - it asks `bin/packet-freshness.py` about `--out` before it writes anything, reuses what answers
 FRESH and rebuilds what answers STALE or UNKNOWN - and `CachedPacketReuse` runs the real script against a
 throwaway repository root, so it needs no pull request either.
+
+An eleventh gap, from friction item 101: PR 121's packet was rebuilt while the persistent public clone
+still sat at the pull request's *base* (`0fbe9447`), so `structure.txt` fell back to the private checkout
+(`056a22ea`), whose `gateway/Cargo.toml` still carried the pre-bump pins while the reviewed head
+(`b7b4e77f`) published `=1.13.0/=0.4.21/=0.23.48` - the packet printed a raw URL that serves the published
+content and then could not state it, and stage 2 had to fetch the head itself before it could measure
+anything. The same entry noted that a `--out` directory which did not exist beforehand printed no decision
+line at all, only the closing summary. `bin/review-packet.sh` now fetches the pull request's head into
+that clone before it builds (`--no-fetch` opts out, and a failed fetch never aborts a build), and it
+announces every answer to the reuse question, including "does not exist yet, building it".
+`PublicCloneRefresh` runs the real script against a throwaway root whose clone sits behind the head, and
+`CachedPacketReuse` pins the announcement.
 """
 
 import ast
@@ -811,6 +823,20 @@ def write_pull(path, pull):
     return path
 
 
+def run_script(root, *args, **env_extra):
+    """Run `root/bin/review-packet.sh` with $FLEET_FILTER_REPO=root; return (status, stdout, stderr).
+
+    `FLEET_FILTER_REPO` is the seam the script has for the checkout (see `stub_repo_root`) and
+    `FLEET_FILTER_CLONE` is the one it has for the public clone (`bin/review-packet.sh:57`), so both are
+    settable here rather than rebuilt per case - the same reason the script itself builds one `question`
+    array instead of two.
+    """
+    done = subprocess.run(["bash", os.path.join(root, "bin", "review-packet.sh"), *args],
+                          capture_output=True, text=True, timeout=120,
+                          env=dict(os.environ, FLEET_FILTER_REPO=root, **env_extra))
+    return done.returncode, done.stdout, done.stderr
+
+
 class CachedPacketReuse(unittest.TestCase):
     """What the script does with a packet that is already sitting in --out (friction item 64).
 
@@ -1012,6 +1038,26 @@ class CachedPacketReuse(unittest.TestCase):
                       "the answer does not tell the caller why: %r" % err.strip()[:400])
         self.assertNotEqual(0, status, "a build that cannot reach the API exited green")
 
+    def test_a_directory_that_does_not_exist_yet_announces_the_build(self):
+        """friction item 101's second half: the third answer used to print nothing but the summary.
+
+        A fresh `--out` is the most common case there is, and it was the one the script said nothing
+        about - "reusing" and "rebuilding" both existed and neither applied, so the only evidence of what
+        had happened was the closing line and a stamp the caller had to open. The build path now states
+        its answer before it builds, and this asserts the wording is the *third* answer rather than the
+        reuse line borrowed for a different case.
+        """
+        pull = self.live_pull(85)
+        pull_path = write_pull(os.path.join(self.root, "fresh-85.json"), pull)
+        target = os.path.join(self.root, "tmp", "review-85")
+        status, out, err = self.build(85, target, pull_path)
+        self.assertIn("review-85 does not exist yet, building it", out,
+                      "a first build printed no decision at all: %r" % (out + err).strip()[:300])
+        self.assertNotIn("reusing", out.lower(), "a directory that is not there was reported as reused")
+        self.assertNotEqual(0, status, "a build that cannot reach the API exited green")
+        self.assertEqual("stub diff\n", self.read(target, "diff.patch"),
+                         "it announced a build and then did not build: the diff is not the fixture's")
+
     def test_check_still_answers_from_a_saved_payload(self):
         """The `--pull` passthrough cannot break the flag it borrows: --check still prints and exits the answer.
 
@@ -1030,6 +1076,187 @@ class CachedPacketReuse(unittest.TestCase):
         status, out, _ = self.build(83, stale, pull_path, check=True)
         self.assertEqual(1, status, "--check calls a stale packet fresh: %r" % out.strip())
         self.assertIn("STALE", out)
+
+
+class PublicCloneRefresh(unittest.TestCase):
+    """A build fetches the pull request's own head into the public clone before it writes (friction 101).
+
+    The entry is small enough to hold whole: PR 121's packet was built while `tmp/public-clone` still sat
+    at `0fbe9447` - that pull request's *base* - so not one section of `structure.txt` could be cut from
+    the published head. Both sections came out labelled `private checkout 056a22ea`, the pre-bump pins
+    presented as the tree under review, while the raw URL printed two lines earlier in the same packet
+    serves `=1.13.0/=0.4.21/=0.23.48`. Stage 2 had to fetch the head before it could measure anything,
+    which is exactly the crawling the packet exists to remove.
+
+    The fix is the fetch `published.txt` already tells a human to run, run by the script instead of by
+    whoever reads it: the builder asks `origin` for `refs/pull/<pr>/head` before it writes anything
+    (`--no-fetch` opts out), and a fetch that fails never aborts a build, because a `structure.txt`
+    labelled `private checkout <sha>` still answers the packet's other questions while an aborting build
+    answers none. The fetch is by ref, so it adds objects and `FETCH_HEAD` and moves no branch - the
+    second half of that is asserted here, because a packet build that moved the publisher's clone would
+    be a new way to break a release.
+
+    Every case builds its own throwaway root, because the thing under test is a mutation of the clone: a
+    single shared fixture would let the first fetch answer every later case, which is friction item 46's
+    shape - a suite that reports green by running the interesting part once.
+    """
+
+    PR_NUMBER = 121                       # the pull request the friction entry names
+    PRIVATE_PIN = 'foo = "1.12.0"'        # what the private checkout and the clone both still hold
+    PUBLISHED_PIN = 'foo = "1.13.0"'      # what the head under review publishes
+
+    def setUp(self):
+        """Three trees, exactly the three the packet has to keep apart.
+
+        The private checkout (pre-bump, with its own history, so it *is* a fallback worth naming), the
+        public repository (pre-bump on `main`, the bumped head on `refs/pull/121/head`, the ref the
+        packet reads), and the persistent clone - a clone of the public repository taken before that head
+        existed, so it holds the base and not the head. That last asymmetry is the defect.
+        """
+        self.root = stub_repo_root(scratch())
+        os.symlink(SCRIPT, os.path.join(self.root, "bin", "review-packet.sh"))
+        make_repo(self.root, {"gateway/Cargo.toml": (self.PRIVATE_PIN, "the pins the private tree has")})
+        self.public = os.path.join(self.root, "public")
+        self.public_tree = make_repo(self.public, {"gateway/Cargo.toml": (self.PRIVATE_PIN,
+                                                                          "published: the pre-bump tree")})
+        self.clone = os.path.join(self.root, "tmp", "public-clone")
+        subprocess.run(["git", "clone", "--quiet", self.public, self.clone],
+                       capture_output=True, text=True, check=True)
+        # the head is published *after* the clone was taken, so the clone cannot resolve it yet
+        self.head, _ = commit_paths(self.public, {"gateway/Cargo.toml": self.PUBLISHED_PIN},
+                                    "published: the bumped pins")
+        git(self.public, "update-ref", "refs/pull/%d/head" % self.PR_NUMBER, self.head)
+        self.base = self.public_tree["gateway/Cargo.toml"][0]
+        self.assertNotEqual(self.base, self.head)
+        self.assertIsNone(git_content(self.clone, self.head, "gateway/Cargo.toml"),
+                          "the fixture's clone already holds the head; the case would prove nothing")
+        self.pull = {"number": self.PR_NUMBER, "title": "Publish drift: the bumped pins",
+                     "head": {"ref": "release/recut-113", "sha": self.head},
+                     "base": {"sha": self.base}, "updated_at": "2026-12-10T08:00:00Z",
+                     "changed_files": 1, "commits": 1}
+        self.pull_path = write_pull(os.path.join(self.root, "pull-121.json"), self.pull)
+
+    def tearDown(self):
+        """Leave no fixture behind, following the rule this file applies to its own packets."""
+        import shutil
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def build(self, out_name, *flags, clone=None):
+        """Build the fixture's packet into `tmp/<out_name>`; return (status, stdout, stderr).
+
+        `clone` overrides `$FLEET_FILTER_CLONE` for the cases that need the clone itself to be something
+        else - a plain directory, a repository whose `origin` has gone away.
+        """
+        return run_script(self.root, "--pr", str(self.PR_NUMBER),
+                          "--out", os.path.join(self.root, "tmp", out_name),
+                          "--pull", self.pull_path, *flags,
+                          **({"FLEET_FILTER_CLONE": clone} if clone else {}))
+
+    def read(self, out_name, name):
+        """One file from a packet directory in this fixture's root."""
+        with open(os.path.join(self.root, "tmp", out_name, name)) as handle:
+            return handle.read()
+
+    def test_a_build_fetches_the_head_it_is_describing_into_the_clone(self):
+        """The defect in one assertion: a packet that names a head the clone cannot read.
+
+        After the run, `git cat-file -t <head>` answers `commit` in the clone and the object's content is
+        the published pin, not the private one - which is what `structure.txt` is cut from now. The build
+        itself cannot finish in a throwaway root (the stub token gets `Bad credentials` from the API, the
+        honest answer for a token that is not one), so this asserts the fetch and the artifact the shell
+        produced; the green-exit half of a real build is `PacketShape`'s job.
+        """
+        clone_head_before = git_head(self.clone)
+        status, out, err = self.build("review-121")
+        self.assertNotEqual(0, status, "a build that cannot reach the API exited green")
+        self.assertEqual("commit",
+                         (git_output(self.clone, "cat-file", "-t", self.head) or "").strip(),
+                         "the packet describes %s but the clone cannot read it: %s%s"
+                         % (self.head[:12], out.strip()[:200], err.strip()[:200]))
+        self.assertEqual(self.PUBLISHED_PIN + "\n",
+                         git_content(self.clone, self.head, "gateway/Cargo.toml"),
+                         "the object fetched is not the content the head publishes")
+        self.assertEqual(clone_head_before, git_head(self.clone),
+                         "the fetch moved the clone's own branch; a packet build must not republish")
+        self.assertIn(self.head, out, "the build did not say which commit it fetched: %r" % out.strip())
+        self.assertIn("refreshed", out.lower(), "the fetch happened without being reported: %r" % out)
+        self.assertEqual("stub diff\n", self.read("review-121", "diff.patch"),
+                         "it fetched and then did not build: the diff is not the fixture's")
+
+    def test_no_fetch_builds_without_touching_the_clone(self):
+        """`--no-fetch` is the documented opt-out, so it has to be observable, not just accepted.
+
+        The flag exists for a run that must not touch the clone the publisher keeps; a flag that still
+        fetched would be the second half of friction item 12 - one documented behaviour, another
+        implementation.
+        """
+        status, out, _ = self.build("review-121", "--no-fetch")
+        self.assertNotEqual(0, status, "a build that cannot reach the API exited green")
+        self.assertIsNone(git_output(self.clone, "cat-file", "-t", self.head),
+                          "--no-fetch fetched the head into the clone anyway")
+        self.assertNotIn("refreshed", out.lower(), "--no-fetch reported a refresh it did not do")
+        self.assertEqual("stub diff\n", self.read("review-121", "diff.patch"),
+                         "opting out of the fetch stopped the build instead of only the fetch")
+
+    def test_a_clone_that_is_not_a_repository_is_reported_and_the_build_continues(self):
+        """A path that is not a clone must not be mistaken for one, and must not stop a build.
+
+        `git rev-parse --git-dir` walks *up* to the enclosing repository, so any subdirectory of a
+        checkout answers "yes, a repository" - the reason the script tests for `.git` instead. The
+        private checkout's own probe has the same shape, so a fixture that is a plain directory inside a
+        repository is the case that tells the two apart.
+        """
+        plain = os.path.join(self.root, "not-a-clone")
+        os.makedirs(plain)
+        status, out, err = self.build("review-121", clone=plain)
+        self.assertIn("no git repository at %s" % plain, err,
+                      "a plain directory passed itself off as a clone: %r" % (out + err).strip()[:300])
+        self.assertEqual("stub diff\n", self.read("review-121", "diff.patch"),
+                         "a clone that cannot be fetched aborted a build that needs nothing from it")
+
+    def test_a_failed_fetch_is_reported_and_does_not_abort_the_build(self):
+        """The conservative half of the call: fetch is an improvement, not a new dependency.
+
+        A clone whose `origin` has gone away used to be invisible; now it is one line naming the ref and
+        the path, and the packet still gets built - structure.txt falling back to the labelled private
+        content. Making the fetch fatal would mean a network outage costs the reviewer the diff, the
+        commits and the record as well as the outline.
+        """
+        broken = os.path.join(self.root, "tmp", "broken-clone")
+        subprocess.run(["git", "clone", "--quiet", self.public, broken],
+                       capture_output=True, text=True, check=True)
+        git(broken, "remote", "set-url", "origin", os.path.join(self.root, "no-such-repo"))
+        status, out, err = self.build("review-121", clone=broken)
+        self.assertIn("could not fetch refs/pull/%d/head from origin into %s" % (self.PR_NUMBER, broken),
+                      err, "the failed fetch was not reported the way it failed: %r" % err.strip()[:400])
+        self.assertIn("may fall back to the private checkout", err,
+                      "the report does not say what the packet loses: %r" % err.strip()[:400])
+        self.assertNotEqual(0, status, "a build that cannot reach the API exited green")
+        self.assertEqual("stub diff\n", self.read("review-121", "diff.patch"),
+                         "a failed fetch stopped the build instead of only the fetch")
+
+    def test_a_reused_packet_fetches_nothing(self):
+        """The refresh belongs to a build: a reused packet writes nothing, so it must fetch nothing.
+
+        Friction item 101 accepted the cost of a fetch *per build*; paying it on a reuse would make the
+        reuse rule slower without making the packet better, and would surprise every caller that runs
+        `--check`-equivalent paths through the script. The cached packet here is a real stamp written by
+        `bin/packet-freshness.py`, so the reuse is the script's own answer and not a fixture's word.
+        """
+        meta = dict(FRESHNESS.stamp(self.pull, "2026-12-10T08:30:00Z"))
+        meta.update({"number": self.pull["number"], "title": self.pull["title"],
+                     "base": self.base[:12], "head": self.head[:12], "head_sha": self.head})
+        write_packet(os.path.join(self.root, "tmp", "review-121-cached"), meta,
+                     extra={"diff.patch": "the diff this packet was built from\n"})
+        status, out, err = self.build("review-121-cached")
+        self.assertEqual(0, status, "reusing a current packet failed: %s" % err.strip()[:300])
+        self.assertIn("reusing it without a rebuild", out, "the cached packet was not reused: %r" % out)
+        self.assertNotIn("refreshed", out.lower(), "a reused packet fetched the clone it does not need")
+        self.assertIsNone(git_output(self.clone, "cat-file", "-t", self.head),
+                          "the reuse path fetched after all")
+        self.assertEqual("the diff this packet was built from\n", self.read("review-121-cached",
+                                                                            "diff.patch"),
+                         "the reused packet was rewritten")
 
 
 class PacketShape(unittest.TestCase):
