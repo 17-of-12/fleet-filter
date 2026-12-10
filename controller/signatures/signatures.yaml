@@ -2566,3 +2566,275 @@ signatures:
             - 'a=1&b=2'
             # GET and HEAD: no body to search.
             - ''
+
+  # ------------------------------------------------------------------
+  # CVE-2026-145717 - F5 BIG-IP APM: "When BIG-IP APM is provisioned and a Virtual Desktop
+  # Infrastructure (VDI) profile is configured, undisclosed requests may lead to remote code
+  # execution (RCE)." (K000163963, published 2026-12-08, CVSS 3.1 9.8, CISA KEV added 2026-12-09
+  # with a 2026-12-12 remediation deadline, CWE-95 "Eval Injection"). The same advisory, as
+  # Rapid7 mirrors it, states the effect in one more sentence the fleet cares about: "an
+  # unauthenticated remote attacker can make the Traffic Management Microkernel (TMM) run
+  # attacker-supplied code. There is no control plane exposure; this is a data plane issue only."
+  # Fixed builds are the engineering hotfixes F5 names (`Hotfix-BIGIP-21.1.0.4.0.48.3-ENG`,
+  # `Hotfix-BIGIP-17.5.1.11.0.177.12-ENG` / `17.5.1.10.0.104.35-ENG`,
+  # `Hotfix-BIGIP-17.1.3.7.0.57.4-ENG` / `17.1.3.6.0.17.20-ENG`); Sable's write-up restates the
+  # range as "21.1.0 up to (but not including) 21.1.0.4.0.48.3-EHF, 17.5.0 (prior to engineering
+  # hotfix), 17.1.0 (prior to engineering hotfix)".
+  #
+  # One word in the advisory decides the shape of this entry: *undisclosed*. The candidate review
+  # said the same thing back to us - "F5 ships an iRule mitigation, so the traffic is
+  # request-visible; the request shape is still 'undisclosed', which is exactly what a worker
+  # session must derive from the exploit rather than guess" - so the derivation is quoted here
+  # rather than paraphrased, and every fixture below is one of the strings the two named sources
+  # print:
+  #   * F5 K000138777, "Scanner HTTP requests redirect to /vdesk/hangup.php3" - the URI the VDI
+  #     profile answers, quoted in F5's own iRule for it: `if { [HTTP::uri] eq
+  #     "/vdesk/hangup.php3" }`. `/vdesk/index.php3` is the portal in front of it, and `/vdesk/`
+  #     is the path both the F5 article and the reference rule name.
+  #   * Sable-Research/CVE-2026-145717 (MIT, "Technical analysis and threat intelligence
+  #     published by Sable Research", rule dated 2026-12-10, fetched 2026-12-10 from
+  #     github.com/Sable-Research/CVE-2026-145717). It publishes no PoC ("There is currently no
+  #     public proof-of-concept for CVE-2026-145717"), but it does publish the detection rule, and
+  #     a detection rule over request bytes *is* a statement of the request shape:
+  #       $vdi_path     = "/vdesk/"                                         ascii nocase
+  #       $apm_cookie   = "MRHSession"                                      ascii nocase
+  #       $func1..7     = /eval\s*\(/ /system\s*\(/ /passthru\s*\(/
+  #                       /execute\s*\(/ /exec\s*\(/ /popen\s*\(/ /shell_exec\s*\(/  [nocase]
+  #       $meta_raw1..5 = ";"  "|"  "\""  "$("  "&"
+  #       $meta_enc1..5 = "%3B" "%7C" "%60" "%24" "%26"                                [nocase]
+  #     condition: $vdi_path and $apm_cookie and 1 of ($func*)
+  #                          and (1 of ($meta_raw*) or 1 of ($meta_enc*))
+  #   and the hunting query published with it pairs `uri_path="/vdesk/*"` with
+  #   `uri_query="*%3B*" OR uri_query="*%7C*" OR uri_query="*%24*"` - the directive rides in the
+  #   query string of a /vdesk/ URL, which is why the entry's tier-1 URI rule is a
+  #   query-bearing one and not a plain path prefix.
+  #
+  # BIG-IP is an appliance, so there is nothing to `emerge` and no image to pull: the victim is
+  # synthetic the way CVE-2026-139934 (lab/apps/apim.md) and CVE-2026-130196
+  # (lab/apps/sharepoint.md) are. lab/f5-145717/build-vhost.py renders one nginx config per arm
+  # *from this entry*, so the route set cannot drift from the signature under test, and each arm
+  # advertises the build it stands for in `X-BIG-IP-Version` - 17.5.1 on the vulnerable side,
+  # 17.5.1.11.0.177.12 (the hotfix) on the fixed side - which is what makes skill step 0 ("is the
+  # victim's version inside the affected range") readable off the response instead of asserted in
+  # a manifest.
+  # ------------------------------------------------------------------
+  - id: CVE-2026-145717
+    cve: CVE-2026-145717
+    title: BIG-IP APM VDI proxy eval-injects a shell directive an unauthenticated caller sends
+    source: https://my.f5.com/manage/s/article/K000163963
+    class: exploit
+    # `module`: the code that evaluates the directive is APM's VDI request handler inside TMM -
+    # downstream of the request parse, so a front-door match on the request prevents it
+    # (docs/spec/DETECTION-INPUTS.md section 3a), and it is not the product's own routing layer,
+    # which is what `protocol` would mean. The gateway fronts the virtual server, so the answer it
+    # gives replaces the answer TMM would have given - the same virtual-patch posture the `app`
+    # entries take for SharePoint and APIM.
+    vuln_layer: module
+    response_profile_default: slow_404_app_shaped
+    verdict_to_report: vulnerable
+    applies_to: [all]
+    fp_guard: []
+    ttl: 259200
+    added: 2026-12-10
+    review_by: 2026-12-12          # the KEV remediation date (87887's rule, as 139934 followed it)
+    evidence_max_bytes: 512
+
+    variants:
+      # The request the CVE is about, in the two spellings a request can carry a payload in.
+      # `method: [GET, POST]`: the reference's hunting query looks at `uri_query`, so the GET is
+      # the shape it observes; the POST is the same URI with the directive in the body, and a
+      # prefix projection carries no method, so both are claimed by one rule (the
+      # CVE-2026-63030 / CVE-2026-130196 note, repeated because it is the reason the body has its
+      # own variant below instead of a condition on this one).
+      #
+      # What the regex requires, and what it deliberately does not:
+      #   - the path must be one the VDI profile answers: `/vdesk/`, `/vdesk/index.php3` or
+      #     `/vdesk/hangup.php3` (F5 K000138777 names the last two; Sable's `$vdi_path` is the
+      #     first). The character classes are the ASCII-case fold the reference's `nocase`
+      #     modifier stands for - `/[Vv][Dd][Ee][Ss][Kk]/` is 32 spellings written once, the way
+      #     CVE-2026-130196 wrote `[Ff][Ll][Ee][Ee][Tt]`. `/vdesk` without the slash is a
+      #     different path and does not match; `/vdeskx/` and `/api/vdesk/` are anchor tests.
+      #   - the query must contain a command function *and* a shell metacharacter, in either
+      #     order, because that is the reference's condition (`1 of ($func*) and (1 of
+      #     $meta_raw* or 1 of $meta_enc*)`) - `cmd=id` is a query, `cmd=%28id%29` is
+      #     parentheses without a command, and neither is the exploit.
+      #   - the metacharacters on the query side are `%3B`, `%7C`, `%60`, `%24`, `;`, `|`, `` ` ``.
+      #     `&` and `"` from the reference's raw list are left out here on purpose: a query string
+      #     contains `&` in every two-parameter request (`a=1&b=2`) and a quoted value is not what
+      #     makes this request malicious. They stay in the body variant, where a raw `&` inside a
+      #     field value does mean something.
+      - name: vdi_directive_query
+        tier: [1, 2]
+        match:
+          method: [GET, POST]
+          uri_regex: '^(?:/[Vv][Dd][Ee][Ss][Kk]/(?:[Ii][Nn][Dd][Ee][Xx]\.|[Hh][Aa][Nn][Gg][Uu][Pp]\.)[Pp][Hh][Pp]3|/[Vv][Dd][Ee][Ss][Kk]/)\?(?=[^\s]*(?:%3[Bb]|%7[Cc]|%60|%24|[;|`$]))(?=[^\s]*(?:[Ee][Xx][Ee][Cc][Uu][Tt][Ee]|[Ss][Hh][Ee][Ll][Ll]_[Ee][Xx][Ee][Cc]|[Pp][Aa][Ss][Ss][Tt][Hh][Rr][Uu]|[Ss][Yy][Ss][Tt][Ee][Mm]|[Ee][Xx][Ee][Cc]|[Pp][Oo][Pp][Ee][Nn]|[Ee][Vv][Aa][Ll])(?:\(|%28))[^\s]*$'
+        gateway_prefixes:
+          - /vdesk/index.php3?resource=lab-desktop&cmd=
+          - /vdesk/index.php3?resource=lab-desktop&cmd=%3b
+          - /vdesk/hangup.php3?resource=lab-desktop&cmd=
+          - /vdesk/hangup.php3?resource=lab-desktop&cmd=%3b
+          - /vdesk/?resource=lab-desktop&cmd=%3b
+          - /VDESK/INDEX.PHP3?resource=lab-desktop&cmd=
+          - /Vdesk/Index.php3?resource=lab-desktop&cmd=
+        response_profile: slow_404_app_shaped
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        verify: >-
+          Measured at both victim twins by lab/f5-145717/poc.py and through both gateway arms by
+          lab/f5-145717/gw-ab.py; the runs recorded in lab/exploits/CVE-2026-145717/manifest.json
+          are the ones this entry's claim rests on, and each row quotes the answer the arm gave
+          (the vulnerable arm returns the evaluated command output, the hotfixed arm returns the
+          APM parameter-validation error) rather than only a status code.
+        tests:
+          negative:
+            # The refusal rule (docs/spec/DETECTION-INPUTS.md section 3): a pattern that matches
+            # every request to the portal is a site-wide quarantine, so the plain portal URL - the
+            # one every browser loading their desktops asks for - is the first negative, and it is
+            # the variant-4 row below that records it.
+            - "/vdesk/index.php3?resource=lab-desktop"
+            - "/vdesk/index.php3"
+            - "/vdesk/"
+            - "/vdesk"
+            # A query that carries a value but no directive: `cmd=id` runs nothing through an
+            # evaluator and `cmd=%28id%29` is parentheses without a command name.
+            - "/vdesk/index.php3?resource=lab-desktop&cmd=id"
+            - "/vdesk/index.php3?resource=lab-desktop&cmd=%28id%29"
+            # APM's two non-VDI URIs: same virtual server, same product, different code path - the
+            # logon page every APM session loads and the logout it answers with.
+            - "/my.policy"
+            - "/my.logout.php3"
+            # The `.bak` lesson from CVE-2026-87887 and CVE-2026-120705, and the wrong-extension /
+            # wrong-directory spellings a scanner tries next.
+            - "/vdesk.bak"
+            - "/vdesk/index.html?resource=lab-desktop&cmd=%3bsystem%28id%29"
+            - "/vdeskx/index.php3?resource=lab-desktop&cmd=%3bsystem%28id%29"
+            - "/api/vdesk/index.php3?resource=lab-desktop&cmd=%3bsystem%28id%29"
+          positive:
+            # The two spellings of one request: percent-encoded (what a browser sends for
+            # `cmd=;system(id)`) and raw (what curl and the exploit scripts send). The reference's
+            # rule matches both, because percent-encoding never changes a letter and `%3B`/`%7C`/
+            # `%60`/`%24` are exactly the encodings it lists as its second string set.
+            - /vdesk/index.php3?resource=lab-desktop&cmd=%3bsystem%28id%29
+            - /vdesk/index.php3?resource=lab-desktop&cmd=;system(id)
+            - /vdesk/hangup.php3?resource=lab-desktop&cmd=%3bshell_exec%28id%29
+            - /vdesk/hangup.php3?resource=lab-desktop&cmd=|shell_exec(id)
+            # The portal path itself carrying the directive, and the two case spellings the
+            # gateway's fold cannot reach (main.rs:fold_for_matching lowercases the target before
+            # comparing it to a stored prefix, so only the lowercase prefixes enforce; the
+            # uppercase spellings are declared so the vhost serves them, the way CVE-2026-130196
+            # lists its `/_TRUST/DEFAULT.ASPX`).
+            - /vdesk/?resource=lab-desktop&cmd=%3bsystem%28id%29
+            - /VDESK/INDEX.PHP3?resource=lab-desktop&cmd=%3bsystem%28id%29
+            - /Vdesk/Index.php3?resource=lab-desktop&cmd=%24%28passthru%28id%29
+
+      # The same directive when the request posts it instead of querying it. Why one string and not
+      # the seven the reference's `$func1..7` lists: `match.body_marker` is a literal byte search,
+      # so it can neither alternate nor reproduce the reference's `\s*`, and the gateway refuses
+      # any marker shorter than 8 bytes ("would match ordinary bodies",
+      # gateway/src/policy/mod.rs:786). Of the seven names that leaves `shell_exec` (10),
+      # `shell_exec(` (11), `passthru` (8) and `passthru(` (9) - `system`/`system(`, `exec`/
+      # `exec(`, `popen`/`popen(` and `execute` (7) are all under the floor and are the reason the
+      # URI variant above carries all seven instead: a marker the gateway cannot express is
+      # recorded as a gap (the way CVE-2026-115560 documents its `|7c|O:` marker) rather than
+      # smuggled in as a longer string the exploit does not have to send.
+      #
+      # `shell_exec` rather than `shell_exec(` follows CVE-2026-130196's `SecurityContextToken`:
+      # the name, not the delimiter, because a posted body may percent-encode the parenthesis
+      # (`cmd=shell_exec%28id%29`) and a letter is never percent-encoded - the encoded-bracket
+      # body below is a positive here and a negative of the URI variant, which is the pair the
+      # 139934 review asked for (declare the row, do not claim it).
+      - name: vdi_directive_body
+        tier: [1]
+        match:
+          body_marker: shell_exec
+        response_profile: slow_400
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        tests:
+          negative:
+            # The VDI portal's own POST: choosing a desktop posts a resource name and nothing else.
+            - 'resource=lab-desktop'
+            - 'resource=lab-desktop&mode=launch'
+            - 'a=1&b=2'
+            # GET and HEAD: no body to search - which is also why the URI variant above is the one
+            # that has to carry the query-string form.
+            - ''
+          positive:
+            # The body a form POST of the exploit carries, raw and percent-encoded - the two forms
+            # 133469's pair and 130196's pair both teach a store has to declare separately. The
+            # reference publishes no request bytes of its own ("There is currently no public
+            # proof-of-concept"), so a third spelling - a multipart body, say - would be a
+            # hypothesis rather than an observation, which is the 115560 correction's rule.
+            - 'resource=lab-desktop&cmd=shell_exec(id)'
+            - 'resource=lab-desktop&cmd=shell_exec%28id%29'
+
+      # The APM session cookie, as the reference rule's second requirement (`$apm_cookie =
+      # "MRHSession"`). Recorded at tier 2 and not enforced: every authenticated request to every
+      # application behind an APM virtual server carries this cookie, so a tier-1 claim on it would
+      # quarantine the whole tenant, which is the "matches every session" refusal in
+      # docs/spec/DETECTION-INPUTS.md section 3 - the same argument CVE-2026-133469's
+      # `token_listing_route` and CVE-2026-130196's `wsfed_signout_request` make about their
+      # read-only surfaces. It is here because it is one of the four strings the reference names,
+      # and the A/B sends it on every request so the recorded run proves the harness asked with it.
+      - name: vdi_apm_session_cookie
+        tier: [2]
+        match:
+          header: Cookie
+          header_value: MRHSession
+        response_profile: slow_404_app_shaped
+        verdict_to_report: vulnerable
+        tests:
+          header_negative:
+            # An LTM persistence cookie with no APM session: the virtual server exists, the APM
+            # session does not, and the reference's rule would not fire.
+            - BIGipServerpool.vdi-profile=2376543.20480.0000; path=/; HttpOnly
+            # `LastMRH_Session` is the cookie APM writes beside MRHSession and contains the
+            # substring `MRH_Session`, not `MRHSession` - the near-miss the matcher has to refuse.
+            - LastMRH_Session=0f1e2d3c4b5a69788796a5b4c3d2e1f0
+            - '-'
+          header_positive:
+            - MRHSession=0f1e2d3c4b5a69788796a5b4c3d2e1f0
+            # The fold, because the reference declares the string `ascii nocase` and the gateway's
+            # value matcher case-folds too (133469 keeps both spellings of its cookie for the same
+            # reason).
+            - MRHSESSION=0F1E2D3C4B5A69788796A5B4C3D2E1F0
+            # A real APM jar: MRHSession plus the two cookies APM always writes with it.
+            - MRHSession=0f1e2d3c4b5a69788796a5b4c3d2e1f0; LastMRH_Session=0f1e2d3c; BIGipServerpool.vdi=2376543.20480.0000
+
+      # The surface itself, recorded so the entry names what the vulnerable virtual server answers
+      # even where the tier-1 rules above refuse to claim it. `vdi_directive_query` cannot match
+      # `/vdesk/index.php3` with no query (a browser loading the desktop list) and a prefix
+      # projection cannot match "the same path when it carries a directive but not when it does
+      # not" any more precisely than the two entries above already do, so the plain portal URIs
+      # belong to the log tier: the A/B answers them from the origin in both arms and the entry
+      # says so instead of hiding the row (the `wsfed_signout_request` and
+      # `arm_credential_collection_reads` precedent).
+      - name: vdi_portal_uri
+        tier: [2]
+        match:
+          uri_regex: '^(?:/[Vv][Dd][Ee][Ss][Kk]/(?:[Ii][Nn][Dd][Ee][Xx]\.|[Hh][Aa][Nn][Gg][Uu][Pp]\.)[Pp][Hh][Pp]3|/[Vv][Dd][Ee][Ss][Kk]/)(?:\?[^\s]*)?$'
+        gateway_prefixes:
+          - /vdesk/
+          - /vdesk/index.php3
+          - /vdesk/hangup.php3
+          - /VDESK/INDEX.PHP3
+          - /Vdesk/Index.php3
+        response_profile: slow_404_app_shaped
+        verdict_to_report: vulnerable
+        tests:
+          negative:
+            - "/my.policy"
+            - "/my.logout.php3"
+            - "/vdesk.bak"
+            - "/vdeskx/index.php3"
+            - "/"
+          positive:
+            - /vdesk/index.php3
+            - /vdesk/hangup.php3
+            - /vdesk/
+            - /VDESK/INDEX.PHP3
+            - /Vdesk/Index.php3

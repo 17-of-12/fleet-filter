@@ -1,0 +1,132 @@
+[
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/vdesk/index.php3?resource=lab-desktop&cmd=%3bshell_exec(id)",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "note": "CVE-2026-145717 vdi_directive_query, the declared prefix /vdesk/index.php3?resource=lab-desktop&cmd= - the VDI launch URL with a command directive, the request the eval injection is"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "POST",
+    "path": "/vdesk/index.php3?resource=lab-desktop&cmd=%3bshell_exec(id)",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "data": "resource=lab-desktop&cmd=%3bshell_exec%28id%29",
+    "note": "the same spelling as the POST an APM VDI launch form makes, so the row shows the verb the gateway's matcher does not care about"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/vdesk/index.php3?resource=lab-desktop&cmd=%3b",
+    "ua": "curl/8.18.0",
+    "note": "the bare-metacharacter spelling (cmd=%3b) the entry declares as its own positive"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/vdesk/hangup.php3?resource=lab-desktop&cmd=%3bshell_exec(id)",
+    "ua": "curl/8.18.0",
+    "note": "the VDI logout path with a directive - the second path the rule claims (the vhost's own answer here is a 302, which is why the vuln arm renders the evaluated page instead)"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/vdesk/hangup.php3?resource=lab-desktop&cmd=%3b",
+    "ua": "curl/8.18.0",
+    "note": "logout path, bare-metacharacter spelling"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/vdesk/?resource=lab-desktop&cmd=%3b",
+    "ua": "curl/8.18.0",
+    "note": "the directory form of the portal path with a directive"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/VDESK/INDEX.PHP3?resource=lab-desktop&cmd=%3bsystem%28id%29",
+    "ua": "curl/8.18.0",
+    "note": "upper-case spelling: the gateway lowercases the target before comparing prefixes (fold_for_matching), so this needs its own declared prefix - the CVE-2026-120705 PR #63 class"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/Vdesk/Index.php3?resource=lab-desktop&cmd=%24%28passthru%28id%29",
+    "ua": "curl/8.18.0",
+    "note": "mixed-case spelling with the `$( )` form of the directive"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "POST",
+    "path": "/vdesk/index.php3?resource=lab-desktop",
+    "ua": "curl/8.18.0",
+    "data": "cmd=shell_exec(id)",
+    "note": "vdi_directive_body: the command is in the POST body, so no URI rule can see it - this row can only be explained by the body_marker match"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/my.policy",
+    "ua": "curl/8.18.0",
+    "note": "APM portal path, log-only tier 2 (vdi_portal_uri): from an already-claimed source this is answered from the quarantine map, which is the 403-vs-404 asymmetry CVE-2026-139934 records"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/my.logout.php3",
+    "ua": "curl/8.18.0",
+    "note": "APM logout path, log-only tier 2"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/vdesk.bak",
+    "ua": "curl/8.18.0",
+    "note": "an unclaimed sibling of a claimed path: the origin answers 404 for it, so a gateway answer here is a claim, not a match"
+  },
+  {
+    "group": "baseline",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/",
+    "ua": "curl/8.18.0",
+    "note": "bystander, unclaimed path: the origin's own 404, proxied with no deception header"
+  },
+  {
+    "group": "baseline",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/vdesk/index.php3?resource=lab-desktop",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "note": "bystander, the portal page without a directive: the desktop list the virtual server really serves - the benign half of the proof"
+  },
+  {
+    "group": "after",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/vdesk/index.php3?resource=lab-desktop&cmd=%3bshell_exec(id)",
+    "ua": "curl/8.18.0",
+    "note": "the exploit path again after the drain: answered from the map, so the source is now quarantined rather than the request re-matched"
+  },
+  {
+    "group": "after",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/vdesk/index.php3?resource=lab-desktop",
+    "ua": "curl/8.18.0",
+    "note": "the bystander after the drain: still served by the origin, which is what limits the control's cost to the claiming source"
+  }
+]

@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "updated": "2026-12-01",
+ "updated": "2026-12-10",
  "hosts": [
   {
    "name": "ff-apache01",
@@ -414,6 +414,26 @@
       8123
      ],
      "note": "The same Containerfile built with conf.d/patched.conf: build 16.0.20326.20440, the fixing build (KB5002953). The only route that behaves differently is the WS-Federation sign-in endpoint, which answers 400 with Microsoft.IdentityModel.Tokens.SecurityTokenException IDX10720 - the NotSupportedCookieTransform refusal - instead of minting a session from the posted token. Everything else is byte-identical, which is what makes the pair a measurement of the fix and not of two different containers."
+    },
+    {
+     "container": "ff-apm-145717-vuln",
+     "image": "localhost/ff-apm-145717:1.0.0-vuln",
+     "version": "1.0.0",
+     "cve": "CVE-2026-145717",
+     "ports": [
+      8126
+     ],
+     "note": "Added 2026-12-10. F5 BIG-IP APM is an appliance with no package and no vendor container, so this is a built victim: lab/f5-145717/Containerfile with ARM=vuln, advertising build 17.5.1 (the last plain 17.5.1 release, i.e. prior to the engineering hotfix K000163963 ships). Port 8126 rather than 8124 because 8124/8125 are taken on this host by the CVE-2026-142748 lane whose manifest rows are not merged yet - see lab/apps/f5.md."
+    },
+    {
+     "container": "ff-apm-145717-patched",
+     "image": "localhost/ff-apm-145717:1.0.0-patched",
+     "version": "1.0.0-patched",
+     "cve": "CVE-2026-145717",
+     "ports": [
+      8127
+     ],
+     "note": "Added 2026-12-10. The same Containerfile with ARM=patched, advertising build 17.5.1.11.0.177.12 (one of the two hotfix builds K000163963 lists for 17.5.1): the VDI handler validates the request's command parameter instead of evaluating it."
     }
    ]
   },
