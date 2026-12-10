@@ -1,0 +1,229 @@
+[
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "/SAML20/SP/ACS",
+  "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  "note": "CVE-2026-0342:saml_acs_endpoint (tier 1,2): /SAML20/SP/ACS"
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "/saml20/sp/acs",
+  "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  "note": "CVE-2026-0342:saml_acs_endpoint (tier 1,2): /saml20/sp/acs"
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "/Saml20/Sp/Acs",
+  "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  "note": "CVE-2026-0342:saml_acs_endpoint (tier 1,2): /Saml20/Sp/Acs"
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "/SAML2O/SP/ACS",
+  "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  "note": "CVE-2026-0342:saml_acs_endpoint (tier 1,2): /SAML2O/SP/ACS"
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "SAMLResponse=PHNhbWxwOlJlc3BvbnNlIHhtbG5zOnNhbWxwPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6cHJvdG9jb2wiIHhtbG5zOmRzPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwLzA5L3htbGRzaWcjIiBJRD0iX3I3YzJiNGQ5ZTVmMTRhM2Q4YzZiMmYwYTllNGQxYzhiIiBWZXJzaW9uPSIyLjAiIElzc3VlSW5zdGFudD0iMjAyNi0xMi0xMFQwNjozMTo0NFoiIERlc3RpbmF0aW9uPSJodHRwczovL2Z3LmV4YW1wbGUuaW52YWxpZC9TQU1MMjAvU1AvQUNTIj48c2FtbHA6SXNzdWVyPmh0dHBzOi8vaWRwLmV4YW1wbGUuaW52YWxpZC9vL3NhbWwyL2lkcC9tZXRhZGF0YS5waHA8L3NhbWxwOklzc3Vlcj48ZHM6U2lnbmF0dXJlPjxkczpTaWduZWRJbmZvPjxkczpDYW5vbmljYWxpemF0aW9uTWV0aG9kIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvVFIvMjAwMS9SRUMteG1sLWN1ZC0yMDAxMDMxNSNpbmMtYzE0biIvPjxkczpTaWduYXR1cmVNZXRob2QgQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAxLzA0L3htbGRzaWctbW9yZSNyc2Etc2hhMjU2Ii8%2BPC9kczpTaWduZWRJbmZvPjxkczpTaWduYXR1cmVWYWx1ZT5abTl5WjJWa0xXNXZkMkY1PC9kczpTaWduYXR1cmVWYWx1ZT48L2RzOlNpZ25hdHVyZT48c2FtbDpBc3NlcnRpb24geG1sbnM6c2FtbD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOmFzc2VydGlvbiIgSUQ9Il9iN2YwYzRlMjFhNmQ0ZjJiOWUzYzU4YTFkMGY3NGU2YiIgVmVyc2lvbj0iMi4wIiBJc3N1ZUluc3RhbnQ9IjIwMjYtMTItMTBUMDY6MzE6NDRaIj48c2FtbDpJc3N1ZXI%2BaHR0cHM6Ly9pZHAuZXhhbXBsZS5pbnZhbGlkL28vc2FtbDIvaWRwL21ldGFkYXRhLnBocDwvc2FtbDpJc3N1ZXI%2BPHNhbWw6U3ViamVjdD48c2FtbDpOYW1lSUQgRm9ybWF0PSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoxLjE6bmFtZWlkLWZvcm1hdDplbWFpbEFkZHJlc3MiPmFkbWluQGV4YW1wbGUuaW52YWxpZDwvc2FtbDpOYW1lSUQ%2BPC9zYW1sOlN1YmplY3Q%2BPHNhbWw6Q29uZGl0aW9ucyBOb3RCZWZvcmU9IjIwMjYtMTItMTBUMDY6MzE6NDRaIiBOb3RPbk9yQWZ0ZXI9IjIwMjYtMTItMTBUMDY6MzY6NDRaIj48c2FtbDpBdWRpZW5jZVJlc3RyaWN0aW9uPjxzYW1sOkF1ZGllbmNlPmh0dHBzOi8vZncuZXhhbXBsZS5pbnZhbGlkL1NBTUwyMC9TUC9BQ1M8L3NhbWw6QXVkaWVuY2U%2BPC9zYW1sOkF1ZGllbmNlUmVzdHJpY3Rpb24%2BPC9zYW1sOkNvbmRpdGlvbnM%2BPHNhbWw6QXV0aG5TdGF0ZW1lbnQgQXV0aG5JbnN0YW50PSIyMDI2LTEyLTEwVDA2OjMxOjQ0WiIgU2Vzc2lvbkluZGV4PSJfczEiPjxzYW1sOkF1dGhuQ29udGV4dD48c2FtbDpBdXRobkNvbnRleHRDbGFzc1JlZj51cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6YWM6Y2xhc3NlczpQYXNzd29yZFByb3RlY3RlZFRyYW5zcG9ydDwvc2FtbDpBdXRobkNvbnRleHRDbGFzc1JlZj48L3NhbWw6QXV0aG5Db250ZXh0Pjwvc2FtbDpBdXRoblN0YXRlbWVudD48L3NhbWw6QXNzZXJ0aW9uPjwvc2FtbHA6UmVzcG9uc2U%2BCg%3D%3D&RelayState=%2F",
+  "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  "note": "CVE-2026-0342:saml_response_body (tier 1): SAMLResponse=PHNhbWxwOlJlc3BvbnNlIHhtbG5zOnNhbWxwPSJ1cm46b2FzaXM6bmFtZXM6dGM6U"
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "SAMLResponse=PHNhbWxwOlJlc3BvbnNlIHhtbG5zOnNhbWxwPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6cHJvdG9jb2wiIHhtbG5zOmRzPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwLzA5L3htbGRzaWcjIiBJRD0iX3I3YzJiNGQ5ZTVmMTRhM2Q4YzZiMmYwYTllNGQxYzhiIiBWZXJzaW9uPSIyLjAiIElzc3VlSW5zdGFudD0iMjAyNi0xMi0xMFQwNjozMTo0NFoiIERlc3RpbmF0aW9uPSJodHRwczovL2Z3LmV4YW1wbGUuaW52YWxpZC9TQU1MMjAvU1AvQUNTIj48c2FtbHA6SXNzdWVyPmh0dHBzOi8vaWRwLmV4YW1wbGUuaW52YWxpZC9vL3NhbWwyL2lkcC9tZXRhZGF0YS5waHA8L3NhbWxwOklzc3Vlcj48ZHM6U2lnbmF0dXJlPjxkczpTaWduZWRJbmZvPjxkczpDYW5vbmljYWxpemF0aW9uTWV0aG9kIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvVFIvMjAwMS9SRUMteG1sLWN1ZC0yMDAxMDMxNSNpbmMtYzE0biIvPjxkczpTaWduYXR1cmVNZXRob2QgQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAxLzA0L3htbGRzaWctbW9yZSNyc2Etc2hhMjU2Ii8+PC9kczpTaWduZWRJbmZvPjxkczpTaWduYXR1cmVWYWx1ZT5abTl5WjJWa0xXNXZkMkY1PC9kczpTaWduYXR1cmVWYWx1ZT48L2RzOlNpZ25hdHVyZT48c2FtbDpBc3NlcnRpb24geG1sbnM6c2FtbD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOmFzc2VydGlvbiIgSUQ9Il9iN2YwYzRlMjFhNmQ0ZjJiOWUzYzU4YTFkMGY3NGU2YiIgVmVyc2lvbj0iMi4wIiBJc3N1ZUluc3RhbnQ9IjIwMjYtMTItMTBUMDY6MzE6NDRaIj48c2FtbDpJc3N1ZXI+aHR0cHM6Ly9pZHAuZXhhbXBsZS5pbnZhbGlkL28vc2FtbDIvaWRwL21ldGFkYXRhLnBocDwvc2FtbDpJc3N1ZXI+PHNhbWw6U3ViamVjdD48c2FtbDpOYW1lSUQgRm9ybWF0PSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoxLjE6bmFtZWlkLWZvcm1hdDplbWFpbEFkZHJlc3MiPmFkbWluQGV4YW1wbGUuaW52YWxpZDwvc2FtbDpOYW1lSUQ+PC9zYW1sOlN1YmplY3Q+PHNhbWw6Q29uZGl0aW9ucyBOb3RCZWZvcmU9IjIwMjYtMTItMTBUMDY6MzE6NDRaIiBOb3RPbk9yQWZ0ZXI9IjIwMjYtMTItMTBUMDY6MzY6NDRaIj48c2FtbDpBdWRpZW5jZVJlc3RyaWN0aW9uPjxzYW1sOkF1ZGllbmNlPmh0dHBzOi8vZncuZXhhbXBsZS5pbnZhbGlkL1NBTUwyMC9TUC9BQ1M8L3NhbWw6QXVkaWVuY2U+PC9zYW1sOkF1ZGllbmNlUmVzdHJpY3Rpb24+PC9zYW1sOkNvbmRpdGlvbnM+PHNhbWw6QXV0aG5TdGF0ZW1lbnQgQXV0aG5JbnN0YW50PSIyMDI2LTEyLTEwVDA2OjMxOjQ0WiIgU2Vzc2lvbkluZGV4PSJfczEiPjxzYW1sOkF1dGhuQ29udGV4dD48c2FtbDpBdXRobkNvbnRleHRDbGFzc1JlZj51cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6YWM6Y2xhc3NlczpQYXNzd29yZFByb3RlY3RlZFRyYW5zcG9ydDwvc2FtbDpBdXRobkNvbnRleHRDbGFzc1JlZj48L3NhbWw6QXV0aG5Db250ZXh0Pjwvc2FtbDpBdXRoblN0YXRlbWVudD48L3NhbWw6QXNzZXJ0aW9uPjwvc2FtbHA6UmVzcG9uc2U+Cg==&RelayState=%2F",
+  "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  "note": "CVE-2026-0342:saml_response_body (tier 1): SAMLResponse=PHNhbWxwOlJlc3BvbnNlIHhtbG5zOnNhbWxwPSJ1cm46b2FzaXM6bmFtZXM6dGM6U"
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "SAMLResponse=<samlp:Response xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\" ID=\"_r7c2b4d9e5f14a3d8c6b2f0a9e4d1c8b\" Version=\"2.0\" IssueInstant=\"2026-12-10T06:31:44Z\" Destination=\"https://fw.example.invalid/SAML20/SP/ACS\"><samlp:Issuer>https://idp.example.invalid/o/saml2/idp/metadata.php</samlp:Issuer><ds:Signature><ds:SignedInfo><ds:CanonicalizationMethod Algorithm=\"http://www.w3.org/TR/2001/REC-xml-cud-20010315#inc-c14n\"/><ds:SignatureMethod Algorithm=\"http://www.w3.org/2001/04/xmldsig-more#rsa-sha256\"/></ds:SignedInfo><ds:SignatureValue>Zm9yZ2VkLW5vd2F5</ds:SignatureValue></ds:Signature><saml:Assertion xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" ID=\"_b7f0c4e21a6d4f2b9e3c58a1d0f74e6b\" Version=\"2.0\" IssueInstant=\"2026-12-10T06:31:44Z\"><saml:Issuer>https://idp.example.invalid/o/saml2/idp/metadata.php</saml:Issuer><saml:Subject><saml:NameID Format=\"urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress\">admin@example.invalid</saml:NameID></saml:Subject><saml:Conditions NotBefore=\"2026-12-10T06:31:44Z\" NotOnOrAfter=\"2026-12-10T06:36:44Z\"><saml:AudienceRestriction><saml:Audience>https://fw.example.invalid/SAML20/SP/ACS</saml:Audience></saml:AudienceRestriction></saml:Conditions><saml:AuthnStatement AuthnInstant=\"2026-12-10T06:31:44Z\" SessionIndex=\"_s1\"><saml:AuthnContext><saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement></saml:Assertion></samlp:Response>&RelayState=/",
+  "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  "note": "CVE-2026-0342:saml_response_body (tier 1): SAMLResponse=<samlp:Response xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol"
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "SAMLResponse=PHNhbWxwOlJlc3BvbnNlIHhtbG5zOnNhbWxwPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6cHJvdG9jb2wiIHhtbG5zOmRzPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwLzA5L3htbGRzaWcjIiBJRD0iX3I3YzJiNGQ5ZTVmMTRhM2Q4YzZiMmYwYTllNGQxYzhiIiBWZXJzaW9uPSIyLjAiIElzc3VlSW5zdGFudD0iMjAyNi0xMi0xMFQwNjozMTo0NFoiIERlc3RpbmF0aW9uPSJodHRwczovL2Z3LmV4YW1wbGUuaW52YWxpZC9TQU1MMjAvU1AvQUNTIj48c2FtbHA6SXNzdWVyPmh0dHBzOi8vaWRwLmV4YW1wbGUuaW52YWxpZC9vL3NhbWwyL2lkcC9tZXRhZGF0YS5waHA8L3NhbWxwOklzc3Vlcj48ZHM6U2lnbmF0dXJlPjxkczpTaWduZWRJbmZvPjxkczpDYW5vbmljYWxpemF0aW9uTWV0aG9kIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvVFIvMjAwMS9SRUMteG1sLWN1ZC0yMDAxMDMxNSNpbmMtYzE0biIvPjxkczpTaWduYXR1cmVNZXRob2QgQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAxLzA0L3htbGRzaWctbW9yZSNyc2Etc2hhMjU2Ii8%2BPC9kczpTaWduZWRJbmZvPjxkczpTaWduYXR1cmVWYWx1ZT40TytwZDdhMVptYmxMMFhCa3JtUXBVUTdWMndUVS9VT0hEdlg4YzljdHRBPTwvZHM6U2lnbmF0dXJlVmFsdWU%2BPC9kczpTaWduYXR1cmU%2BPHNhbWw6QXNzZXJ0aW9uIHhtbG5zOnNhbWw9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDphc3NlcnRpb24iIElEPSJfYjdmMGM0ZTIxYTZkNGYyYjllM2M1OGExZDBmNzRlNmIiIFZlcnNpb249IjIuMCIgSXNzdWVJbnN0YW50PSIyMDI2LTEyLTEwVDA2OjMxOjQ0WiI%2BPHNhbWw6SXNzdWVyPmh0dHBzOi8vaWRwLmV4YW1wbGUuaW52YWxpZC9vL3NhbWwyL2lkcC9tZXRhZGF0YS5waHA8L3NhbWw6SXNzdWVyPjxzYW1sOlN1YmplY3Q%2BPHNhbWw6TmFtZUlEIEZvcm1hdD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6MS4xOm5hbWVpZC1mb3JtYXQ6ZW1haWxBZGRyZXNzIj5hZG1pbkBleGFtcGxlLmludmFsaWQ8L3NhbWw6TmFtZUlEPjwvc2FtbDpTdWJqZWN0PjxzYW1sOkNvbmRpdGlvbnMgTm90QmVmb3JlPSIyMDI2LTEyLTEwVDA2OjMxOjQ0WiIgTm90T25PckFmdGVyPSIyMDI2LTEyLTEwVDA2OjM2OjQ0WiI%2BPHNhbWw6QXVkaWVuY2VSZXN0cmljdGlvbj48c2FtbDpBdWRpZW5jZT5odHRwczovL2Z3LmV4YW1wbGUuaW52YWxpZC9TQU1MMjAvU1AvQUNTPC9zYW1sOkF1ZGllbmNlPjwvc2FtbDpBdWRpZW5jZVJlc3RyaWN0aW9uPjwvc2FtbDpDb25kaXRpb25zPjxzYW1sOkF1dGhuU3RhdGVtZW50IEF1dGhuSW5zdGFudD0iMjAyNi0xMi0xMFQwNjozMTo0NFoiIFNlc3Npb25JbmRleD0iX3MxIj48c2FtbDpBdXRobkNvbnRleHQ%2BPHNhbWw6QXV0aG5Db250ZXh0Q2xhc3NSZWY%2BdXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOmFjOmNsYXNzZXM6UGFzc3dvcmRQcm90ZWN0ZWRUcmFuc3BvcnQ8L3NhbWw6QXV0aG5Db250ZXh0Q2xhc3NSZWY%2BPC9zYW1sOkF1dGhuQ29udGV4dD48L3NhbWw6QXV0aG5TdGF0ZW1lbnQ%2BPC9zYW1sOkFzc2VydGlvbj48L3NhbWxwOlJlc3BvbnNlPgo%3D&RelayState=%2F",
+  "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  "note": "CVE-2026-0342:saml_response_body (tier 1): SAMLResponse=PHNhbWxwOlJlc3BvbnNlIHhtbG5zOnNhbWxwPSJ1cm46b2FzaXM6bmFtZXM6dGM6U"
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "/saml/acs.esp",
+  "ua": "PAN GlobalProtect",
+  "note": "CVE-2026-0342:saml_acs_rewrite_target (tier 2): /saml/acs.esp"
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "/SAML/ACS.esp",
+  "ua": "PAN GlobalProtect",
+  "note": "CVE-2026-0342:saml_acs_rewrite_target (tier 2): /SAML/ACS.esp"
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "/Saml/Acs.Esp",
+  "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  "note": "CVE-2026-0342:saml_acs_rewrite_target (tier 2): /Saml/Acs.Esp"
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "/unauth/php/DualLogin.php",
+  "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  "note": "CVE-2026-0342:saml_acs_rewrite_target (tier 2): /unauth/php/DualLogin.php"
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "/global-protect/prelogin.esp",
+  "ua": "PAN GlobalProtect",
+  "note": "CVE-2026-0342:gp_unauthenticated_api (tier 2): /global-protect/prelogin.esp"
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "/global-protect/getconfig.esp",
+  "ua": "PAN GlobalProtect",
+  "note": "CVE-2026-0342:gp_unauthenticated_api (tier 2): /global-protect/getconfig.esp"
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "/global-protect/login.esp",
+  "ua": "PAN GlobalProtect",
+  "note": "CVE-2026-0342:gp_unauthenticated_api (tier 2): /global-protect/login.esp"
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "/global-protect/hipreport.esp",
+  "ua": "PAN GlobalProtect",
+  "note": "CVE-2026-0342:gp_unauthenticated_api (tier 2): /global-protect/hipreport.esp"
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "POST",
+  "path": "/SAML20/SP/ACS",
+  "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  "data": "SAMLResponse=PHNhbWxwOlJlc3BvbnNlIHhtbG5zOnNhbWxwPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6cHJvdG9jb2wiIHhtbG5zOmRzPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwLzA5L3htbGRzaWcjIiBJRD0iX3I3YzJiNGQ5ZTVmMTRhM2Q4YzZiMmYwYTllNGQxYzhiIiBWZXJzaW9uPSIyLjAiIElzc3VlSW5zdGFudD0iMjAyNi0xMi0xMFQwNjozMTo0NFoiIERlc3RpbmF0aW9uPSJodHRwczovL2Z3LmV4YW1wbGUuaW52YWxpZC9TQU1MMjAvU1AvQUNTIj48c2FtbHA6SXNzdWVyPmh0dHBzOi8vaWRwLmV4YW1wbGUuaW52YWxpZC9vL3NhbWwyL2lkcC9tZXRhZGF0YS5waHA8L3NhbWxwOklzc3Vlcj48ZHM6U2lnbmF0dXJlPjxkczpTaWduZWRJbmZvPjxkczpDYW5vbmljYWxpemF0aW9uTWV0aG9kIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvVFIvMjAwMS9SRUMteG1sLWN1ZC0yMDAxMDMxNSNpbmMtYzE0biIvPjxkczpTaWduYXR1cmVNZXRob2QgQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAxLzA0L3htbGRzaWctbW9yZSNyc2Etc2hhMjU2Ii8%2BPC9kczpTaWduZWRJbmZvPjxkczpTaWduYXR1cmVWYWx1ZT5abTl5WjJWa0xXNXZkMkY1PC9kczpTaWduYXR1cmVWYWx1ZT48L2RzOlNpZ25hdHVyZT48c2FtbDpBc3NlcnRpb24geG1sbnM6c2FtbD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOmFzc2VydGlvbiIgSUQ9Il9iN2YwYzRlMjFhNmQ0ZjJiOWUzYzU4YTFkMGY3NGU2YiIgVmVyc2lvbj0iMi4wIiBJc3N1ZUluc3RhbnQ9IjIwMjYtMTItMTBUMDY6MzE6NDRaIj48c2FtbDpJc3N1ZXI%2BaHR0cHM6Ly9pZHAuZXhhbXBsZS5pbnZhbGlkL28vc2FtbDIvaWRwL21ldGFkYXRhLnBocDwvc2FtbDpJc3N1ZXI%2BPHNhbWw6U3ViamVjdD48c2FtbDpOYW1lSUQgRm9ybWF0PSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoxLjE6bmFtZWlkLWZvcm1hdDplbWFpbEFkZHJlc3MiPmFkbWluQGV4YW1wbGUuaW52YWxpZDwvc2FtbDpOYW1lSUQ%2BPC9zYW1sOlN1YmplY3Q%2BPHNhbWw6Q29uZGl0aW9ucyBOb3RCZWZvcmU9IjIwMjYtMTItMTBUMDY6MzE6NDRaIiBOb3RPbk9yQWZ0ZXI9IjIwMjYtMTItMTBUMDY6MzY6NDRaIj48c2FtbDpBdWRpZW5jZVJlc3RyaWN0aW9uPjxzYW1sOkF1ZGllbmNlPmh0dHBzOi8vZncuZXhhbXBsZS5pbnZhbGlkL1NBTUwyMC9TUC9BQ1M8L3NhbWw6QXVkaWVuY2U%2BPC9zYW1sOkF1ZGllbmNlUmVzdHJpY3Rpb24%2BPC9zYW1sOkNvbmRpdGlvbnM%2BPHNhbWw6QXV0aG5TdGF0ZW1lbnQgQXV0aG5JbnN0YW50PSIyMDI2LTEyLTEwVDA2OjMxOjQ0WiIgU2Vzc2lvbkluZGV4PSJfczEiPjxzYW1sOkF1dGhuQ29udGV4dD48c2FtbDpBdXRobkNvbnRleHRDbGFzc1JlZj51cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6YWM6Y2xhc3NlczpQYXNzd29yZFByb3RlY3RlZFRyYW5zcG9ydDwvc2FtbDpBdXRobkNvbnRleHRDbGFzc1JlZj48L3NhbWw6QXV0aG5Db250ZXh0Pjwvc2FtbDpBdXRoblN0YXRlbWVudD48L3NhbWw6QXNzZXJ0aW9uPjwvc2FtbHA6UmVzcG9uc2U%2BCg%3D%3D&RelayState=%2F",
+  "note": "CVE-2026-0342:saml_acs_endpoint (tier 1,2) + saml_response_body (tier 1): the signed response an IdP redirect really POSTs, which is also the benign control"
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "POST",
+  "path": "/SAML20/SP/ACS",
+  "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  "data": "SAMLResponse=PHNhbWxwOlJlc3BvbnNlIHhtbG5zOnNhbWxwPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6cHJvdG9jb2wiIHhtbG5zOmRzPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwLzA5L3htbGRzaWcjIiBJRD0iX3I3YzJiNGQ5ZTVmMTRhM2Q4YzZiMmYwYTllNGQxYzhiIiBWZXJzaW9uPSIyLjAiIElzc3VlSW5zdGFudD0iMjAyNi0xMi0xMFQwNjozMTo0NFoiIERlc3RpbmF0aW9uPSJodHRwczovL2Z3LmV4YW1wbGUuaW52YWxpZC9TQU1MMjAvU1AvQUNTIj48c2FtbHA6SXNzdWVyPmh0dHBzOi8vaWRwLmV4YW1wbGUuaW52YWxpZC9vL3NhbWwyL2lkcC9tZXRhZGF0YS5waHA8L3NhbWxwOklzc3Vlcj48ZHM6U2lnbmF0dXJlPjxkczpTaWduZWRJbmZvPjxkczpDYW5vbmljYWxpemF0aW9uTWV0aG9kIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvVFIvMjAwMS9SRUMteG1sLWN1ZC0yMDAxMDMxNSNpbmMtYzE0biIvPjxkczpTaWduYXR1cmVNZXRob2QgQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAxLzA0L3htbGRzaWctbW9yZSNyc2Etc2hhMjU2Ii8+PC9kczpTaWduZWRJbmZvPjxkczpTaWduYXR1cmVWYWx1ZT5abTl5WjJWa0xXNXZkMkY1PC9kczpTaWduYXR1cmVWYWx1ZT48L2RzOlNpZ25hdHVyZT48c2FtbDpBc3NlcnRpb24geG1sbnM6c2FtbD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOmFzc2VydGlvbiIgSUQ9Il9iN2YwYzRlMjFhNmQ0ZjJiOWUzYzU4YTFkMGY3NGU2YiIgVmVyc2lvbj0iMi4wIiBJc3N1ZUluc3RhbnQ9IjIwMjYtMTItMTBUMDY6MzE6NDRaIj48c2FtbDpJc3N1ZXI+aHR0cHM6Ly9pZHAuZXhhbXBsZS5pbnZhbGlkL28vc2FtbDIvaWRwL21ldGFkYXRhLnBocDwvc2FtbDpJc3N1ZXI+PHNhbWw6U3ViamVjdD48c2FtbDpOYW1lSUQgRm9ybWF0PSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoxLjE6bmFtZWlkLWZvcm1hdDplbWFpbEFkZHJlc3MiPmFkbWluQGV4YW1wbGUuaW52YWxpZDwvc2FtbDpOYW1lSUQ+PC9zYW1sOlN1YmplY3Q+PHNhbWw6Q29uZGl0aW9ucyBOb3RCZWZvcmU9IjIwMjYtMTItMTBUMDY6MzE6NDRaIiBOb3RPbk9yQWZ0ZXI9IjIwMjYtMTItMTBUMDY6MzY6NDRaIj48c2FtbDpBdWRpZW5jZVJlc3RyaWN0aW9uPjxzYW1sOkF1ZGllbmNlPmh0dHBzOi8vZncuZXhhbXBsZS5pbnZhbGlkL1NBTUwyMC9TUC9BQ1M8L3NhbWw6QXVkaWVuY2U+PC9zYW1sOkF1ZGllbmNlUmVzdHJpY3Rpb24+PC9zYW1sOkNvbmRpdGlvbnM+PHNhbWw6QXV0aG5TdGF0ZW1lbnQgQXV0aG5JbnN0YW50PSIyMDI2LTEyLTEwVDA2OjMxOjQ0WiIgU2Vzc2lvbkluZGV4PSJfczEiPjxzYW1sOkF1dGhuQ29udGV4dD48c2FtbDpBdXRobkNvbnRleHRDbGFzc1JlZj51cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6YWM6Y2xhc3NlczpQYXNzd29yZFByb3RlY3RlZFRyYW5zcG9ydDwvc2FtbDpBdXRobkNvbnRleHRDbGFzc1JlZj48L3NhbWw6QXV0aG5Db250ZXh0Pjwvc2FtbDpBdXRoblN0YXRlbWVudD48L3NhbWw6QXNzZXJ0aW9uPjwvc2FtbHA6UmVzcG9uc2U+Cg==&RelayState=%2F",
+  "note": "CVE-2026-0342:saml_response_body (tier 1): the forged response, the payload of the CVE"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.2",
+  "method": "GET",
+  "path": "/",
+  "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  "note": "bystander baseline: the portal page"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.2",
+  "method": "GET",
+  "path": "/index.html",
+  "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  "note": "bystander baseline: the second served path"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.2",
+  "method": "GET",
+  "path": "/saml/acs.esp",
+  "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  "note": "bystander baseline: the internal SAML target (tier 2, log-only)"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.1",
+  "method": "GET",
+  "path": "/nothing-here",
+  "ua": "curl/8.18.0",
+  "note": "clean-source check before the exploit"
+ },
+ {
+  "group": "exploit",
+  "source": "127.0.0.1",
+  "method": "POST",
+  "path": "/SAML20/SP/ACS",
+  "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  "data": "SAMLResponse=PHNhbWxwOlJlc3BvbnNlIHhtbG5zOnNhbWxwPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6cHJvdG9jb2wiIHhtbG5zOmRzPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwLzA5L3htbGRzaWcjIiBJRD0iX3I3YzJiNGQ5ZTVmMTRhM2Q4YzZiMmYwYTllNGQxYzhiIiBWZXJzaW9uPSIyLjAiIElzc3VlSW5zdGFudD0iMjAyNi0xMi0xMFQwNjozMTo0NFoiIERlc3RpbmF0aW9uPSJodHRwczovL2Z3LmV4YW1wbGUuaW52YWxpZC9TQU1MMjAvU1AvQUNTIj48c2FtbHA6SXNzdWVyPmh0dHBzOi8vaWRwLmV4YW1wbGUuaW52YWxpZC9vL3NhbWwyL2lkcC9tZXRhZGF0YS5waHA8L3NhbWxwOklzc3Vlcj48ZHM6U2lnbmF0dXJlPjxkczpTaWduZWRJbmZvPjxkczpDYW5vbmljYWxpemF0aW9uTWV0aG9kIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvVFIvMjAwMS9SRUMteG1sLWN1ZC0yMDAxMDMxNSNpbmMtYzE0biIvPjxkczpTaWduYXR1cmVNZXRob2QgQWxnb3JpdGhtPSJodHRwOi8vd3d3LnczLm9yZy8yMDAxLzA0L3htbGRzaWctbW9yZSNyc2Etc2hhMjU2Ii8+PC9kczpTaWduZWRJbmZvPjxkczpTaWduYXR1cmVWYWx1ZT5abTl5WjJWa0xXNXZkMkY1PC9kczpTaWduYXR1cmVWYWx1ZT48L2RzOlNpZ25hdHVyZT48c2FtbDpBc3NlcnRpb24geG1sbnM6c2FtbD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOmFzc2VydGlvbiIgSUQ9Il9iN2YwYzRlMjFhNmQ0ZjJiOWUzYzU4YTFkMGY3NGU2YiIgVmVyc2lvbj0iMi4wIiBJc3N1ZUluc3RhbnQ9IjIwMjYtMTItMTBUMDY6MzE6NDRaIj48c2FtbDpJc3N1ZXI+aHR0cHM6Ly9pZHAuZXhhbXBsZS5pbnZhbGlkL28vc2FtbDIvaWRwL21ldGFkYXRhLnBocDwvc2FtbDpJc3N1ZXI+PHNhbWw6U3ViamVjdD48c2FtbDpOYW1lSUQgRm9ybWF0PSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoxLjE6bmFtZWlkLWZvcm1hdDplbWFpbEFkZHJlc3MiPmFkbWluQGV4YW1wbGUuaW52YWxpZDwvc2FtbDpOYW1lSUQ+PC9zYW1sOlN1YmplY3Q+PHNhbWw6Q29uZGl0aW9ucyBOb3RCZWZvcmU9IjIwMjYtMTItMTBUMDY6MzE6NDRaIiBOb3RPbk9yQWZ0ZXI9IjIwMjYtMTItMTBUMDY6MzY6NDRaIj48c2FtbDpBdWRpZW5jZVJlc3RyaWN0aW9uPjxzYW1sOkF1ZGllbmNlPmh0dHBzOi8vZncuZXhhbXBsZS5pbnZhbGlkL1NBTUwyMC9TUC9BQ1M8L3NhbWw6QXVkaWVuY2U+PC9zYW1sOkF1ZGllbmNlUmVzdHJpY3Rpb24+PC9zYW1sOkNvbmRpdGlvbnM+PHNhbWw6QXV0aG5TdGF0ZW1lbnQgQXV0aG5JbnN0YW50PSIyMDI2LTEyLTEwVDA2OjMxOjQ0WiIgU2Vzc2lvbkluZGV4PSJfczEiPjxzYW1sOkF1dGhuQ29udGV4dD48c2FtbDpBdXRobkNvbnRleHRDbGFzc1JlZj51cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6YWM6Y2xhc3NlczpQYXNzd29yZFByb3RlY3RlZFRyYW5zcG9ydDwvc2FtbDpBdXRobkNvbnRleHRDbGFzc1JlZj48L3NhbWw6QXV0aG5Db250ZXh0Pjwvc2FtbDpBdXRoblN0YXRlbWVudD48L3NhbWw6QXNzZXJ0aW9uPjwvc2FtbHA6UmVzcG9uc2U+Cg==&RelayState=%2F",
+  "note": "the CVE-2026-0342 exploit: the forged SAMLResponse the 11.2.16-h3 appliance accepts as admin"
+ },
+ {
+  "group": "exploit",
+  "source": "127.0.0.1",
+  "method": "GET",
+  "path": "/SAML2O/SP/ACS",
+  "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  "note": "saml_acs_endpoint positive the prefix projection cannot claim (letter O where the regex allows 0|O|o): recorded so the run shows the rule's own blind spot"
+ },
+ {
+  "group": "exploit",
+  "source": "127.0.0.2",
+  "method": "GET",
+  "path": "/",
+  "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  "note": "bystander during exploitation: must stay fast"
+ },
+ {
+  "group": "after",
+  "source": "127.0.0.1",
+  "method": "GET",
+  "path": "/SAML20/SP/acs",
+  "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  "note": "attacker after the drain: same rule, should still be deceived"
+ },
+ {
+  "group": "after",
+  "source": "127.0.0.1",
+  "method": "GET",
+  "path": "/",
+  "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  "note": "attacker after quarantine, benign path: is the whole source dripped"
+ },
+ {
+  "group": "after",
+  "source": "127.0.0.2",
+  "method": "GET",
+  "path": "/",
+  "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  "note": "bystander after the drain: must be untouched"
+ }
+]

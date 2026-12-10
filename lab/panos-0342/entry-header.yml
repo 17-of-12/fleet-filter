@@ -1,0 +1,128 @@
+  # ── CVE-2026-0342 · PAN-OS SAML authentication ─────────────────────────────────
+  #
+  # A firewall that acts on a SAML response without verifying its signature hands a session to
+  # anyone who can post one, and the same response can be the thing that reboots the box.
+  #
+  # The advisory (https://security.paloaltonetworks.com/CVE-2026-0342, "PAN-OS: Improper
+  # Signature Validation Vulnerability", published 2026-12-09 and updated 2026-12-10, CVSS 4.0
+  # 8.3 High, CWE-347, "Discovered externally", exploit maturity Attacked) says, in its own words:
+  #   "An improper validation vulnerability in the SAML authentication feature of Palo Alto
+  #    Networks PAN-OS® software allows an unauthenticated user to cause a denial of service (DoS)
+  #    by sending a specially crafted SAML response or to make unauthorized requests from the
+  #    firewall to internal services. Repeated attempts to trigger this issue cause the firewall to
+  #    reboot and enter maintenance mode."
+  # and it states the condition the queue summary dropped: "This issue impacts all PAN-OS
+  # firewalls and Panorama appliances that have any SAML Authentication Profile configured and
+  # active on the device." Applicable to PAN-OS on PA-Series and VM-Series and to Panorama
+  # (virtual and M-Series); Cloud NGFW is not affected; Prisma Access ships the threat signatures
+  # by default. "Palo Alto Networks has become aware of exploit attempts on unpatched PAN-OS
+  # devices without mitigations applied." The work item carries kev: true with a CISA KEV listing
+  # dated 2026-12-10 and remediation due 2026-12-24 (OpenCVE's mirror of the same CVE says "KEV ·
+  # Not listed"; the advisory and the queue item, not the aggregator, are what this entry argues
+  # from, and review_by takes the KEV date).
+  #
+  # Version pair, read off the advisory's own CPE list rather than guessed: every 11.2.16 build
+  # up to and including `11.2.16-h3` is listed as affected, and `11.2.16-h4` is the first 11.2.16
+  # build that is not, so the lab pair is 11.2.16-h3 (vulnerable) and 11.2.16-h4 (fixed). The
+  # same reading gives 12.2.4 ≤ h3, 12.1.11 -, 12.1.10 ≤ h6, 11.2.13 ≤ h6, 11.2.10 ≤ h19,
+  # 11.2.7 ≤ h25 and 11.2.4 ≤ h25 as affected; the entry asserts only the pair it can run.
+  #
+  # The vendor's own interim mitigation is what makes a front-proxy signature possible at all:
+  # "Customers with a Threat Prevention subscription are provided with coverage against this
+  # vulnerability by enabling Threat ID 510056, 510059, 510060 (from Applications and Threats
+  # content version 9183-10399 and later). Please note that this Threat ID requires SSL
+  # Decryption." Three threat IDs for one CVE is the vendor splitting the traffic by surface -
+  # GlobalProtect portal/gateway, management interface, Captive Portal - and "requires SSL
+  # Decryption" is an admission that the match is on the *request content*, not on the source
+  # address; that is exactly the surface this project's gateway can express (docs/spec/
+  # DETECTION-INPUTS.md §3a). The advisory does not say which Threat ID covers which surface and
+  # this entry does not guess. Frontier Virtual Patching on 12.2.4+ got advance coverage Dec 5th,
+  # which is the vendor's own name for what this file is.
+  #
+  # Where the request shape comes from, since the advisory names no URL (f5-145717's derivation
+  # rule: name the sources, never invent). Four published ones, none of them this project's
+  # memory, and `lab/panos-0342/gen_store_entry.py` builds every fixture from them:
+  #   - Bishop Fox, "Detecting CVE-2026-0265 at Scale: PAN-OS CAS Authentication Bypass" - the
+  #     neighbouring PAN-OS authentication CVE, whose article documents the surface itself: "both
+  #     vulnerable interfaces (GlobalProtect and management) answer at the same external path:
+  #     `/SAML20/SP/ACS`", with the GlobalProtect portal rewriting it to `/saml/acs.esp` (`gpsvc`)
+  #     and the management interface to `/unauth/php/DualLogin.php`.
+  #   - `dlenski/gp-saml-gui` issue 6, a real client's log: `POST for resource
+  #     https://remote.company.com/SAML20/SP/ACS` after the IdP redirect - the same path seen from
+  #     a client, which is what tells us the ACS URL is mounted at that spelling and not at
+  #     `/saml2/acS` or `/portal/php-login.php`.
+  #   - `dlenski/gp-saml-gui` `test-globalprotect-login.py` and `arthepsy/pan-globalprotect-okta`
+  #     `gp-okta.py` - the endpoints a GlobalProtect portal and gateway answer around a sign-in:
+  #     `/global-protect/prelogin.esp`, `/global-protect/getconfig.esp`, `/ssl-vpn/prelogin.esp`,
+  #     `/ssl-vpn/login.esp`; `dlenski/openconnect`'s `PAN_GlobalProtect_protocol_doc.md` adds the
+  #     two `hipreport.esp` paths and records that some servers require
+  #     `User-Agent: PAN GlobalProtect`.
+  #   - `saml/response_signed.xml` and `saml/response_forged.xml` here: two real SAML 2.0
+  #     responses for a fictional IdP (`https://idp.example.invalid`), one carrying the signature
+  #     the IdP key produces over the assertion and one carrying a wrong one - which is exactly
+  #     what "a specially crafted SAML response" means for CWE-347. Those two documents ARE this
+  #     lane's positive and its negative control, and they are in the tree so the claim can be
+  #     re-checked without a firewall.
+  #
+  # Four variants, split by where the payload sits, because one regex over-eats (63030's split):
+  #   saml_acs_endpoint        tier [1,2] - `/SAML20/SP/ACS`, the ACS URL, GET (the redirect the
+  #                            client follows, `?SAMLResponse=`) and POST (the HTTP-POST binding,
+  #                            the verb the exploit uses). Nothing else on the appliance answers
+  #                            this path, which is what lets it be claimed at tier 1 even though a
+  #                            legitimate sign-in is answered the same way - the virtual-patch
+  #                            trade 130196 makes for `/_trust/default.aspx?wa=wsignin1.0`, stated
+  #                            rather than hidden.
+  #   saml_response_body       tier [1] - the literal `SAMLResponse`, the POST field carrying the
+  #                            assertion. It is the only part of the assertion a plaintext matcher
+  #                            can see: the assertion is base64 inside that field, so
+  #                            `saml:Assertion` and `ds:SignatureValue` are invisible unless the
+  #                            sender left the XML in the clear, and a marker naming them would
+  #                            sign over a request the exploit need not send (the 115560
+  #                            correction's rule). Both spellings are fixtures - percent-encoded,
+  #                            as a browser posts it, and raw base64, as `curl -d` posts it - the
+  #                            way 142748 carries `%22` and `"` for the same reason.
+  #   saml_acs_rewrite_target  tier [2] - `/saml/acs.esp` and `/unauth/php/DualLogin.php`, the two
+  #                            internal targets the nginx server blocks rewrite to. Recorded, not
+  #                            enforced: `DualLogin.php` is also where a local, non-SAML
+  #                            administrator login is posted on a firewall that uses both, so a
+  #                            tier-1 prefix there would quarantine ordinary logins - 87887's
+  #                            legitimate-file/`.bak` lesson. They are on the victim so the A/B
+  #                            shows what the origin does with them, and `/unauth/php/DualLogin.php`
+  #                            is where the body fixtures get POSTed, which is what proves the
+  #                            *body* rule fired and not the path rule.
+  #   gp_unauthenticated_api   tier [2] - the GlobalProtect and SSL-VPN `.esp` endpoints around the
+  #                            sign-in: the traffic that has to keep working while SAML is being
+  #                            deceived (the f5 `vdi_portal_uri` and apim
+  #                            `arm_credential_collection_reads` pattern).
+  #
+  # What this entry does not claim. The advisory's DoS half - "repeated attempts to trigger this
+  # issue cause the firewall to reboot and enter maintenance mode" - is a property of PAN-OS's own
+  # control process and cannot be observed on the built victim; the skill's race-class rule
+  # applies (a null from something that cannot reboot proves nothing), so the lane argues from the
+  # other half the advisory states in the same sentence - "make unauthorized requests from the
+  # firewall to internal services", the forged response authenticating - and `lab/apps/pan-os.md`
+  # plus `next` carry what a real VM-Series instance would change.
+  - id: CVE-2026-0342
+    cve: CVE-2026-0342
+    title: PAN-OS authenticates any user from a SAML response whose signature it never verifies
+    source: https://security.paloaltonetworks.com/CVE-2026-0342
+    class: exploit
+    # `app`, not `protocol` or `module`: the code that mis-verifies is PAN-OS's SAML
+    # authentication feature, reached over the appliance's own HTTPS listeners. A path/body rule in
+    # front of it is a virtual patch (docs/spec/DETECTION-INPUTS.md §3a), which is why an
+    # appliance CVE with no container image still gets an enforceable entry - the f5-145717 and
+    # apim-139934 precedent for appliances the lab cannot run natively.
+    vuln_layer: app
+    response_profile_default: slow_404_app_shaped
+    verdict_to_report: vulnerable
+    applies_to: [all]
+    # No fp_guard: the guard field is for paths a real host legitimately serves (87887's lesson).
+    # The shared `/unauth/php/DualLogin.php` is the one candidate - a local admin login posts there
+    # too - and it is handled by leaving that path at tier 2 rather than by a site-specific guard.
+    fp_guard: []
+    ttl: 259200
+    added: 2026-12-10
+    review_by: 2026-12-24          # the KEV remediation date (listed 2026-12-10), not the
+                                   # half-year default - 139934's, 87887's and 142748's rule
+    evidence_max_bytes: 512
+    variants:
