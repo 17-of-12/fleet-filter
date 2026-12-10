@@ -16,7 +16,20 @@
 # whatever pull request is next": PR 83 was reviewed from a cached packet describing head 4f11164
 # (285 files) after the pull request had been recut to 044b588 (1 file), and stage 3 had to build a
 # second packet to see the diff it was supposed to review. The decision now lives here, in the one
-# command every caller already runs, instead of in prose a caller may not follow.
+# command every caller already runs, instead of in prose a caller may not follow. That answer is printed
+# in every case now (friction item 101): a --out directory that did not exist beforehand was the one
+# answer that printed nothing but the closing summary, so a caller could not tell "built now" from
+# "rebuilt" without opening the stamp.
+#
+# Refresh: a build also fetches the pull request's own head commit into that same clone before it writes
+# anything (friction item 101). PR 121's packet was built while the clone still sat at the pull request's
+# *base* (0fbe9447), so structure.txt could only fall back to the private checkout (056a22ea), whose
+# gateway/Cargo.toml still carried the pins the reviewed head (b7b4e77f) had already replaced - the
+# packet printed a raw URL that serves the published content and then described a different tree, and
+# stage 2 had to fetch the head itself before it could measure anything. `--no-fetch` keeps the old
+# behaviour. The fetch is never fatal and never creates a clone: a missing clone or a failed fetch is
+# reported and the build continues on the labelled private fallback, because a packet with a fallback
+# still answers its other questions while an aborting one answers none.
 #
 # Produces, under --out:
 #   diff.patch      the content, as before
@@ -45,6 +58,9 @@
 #                   answer that question from a saved pull request payload instead of the API - the
 #                   offline seam bin/packet-freshness.py documents, so a test (or a reviewer holding a
 #                   fetched payload) can ask it without a token
+#        review-packet.sh --pr 12 --out tmp/review-12 --no-fetch
+#                   build without fetching the head into the public clone (friction item 101);
+#                   structure.txt then falls back to the private checkout as it always did before
 
 set -euo pipefail
 
@@ -59,6 +75,7 @@ PR=""
 OUT=""
 CHECK=0
 PULL=""
+FETCH=1
 
 die() { echo "review-packet: $*" >&2; exit 1; }
 
@@ -71,6 +88,9 @@ while [ $# -gt 0 ]; do
         # Without it the question can only be asked of the live API, and nothing outside this script -
         # a test, or a reviewer holding a fetched payload - can check a cached packet at all.
         --pull) PULL=${2:?--pull needs a file}; shift 2 ;;
+        # Opt out of the public-clone refresh (friction item 101) for a run that must not touch the clone
+        # the publisher keeps; without it a build fetches the head, and only the head, into that clone.
+        --no-fetch) FETCH=0; shift ;;
         # The whole comment block, from the title line to the blank line that closes it: a fixed line
         # range (`3,16p`) silently truncated the help the moment the header grew, which is how the
         # header still advertised four files after the packet had grown to eight.
@@ -99,6 +119,49 @@ fi
 
 # Only --check can read the number out of the packet, so this sits after it and not before it.
 [ -n "$PR" ] || die "--pr is required"
+
+# Fetch the pull request's own head commit into the persistent public clone (friction item 101), so the
+# outline the builder writes below can be cut from the published blob instead of from whatever the
+# private checkout happens to hold. Three outcomes, one of which is the only one the script can control:
+#
+#   * clone present, fetch works   -> the head is an object in the clone; say which sha it now points at;
+#   * clone absent                 -> report it and keep going (creating a clone is bin/publish-if-drift.sh's
+#                                     job and $FLEET_FILTER_CLONE's documented meaning - turning a packet
+#                                     build into a full clone of the public repository is a different
+#                                     change, and published.txt already prints the command that makes one);
+#   * fetch fails                  -> print git's complaint and keep going.
+#
+# The second half of friction item 101's cost was that the packet named the raw URL that serves the
+# content and then described a different tree, so the rule the fetch replaces is "the packet may only
+# claim the published head if it fetched the published head". `--no-fetch` opts out; a failure never
+# aborts the build, because a structure.txt labelled `private checkout <sha>` still answers the other
+# questions in the packet and an aborting build answers none of them.
+#
+# The fetch names `origin`, not the https URL published.txt quotes: whatever remote the operator
+# configured for that clone is the remote that keeps it current, and the packet reads the clone rather
+# than second-guessing which URL it was cloned from. A ref fetch (refs/pull/$PR/head) adds objects and
+# FETCH_HEAD; it moves no branch and touches no working tree, so it cannot disturb a publication in
+# progress next door.
+refresh_public_clone() {
+    local ref="refs/pull/${PR}/head" status=0 detail=""
+    # `.git` is the test, not `git rev-parse --git-dir`: git walks *up* from a directory to find the
+    # enclosing repository, so any path inside a working tree answers "yes" and the private checkout's own
+    # probe (git_probe below) would vouch for a directory that only looks like a clone.
+    if [ ! -e "$CLONE/.git" ]; then
+        printf 'review-packet: no git repository at %s, nothing to fetch into - structure.txt will fall back to the private checkout\n' "$CLONE" >&2
+        return 0
+    fi
+    detail=$(git -C "$CLONE" fetch --quiet origin "$ref" 2>&1) || status=$?
+    if [ "$status" != "0" ]; then
+        # git answers a failed fetch with several lines; flattening keeps the one-line-per-decision shape
+        # the rest of the script's reporting has, instead of dropping a stack of git text mid-log.
+        printf 'review-packet: could not fetch %s from origin into %s: %s - structure.txt may fall back to the private checkout\n' \
+               "$ref" "$CLONE" "$(printf '%s' "${detail:-git fetch exited $status}" | tr -s '[:space:]' ' ')" >&2
+        return 0
+    fi
+    printf 'review-packet: refreshed %s: %s is now an object there (%s)\n' "$CLONE" \
+           "$(git -C "$CLONE" rev-parse FETCH_HEAD 2>/dev/null || echo 'unknown sha')" "$ref"
+}
 
 # A packet already in --out is a claim, not a fact (friction item 64): reuse it only if it can prove it
 # still describes this pull request, and say which half of the rule ran either way. The conservative
@@ -130,6 +193,20 @@ if [ -f "$OUT/meta.json" ]; then
     else
         printf 'review-packet: %s - rebuilding %s\n' "$answer" "$OUT" >&2
     fi
+elif [ -d "$OUT" ]; then
+    # The third answer, and the one friction item 101 could not find in the output: a directory with no
+    # stamp was the only case that printed nothing before building, so "built now" and "rebuilt" were
+    # only distinguishable by opening meta.json.
+    printf 'review-packet: %s holds no meta.json stamp, building it\n' "$OUT"
+else
+    printf 'review-packet: %s does not exist yet, building it\n' "$OUT"
+fi
+
+# The refresh runs here, after the decision above: a packet that was reused has already exited, and
+# fetching into the clone for a packet that is about to be rewritten is the cost friction item 101
+# agreed to pay.
+if [ "$FETCH" = "1" ]; then
+    refresh_public_clone
 fi
 
 mkdir -p "$OUT"
@@ -382,11 +459,15 @@ def content_for(name):
     question still needed a hand-written `git show <head>:<path>` - an outline of the wrong tree costs
     the reviewer the thing the outline exists to save.
 
-    The conservative half is that nothing is fetched here. When the public clone does not hold the head
-    - the case published.txt already reports and `--check` calls stale - the section falls back to the
+    The conservative half is that nothing is fetched *here*: the shell above fetched the head into the
+    clone before this ran (`--no-fetch` opts out, and friction item 101 is why it exists), so the only
+    way this sees a clone that cannot answer is a fetch that was skipped or failed - no clone, no
+    network, a pull request with no `refs/pull/N/head`, `--no-fetch`. Then the section falls back to the
     private file and says so in words rather than quietly passing itself off as the published layout.
-    What would change the call: a `--refresh` on this script that fetches the head into the clone before
-    building, which would leave the fallback for the "not a release pull request" case only.
+    That fallback is exactly what PR 121's packet was mistaken for: its clone sat at the pull request's
+    base, both sections were labelled `private checkout 056a22ea`, and the pins they stated were the
+    ones the reviewed head had already replaced - correct about the wrong tree, which is why the label
+    has to stay honest even now that the fetch usually removes the need for it.
     """
     if head_in_clone:
         published_blob = blob(public_clone, head, name)
