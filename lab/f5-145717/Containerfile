@@ -1,0 +1,72 @@
+# CVE-2026-145717 victim: a BIG-IP APM virtual server with a VDI profile, served by nginx.
+#
+# BIG-IP is an appliance - there is no package to install and no vendor container to pull, which is
+# the same position lab/apim-139934 (Azure) and lab/spse-130196 (SharePoint SE) are in - so this
+# image is the half of the victim that can be built: the HTTP surface of one APM virtual server,
+# answering the exact paths the signature declares with the bodies lab/f5-145717/build-vhost.py
+# documents the source of (F5 K000138777 for `/vdesk/hangup.php3`, F5's own iRule for it, the
+# Sable-Research rule for `/vdesk/`, `MRHSession` and the seven command-function names). The other
+# half - that the *pre-hotfix* VDI handler evaluates the request's command parameter while the
+# hotfixed one validates it - cannot be reproduced by any image, because F5 fixed it in a TMM build
+# the lab does not have; lab/exploits/CVE-2026-145717/manifest.json says which half of the proof
+# this victim carries and which half it argues by the patched twin.
+#
+# ARM picks the one thing that differs between the two victims, and it is the code this CVE is
+# about: conf.d/vuln.conf answers a request whose query carries a command directive with the
+# output that evaluation produced (`uid=0(root) ...`, quoted with the request it answers), and
+# conf.d/patched.conf answers the same request 400 with the BIG-IP audit line
+# `01070734: 0114: error: VDI request parameter rejected`. Every other path is byte-identical in
+# both arms (lab/apps/php.md's rule: the control arm is required evidence, not an optional extra).
+#
+# Both files are generated from controller/signatures/signatures.yaml by
+# lab/f5-145717/build-vhost.py, so the image's route set cannot disagree with the entry under test.
+#
+# Build context: lab/f5-145717/tmp (assembled by provision.sh; `tmp/` is gitignored), which holds
+# this file plus conf.d/{vuln,patched}.conf.
+
+ARG BASE_IMAGE=docker.io/library/nginx:alpine
+FROM ${BASE_IMAGE}
+
+ARG ARM=vuln
+# The build the arm stands for, from F5's own hotfix list for the 17.5.1 branch (K000163963): the
+# vulnerable arm is the branch's last plain release, the patched arm is
+# Hotfix-BIGIP-17.5.1.11.0.177.12-ENG. `build-vhost.py` prints the same pair in every response's
+# `X-BIG-IP-Version`, which is how step 0 of the skill ("is the victim in the affected range") is
+# answered from the recorded bytes instead of from an assertion in a manifest.
+ARG BIGIP_BUILD=17.5.1
+LABEL org.opencontainers.image.title="ff-apm-145717-${ARM}" \
+      org.opencontainers.image.description="F5 BIG-IP APM virtual server with a VDI profile, ${ARM} build (CVE-2026-145717 lab victim)" \
+      ff.victim="ff-apm-145717-${ARM}" \
+      ff.product="f5-big-ip-apm-vdi-lab-virtual-server" \
+      ff.cve="CVE-2026-145717" \
+      ff.arm="${ARM}" \
+      ff.bigip.build="${BIGIP_BUILD}"
+
+# The arm's configuration. `nginx.conf` rather than `conf.d/default.conf` because the generated file
+# is a complete configuration (it declares `events`/`http` itself); leaving the distro's
+# conf.d/default.conf in place would put a second server block in front of the same port.
+COPY conf.d/${ARM}.conf /etc/nginx/nginx.conf
+
+# Smoke tests baked into the image (the way lab/spse-130196's and lab/apim-139934's are, per
+# lab/apps/php.md's rule that the build itself must catch a stale vhost): the config has to parse
+# under the image's own nginx, and it has to be the generated one - 13 `location = "` blocks is the
+# count of distinct paths the store declares for this entry (including the `/` a negative fixture
+# names, which sits next to the `location /` catch-all), so a hand-edited copy or a store the
+# file was not regenerated from fails the build. The second check is the arm's own proof: the
+# vulnerable build has to carry the evaluated-output block and the fixed build has to carry the
+# validation error. `test` on a string only one arm's file contains is what makes "the patched arm
+# was built from the right file" a build-time fact rather than a claim in a manifest.
+RUN set -eu; \
+    nginx -t -c /etc/nginx/nginx.conf; \
+    test "$(grep -c 'location = "' /etc/nginx/nginx.conf)" -eq 13; \
+    grep -q 'X-BIG-IP-Version' /etc/nginx/nginx.conf; \
+    case "${ARM}" in \
+      vuln)    grep -q 'vdi-eval-result' /etc/nginx/nginx.conf; \
+               grep -q 'uid=0(root) gid=0(root) groups=0(root)' /etc/nginx/nginx.conf ;; \
+      patched) grep -q '01070734: 0114: error: VDI request parameter rejected' \
+                 /etc/nginx/nginx.conf; \
+               test "$(grep -c 'vdi-eval-result' /etc/nginx/nginx.conf)" -eq 0 ;; \
+      *) exit 1 ;; \
+    esac
+
+ENV FF_ARM=${ARM}
