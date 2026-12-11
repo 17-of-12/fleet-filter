@@ -248,7 +248,7 @@ STAGE 0 - the packet, once.
   crawling the tree.
 
 STAGE 1 - reviewer subagent, adversarial, confined to the packet.
-  Spawn qwen-reviewer with the packet directory and: assume the change is wrong and try to prove it,
+  Spawn fleet-filter-reviewer with the packet directory and: assume the change is wrong and try to prove it,
   from these four files only - do not crawl the tree. Content first, then the git record, then style
   only where it obscures meaning. Ask for VERDICT plus NOTES.
 
