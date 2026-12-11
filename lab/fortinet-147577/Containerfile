@@ -1,0 +1,77 @@
+# CVE-2026-147577 victim: the FortiManager / FortiAnalyzer admin console, served by nginx.
+#
+# Fortinet ships these products as firmware - no package, no vendor container - which is the same
+# position lab/f5-145717 (BIG-IP), lab/apim-139934 (APIM) and lab/spse-130196 (SharePoint SE) are
+# in. So this image is the half of the victim that can be built: the HTTP surface of the admin
+# console, answering the exact paths controller/signatures/signatures.yaml declares with the bodies
+# lab/fortinet-147577/build-vhost.py documents the source of (the FortiManager JSON-RPC
+# documentation on readthedocs for the endpoint and the `sys/login/user` response, Fortinet's
+# FG-IR-26-290 advisory and the Sable-Research detection rule for the CVE). The other half - that
+# on 7.6.8 a credential-free POST reaches the API at all, and that what it returned on the
+# exploited boxes was a copy of /tmp/a_auth_keys.bak rather than a JSON body - cannot be reproduced
+# by any image, because Fortinet fixed it in firmware the lab does not have.
+# lab/exploits/CVE-2026-147577/manifest.json says which half of the proof this victim carries and
+# which half it argues by the patched twin; lab/fortinet-147577/build-vhost.py states the same
+# limits next to the code that implements them.
+#
+# ARM picks the one thing that differs between the two victims, and it is the code this CVE is
+# about: conf.d/vuln.conf answers /jsonrpc (and the four other spellings the signature matches)
+# with the documented logged-in response - `{"id":1,...,"session":"y5I9dOaJ..."}` - and
+# conf.d/patched.conf answers the same routes 401 with `{"code":-20,"message":"Authentication
+# failed"}`. Every other path is byte-identical in both arms (lab/apps/php.md's rule that the
+# control arm is required evidence, not an optional extra); the Containerfile greps the counts so
+# that claim is a build-time fact rather than a sentence in a manifest.
+#
+# Both files are generated from controller/signatures/signatures.yaml by
+# lab/fortinet-147577/build-vhost.py, so the image's route set cannot disagree with the entry under
+# test (`build-vhost.py --check` is what provision.sh runs before it stages).
+
+ARG BASE_IMAGE=docker.io/library/nginx:alpine
+FROM ${BASE_IMAGE}
+
+ARG ARM=vuln
+# The release the arm stands for, from FG-IR-26-290's own table: 7.6.8 is affected, 7.6.9 is the
+# first fixed release of the 7.6 branch (8.0.1/8.0.2 are affected and 8.0.3 fixes that branch, and
+# 7.4/7.2 are not affected). build-vhost.py prints the same value in every response's
+# `X-FortiManager-Version` header, so step 0 of the skill ("is the victim the affected version?")
+# is answered from the recorded bytes and not from an assertion in a manifest - the role
+# `ARG BIGIP_BUILD=17.5.1` plays in lab/f5-145717/Containerfile.
+ARG FMG_VERSION=7.6.8
+LABEL org.opencontainers.image.title="ff-forti-147577-${ARM}" \
+      org.opencontainers.image.description="FortiManager/FortiAnalyzer admin console, ${ARM} build (CVE-2026-147577 lab victim)" \
+      ff.victim="ff-forti-147577-${ARM}" \
+      ff.product="fortinet-fortimanager-fortianalyzer-lab-console" \
+      ff.cve="CVE-2026-147577" \
+      ff.arm="${ARM}" \
+      ff.fortimanager.version="${FMG_VERSION}"
+
+# The arm's configuration, as a complete nginx.conf (the same choice as lab/f5-145717: leaving the
+# distro's conf.d/default.conf in place would put a second server block in front of the same port).
+COPY conf.d/${ARM}.conf /etc/nginx/nginx.conf
+
+# Smoke tests baked into the image, in the shape lab/f5-145717's are (lab/apps/php.md: the build
+# itself has to catch a stale or hand-edited vhost):
+#   1. the config parses under the image's own nginx (`nginx -t`) - this is also the only check that
+#      the quoted `return` bodies survived the copy;
+#   2. 11 `location = "` blocks, the count of paths build-vhost.py renders from the store's fixture
+#      lists, so a vhost that drifted from the entry cannot be built silently;
+#   3. the arm's own proof string, and the *absence* of the other arm's. The vulnerable build has to
+#      carry the documented session in exactly the five /jsonrpc spellings and must not contain
+#      "Authentication failed" anywhere; the fixed build is the mirror. `grep -c` with an expected
+#      count is what makes "the patched arm was built from the right file" a fact (145717's
+#      Containerfile uses the same trick for `vdi-eval-result`).
+RUN set -eu; \
+    nginx -t -c /etc/nginx/nginx.conf; \
+    test "$(grep -c 'location = "' /etc/nginx/nginx.conf)" -eq 11; \
+    grep -q "X-FortiManager-Version \"${FMG_VERSION}\"" /etc/nginx/nginx.conf; \
+    case "${ARM}:${FMG_VERSION}" in \
+      vuln:7.6.8) \
+        test "$(grep -c 'Authentication failed' /etc/nginx/nginx.conf)" -eq 0; \
+        test "$(grep -c 'y5I9dOaJyotAoco6nY3VfUcgTwp7Alk7jib3tX5ECEv4WabzSllv9umEzfAFVJxI4azqZE9xEh3lEWLi1AOYbw==' /etc/nginx/nginx.conf)" -eq 5 ;; \
+      patched:7.6.9) \
+        test "$(grep -c 'Authentication failed' /etc/nginx/nginx.conf)" -eq 5; \
+        test "$(grep -c 'y5I9dOaJyotAoco6nY3VfUcgTwp7Alk7jib3tX5ECEv4WabzSllv9umEzfAFVJxI4azqZE9xEh3lEWLi1AOYbw==' /etc/nginx/nginx.conf)" -eq 0 ;; \
+      *) exit 1 ;; \
+    esac
+
+ENV FF_ARM=${ARM}

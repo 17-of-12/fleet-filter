@@ -1,0 +1,84 @@
+# CVE-2026-145705 (IIS2BLEED / HTTP.sys over-read) victim: one IIS 10.0 web site, served twice.
+#
+# The vulnerability lives in HTTP.sys, the kernel-mode HTTP driver that IIS is built on, and there is
+# no Linux image that contains it - so this image is the half of the victim that can be built: the HTTP
+# surface of one IIS site, answering the exact requests the signature declares with the exact responses
+# the published exploit documents (lab/iis-145705/README.md says where every path, every header and
+# every body came from; lab/apps/iis.md is the runbook). The other half - that a real patched HTTP.sys
+# answers a multi-range request without the wrapped second part - is argued by the patched twin rather
+# than asserted, and lab/exploits/CVE-2026-145705/manifest.json records which half of the proof the
+# pair carries and what it cannot prove about HTTP/2 framing.
+#
+# What differs between the two images is decided by one build arg, exactly as lab/dotnet-142748 and
+# lab/apim-139934 do it. The application is one file, app/iis_httpsys.py, and the arm only selects its
+# spec:
+#
+#   arms/vuln.json     range_mode "wrapped":  a Range of `bytes=<size>-,<n>-` answers 206 with two
+#                      multipart parts, the second `bytes <n>-<n-2>/<size>` - the stale count that is
+#                      the bug - carrying the request range plus the bytes behind the file, which is
+#                      where web.config's <machineKey> surfaces. request-filtering not yet applied, so
+#                      /WEB~1.CON answers the site's 404.
+#   arms/patched.json  range_mode "correct":  the same request answers 206 with the satisfiable ranges
+#                      only (what a fixed HTTP.sys, nginx and Apache all do), so nothing beyond the
+#                      requested range is ever returned. Plus the vendor's published workaround,
+#                      reject_tilde, so /WEB~1.CON answers 400 Bad Request instead.
+#
+# Both specs, both answer tables and every byte of the web root are generated from
+# controller/signatures/signatures.yaml by lab/iis-145705/build-vhost.py - the image's route set
+# cannot disagree with the entry under test, which is the whole reason the site is generated instead
+# of written (lab/apim-139934's "a --check that compared nothing" is the failure this avoids).
+#
+# Build context: lab/iis-145705/tmp (assembled by provision.sh; `tmp/` is gitignored), which holds this
+# file plus app/{iis_httpsys.py,reference_poc.py,routes.json,files/,arms/}.
+
+ARG BASE_IMAGE=docker.io/library/python:3.12-alpine
+FROM ${BASE_IMAGE}
+
+ARG ARM=vuln
+LABEL org.opencontainers.image.title="ff-iis-145705-${ARM}" \
+      org.opencontainers.image.description="HTTP.sys ${ARM} site for CVE-2026-145705 (IIS2BLEED) lab victim" \
+      ff.victim="ff-iis-145705-${ARM}" \
+      ff.product="microsoft-iis-10.0-http.sys-lab-site" \
+      ff.cve="CVE-2026-145705" \
+      ff.arm="${ARM}"
+# The base image's digest on the host that runs this build is recorded in
+# lab/exploits/CVE-2026-145705/manifest.json (measured there with `podman inspect --format
+# {{index .RepoDigests 0}}`), not here: a moving tag in a build arg is worth pinning in the record
+# rather than in the file.
+
+COPY app /app
+
+# The checks baked into the image, the way lab/dotnet-142748's `nginx -t` line is - except that what
+# runs here is the victim's own code, not a config parser:
+#
+#   1. `--self-test` answers every row the arm spec declares and re-checks each answer against the row,
+#      so an image cannot ship a spec its own code contradicts (lab/dotnet-142748 asserts that by
+#      grepping its generated nginx config for `NEMESIIS-RCE:`; a grep is replaced by the code);
+#   2. the same command runs the *vendored upstream PoC's* validators over the trigger answer -
+#      `parse_multipart` + `find_stale_part` must accept it on the vulnerable arm and refuse it on the
+#      patched one, `scan_secrets` must recover the validation key only from the vulnerable answer, and
+#      `verify_viewstate_mac` must verify that key against the live page on both arms. The counterfactual
+#      is executed at build time instead of argued in prose;
+#   3. the greps keep the arm honest about its own file: a vuln.json without a wrapped answer, or a
+#      patched.json that grew one, is a hand-edited file that got past the generator.
+RUN set -eu; \
+    grep -q '"generated_by": "lab/iis-145705/build-vhost.py"' /app/routes.json; \
+    grep -q 'caveeroo/IIS2BLEED' /app/routes.json; \
+    case "${ARM}" in \
+      vuln)   grep -q '"206-wrapped"' /app/arms/vuln.json; \
+              ! grep -q '"filtered-400"' /app/arms/vuln.json; \
+              python3 /app/iis_httpsys.py --arm vuln --self-test > /dev/null ;; \
+      patched) grep -q '"filtered-400"' /app/arms/patched.json; \
+              ! grep -q '"206-wrapped"' /app/arms/patched.json; \
+              python3 /app/iis_httpsys.py --arm patched --self-test > /dev/null ;; \
+      *) exit 1 ;; \
+    esac
+
+# The arm is a build arg, so the command line has to read it back from the environment: an exec-form
+# CMD would freeze `--arm vuln` into both images and the patched container would serve the vulnerable
+# spec while its own label claimed otherwise (the shape of bug lab/apim-139934 records for an image
+# whose artifact and metadata were built apart from each other).
+ENV FF_ARM=${ARM}
+WORKDIR /app
+EXPOSE 8080
+CMD sh -c 'exec python3 /app/iis_httpsys.py --arm "$FF_ARM" --port 8080 --access-log -'

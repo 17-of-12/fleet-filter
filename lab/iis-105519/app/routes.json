@@ -1,0 +1,150 @@
+{
+ "builds": {
+  "patched": {
+   "kb": "KB5143584",
+   "os_build": "10.0.20348.6019",
+   "resolve_mode": "strict"
+  },
+  "vuln": {
+   "kb": null,
+   "os_build": "10.0.20348.6016",
+   "resolve_mode": "equivalence"
+  }
+ },
+ "cve": "CVE-2026-105519",
+ "generated_by": "lab/iis-105519/build-vhost.py",
+ "machine_key": {
+  "decryption": "edf56b60255bb59c50a627eabc60b5d98c639951d7c8c6c00d11526f5df3a719",
+  "decryption_algorithm": "AES",
+  "validation": "bb9d276af77a0792e065cd0b29096fe2e5c2dc0643fd25d3b0b9c01d56951431",
+  "validation_algorithm": "HMACSHA256"
+ },
+ "machine_keys": {
+  "/docs/web.config": {
+   "decryption": "67d6ff6426d3148da90c29f1c5c25d6cbd04c282fbea3113e9e7341eb3788b53",
+   "decryption_algorithm": "AES",
+   "validation": "eb2f9305a56bab23d771fbcc661169f10fcb8d9a99429d8af786646937517a66",
+   "validation_algorithm": "HMACSHA256"
+  },
+  "/sites/fleet/web.config": {
+   "decryption": "0f9d0e0ed0abc078050e405d19538b7643aa816184a1bebf8f5f9c2b6cdb70de",
+   "decryption_algorithm": "AES",
+   "validation": "6917011f472236d18f4a42e2a32af17dc7e3a3770581ccf02e5215ef45caca36",
+   "validation_algorithm": "HMACSHA256"
+  },
+  "/web.config": {
+   "decryption": "edf56b60255bb59c50a627eabc60b5d98c639951d7c8c6c00d11526f5df3a719",
+   "decryption_algorithm": "AES",
+   "validation": "bb9d276af77a0792e065cd0b29096fe2e5c2dc0643fd25d3b0b9c01d56951431",
+   "validation_algorithm": "HMACSHA256"
+  }
+ },
+ "routes": {
+  "/": {
+   "content_type": "application/octet-stream",
+   "handler": "native",
+   "last_modified": "Tue, 10 Nov 2026 21:04:11 GMT",
+   "protected": false,
+   "sha256": "246ddcb24caac1d3c63153dacd4309c5f08dc55b4c014762dc6a9de008a1b02c",
+   "source": "files/iisstart.htm"
+  },
+  "/Account/Login.aspx": {
+   "content_type": "text/html; charset=utf-8",
+   "handler": "managed",
+   "last_modified": "Tue, 10 Nov 2026 21:04:11 GMT",
+   "protected": false,
+   "rendered": "files/rendered/Account/Login.aspx",
+   "sha256": "e4c933f98f9befe6f5fc6ffa1d3a840dea3d9a489683b23d4a28c4e932d675df",
+   "source": "files/Account/Login.aspx"
+  },
+  "/classified.aspx": {
+   "content_type": "text/html; charset=utf-8",
+   "handler": "managed",
+   "last_modified": "Tue, 10 Nov 2026 21:04:11 GMT",
+   "protected": true,
+   "rendered": "files/rendered/classified.aspx",
+   "sha256": "143cee282b440d5642e785a668afdf2fbe1b40064c3d763a9cb71e6435128050",
+   "source": "files/classified.aspx"
+  },
+  "/default.aspx": {
+   "content_type": "text/html; charset=utf-8",
+   "handler": "managed",
+   "last_modified": "Tue, 10 Nov 2026 21:04:11 GMT",
+   "protected": false,
+   "rendered": "files/rendered/default.aspx",
+   "sha256": "b7e36084a685b5f6e87d5e9bddac9ca85b99567c0141f58b7b7ad0268f435c69",
+   "source": "files/default.aspx"
+  },
+  "/docs/default.aspx": {
+   "content_type": "text/html; charset=utf-8",
+   "handler": "managed",
+   "last_modified": "Tue, 10 Nov 2026 21:04:11 GMT",
+   "protected": false,
+   "rendered": "files/rendered/docs/default.aspx",
+   "sha256": "b382ce0099a8f488cbf49b4f03f0132cd13a27d11755c477964b80c628431367",
+   "source": "files/docs/default.aspx"
+  },
+  "/docs/web.config": {
+   "content_type": "application/xml",
+   "handler": "managed",
+   "last_modified": "Tue, 10 Nov 2026 21:04:11 GMT",
+   "protected": true,
+   "sha256": "1bdbd7bae798ac37e553ab4efc7af15bda4db8926d105e729c87f382dc4dd53b",
+   "source": "files/docs/web.config"
+  },
+  "/iisstart.htm": {
+   "content_type": "text/html; charset=utf-8",
+   "handler": "native",
+   "last_modified": "Tue, 10 Nov 2026 21:04:11 GMT",
+   "protected": false,
+   "sha256": "246ddcb24caac1d3c63153dacd4309c5f08dc55b4c014762dc6a9de008a1b02c",
+   "source": "files/iisstart.htm"
+  },
+  "/site/assets/app.js": {
+   "content_type": "application/javascript",
+   "handler": "managed",
+   "last_modified": "Tue, 10 Nov 2026 21:04:11 GMT",
+   "protected": false,
+   "sha256": "e6ff299f318c4525dd9c0ff891b3b4cca3b8c1480e6e5ee44cfcdc3aae1f87d6",
+   "source": "files/site/assets/app.js"
+  },
+  "/site/assets/main.css": {
+   "content_type": "text/css",
+   "handler": "native",
+   "last_modified": "Tue, 10 Nov 2026 21:04:11 GMT",
+   "protected": false,
+   "sha256": "27d026a719874e31f0e0926f6490906f8efbce3e1946559b137a14491e9cd919",
+   "source": "files/site/assets/main.css"
+  },
+  "/sites/fleet/default.aspx": {
+   "content_type": "text/html; charset=utf-8",
+   "handler": "managed",
+   "last_modified": "Tue, 10 Nov 2026 21:04:11 GMT",
+   "protected": false,
+   "rendered": "files/rendered/sites/fleet/default.aspx",
+   "sha256": "7584605cc05efc4215a609855828b9c91824e5b53ed97850723a15fe97083052",
+   "source": "files/sites/fleet/default.aspx"
+  },
+  "/sites/fleet/web.config": {
+   "content_type": "application/xml",
+   "handler": "managed",
+   "last_modified": "Tue, 10 Nov 2026 21:04:11 GMT",
+   "protected": true,
+   "sha256": "d205faf939e168e983dc457032944aac6c62e857026dda185e47edf096a0d310",
+   "source": "files/sites/fleet/web.config"
+  },
+  "/web.config": {
+   "content_type": "application/xml",
+   "handler": "managed",
+   "last_modified": "Tue, 10 Nov 2026 21:04:11 GMT",
+   "protected": true,
+   "sha256": "ca2888385a5679c83a1150f90e417dbac2de031666ca841b24ba886c8479d587",
+   "source": "files/web.config"
+  }
+ },
+ "server": {
+  "software": "Microsoft-IIS/10.0",
+  "x_aspnet_version": "4.0.30319"
+ },
+ "store": "controller/signatures/signatures.yaml"
+}

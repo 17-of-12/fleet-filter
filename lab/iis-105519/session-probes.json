@@ -1,0 +1,114 @@
+[
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "/(X(A))/web.config.js/ssssss/..?\\..\\\\?rid=7c1f4a9d8e6b3a52f0e4d3c2b1a09876",
+  "ua": "curl/8.18.0",
+  "note": "CVE-2026-105519 cookieless_xa_disclosure (tier 1): the exact request the reference PoC sends (dinosn/CVE-2026-105519 attack_path(\"web.config\", nonce)) - the ASP.NET cookieless /(X(A))/ segment, the .js extension on a config file, the filler segment and the `..?\\..\\` tail, with no quote after the token (which is what separates it from CVE-2026-142748). Direct against :8134 it answers 200 with the 957-byte web.config source (validationKey visible); through the listener it must be answered inline instead of fetched."
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "/(x(a))/web.config.js/ssssss/..?\\..\\\\?rid=7c1f4a9d8e6b3a52f0e4d3c2b1a09876",
+  "ua": "curl/8.18.0",
+  "note": "cookieless_token_spellings (tier 1): the lowercase `(x(a))` spelling of the same token. The emulator and IIS both treat the segment case-insensitively, and the gateway folds the path to lowercase before prefix matching, so this row is what proves the variant's mixed-case prefixes are not decoration (8e5b2d7dbe4a: the A/B only ever answers the folded form)."
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "/%28X%28A%29%29/web.config.js/ssssss/..?\\..\\\\?rid=7c1f4a9d8e6b3a52f0e4d3c2b1a09876",
+  "ua": "curl/8.18.0",
+  "note": "cookieless_token_spellings (tier 1): the percent-encoded bracket form, the spelling a scanner that URL-encodes the path emits. Same origin answer, same expectation."
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "/web.config.js",
+  "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  "note": "file_extension_equivalence (tier 1): the extension swap alone - `web.config.js` is the IIS mapping `*.js -> System.Web.StaticFileHandler` leak, no cookieless segment involved. On the vuln arm it is 200/957B with the validationKey; on the patched arm 404; through the listener it is answered inline, which is the row that separates this entry from 145705's over-read entry (there, the same file is disclosed through a Range bug instead of a name)."
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "/docs/../web.config",
+  "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  "note": "separator_path_equivalence (tier 1): a `..` segment that walks back onto a protected file - CWE-41 proper, and the second half of the 142748 correction class (a variant that only covers the PoC's own spelling would miss this and the sibling CVEs)."
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "/\\web.config",
+  "ua": "curl/8.18.0",
+  "note": "separator_path_equivalence (tier 1): the Windows backslash as the leading separator. This is the *client-emittable* spelling of IIS's `\\web.config`; the bare `\\web.config` is a declared fixture too but cannot be put on the wire (an HTTP/1.1 request target must be an absolute path), which is why the A/B measured the two and the app's --self-test measures the one."
+ },
+ {
+  "group": "negative",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "/web.config",
+  "ua": "curl/8.18.0",
+  "note": "declared negative of every variant: the real file name, which IIS protects with a 302 to the login page rather than serving. It must not be answered as an exploit - a rule that tarped `/web.config` would quarantine every authenticated ASP.NET request, the DETECTION-INPUTS section-7 objection to pattern-matching a whole class of files."
+ },
+ {
+  "group": "negative",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "/web.config/",
+  "ua": "curl/8.18.0",
+  "note": "declared negative: the trailing-slash form the emulation answers 404 because IIS reads it as a directory. Named so a future edit that widens the regex does not silently acquire a new false positive here."
+ },
+ {
+  "group": "negative",
+  "source": "127.0.0.4",
+  "method": "GET",
+  "path": "/random.js",
+  "ua": "curl/8.18.0",
+  "note": "declared negative: a `.js` path that is simply not a file on the site. This is the row that proves the `*.js` rule is anchored on the disclosed-file names and not on the extension alone."
+ },
+ {
+  "group": "benign",
+  "source": "127.0.0.2",
+  "method": "GET",
+  "path": "/",
+  "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  "note": "benign control from an address that never touched an exploit path: the site root, served by the origin in milliseconds with the origin's own headers and no deception header. This is the half of the pair that stops 'the gateway blocked it' from meaning 'the gateway blocks everything'."
+ },
+ {
+  "group": "benign",
+  "source": "127.0.0.2",
+  "method": "GET",
+  "path": "/default.aspx",
+  "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  "note": "site_surface (tier 2): a rendered ASP.NET page, the traffic the site exists to serve. Proxied on both A/B arms; listed in the probe set so a deployment verification can show the site is still served after the entry ships."
+ },
+ {
+  "group": "after",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "/",
+  "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  "note": "post-drain, the claimed source asking for a benign path: the map now owns 127.0.0.3, so the answer is the quarantined profile (`403 generic`) rather than the origin's 200. The 403-vs-404 asymmetry (a claimed source gets `generic`, an unclaimed one matching a rule gets `exploit-probe`) is CVE-2026-139934's documented behaviour; recorded here rather than smoothed over."
+ },
+ {
+  "group": "after",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "/site/assets/main.css",
+  "ua": "curl/8.18.0",
+  "note": "post-drain, second path from the claimed source: shows the quarantine is per source, not per path - the CSS is now also served from the map."
+ },
+ {
+  "group": "after",
+  "source": "127.0.0.2",
+  "method": "GET",
+  "path": "/iisstart.htm",
+  "ua": "curl/8.18.0",
+  "note": "post-drain bystander: must still be served by the origin, unchanged, while 127.0.0.3 is quarantined - the check that a claim does not tariff the host (CVE-2026-145705's `not_the_vhost_answer: 0` equivalent)."
+ }
+]
