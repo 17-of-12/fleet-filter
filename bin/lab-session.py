@@ -148,6 +148,33 @@ def victim_log_tail(victim, offset):
     return out.decode("utf-8", "replace") if code == 0 else "log read failed: %s" % err.decode()
 
 
+def curl_argv(url, probe, body_path, header_path, insecure=True):
+    """Build the curl command line for one probe, as a list.
+
+    Split out of `curl_request` so the tests can assert on the command actually run: the first
+    CVE-2026-145705 session recorded its `protocol: h2c` probe with `"http_version": "1.1"`, because
+    the field was read by nobody - curl was invoked the same way for every probe, so the row showed
+    the origin's HTTP/1.1 answer to a request the store says only exists in HTTP/2. A probe's
+    `protocol` is now honoured where curl can honour it: `--http2-prior-knowledge` on a cleartext
+    socket (h2c), and nothing on a TLS one, where the version comes from ALPN rather than a flag
+    (`lab/iis-145705/poc.py:probe` does the same for the A/B harness).
+    """
+    argv = ["curl", "-sS", "--path-as-is", "-o", body_path, "-D", header_path, "-w", "%{json}",
+            "--max-time", "40", "--interface", probe["source"], "-X", probe["method"],
+            "-H", "User-Agent: %s" % probe["ua"]]
+    protocol = probe.get("protocol", "http/1.1")
+    if protocol == "h2c" and url.startswith("http://"):
+        argv.append("--http2-prior-knowledge")
+    if insecure:
+        argv.append("-k")
+    for name in probe.get("headers", ()):
+        argv += ["-H", name]
+    if probe.get("data"):
+        argv += ["--data-binary", probe["data"]]
+    argv.append(url + probe["path"])
+    return argv
+
+
 def curl_request(url, probe, body_dir, seq, insecure=True):
     """Send one probe with curl and return the recorded row.
 
@@ -157,16 +184,7 @@ def curl_request(url, probe, body_dir, seq, insecure=True):
     """
     body_path = os.path.join(body_dir, "%03d.body" % seq)
     header_path = os.path.join(body_dir, "%03d.headers" % seq)
-    argv = ["curl", "-sS", "--path-as-is", "-o", body_path, "-D", header_path, "-w", "%{json}",
-            "--max-time", "40", "--interface", probe["source"], "-X", probe["method"],
-            "-H", "User-Agent: %s" % probe["ua"]]
-    if insecure:
-        argv.append("-k")
-    for name in probe.get("headers", ()):
-        argv += ["-H", name]
-    if probe.get("data"):
-        argv += ["--data-binary", probe["data"]]
-    argv.append(url + probe["path"])
+    argv = curl_argv(url, probe, body_path, header_path, insecure)
 
     started = now()
     code, out, err = run(argv)
@@ -198,6 +216,7 @@ def curl_request(url, probe, body_dir, seq, insecure=True):
         "seq": seq, "group": probe["group"], "note": probe["note"],
         "source": probe["source"], "method": probe["method"], "path": probe["path"],
         "url": url + probe["path"], "ua": probe["ua"],
+        "request_protocol": probe.get("protocol", "http/1.1"),
         "started_at": started, "finished_at": finished,
         "curl_exit": code, "curl_error": err.decode("utf-8", "replace").strip()[:300],
         "status": metrics.get("http_code"), "http_version": metrics.get("http_version"),
