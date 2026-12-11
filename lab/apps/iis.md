@@ -57,7 +57,8 @@ SSH=operator@10.20.0.226 ./provision.sh                                       # 
 - **`provision.sh` has to stage `reference_poc.py` into `STAGE/app/`.** `iis_httpsys.py` imports
   `reference_poc` at import time and the Containerfile `COPY app/`; the first provision omitted it and
   the build died in the self-test with `ModuleNotFoundError: No module named 'reference_poc'` (fixed in
-  the follow-up to 2872344). Cost: one rebuild plus a redeploy.
+  the follow-up, 23b8fda - the message was later amended, so the object this sentence used to name,
+  2872344, is no longer reachable). Cost: one rebuild plus a redeploy.
 - Check what the running container actually serves before believing a report:
   `ssh host podman exec ff-iis-145705-vuln sha256sum /app/arms/vuln.json` vs `app/arms/vuln.json` in the
   tree. A stale image answers last week's fixtures and every downstream artefact still looks green.
@@ -149,12 +150,24 @@ GET /WEB~1.CON                                      vuln 404  |  patched 400  (t
 GET /wp-login.php  (nothing to do with IIS)         both      404  missing-404
 ```
 
-- `poc.py classify()` is the single classifier used by the Containerfile self-test, both report files,
-  the A/B and the manifest, and it calls the **reference's** validators
-  (`parse_multipart` -> `find_stale_part` -> `scan_secrets` -> `verify_viewstate_mac`). A row must not
-  mean one thing in the terminal and another in the ledger.
+- `poc.py classify()` is the single classifier used by both report files and by the A/B, and the two
+  things it reports are the reference's own: `parse_multipart` splits a 206 body into parts, and
+  `scan_secrets` supplies the `validationKey` the class string quotes (`leak-206(5ba532c3...)`). The
+  other two validators the reference uses are **not** in `classify()`: `find_stale_part` (accepts
+  exactly the two-part stale-count response) and `verify_viewstate_mac` (proves the recovered key signs
+  the site's page) run in `app/iis_httpsys.py --self-test`, the Containerfile's build gate. This
+  runbook used to claim classify() ran all four - the review of PR #124 caught it - and the answer is
+  recorded rather than argued: `self-test-vuln.txt` and `self-test-patched.txt` in the run directory
+  (the image build sends that gate to /dev/null). vuln: `find_stale_part: part 1 (256, 254, 13338)`,
+  `scan_secrets: 1 validationKey candidate(s) 5ba532c37925c1042ad6...`,
+  `verify_viewstate_mac(/asp.net_form/default.aspx): {"compatibility_mode": "Framework45", ...}`;
+  patched: `find_stale_part: expected exactly two multipart parts`, `0 validationKey candidate(s)`.
+  A row must not mean one thing in the terminal and another in the ledger.
 - `check-<arm>.txt` is the full 33-request matrix, `exploit-direct-<arm>.txt` the 15 requests the entry
-  declares; both from the same file, both hashed (`bodies/` in the A/B holds the bytes the hashes name).
+  declares; both from the same file, both hashed (`bodies/` in the A/B holds the bytes the hashes name),
+  and **both end in the verdict line `poc.py main()` prints** (`{"arm": "vuln", "verdict": "EXPLOITED", ...}`).
+  The first recording of these four files predated that print, so the ledger quoted a verdict the files
+  did not contain; they were re-run at 04:39:26Z and the rows came back byte-identical.
 - The A/B counters have to be consistent with the reports before the manifest quotes them. This run: with
   arm 11 inline / 31 proxied / 11 spool claims / 3 leak-206, without arm 0 inline / 42 proxied / 0 claims
   / 6 leak-206. `arms.json` is the machine-readable version of that sentence - quote it, do not

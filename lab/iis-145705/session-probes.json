@@ -105,7 +105,7 @@
     "method": "GET",
     "path": "/WEB~1.CON",
     "ua": "curl/8.12.1",
-    "note": "the tier-1 spelling again after the drain: a claimed source gets `generic` rather than `exploit-probe`, the asymmetry CVE-2026-139934 and CVE-2026-142748 document - the deception class tells you which layer answered"
+    "note": "the tier-1 spelling again after the drain: a request that still matches the signature is answered with the `exploit-probe` profile even from a claimed source (the same source's unmatched requests, rows 11 and 12, answer 403 `generic`) - the detection profile wins over the quarantined one, which is the asymmetry CVE-2026-139934 and CVE-2026-142748 document; PR #124's review caught the note claiming this row showed `generic`"
   },
   {
     "group": "after",
