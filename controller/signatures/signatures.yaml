@@ -3522,3 +3522,163 @@ signatures:
             - '/ssl-vpn/hipreport.esp'
             - '/GLOBAL-PROTECT/GetConfig.ESP'
             - '/global-protect/prelogin.esp?ca=0a4f1c9b8e2d4f6a&clientVer=610&clientos=Mac'
+
+  # ------------------------------------------------------------------
+  # CVE-2026-145705 - "iis2bleed": Windows HTTP.sys out-of-bounds read, disclosed 2026-12-08.
+  #   MSRC CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N 7.5, CWE-125; description: "Out-of-bounds
+  #   read in Windows HTTP.sys allows an unauthorized attacker to disclose information over a
+  #   network." EPSS 0.109, not KEV-listed. reference_code in the queue was empty; the PoC is
+  #   vendored from https://github.com/caveeroo/IIS2BLEED as lab/iis-145705/reference_poc.py and
+  #   every string in this entry comes from that file (lab/iis-145705/gen_store_entry.py renders
+  #   it) or from the run recorded in lab/exploits/CVE-2026-145705/manifest.json.
+  #
+  #   The bug: an HTTP/2 request whose Range header lists an unsatisfiable first range
+  #   (`bytes=<size>-`, i.e. starting at EOF) plus a second open-ended range leaves HTTP.sys with
+  #   a stale part count, so the 206 it returns carries a second part whose range is the wrapped
+  #   `N-(N-2)` - bytes from past the end of the cached file. Where the next bytes in the cache
+  #   are a `web.config` (which IIS caches before it rejects the request, and which is the file
+  #   ASP.NET applications keep their machineKey and connection strings in), that is a
+  #   pre-authentication disclosure of the application's signing keys.
+  #
+  #   Affected: Windows 10 1507-22H2, Windows 11 23H2-25H2, Windows Server 2019/2022/2025 - the
+  #   versions Microsoft's bulletin lists for an HTTP.sys CVE of this family - *and only when the
+  #   site serves HTTP/2 or HTTP/3*: the vulnerable parser is the h2/h3 path, so an HTTP/1.1-only
+  #   site is not exposed. That constraint is why this entry's tier-1 variant names a protocol,
+  #   the way CVE-2026-119618's do. The vendor workaround is itself a request-filtering rule that
+  #   denies `~` in the URL, which is the same string this entry's second tier-1 variant matches,
+  #   so the workaround and the signature agree - stated because it is the rare case where the
+  #   mitigation tells you what the indicator is.
+  #
+  #   No CPE in the queue, and Microsoft's bulletin names KB builds per OS rather than one
+  #   product string, so the version confirmation lives in the manifest's victim block (the
+  #   emulated build the pair represents) rather than in a CPE the store cannot check.
+  # ------------------------------------------------------------------
+  - id: CVE-2026-145705
+    cve: CVE-2026-145705
+    title: HTTP.sys answers an HTTP/2 multi-range GET with a wrapped range and leaks the file cached behind the one it served
+    source: https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-145705
+    class: exploit
+    # `protocol`: the vulnerable code is HTTP.sys itself - the kernel HTTP stack every IIS site
+    # answers on - so the request shape is the vulnerability's own surface, not something that
+    # happens downstream in an application. A gateway match therefore cannot fix it, only refuse
+    # or deceive the request that would trigger it (and the vendor fix is a patch, while the
+    # vendor *workaround* is the request-filtering rule this entry mirrors).
+    vuln_layer: protocol
+    response_profile_default: generic_slow
+    verdict_to_report: vulnerable
+    applies_to: [all]
+    fp_guard: []
+    ttl: 259200
+    added: 2026-12-10
+    review_by: 2027-06-10
+    evidence_max_bytes: 512
+
+    variants:
+
+      # The trigger request: an HTTP/2 GET whose Range header pairs an open-ended range with
+      # another range. `reference_poc.over_read()` puts exactly
+      #     ^bytes=\d+-(?:,\d+-)+$
+      # on the wire (`bytes={len(vehicle)}-,{n}-`), and the gateway can only compare a header
+      # value against a case-folded *literal*, so the projection is the `-,' pair separator - the
+      # byte sequence that only exists when an open-ended range is followed by a second range.
+      # Declaring the regex instead (119618:filler_headers' route) yields a variant the renderer
+      # marks unsupported and the gateway cannot enforce; 133469's encoded/plain pair states the
+      # rule for shipping a literal next to a pattern neither engine can express. What the
+      # literal over-matches, stated rather than left to be discovered: `bytes=0-,-100` (a valid
+      # suffix range after an open-ended one) also contains `-,' and no reference reports it.
+      - name: multi_range_h2_get
+        tier: [1, 2]
+        match:
+          protocol: [h2, h2c]
+          method: [GET]
+          header: Range
+          header_value: '-,'
+        response_profile: generic_slow
+        verdict_to_report: vulnerable
+        verify: >-
+          MEASURED 2026-12-11 on ff-iis-145705-vuln (run CVE-2026-145705-20261211T003711Z): `GET /iisstart.png` answered 13338 bytes (sha256 4225b69904fdac9e...), and the same request with `Range: bytes=13338-,256-` answered `206` (body sha256 8571c47d4bcca47e...) whose second multipart part carries `Content-Range: bytes 256-254/13338` - the wrapped range the bug produces - and 8806af64078069aa... of web.config in its tail, from which `scan_secrets` recovers validationKey 5ba532c37925c1042ad6e8d9...; the reference's own `find_stale_part()` accepts that body and `verify_viewstate_mac()` verifies the recovered key against the live page, so the verdict is the reference's code run on the response bytes, not a string match written here. Direct at the victim: check-vuln.txt, 33 rows: 3 leak-206(5ba532c37925c104...), 3 206-correct, 2 single-range-200, 1 range-416, 6 hidden-404, 8 missing-404, 5 full-200(e6e17667f5d9), 2 full-200(4225b69904fd) and one each of 66c9a7e8274c, be9c044ccb19, 0d81176da9d9. Through the with arm (the policy this store renders for it, sha256 in the manifest and in the run's arms.json): 42 probes, 11 answered inline (4 h2c rows of multi_range_h2_get, 6 http/1.1 rows of webconfig_short_name, 1 of site_static_surface), 31 proxied, 3 leak-206 rows, 11 spool claims (4 shape_..._multi_range_h2_get, 5 prefix__web_1.con, 2 prefix__web_2.con) - the four inline h2c rows are the requests this variant matches, and the three leak-206 rows are the HTTP/1.1 sends of the same header (the fourth positive value, `bytes=4096-,1024-`, is proxied and answered `206-correct`), which `protocol: [h2, h2c]` leaves alone: the predicate is measured, not asserted. Through the without arm (the same store with this entry excluded): 42 probes, 0 answered inline, 42 proxied, 6 leak-206 rows, 0 spool claims, which is the victim's own answer set. Full matrix: data/lab/poc-runs/CVE-2026-145705-20261211T003711Z/.
+        tests:
+          header_positive:
+            - bytes=13338-,256-
+            - bytes=13338-,512-
+            - bytes=13338-,2048-
+            - bytes=4096-,1024-
+          header_negative:
+            - bytes=0-1023
+            - bytes=0-
+            - bytes=13338-
+            - bytes=0-100,200-300
+            - bytes=0-1023,2048-4095
+
+      # The route that puts web.config in the cache: its 8.3 short name. Microsoft's own
+      # workaround denies `~` outright; this entry names the short names the reference PoC
+      # requests for one target file - /WEB~1.CON and /WEB~2.CON, which
+      # short_8dot3() computes from /web.config - and not every short name on the host,
+      # because `/~user/` paths and `file~1.txt` names exist on real sites and a signature that
+      # claims them all is a site-wide quarantine (the rule DETECTION-INPUTS section 7 keeps).
+      # The real name `/web.config` is a *negative* here: IIS hides it (404.11) and the exploit
+      # does not need it - the file reaches the caller through the over-read, not through a
+      # direct fetch. It is a positive of the tier-2 route variant below, which is where the
+      # scanner-hits-config spelling belongs.
+      - name: webconfig_short_name
+        tier: [1, 2]
+        match:
+          uri_regex: '^(?:/[wW][eE][bB]~1\.[cC][oO][nN]|/[wW][eE][bB]~2\.[cC][oO][nN])$'
+        gateway_prefixes:
+          - '/web~1.con'
+          - '/web~2.con'
+        response_profile: generic_slow
+        verdict_to_report: vulnerable
+        verify: >-
+          MEASURED 2026-12-11 on the same victim: `GET /WEB~1.CON` answers 404 on the vulnerable arm (IIS refuses the short name but caches the file, which is the whole point of step 2 in the reference sequence) and 400 on the patched arm, which is Microsoft's own request-filtering workaround denying `~` (check-vuln.txt, 33 rows: 3 leak-206(5ba532c37925c104...), 3 206-correct, 2 single-range-200, 1 range-416, 6 hidden-404, 8 missing-404, 5 full-200(e6e17667f5d9), 2 full-200(4225b69904fd) and one each of 66c9a7e8274c, be9c044ccb19, 0d81176da9d9; check-patched.txt, the same 33 rows: 10 filtered-400, 6 206-correct, 5 full-200(e6e17667f5d9), 3 missing-404, 2 single-range-200, 2 full-200(4225b69904fd), 1 range-416, 1 hidden-404 and one each of 66c9a7e8274c, be9c044ccb19, 0d81176da9d9 - no leak-206 anywhere, and the pages still served, so it is a fix and not a dead container). Through the with-arm gateway all four declared spellings are answered inline from the exploit-probe profile and each files a claim (data/lab/poc-runs/CVE-2026-145705-20261211T003711Z/check-with.txt lines 21-24). Two of the nine declared negatives are answered inline as well - `/WEB~1.CONF` and `/WEB~1.CON.bak`, because the projection the gateway enforces is the URI prefix `/web~1.con`, which is also the first ten bytes of both, while the anchored `uri_regex` above is not - and `/web.config`, `/WEB~3.CON`, `/iis2bleed/WEB~1.CON` and `/WEB~1.ASPX` are proxied and answer their own 404; stated here rather than left to be discovered, the way 142748's correction 1 states its own prefix-versus-regex negatives.
+        tests:
+          positive:
+            - /WEB~1.CON
+            - /web~1.con
+            - /WEB~2.CON
+            - /web~2.con
+          negative:
+            - /web.config
+            - /WEB~1.CONF
+            - /WEB~3.CON
+            - /WEB~1.CON.bak
+            - /iis2bleed/WEB~1.CON
+            - /WEB~1.ASPX
+            - /iisstart.png
+            - /
+            - /index.html
+
+      # Every path the victim serves, tier 2 (log-replay) only. Same reasoning as 133469's
+      # token_listing_route and 145717's vdi_portal_uri: these are legitimate routes a browser
+      # or a scanner calls on any IIS site, so claiming them inline would tariff honest traffic
+      # whenever this signature is on - but they are exactly what a tier-2 match is for, and
+      # listing them here is what keeps build-vhost.py's route table and this entry one list
+      # (63030's rule) instead of two files that drift.
+      - name: site_static_surface
+        tier: [2]
+        match:
+          uri_regex: '^(?:/|/[iI][nN][dD][eE][xX]\.[hH][tT][mM][lL]|/[iI][iI][sS][sS][tT][aA][rR][tT]\.[hH][tT][mM]|/[iI][iI][sS][sS][tT][aA][rR][tT]\.[pP][nN][gG]|/[fF][aA][vV][iI][cC][oO][nN]\.[iI][cC][oO]|/[aA][sS][pP]\.[nN][eE][tT]_[fF][oO][rR][mM]/[dD][eE][fF][aA][uU][lL][tT]\.[aA][sS][pP][xX])$'
+        gateway_prefixes:
+          - '/'
+          - '/index.html'
+          - '/iisstart.htm'
+          - '/iisstart.png'
+          - '/favicon.ico'
+          - '/asp.net_form/default.aspx'
+        response_profile: generic_slow
+        verdict_to_report: vulnerable
+        verify: >-
+          Not enforceable at tier 1 by design (see the comment): every path on the victim is listed here so the vhost's route set and the entry's fixture set stay one list, and it is the surface the A/B replays to show that benign traffic to the same site is still proxied while the two tier-1 variants above are firing.
+        tests:
+          positive:
+            - /
+            - /index.html
+            - /iisstart.htm
+            - /iisstart.png
+            - /favicon.ico
+            - /asp.net_form/default.aspx
+          negative:
+            - /WEB~1.CON
+            - /asp.net_form/other.aspx
+            - /wp-login.php
+            - /cgi-bin/

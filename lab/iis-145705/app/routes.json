@@ -1,0 +1,159 @@
+{
+ "cve": "CVE-2026-145705",
+ "generated_by": "lab/iis-145705/build-vhost.py",
+ "machine_key": {
+  "decryption": "2ca5ceb860d2154ca87f5928ef5b802eb5f1d997bfec92c00910ee7d92699258",
+  "decryption_algorithm": "AES",
+  "validation": "5ba532c37925c1042ad6e8d9940479b361f77b5cf76939d0382671f9a1100f54",
+  "validation_algorithm": "HMACSHA256",
+  "viewstate_generator": "73B4E5D4"
+ },
+ "multipart_boundary": "deee2efe99bd4dee1fab10ab60c3bb00",
+ "routes": {
+  "/": {
+   "answer_class": "full-200",
+   "content_type": "text/html; charset=utf-8",
+   "file": "files/index.html",
+   "last_modified": "Tue, 03 Nov 2026 08:14:52 GMT",
+   "leak_behind": null,
+   "mode": "static",
+   "ranges": [],
+   "sha256": "e6e17667f5d9b9276de92abe1a41f72ca59096c0dd4b9367e4f13dea236e2fac"
+  },
+  "/WEB.CONFIG": {
+   "answer_class": "hidden-404",
+   "content_type": "application/xml",
+   "file": "files/web.config",
+   "last_modified": "Tue, 03 Nov 2026 08:14:52 GMT",
+   "leak_behind": null,
+   "mode": "hidden",
+   "ranges": [],
+   "sha256": "8806af64078069aabc4d5f6ffb29cacb7c7052dec871503c3fd928bc9d1760bf"
+  },
+  "/WEB~1.CON": {
+   "answer_class": "hidden-404",
+   "content_type": "application/xml",
+   "file": "files/web.config",
+   "last_modified": "Tue, 03 Nov 2026 08:14:52 GMT",
+   "leak_behind": null,
+   "mode": "hidden",
+   "ranges": [],
+   "sha256": "8806af64078069aabc4d5f6ffb29cacb7c7052dec871503c3fd928bc9d1760bf"
+  },
+  "/WEB~2.CON": {
+   "answer_class": "hidden-404",
+   "content_type": "application/xml",
+   "file": "files/web.config",
+   "last_modified": "Tue, 03 Nov 2026 08:14:52 GMT",
+   "leak_behind": null,
+   "mode": "hidden",
+   "ranges": [],
+   "sha256": "8806af64078069aabc4d5f6ffb29cacb7c7052dec871503c3fd928bc9d1760bf"
+  },
+  "/asp.net_form/default.aspx": {
+   "answer_class": "page-200",
+   "content_type": "text/html; charset=utf-8",
+   "file": "files/asp.net_form/default.aspx",
+   "last_modified": "Tue, 03 Nov 2026 08:14:52 GMT",
+   "leak_behind": null,
+   "mode": "viewstate",
+   "ranges": [],
+   "sha256": "f5f020b2246db91bab8bdef84c7590c05c70a7314fe1d03beeeb06a106a34a36"
+  },
+  "/favicon.ico": {
+   "answer_class": "full-200",
+   "content_type": "image/x-icon",
+   "file": "files/favicon.ico",
+   "last_modified": "Tue, 03 Nov 2026 08:14:52 GMT",
+   "leak_behind": null,
+   "mode": "static",
+   "ranges": [],
+   "sha256": "be9c044ccb1920fd5d6f13305a474d0b2a368dab356672bb3a73e8d413e32a78"
+  },
+  "/iisstart.htm": {
+   "answer_class": "full-200",
+   "content_type": "text/html; charset=utf-8",
+   "file": "files/iisstart.htm",
+   "last_modified": "Tue, 03 Nov 2026 08:14:52 GMT",
+   "leak_behind": null,
+   "mode": "static",
+   "ranges": [],
+   "sha256": "66c9a7e8274cc447bc4896cf30ae66513f5e4018fbf4c2cf336867fb8259b92c"
+  },
+  "/iisstart.png": {
+   "answer_class": "full-200",
+   "content_type": "image/png",
+   "file": "files/iisstart.png",
+   "last_modified": "Tue, 03 Nov 2026 08:14:52 GMT",
+   "leak_behind": "/web.config",
+   "mode": "static",
+   "ranges": [
+    "bytes=13338-,256-",
+    "bytes=13338-,512-",
+    "bytes=13338-,2048-",
+    "bytes=4096-,1024-",
+    "bytes=0-1023",
+    "bytes=0-",
+    "bytes=13338-",
+    "bytes=0-100,200-300",
+    "bytes=0-1023,2048-4095"
+   ],
+   "sha256": "4225b69904fdac9eec936fddeab46442ec39924b04caeb2df0494987585a272d"
+  },
+  "/index.html": {
+   "answer_class": "full-200",
+   "content_type": "text/html; charset=utf-8",
+   "file": "files/index.html",
+   "last_modified": "Tue, 03 Nov 2026 08:14:52 GMT",
+   "leak_behind": null,
+   "mode": "static",
+   "ranges": [],
+   "sha256": "e6e17667f5d9b9276de92abe1a41f72ca59096c0dd4b9367e4f13dea236e2fac"
+  },
+  "/web.config": {
+   "answer_class": "hidden-404",
+   "content_type": "application/xml",
+   "file": "files/web.config",
+   "last_modified": "Tue, 03 Nov 2026 08:14:52 GMT",
+   "leak_behind": null,
+   "mode": "hidden",
+   "ranges": [],
+   "sha256": "8806af64078069aabc4d5f6ffb29cacb7c7052dec871503c3fd928bc9d1760bf"
+  },
+  "/web~1.con": {
+   "answer_class": "hidden-404",
+   "content_type": "application/xml",
+   "file": "files/web.config",
+   "last_modified": "Tue, 03 Nov 2026 08:14:52 GMT",
+   "leak_behind": null,
+   "mode": "hidden",
+   "ranges": [],
+   "sha256": "8806af64078069aabc4d5f6ffb29cacb7c7052dec871503c3fd928bc9d1760bf"
+  },
+  "/web~2.con": {
+   "answer_class": "hidden-404",
+   "content_type": "application/xml",
+   "file": "files/web.config",
+   "last_modified": "Tue, 03 Nov 2026 08:14:52 GMT",
+   "leak_behind": null,
+   "mode": "hidden",
+   "ranges": [],
+   "sha256": "8806af64078069aabc4d5f6ffb29cacb7c7052dec871503c3fd928bc9d1760bf"
+  }
+ },
+ "server": {
+  "extra_headers": {
+   "X-AspNet-Version": "4.8.4161.0",
+   "X-Powered-By": "ASP.NET"
+  },
+  "server": "Microsoft-IIS/10.0"
+ },
+ "source": "https://github.com/caveeroo/IIS2BLEED",
+ "store": "controller/signatures/signatures.yaml",
+ "trigger": {
+  "note": "reference_poc.over_read() sends `bytes={len(vehicle)}-,{n}-`; this is the entry's first header_positive and the request the lab evidence records for both arms",
+  "path": "/iisstart.png",
+  "range": "bytes=13338-,256-",
+  "requested_start": 256
+ }
+}

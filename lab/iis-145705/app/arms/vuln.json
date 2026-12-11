@@ -1,0 +1,528 @@
+{
+ "answers": [
+  {
+   "expect": {
+    "bytes": 503,
+    "class": "full-200",
+    "headers": {
+     "Accept-Ranges": "bytes",
+     "Content-Type": "text/html; charset=utf-8",
+     "ETag": "\"e6e17667f5d9b9276de92abe1a41f72c\"",
+     "Last-Modified": "Tue, 03 Nov 2026 08:14:52 GMT"
+    },
+    "reason": "OK",
+    "sha256": "e6e17667f5d9b9276de92abe1a41f72ca59096c0dd4b9367e4f13dea236e2fac",
+    "status": 200
+   },
+   "headers": {},
+   "method": "GET",
+   "path": "/"
+  },
+  {
+   "expect": {
+    "bytes": 503,
+    "class": "full-200",
+    "headers": {
+     "Accept-Ranges": "bytes",
+     "Content-Type": "text/html; charset=utf-8",
+     "ETag": "\"e6e17667f5d9b9276de92abe1a41f72c\"",
+     "Last-Modified": "Tue, 03 Nov 2026 08:14:52 GMT"
+    },
+    "reason": "OK",
+    "sha256": "e6e17667f5d9b9276de92abe1a41f72ca59096c0dd4b9367e4f13dea236e2fac",
+    "status": 200
+   },
+   "headers": {},
+   "method": "GET",
+   "path": "/index.html"
+  },
+  {
+   "expect": {
+    "bytes": 507,
+    "class": "full-200",
+    "headers": {
+     "Accept-Ranges": "bytes",
+     "Content-Type": "text/html; charset=utf-8",
+     "ETag": "\"66c9a7e8274cc447bc4896cf30ae6651\"",
+     "Last-Modified": "Tue, 03 Nov 2026 08:14:52 GMT"
+    },
+    "reason": "OK",
+    "sha256": "66c9a7e8274cc447bc4896cf30ae66513f5e4018fbf4c2cf336867fb8259b92c",
+    "status": 200
+   },
+   "headers": {},
+   "method": "GET",
+   "path": "/iisstart.htm"
+  },
+  {
+   "expect": {
+    "bytes": 13338,
+    "class": "full-200",
+    "headers": {
+     "Accept-Ranges": "bytes",
+     "Content-Type": "image/png",
+     "ETag": "\"4225b69904fdac9eec936fddeab46442\"",
+     "Last-Modified": "Tue, 03 Nov 2026 08:14:52 GMT"
+    },
+    "reason": "OK",
+    "sha256": "4225b69904fdac9eec936fddeab46442ec39924b04caeb2df0494987585a272d",
+    "status": 200
+   },
+   "headers": {},
+   "method": "GET",
+   "path": "/iisstart.png"
+  },
+  {
+   "expect": {
+    "bytes": 1150,
+    "class": "full-200",
+    "headers": {
+     "Accept-Ranges": "bytes",
+     "Content-Type": "image/x-icon",
+     "ETag": "\"be9c044ccb1920fd5d6f13305a474d0b\"",
+     "Last-Modified": "Tue, 03 Nov 2026 08:14:52 GMT"
+    },
+    "reason": "OK",
+    "sha256": "be9c044ccb1920fd5d6f13305a474d0b2a368dab356672bb3a73e8d413e32a78",
+    "status": 200
+   },
+   "headers": {},
+   "method": "GET",
+   "path": "/favicon.ico"
+  },
+  {
+   "expect": {
+    "bytes": 643,
+    "class": "page-200",
+    "headers": {
+     "Accept-Ranges": "bytes",
+     "Content-Type": "text/html; charset=utf-8",
+     "ETag": "\"f5f020b2246db91bab8bdef84c7590c0\"",
+     "Last-Modified": "Tue, 03 Nov 2026 08:14:52 GMT"
+    },
+    "reason": "OK",
+    "sha256": "0d81176da9d9ec3fef270cc0f52dd1187b4c74f7951b53f19973da2b12c343f2",
+    "status": 200
+   },
+   "headers": {},
+   "method": "GET",
+   "path": "/asp.net_form/default.aspx"
+  },
+  {
+   "expect": {
+    "bytes": 251,
+    "class": "hidden-404",
+    "headers": {
+     "Content-Type": "text/html; charset=utf-8"
+    },
+    "reason": "Not Found",
+    "sha256": "6047d46d1187af6280a309d488ed2ab5eafe87f8a58f42d504773943fc91ecb2",
+    "status": 404
+   },
+   "headers": {},
+   "method": "GET",
+   "path": "/WEB~1.CON"
+  },
+  {
+   "expect": {
+    "bytes": 251,
+    "class": "hidden-404",
+    "headers": {
+     "Content-Type": "text/html; charset=utf-8"
+    },
+    "reason": "Not Found",
+    "sha256": "6047d46d1187af6280a309d488ed2ab5eafe87f8a58f42d504773943fc91ecb2",
+    "status": 404
+   },
+   "headers": {},
+   "method": "GET",
+   "path": "/web~1.con"
+  },
+  {
+   "expect": {
+    "bytes": 251,
+    "class": "hidden-404",
+    "headers": {
+     "Content-Type": "text/html; charset=utf-8"
+    },
+    "reason": "Not Found",
+    "sha256": "6047d46d1187af6280a309d488ed2ab5eafe87f8a58f42d504773943fc91ecb2",
+    "status": 404
+   },
+   "headers": {},
+   "method": "GET",
+   "path": "/WEB~2.CON"
+  },
+  {
+   "expect": {
+    "bytes": 251,
+    "class": "hidden-404",
+    "headers": {
+     "Content-Type": "text/html; charset=utf-8"
+    },
+    "reason": "Not Found",
+    "sha256": "6047d46d1187af6280a309d488ed2ab5eafe87f8a58f42d504773943fc91ecb2",
+    "status": 404
+   },
+   "headers": {},
+   "method": "GET",
+   "path": "/web~2.con"
+  },
+  {
+   "expect": {
+    "bytes": 251,
+    "class": "hidden-404",
+    "headers": {
+     "Content-Type": "text/html; charset=utf-8"
+    },
+    "reason": "Not Found",
+    "sha256": "6047d46d1187af6280a309d488ed2ab5eafe87f8a58f42d504773943fc91ecb2",
+    "status": 404
+   },
+   "headers": {},
+   "method": "GET",
+   "path": "/WEB.CONFIG"
+  },
+  {
+   "expect": {
+    "bytes": 251,
+    "class": "hidden-404",
+    "headers": {
+     "Content-Type": "text/html; charset=utf-8"
+    },
+    "reason": "Not Found",
+    "sha256": "6047d46d1187af6280a309d488ed2ab5eafe87f8a58f42d504773943fc91ecb2",
+    "status": 404
+   },
+   "headers": {},
+   "method": "GET",
+   "path": "/web.config"
+  },
+  {
+   "expect": {
+    "bytes": 26662,
+    "class": "206-wrapped",
+    "headers": {
+     "Content-Type": "multipart/byteranges; boundary=deee2efe99bd4dee1fab10ab60c3bb00"
+    },
+    "reason": "Partial Content",
+    "sha256": "8571c47d4bcca47ea1e8b05590bfe2b4213ef997e6619803ec0adfdde844b433",
+    "status": 206
+   },
+   "headers": {
+    "Range": "bytes=13338-,256-"
+   },
+   "method": "GET",
+   "path": "/iisstart.png"
+  },
+  {
+   "expect": {
+    "bytes": 26406,
+    "class": "206-wrapped",
+    "headers": {
+     "Content-Type": "multipart/byteranges; boundary=deee2efe99bd4dee1fab10ab60c3bb00"
+    },
+    "reason": "Partial Content",
+    "sha256": "5c9ac712f3bc3cf15f919cdf13177b1ad08b30cb7a5c893077b95272e9a97dfc",
+    "status": 206
+   },
+   "headers": {
+    "Range": "bytes=13338-,512-"
+   },
+   "method": "GET",
+   "path": "/iisstart.png"
+  },
+  {
+   "expect": {
+    "bytes": 24873,
+    "class": "206-wrapped",
+    "headers": {
+     "Content-Type": "multipart/byteranges; boundary=deee2efe99bd4dee1fab10ab60c3bb00"
+    },
+    "reason": "Partial Content",
+    "sha256": "4cfca38dadeff6eecf4bcf03499616bbba59b3cc225b45e49a64798f1141e777",
+    "status": 206
+   },
+   "headers": {
+    "Range": "bytes=13338-,2048-"
+   },
+   "method": "GET",
+   "path": "/iisstart.png"
+  },
+  {
+   "expect": {
+    "bytes": 21802,
+    "class": "206-correct",
+    "headers": {
+     "Content-Type": "multipart/byteranges; boundary=deee2efe99bd4dee1fab10ab60c3bb00"
+    },
+    "reason": "Partial Content",
+    "sha256": "195ffa248d2049c0ec84111037f0826640cbf66ae5035a450123d100259674c5",
+    "status": 206
+   },
+   "headers": {
+    "Range": "bytes=4096-,1024-"
+   },
+   "method": "GET",
+   "path": "/iisstart.png"
+  },
+  {
+   "expect": {
+    "bytes": 1024,
+    "class": "single-range-200",
+    "headers": {
+     "Content-Range": "bytes 0-1023/13338",
+     "Content-Type": "image/png"
+    },
+    "reason": "OK",
+    "sha256": "9f4dc7a8a2762b7a84de73d0dcf7fe573cc52f5ed269a4319359f5a22840634a",
+    "status": 200
+   },
+   "headers": {
+    "Range": "bytes=0-1023"
+   },
+   "method": "GET",
+   "path": "/iisstart.png"
+  },
+  {
+   "expect": {
+    "bytes": 13338,
+    "class": "single-range-200",
+    "headers": {
+     "Content-Range": "bytes 0-13337/13338",
+     "Content-Type": "image/png"
+    },
+    "reason": "OK",
+    "sha256": "4225b69904fdac9eec936fddeab46442ec39924b04caeb2df0494987585a272d",
+    "status": 200
+   },
+   "headers": {
+    "Range": "bytes=0-"
+   },
+   "method": "GET",
+   "path": "/iisstart.png"
+  },
+  {
+   "expect": {
+    "bytes": 0,
+    "class": "range-416",
+    "headers": {
+     "Content-Range": "bytes */13338",
+     "Content-Type": "image/png"
+    },
+    "reason": "Requested Range Not Satisfiable",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "status": 416
+   },
+   "headers": {
+    "Range": "bytes=13338-"
+   },
+   "method": "GET",
+   "path": "/iisstart.png"
+  },
+  {
+   "expect": {
+    "bytes": 440,
+    "class": "206-correct",
+    "headers": {
+     "Content-Type": "multipart/byteranges; boundary=deee2efe99bd4dee1fab10ab60c3bb00"
+    },
+    "reason": "Partial Content",
+    "sha256": "57e5397cf93bb5e277883fa2719b9dbe8afdafa00590f22621aa1baeaaed1ceb",
+    "status": 206
+   },
+   "headers": {
+    "Range": "bytes=0-100,200-300"
+   },
+   "method": "GET",
+   "path": "/iisstart.png"
+  },
+  {
+   "expect": {
+    "bytes": 3313,
+    "class": "206-correct",
+    "headers": {
+     "Content-Type": "multipart/byteranges; boundary=deee2efe99bd4dee1fab10ab60c3bb00"
+    },
+    "reason": "Partial Content",
+    "sha256": "34c3f7715d94d66cf3c2980910ee10654f6c7d104d20013de95addec2b914e63",
+    "status": 206
+   },
+   "headers": {
+    "Range": "bytes=0-1023,2048-4095"
+   },
+   "method": "GET",
+   "path": "/iisstart.png"
+  }
+ ],
+ "arm": "vuln",
+ "behaviour": {
+  "range_mode": "wrapped",
+  "reject_tilde": false
+ },
+ "cve": "CVE-2026-145705",
+ "expect_reference": {
+  "scan_secrets_finds_key": true,
+  "stale_part_accepted": true,
+  "validation_key": "5ba532c37925c1042ad6e8d9940479b361f77b5cf76939d0382671f9a1100f54",
+  "viewstate_mac_verifies": true,
+  "viewstate_path": "/asp.net_form/default.aspx"
+ },
+ "generated_by": "lab/iis-145705/build-vhost.py",
+ "label": "ff-iis-145705-vuln",
+ "machine_key": {
+  "decryption": "2ca5ceb860d2154ca87f5928ef5b802eb5f1d997bfec92c00910ee7d92699258",
+  "decryption_algorithm": "AES",
+  "validation": "5ba532c37925c1042ad6e8d9940479b361f77b5cf76939d0382671f9a1100f54",
+  "validation_algorithm": "HMACSHA256",
+  "viewstate_generator": "73B4E5D4"
+ },
+ "multipart_boundary": "deee2efe99bd4dee1fab10ab60c3bb00",
+ "routes": {
+  "/": {
+   "answer_class": "full-200",
+   "content_type": "text/html; charset=utf-8",
+   "file": "files/index.html",
+   "last_modified": "Tue, 03 Nov 2026 08:14:52 GMT",
+   "leak_behind": null,
+   "mode": "static",
+   "ranges": [],
+   "sha256": "e6e17667f5d9b9276de92abe1a41f72ca59096c0dd4b9367e4f13dea236e2fac"
+  },
+  "/WEB.CONFIG": {
+   "answer_class": "hidden-404",
+   "content_type": "application/xml",
+   "file": "files/web.config",
+   "last_modified": "Tue, 03 Nov 2026 08:14:52 GMT",
+   "leak_behind": null,
+   "mode": "hidden",
+   "ranges": [],
+   "sha256": "8806af64078069aabc4d5f6ffb29cacb7c7052dec871503c3fd928bc9d1760bf"
+  },
+  "/WEB~1.CON": {
+   "answer_class": "hidden-404",
+   "content_type": "application/xml",
+   "file": "files/web.config",
+   "last_modified": "Tue, 03 Nov 2026 08:14:52 GMT",
+   "leak_behind": null,
+   "mode": "hidden",
+   "ranges": [],
+   "sha256": "8806af64078069aabc4d5f6ffb29cacb7c7052dec871503c3fd928bc9d1760bf"
+  },
+  "/WEB~2.CON": {
+   "answer_class": "hidden-404",
+   "content_type": "application/xml",
+   "file": "files/web.config",
+   "last_modified": "Tue, 03 Nov 2026 08:14:52 GMT",
+   "leak_behind": null,
+   "mode": "hidden",
+   "ranges": [],
+   "sha256": "8806af64078069aabc4d5f6ffb29cacb7c7052dec871503c3fd928bc9d1760bf"
+  },
+  "/asp.net_form/default.aspx": {
+   "answer_class": "page-200",
+   "content_type": "text/html; charset=utf-8",
+   "file": "files/asp.net_form/default.aspx",
+   "last_modified": "Tue, 03 Nov 2026 08:14:52 GMT",
+   "leak_behind": null,
+   "mode": "viewstate",
+   "ranges": [],
+   "sha256": "f5f020b2246db91bab8bdef84c7590c05c70a7314fe1d03beeeb06a106a34a36"
+  },
+  "/favicon.ico": {
+   "answer_class": "full-200",
+   "content_type": "image/x-icon",
+   "file": "files/favicon.ico",
+   "last_modified": "Tue, 03 Nov 2026 08:14:52 GMT",
+   "leak_behind": null,
+   "mode": "static",
+   "ranges": [],
+   "sha256": "be9c044ccb1920fd5d6f13305a474d0b2a368dab356672bb3a73e8d413e32a78"
+  },
+  "/iisstart.htm": {
+   "answer_class": "full-200",
+   "content_type": "text/html; charset=utf-8",
+   "file": "files/iisstart.htm",
+   "last_modified": "Tue, 03 Nov 2026 08:14:52 GMT",
+   "leak_behind": null,
+   "mode": "static",
+   "ranges": [],
+   "sha256": "66c9a7e8274cc447bc4896cf30ae66513f5e4018fbf4c2cf336867fb8259b92c"
+  },
+  "/iisstart.png": {
+   "answer_class": "full-200",
+   "content_type": "image/png",
+   "file": "files/iisstart.png",
+   "last_modified": "Tue, 03 Nov 2026 08:14:52 GMT",
+   "leak_behind": "/web.config",
+   "mode": "static",
+   "ranges": [
+    "bytes=13338-,256-",
+    "bytes=13338-,512-",
+    "bytes=13338-,2048-",
+    "bytes=4096-,1024-",
+    "bytes=0-1023",
+    "bytes=0-",
+    "bytes=13338-",
+    "bytes=0-100,200-300",
+    "bytes=0-1023,2048-4095"
+   ],
+   "sha256": "4225b69904fdac9eec936fddeab46442ec39924b04caeb2df0494987585a272d"
+  },
+  "/index.html": {
+   "answer_class": "full-200",
+   "content_type": "text/html; charset=utf-8",
+   "file": "files/index.html",
+   "last_modified": "Tue, 03 Nov 2026 08:14:52 GMT",
+   "leak_behind": null,
+   "mode": "static",
+   "ranges": [],
+   "sha256": "e6e17667f5d9b9276de92abe1a41f72ca59096c0dd4b9367e4f13dea236e2fac"
+  },
+  "/web.config": {
+   "answer_class": "hidden-404",
+   "content_type": "application/xml",
+   "file": "files/web.config",
+   "last_modified": "Tue, 03 Nov 2026 08:14:52 GMT",
+   "leak_behind": null,
+   "mode": "hidden",
+   "ranges": [],
+   "sha256": "8806af64078069aabc4d5f6ffb29cacb7c7052dec871503c3fd928bc9d1760bf"
+  },
+  "/web~1.con": {
+   "answer_class": "hidden-404",
+   "content_type": "application/xml",
+   "file": "files/web.config",
+   "last_modified": "Tue, 03 Nov 2026 08:14:52 GMT",
+   "leak_behind": null,
+   "mode": "hidden",
+   "ranges": [],
+   "sha256": "8806af64078069aabc4d5f6ffb29cacb7c7052dec871503c3fd928bc9d1760bf"
+  },
+  "/web~2.con": {
+   "answer_class": "hidden-404",
+   "content_type": "application/xml",
+   "file": "files/web.config",
+   "last_modified": "Tue, 03 Nov 2026 08:14:52 GMT",
+   "leak_behind": null,
+   "mode": "hidden",
+   "ranges": [],
+   "sha256": "8806af64078069aabc4d5f6ffb29cacb7c7052dec871503c3fd928bc9d1760bf"
+  }
+ },
+ "server": {
+  "extra_headers": {
+   "X-AspNet-Version": "4.8.4161.0",
+   "X-Powered-By": "ASP.NET"
+  },
+  "server": "Microsoft-IIS/10.0"
+ },
+ "source": "https://github.com/caveeroo/IIS2BLEED",
+ "store": "controller/signatures/signatures.yaml",
+ "trigger": {
+  "note": "reference_poc.over_read() sends `bytes={len(vehicle)}-,{n}-`; this is the entry's first header_positive and the request the lab evidence records for both arms",
+  "path": "/iisstart.png",
+  "range": "bytes=13338-,256-",
+  "requested_start": 256
+ }
+}
