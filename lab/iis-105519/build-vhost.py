@@ -6,7 +6,7 @@ hand drifts from the entry it is supposed to be the victim of, and every check d
 then measuring a different site.* ("a `--check` that compared nothing".) For CVE-2026-105519 there are
 two artefacts that must agree, and the entry alone does not tell us the file contents:
 
-    controller/signatures/signatures.yaml   the entry: 66 positive request targets across 5 variants
+    controller/signatures/signatures.yaml   the entry: 67 positive request targets across 5 variants
     lab/iis-105519/app/                     the victim: 11 files, the same 66 targets, two arm specs
 
 `lab/iis-105519/gen_store_entry.py` is the single source of the *strings* (it builds them by calling
