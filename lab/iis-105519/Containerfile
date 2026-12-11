@@ -1,0 +1,85 @@
+# CVE-2026-105519 (IIS path equivalence + ASP.NET cookieless segment) victim: one IIS site, served twice.
+#
+# The bug is in how IIS resolves a path, and there is no Linux image that contains it - so this image
+# is the half of the victim that can be built: the HTTP surface of one IIS 10.0 web site, answering the
+# exact request URIs the signature declares with the exact responses the published exploit documents
+# (lab/iis-105519/README.md says where every path, every header and every body came from;
+# lab/apps/iis.md is the runbook). The other half - that Windows Server 2022 build 20348.6019 answers
+# the same URI with 404 - is carried by the patched twin rather than asserted, and
+# lab/exploits/CVE-2026-105519/manifest.json records which half of the proof the pair carries.
+#
+# One build arg decides what differs, exactly as lab/iis-145705 and lab/dotnet-142748 do it. The
+# application is one file, app/iis_patheq.py, and the arm only selects its spec:
+#
+#   arms/vuln.json     resolve_mode "equivalence" - the pre-KB5143584 resolver: percent-decode, `\` to
+#                      `/`, collapse repeated slashes, drop `.`/`..`, trim trailing dots and spaces,
+#                      remove the ASP.NET cookieless segment `(X(A))`, and read `<name>.<ext2>` as
+#                      `<name>` when the shorter file exists. The answer to `/(X(A))/web.config.js/`
+#                      `ssssss/..?\..\?rid=<nonce>` is `200` with the *source* of web.config - the
+#                      disclosure the CVE is about - while `GET /web.config` itself is still the 302
+#                      login redirect an anonymous request always got.
+#   arms/patched.json  resolve_mode "strict" - the post-KB5143584 resolver: the name as it is,
+#                      case-insensitively. Every crafted spelling answers 404; `/web.config` is still
+#                      the same 302, which is what proves the fix removed the equivalence and not the
+#                      authentication.
+#
+# Both specs, both answer tables and every byte of the web root are generated from
+# controller/signatures/signatures.yaml by lab/iis-105519/build-vhost.py - the image's route set
+# cannot disagree with the entry under test, which is the reason the site is generated instead of
+# written (lab/apim-139934's "a --check that compared nothing" is the failure this avoids).
+#
+# Build context: lab/iis-105519/tmp (assembled by provision.sh; `tmp/` is gitignored), which holds this
+# file plus app/{iis_patheq.py,reference_poc.py,routes.json,files/,arms/}.
+
+ARG BASE_IMAGE=docker.io/library/python:3.12-alpine
+FROM ${BASE_IMAGE}
+
+ARG ARM=vuln
+LABEL org.opencontainers.image.title="ff-iis-105519-${ARM}" \
+      org.opencontainers.image.description="IIS path-equivalence ${ARM} site for CVE-2026-105519 lab victim" \
+      ff.victim="ff-iis-105519-${ARM}" \
+      ff.product="microsoft-iis-10.0-aspnet-4.8-lab-site" \
+      ff.cve="CVE-2026-105519" \
+      ff.os-build="10.0.20348.6016" \
+      ff.arm="${ARM}"
+# The base image's digest on the host that runs this build is recorded in
+# lab/exploits/CVE-2026-105519/manifest.json (measured there with `podman inspect --format
+# {{index .RepoDigests 0}}`), not here: a moving tag in a build arg is worth pinning in the record
+# rather than in the file. `ff.os-build` names the build the *vulnerable* arm models (KB5143584 ships
+# .6019); the patched container's own build is in its spec, not in a label that both arms inherit.
+
+COPY app /app
+
+# The checks baked into the image, the way lab/iis-145705's Containerfile has them - the victim's own
+# code, not a config parser:
+#
+#   1. `--self-test` re-resolves every row the arm spec declares and compares status, answer class and
+#      body hash, so an image cannot ship a spec its own code contradicts;
+#   2. the same command runs the *vendored upstream PoC's* validators over the served bodies:
+#      `reference_poc.attack_path("web.config", <nonce>)` must reproduce the declared request line
+#      byte for byte, and `reference_poc.machine_key()` must return `validation`/`validationKey` from
+#      the file the exploit claims to read - so "the disclosed bytes are this site's real machineKey
+#      configuration" is checked by the upstream parser instead of asserted in a comment;
+#   3. the greps keep each arm honest about its own file: a vuln.json without a `disclosed-200` row,
+#      or a patched.json that grew one, is a hand-edited file that got past the generator.
+RUN set -eu; \
+    grep -q '"generated_by": "lab/iis-105519/build-vhost.py"' /app/routes.json; \
+    grep -q 'def attack_path' /app/reference_poc.py; \
+    case "${ARM}" in \
+      vuln)   grep -q '"resolve_mode": "equivalence"' /app/arms/vuln.json; \
+              grep -q '"disclosed-200"' /app/arms/vuln.json; \
+              python3 /app/iis_patheq.py --arm vuln --self-test > /dev/null ;; \
+      patched) grep -q '"resolve_mode": "strict"' /app/arms/patched.json; \
+              ! grep -q '"disclosed-200"' /app/arms/patched.json; \
+              grep -q '"auth-redirect-302"' /app/arms/patched.json; \
+              python3 /app/iis_patheq.py --arm patched --self-test > /dev/null ;; \
+      *) exit 1 ;; \
+    esac
+
+# The arm is a build arg, so the command line has to read it back from the environment: an exec-form
+# CMD would freeze `--arm vuln` into both images and the patched container would serve the vulnerable
+# spec while its own label claimed otherwise (lab/apim-139934 records the same class of bug).
+ENV FF_ARM=${ARM}
+WORKDIR /app
+EXPOSE 8080
+CMD sh -c 'exec python3 /app/iis_patheq.py --arm "$FF_ARM" --port 8080 --access-log -'

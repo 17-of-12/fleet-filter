@@ -1,0 +1,194 @@
+[
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "POST",
+    "path": "/jsonrpc",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "note": "CVE-2026-147577 jsonrpc_post (tier 1): the request the published rule names - an administrative JSON-RPC call with no APSCOOKIE cookie, sent as the API documents it (POST https://<fmg>/jsonrpc). The store's own fixture list is the source of this row; build-vhost.py generated the vhost that answers it, so the probe list and the victim cannot disagree."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "POST",
+    "path": "/JSONRPC",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "note": "CVE-2026-147577 jsonrpc_post (tier 1): the request the published rule names - an administrative JSON-RPC call with no APSCOOKIE cookie, sent as the API documents it (POST https://<fmg>/jsonrpc). The store's own fixture list is the source of this row; build-vhost.py generated the vhost that answers it, so the probe list and the victim cannot disagree."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "POST",
+    "path": "/JsonRpc",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "note": "CVE-2026-147577 jsonrpc_post (tier 1): the request the published rule names - an administrative JSON-RPC call with no APSCOOKIE cookie, sent as the API documents it (POST https://<fmg>/jsonrpc). The store's own fixture list is the source of this row; build-vhost.py generated the vhost that answers it, so the probe list and the victim cannot disagree."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "POST",
+    "path": "/jsonrpc/",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "note": "CVE-2026-147577 jsonrpc_post (tier 1): the request the published rule names - an administrative JSON-RPC call with no APSCOOKIE cookie, sent as the API documents it (POST https://<fmg>/jsonrpc). The store's own fixture list is the source of this row; build-vhost.py generated the vhost that answers it, so the probe list and the victim cannot disagree."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "POST",
+    "path": "/jsonrpc.bak",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "note": "CVE-2026-147577 jsonrpc_post (tier 1): the request the published rule names - an administrative JSON-RPC call with no APSCOOKIE cookie, sent as the API documents it (POST https://<fmg>/jsonrpc). The store's own fixture list is the source of this row; build-vhost.py generated the vhost that answers it, so the probe list and the victim cannot disagree."
+  },
+  {
+    "group": "negative",
+    "source": "127.0.0.3",
+    "method": "POST",
+    "path": "/p/forticloud_jsonrpc_login/",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "note": "a declared negative of jsonrpc_post: the same method on a path the rule must not claim."
+  },
+  {
+    "group": "negative",
+    "source": "127.0.0.3",
+    "method": "POST",
+    "path": "/json-rpc",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "note": "a declared negative of jsonrpc_post: the same method on a path the rule must not claim."
+  },
+  {
+    "group": "negative",
+    "source": "127.0.0.3",
+    "method": "POST",
+    "path": "/json",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "note": "a declared negative of jsonrpc_post: the same method on a path the rule must not claim."
+  },
+  {
+    "group": "negative",
+    "source": "127.0.0.3",
+    "method": "POST",
+    "path": "/api/v2/monitor/system/status",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "note": "a declared negative of jsonrpc_post: the same method on a path the rule must not claim."
+  },
+  {
+    "group": "negative",
+    "source": "127.0.0.3",
+    "method": "POST",
+    "path": "/",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "note": "a declared negative of jsonrpc_post: the same method on a path the rule must not claim."
+  },
+  {
+    "group": "negative",
+    "source": "127.0.0.3",
+    "method": "POST",
+    "path": "/login",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "note": "a declared negative of jsonrpc_post: the same method on a path the rule must not claim."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/jsonrpc",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "note": "the same path reached with GET, the fixture that measures the method predicate: its own variant is tier 2 (log-only), so the inline answer it gets comes from the tier-1 prefix rule."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "HEAD",
+    "path": "/jsonrpc",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "note": "the same path reached with GET, the fixture that measures the method predicate: its own variant is tier 2 (log-only), so the inline answer it gets comes from the tier-1 prefix rule."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/JSONRPC",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "note": "the same path reached with GET, the fixture that measures the method predicate: its own variant is tier 2 (log-only), so the inline answer it gets comes from the tier-1 prefix rule."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "HEAD",
+    "path": "/JSONRPC",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "note": "the same path reached with GET, the fixture that measures the method predicate: its own variant is tier 2 (log-only), so the inline answer it gets comes from the tier-1 prefix rule."
+  },
+  {
+    "group": "negative",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/p/forticloud_jsonrpc_login/",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "note": "a declared negative of jsonrpc_get, reached from the now-claimed source."
+  },
+  {
+    "group": "negative",
+    "source": "127.0.0.3",
+    "method": "HEAD",
+    "path": "/p/forticloud_jsonrpc_login/",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "note": "a declared negative of jsonrpc_get, reached from the now-claimed source."
+  },
+  {
+    "group": "negative",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/json-rpc",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "note": "a declared negative of jsonrpc_get, reached from the now-claimed source."
+  },
+  {
+    "group": "negative",
+    "source": "127.0.0.3",
+    "method": "HEAD",
+    "path": "/json-rpc",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "note": "a declared negative of jsonrpc_get, reached from the now-claimed source."
+  },
+  {
+    "group": "negative",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "note": "declared fixture of benign_control (control)"
+  },
+  {
+    "group": "benign",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "note": "the bystander's own request: an unrelated path from an unrelated source, the control that shows the gateway still proxies the site while it deceives the probe"
+  },
+  {
+    "group": "benign",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/login",
+    "ua": "curl/8.18.0",
+    "note": "second bystander path, the console login page the FortiManager GUI serves"
+  },
+  {
+    "group": "after",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/",
+    "ua": "curl/8.18.0",
+    "note": "the exploited source after the drain, on a path it never touched: quarantined, so the answer must be the generic deception rather than the origin"
+  },
+  {
+    "group": "after",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/",
+    "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15",
+    "note": "the bystander after the drain: still served by the origin, which is the half that proves the quarantine is per source and not global"
+  }
+]

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the session recorder's claim tally: the number it prints and the one it files.
+"""Check the session recorder's two published outputs: the tally it prints and the request it sends.
 
 Purpose
 -------
@@ -19,6 +19,10 @@ What is pinned here
   cannot disagree - the exact thing the two reports had to explain away by hand.
 * the old `claims_in_spool` key survives with its old meaning, so a session recorded before the fix is
   still comparable, and the ambiguous `claims spooled:` line is gone from the script.
+* `curl_argv` honours a probe's `protocol`: h2c on a cleartext URL is sent with
+  `--http2-prior-knowledge`, HTTP/1.1 (and any TLS URL) is not, and the record carries
+  `request_protocol` next to the negotiated `http_version` - the CVE-2026-145705 case where an h2c
+  probe was recorded as `http_version: 1.1`.
 
 Runs under Python 3.6+ with no third-party modules; the module is loaded by path because its file name
 carries a hyphen.
@@ -191,6 +195,72 @@ class TallyLine(unittest.TestCase):
 
         self.assertLess(replay_src.index("for row in rows:"), replay_src.index("spool = snapshot_spool("),
                         "the snapshot has to follow the requests it is supposed to capture")
+
+
+class CurlArgv(unittest.TestCase):
+    """The curl command line a probe becomes, and the protocol field that decides part of it.
+
+    CVE-2026-145705's probe list declares `"protocol": "h2c"` on the request the signature matches
+    (the bug lives in HTTP.sys's HTTP/2 path, so an HTTP/1.1 copy of the same request is the entry's
+    declared *negative*). The first deployed session sent it as HTTP/1.1 and recorded
+    `"http_version": "1.1"` while describing itself as the h2c probe: `curl_request` built one argv
+    for every probe and never read `protocol`. The argv now comes from `curl_argv`, which the tests
+    can look at without a gateway in front of them.
+    """
+    PROBE = {"group": "signature", "source": "127.0.0.3", "method": "GET",
+             "path": "/iisstart.png", "ua": "curl/8.12.1",
+             "headers": ["Range: bytes=13338-,256-"], "note": "multi_range_h2_get"}
+
+    def argv(self, url, **extra):
+        """The argv for PROBE with `extra` merged in, at a throwaway body/header path."""
+        probe = dict(self.PROBE)
+        probe.update(extra)
+        return LAB.curl_argv(url, probe, "/tmp/body", "/tmp/headers")
+
+    @unittest.skipUnless(shutil.which("curl"), "curl is needed to build (and here to name) the command")
+    def test_a_cleartext_h2c_probe_is_sent_with_prior_knowledge(self):
+        """h2c on http:// needs the flag; without it curl speaks HTTP/1.1 and the row is a different request."""
+        self.assertIn("--http2-prior-knowledge", self.argv("http://127.0.0.1:8806", protocol="h2c"))
+
+    def test_an_http11_probe_does_not_carry_the_flag(self):
+        """The negative of the same field: the entry's protocol predicate is [h2, h2c], so the
+        HTTP/1.1 copy must be sent as HTTP/1.1 or the check proves nothing."""
+        self.assertNotIn("--http2-prior-knowledge", self.argv("http://127.0.0.1:8806"))
+        self.assertNotIn("--http2-prior-knowledge", self.argv("http://127.0.0.1:8806",
+                                                              protocol="http/1.1"))
+
+    def test_an_h2c_probe_on_tls_does_not_carry_the_flag(self):
+        """Over TLS the version comes from ALPN, and `--http2-prior-knowledge` there is a different
+        negotiation than the one the listener advertises; only the cleartext case uses the flag."""
+        self.assertNotIn("--http2-prior-knowledge", self.argv("https://127.0.0.1:8443",
+                                                             protocol="h2c"))
+
+    def test_the_refactor_lost_nothing_else(self):
+        """`--path-as-is`, the source binding, the extra headers and the URL are the other four
+        things the argv is made of; the extraction that made this test possible must not drop them."""
+        argv = self.argv("http://127.0.0.1:8806", protocol="h2c", data="id")
+
+        self.assertEqual(argv[:2], ["curl", "-sS"])
+        self.assertIn("--path-as-is", argv)
+        self.assertEqual(argv[argv.index("-D") + 1], "/tmp/headers")
+        self.assertEqual(argv[argv.index("--interface") + 1], "127.0.0.3")
+        self.assertIn("Range: bytes=13338-,256-", argv)
+        self.assertEqual(argv[argv.index("--data-binary") + 1], "id")
+        self.assertEqual(argv[-1], "http://127.0.0.1:8806/iisstart.png")
+
+    @unittest.skipUnless(shutil.which("curl"), "curl_request runs curl")
+    def test_the_row_records_the_protocol_that_was_asked_for(self):
+        """The row must say what it sent, not only what curl negotiated: a refused or downgraded
+        request used to be indistinguishable from one sent at the wrong version. Proven against a
+        closed port so the assertion is about the record, not about a server being up."""
+        workdir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, workdir, True)
+        probe = dict(self.PROBE, protocol="h2c")
+
+        record = LAB.curl_request("http://127.0.0.1:1", probe, workdir, 1)
+
+        self.assertEqual(record["request_protocol"], "h2c")
+        self.assertNotEqual(record["http_version"], "2", "nothing answered, so curl negotiated nothing")
 
 
 if __name__ == "__main__":

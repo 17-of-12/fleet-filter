@@ -21,3 +21,13 @@ target-version = "py38"
 [lint]
 select = ["E", "F", "W"]
 exclude = [".venv", "gateway", "archive", "tmp"]
+
+[lint.per-file-ignores]
+# Vendored upstream proof-of-concept scripts (`lab/<lane>/reference_poc.py`) are kept exactly as the
+# author shipped them: the lane manifest records the file's hash and its whole value is that it *is*
+# the upstream tool rather than our re-rendering of it, so reflowing a 129-column line to satisfy
+# E501 would destroy the thing being recorded. Everything else in those files is still linted - only
+# the width rule is waived, and only for files whose name says they are vendored. Added for
+# CVE-2026-105519 (lab/iis-145705/reference_poc.py and lab/dotnet-142748/reference_poc.py happen to
+# fit under 120 columns, so this rule was never needed before).
+"lab/*/reference_poc.py" = ["E501"]

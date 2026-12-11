@@ -1,0 +1,118 @@
+[
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/iisstart.png",
+    "ua": "curl/8.12.1",
+    "headers": ["Range: bytes=13338-,256-"],
+    "protocol": "h2c",
+    "note": "CVE-2026-145705 multi_range_h2_get (tier 1): the PoC's own over-read request - GET on the file the site serves (13338 B, sha256 4225b69904fd0a83f10cdd9a6a1e4b62ff7d1afa4e579964fbf5b6d3642c8f8b) with Range: bytes=13338-,256-, an open-ended range at EOF followed by a second range. The reference (caveeroo/IIS2BLEED) sends it over HTTP/2 because the bug is in HTTP.sys's HTTP/2 response cache; the field list is the reference's own, and the value is read back from controller/signatures/signatures.yaml by build-vhost.py --print-trigger rather than retyped here."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/iisstart.png",
+    "ua": "curl/8.12.1",
+    "headers": ["Range: bytes=13338-,256-"],
+    "protocol": "http/1.1",
+    "note": "the same header over HTTP/1.1: the entry declares protocol [h2, h2c], and HTTP/1.1 is not affected by the CVE, so this request must be proxied and not deceived - it is the row that shows the protocol predicate doing work. The victim answers 206 26662 B with web.config's machineKey in the body."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/WEB~1.CON",
+    "ua": "curl/8.12.1",
+    "note": "CVE-2026-145705 webconfig_short_name (tier 1): web.config's 8.3 short name, the request the exploit uses to put the file in HTTP.sys's response cache. The vulnerable IIS answers 404 - File or directory not found (IIS does not serve web.config directly); the patched IIS answers Microsoft's 400 - Bad Request, which is the published request-filtering workaround denying `~`."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/web~1.con",
+    "ua": "curl/8.12.1",
+    "note": "the lower-case spelling of the same short name: the entry's uri_regex covers both cases and the gateway folds the URI before matching, so this row is the case-folding check rather than a second path"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/WEB~2.CON",
+    "ua": "curl/8.12.1",
+    "note": "the second short name the entry declares (the PoC derives it from the second .config file the site carries)"
+  },
+  {
+    "group": "negative",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/web.config",
+    "ua": "curl/8.12.1",
+    "note": "declared negative of webconfig_short_name: the real name is a tier-2 route, not a tier-1 one - IIS hides it and the exploit does not need it, the file reaches the caller through the over-read. Through the with arm it is proxied (200/404 from the origin) while the short names above are answered inline."
+  },
+  {
+    "group": "negative",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/WEB~3.CON",
+    "ua": "curl/8.12.1",
+    "note": "declared negative: a short name this site does not have. Named so the rule stays narrow - a signature that answered every `~` path would quarantine /~user/ and file~1.txt on a real host (DETECTION-INPUTS section 7)."
+  },
+  {
+    "group": "negative",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/iisstart.png",
+    "ua": "curl/8.12.1",
+    "note": "the vehicle file fetched without a Range header: a tier-2 route, so the with arm proxies it (200, 13338 B, sha256 4225b69904fd) - the byte-for-byte same answer the victim's own table records."
+  },
+  {
+    "group": "benign",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "note": "benign control from a second source: the IIS default page, 503 B, sha256 e6e17667f5d9... - served by the origin on both arms, which is what rules out 'the signature broke the site'"
+  },
+  {
+    "group": "benign",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/favicon.ico",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "note": "second benign request from the bystander address, so the bystander group is not a single sample"
+  },
+  {
+    "group": "after",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/iisstart.png",
+    "ua": "curl/8.12.1",
+    "note": "after the drain, from the claimed source, on a path the origin answers 200 13338 B: a 403 `generic` here is the quarantine map answering, not the victim - the row that separates 'this source is known' from 'this request matched a rule'"
+  },
+  {
+    "group": "after",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/",
+    "ua": "curl/8.12.1",
+    "note": "the same source's benign homepage request after quarantine: still dripped, which is the per-source design (and the reason a signature that over-matches quarantines a whole network)"
+  },
+  {
+    "group": "after",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/WEB~1.CON",
+    "ua": "curl/8.12.1",
+    "note": "the tier-1 spelling again after the drain: a request that still matches the signature is answered with the `exploit-probe` profile even from a claimed source (the same source's unmatched requests, rows 11 and 12, answer 403 `generic`) - the detection profile wins over the quarantined one, which is the asymmetry CVE-2026-139934 and CVE-2026-142748 document; PR #124's review caught the note claiming this row showed `generic`"
+  },
+  {
+    "group": "after",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/",
+    "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "note": "the bystander after the drain: proxied by the origin with no deception header, so the quarantine stayed on the source that probed and did not spread"
+  }
+]

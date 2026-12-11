@@ -3,7 +3,8 @@ r"""Render the CVE-2026-0342 store entry and append it to controller/signatures/
 
     ./gen_store_entry.py                # print what would be written (and validate it)
     ./gen_store_entry.py --write        # append it to the store
-    ./gen_store_entry.py --check        # exit 1 if the store's copy differs from this rendering
+    ./gen_store_entry.py --check        # exit 1 unless the store contains this rendering; prints
+                                        # the store's sha256 and the rendered entry's sha256
 
 Why a generator instead of a typed entry (63030's rule, and the reason CVE-2026-142748 has
 `gen_store_entry.py` too): the entry's fixtures are the thing the A/B harness walks and the thing
@@ -24,8 +25,30 @@ expensive failure mode:
     98 declared prefixes into prefixes the engine could never produce;
   * a body_marker variant declares a match block of exactly `{body_marker}`, which is the only
     shape render-gateway-detection.py:155 projects into the policy's `body_markers` list.
+
+What `--check` says, and why it now names two digests (friction-105)
+--------------------------------------------------------------------
+`--check` is a containment test over the rendered entry, and it used to answer with a word
+(`OK: <store> matches ...`) and no number. The ledger entry then recorded the store hash as
+"reproducible with lab/panos-0342/gen_store_entry.py --check" - a value attributed to a command
+that computes no hash, and the value written down (b2057232...) was the working-tree store the A/B
+had used, while the store the same release publishes (d22384df) hashes 931193e5... A command quoted
+as the source of a number has to print that number, so `--check` now prints both:
+
+  * `store_sha256` - the sha256 of the store file's bytes, which is the same definition
+    render-gateway-detection.py:393 stamps into every policy it renders and bin/lab-session.py
+    records in session.json, so the two tools and the ledger cannot disagree about what "the store
+    hash" means (and `sha256sum controller/signatures/signatures.yaml` gives the same answer);
+  * `rendered_entry_sha256` - the sha256 of the text this script renders, the way
+    lab/iis-145705/gen_store_entry.py:369 hashes its own render.
+
+Both are printed on the failing path too, so a refusal still names the store's hash instead of
+leaving it to be remembered. The verdict itself is unchanged: containment of the rendered entry.
+(Everything else `--check` cannot see - a store that carries the entry twice, a store whose other
+entries changed - is friction-111's and lab/fortinet-147577/_selfcheck.py's problem, not this one.)
 """
 import base64
+import hashlib
 import os
 import re
 import sys
@@ -38,7 +61,14 @@ except ImportError:  # pragma: no cover - the venv and the system Pythons the ga
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
-STORE = os.path.join(REPO_ROOT, "controller", "signatures", "signatures.yaml")
+# `FF_STORE` points the script at another copy of the store, which is how
+# tests/unit/test_gen_store_entry.py audits a store that does not contain this entry. It deliberately
+# does not read FLEET_FILTER_REPO: dispatch sets that to the main checkout, so a worktree's generator
+# would then audit the main tree's store instead of the one beside it (the wall lab/apps/apim.md:193
+# records), and lab scripts take their own override instead (`lab/iis-145705/build-vhost.py`'s
+# FF_STAGE is the same shape).
+STORE = os.environ.get("FF_STORE") or os.path.join(REPO_ROOT, "controller", "signatures",
+                                                   "signatures.yaml")
 HEADER = os.path.join(HERE, "entry-header.yml")
 SAML_DIR = os.path.join(HERE, "saml")
 CVE = "CVE-2026-0342"
@@ -327,6 +357,28 @@ def jsonish_list(values):
     return "[%s]" % ", ".join(str(v) for v in values)
 
 
+def store_sha256(path=None):
+    """The sha256 of a store file's bytes; the digest every other tool calls `store_sha256`.
+
+    Read as bytes, so the answer matches `sha256sum controller/signatures/signatures.yaml` and the
+    value bin/lab-session.py writes into session.json - which is the number a ledger entry means when
+    it names a store hash. friction-105: the entry named one anyway, because until now this script
+    answered `--check` without computing any hash, so nothing it printed could contradict the claim.
+    """
+    with open(path or STORE, "rb") as handle:
+        return hashlib.sha256(handle.read()).hexdigest()
+
+
+def entry_sha256(text):
+    """The sha256 of a rendered entry's text - the definition lab/iis-145705/gen_store_entry.py:369 uses.
+
+    Separate from `store_sha256` on purpose: the store holds every entry, so hashing the file and
+    hashing this rendering answer two different questions, and conflating them is what let a
+    working-tree hash be published as the committed one.
+    """
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 def render_entry():
     header = open(HEADER).read().rstrip("\n")
     lines = header.split("\n")
@@ -385,13 +437,20 @@ def main(argv):
     if "--check" in argv:
         store = open(STORE).read()
         want = render_entry()
+        # Both digests on both paths (friction-105): the point of `--check` is to state which store
+        # and which rendering it is talking about, and a refusal that names no hash leaves that
+        # number to be remembered - which is how a working-tree hash ended up quoted as the
+        # committed one.
+        digests = "store_sha256: %s\nrendered_entry_sha256: %s" % (store_sha256(), entry_sha256(want))
         if want.rstrip("\n") not in store:
             print("FAIL: %s does not contain the entry this script renders "
                   "(first differing line below)" % STORE)
             have = [line for line in store.split("\n") if "id: %s" % CVE in line]
             print("store entry line: %s" % (have[0].strip() if have else "not present"))
+            print(digests)
             return 1
         print("OK: %s matches %s's rendering of %s" % (STORE, os.path.basename(HERE), CVE))
+        print(digests)
         return 0
 
     problems = validate()

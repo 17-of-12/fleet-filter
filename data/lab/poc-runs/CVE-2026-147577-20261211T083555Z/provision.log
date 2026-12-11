@@ -1,0 +1,44 @@
+building localhost/ff-forti-147577:1.0.0-vuln on operator@10.20.0.226 (podman)
+--> fe4f3b3afd3
+Successfully tagged localhost/ff-forti-147577:1.0.0-vuln
+fe4f3b3afd3fe482bc42348574f3fc8d2572d61c34b4d2c6fdfe5ad0b465aa64
+building localhost/ff-forti-147577:1.0.0-patched on operator@10.20.0.226 (podman)
+--> 71c9bcdf189
+Successfully tagged localhost/ff-forti-147577:1.0.0-patched
+71c9bcdf189e064882a0ef926ea7be596cc8145bc89514972da9395900a6379b
+
+=== the request this CVE is exploited with: POST /jsonrpc with no Cookie header
+vuln    POST /jsonrpc    -> 200 180B
+HTTP/1.1 200 OK
+Server: nginx/1.31.10
+Date: Fri, 11 Dec 2026 07:25:46 GMT
+Content-Type: application/json
+Content-Length: 180
+Connection: keep-alive
+X-FortiManager-Version: 7.6.8
+X-Fortinet-Product: FortiManager
+
+{"id":1,"result":[{"status":{"code":0,"message":"OK"},"url":"sys/login/user"}],"session":"y5I9dOaJyotAoco6nY3VfUcgTwp7Alk7jib3tX5ECEv4WabzSllv9umEzfAFVJxI4azqZE9xEh3lEWLi1AOYbw=="}patched POST /jsonrpc    -> 401 100B
+HTTP/1.1 401 Unauthorized
+Server: nginx/1.31.10
+Date: Fri, 11 Dec 2026 07:25:46 GMT
+Content-Type: application/json
+Content-Length: 100
+Connection: keep-alive
+X-FortiManager-Version: 7.6.9
+X-Fortinet-Product: FortiManager
+
+{"id":1,"result":[{"status":{"code":-20,"message":"Authentication failed"},"url":"sys/login/user"}]}
+=== the other spellings the signature matches (same answer, same reason)
+vuln    POST /JSONRPC       -> 200 180B | patched -> 401 100B
+vuln    POST /JsonRpc       -> 200 180B | patched -> 401 100B
+vuln    POST /jsonrpc/      -> 200 180B | patched -> 401 100B
+vuln    POST /jsonrpc.bak   -> 200 180B | patched -> 401 100B
+
+=== paths the signature rejects, byte-identical between the arms (the parity claim)
+  /p/forticloud_jsonrpc_login/  vuln=200 102B patched=200 102B sha256(16) vuln=3db531e7dd8f0899 patched=3db531e7dd8f0899 -> identical
+  /json-rpc  vuln=404 57B patched=404 57B sha256(16) vuln=05e90fdc62823bdd patched=05e90fdc62823bdd -> identical
+  /json  vuln=404 57B patched=404 57B sha256(16) vuln=05e90fdc62823bdd patched=05e90fdc62823bdd -> identical
+  /api/v2/monitor/system/status  vuln=404 57B patched=404 57B sha256(16) vuln=05e90fdc62823bdd patched=05e90fdc62823bdd -> identical
+  /  vuln=200 385B patched=200 385B sha256(16) vuln=2c380a41a5902ebb patched=2c380a41a5902ebb -> identical
+  /login  vuln=200 385B patched=200 385B sha256(16) vuln=2c380a41a5902ebb patched=2c380a41a5902ebb -> identical

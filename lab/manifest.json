@@ -436,6 +436,26 @@
      "note": "the fixed twin, same Containerfile with ARM=patched: the same paths answer `400 Bad Request` with `X-AspNet-Error` instead of compiling the quoted file name"
     },
     {
+     "container": "ff-iis-145705-vuln",
+     "image": "localhost/ff-iis-145705:1.0.0-vuln",
+     "version": "1.0.0",
+     "cve": "CVE-2026-145705",
+     "ports": [
+      8130
+     ],
+     "note": "Added 2026-12-11 from lab/iis-145705/provision.sh. The HTTP.sys victim for CVE-2026-145705 (IIS2BLEED): one IIS 10.0 site served by app/iis_httpsys.py, whose route table, file bytes and answer table are generated from the store entry by lab/iis-145705/build-vhost.py, with `range_mode: wrapped` - the multi-range answer with the stale `bytes 256-254/13338` part that is the bug. The estate has no Windows host, so this is a built victim the way ff-dotnet-142748 and ff-apim-139934 are; lab/apps/iis.md records what the emulation does and does not prove."
+    },
+    {
+     "container": "ff-iis-145705-patched",
+     "image": "localhost/ff-iis-145705:1.0.0-patched",
+     "version": "1.0.0-patched",
+     "cve": "CVE-2026-145705",
+     "ports": [
+      8131
+     ],
+     "note": "the same Containerfile with ARM=patched: `range_mode: correct` (the satisfiable ranges only, which is what a fixed HTTP.sys, nginx and Apache all answer) plus `reject_tilde`, Microsoft's published request-filtering workaround for this CVE, so /WEB~1.CON answers 400 - the control the ledger needs to show the leak comes from the parser and not from the container."
+    },
+    {
      "container": "ff-apm-145717-vuln",
      "image": "localhost/ff-apm-145717:1.0.0-vuln",
      "version": "1.0.0",
