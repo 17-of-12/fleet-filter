@@ -17,10 +17,18 @@
 # counter built on it cannot start until minute thirty and stops the session at sixty.
 #
 # The signals, weakest first: the lane's own log, the newest commit in the worktree, the newest file in
-# the worktree, and the newest pi transcript for *this* worktree. The transcript matters because a
-# session can legitimately spend twenty minutes building before its first commit, and pi appends to the
-# transcript while it generates. It is found by cwd, not by name: pi writes one directory per working
-# directory, named by encoding the absolute path, so a sibling lane cannot be mistaken for this one.
+# the worktree, the newest pi transcript for *this* worktree, and the newest subagent transcript whose
+# own `cwd` is *this* worktree. The first transcript matters because a session can legitimately spend
+# twenty minutes building before its first commit, and pi appends to the transcript while it generates.
+# It is found by cwd, not by name: pi writes one directory per working directory, named by encoding the
+# absolute path, so a sibling lane cannot be mistaken for this one.
+#
+# The subagent transcript matters for the same reason and was missing: a session that dispatches a
+# reviewer writes nothing while the reviewer works, because pi keeps subagent sessions in
+# sessions/subagents/, not in the cwd-keyed directory. Measured 2026-12-10 on CVE-2026-0342 - the
+# parent's last transcript entry was 21:58:19.728Z, its reviewer started 0.16s later, ran 30 minutes,
+# and the watchdog stopped the session 1 second after the reviewer's last byte. That kill was the
+# second of its kind, and it threw away the review both times.
 #
 # Heartbeats go to "$log.watchdog", never to "$log": appending to the log moves the very mtime this
 # measures, which made a silent session look alive for ever. The same trap applies one level up: when the
@@ -94,6 +102,25 @@ newest_signal() {
     value=$(find "$SESSION_DIR" -maxdepth 1 -name '*.jsonl' -type f \
         -printf '%T@\n' 2>/dev/null | cut -d. -f1 | sort -rn | head -1)
     [ -n "$value" ] && [ "$value" -gt "$newest" ] 2>/dev/null && newest=$value
+    # Subagents: same rule, different directory. Attribution is the transcript's own `cwd` field, so a
+    # sibling lane's reviewer cannot keep a stalled session alive - the failure the cwd-keyed lookup
+    # above already fixed for parent sessions. Mtime first, contents second: the directory held 2,821
+    # transcripts (2.4 GB) on 2026-12-10, and reading every first line on NFS once a minute is not a
+    # watchdog tick. Only a file newer than the newest signal so far can move the answer.
+    if [ "$newest" -gt 0 ] 2>/dev/null; then
+        value=$(find "$PI_HOME_RESOLVED/.pi/agent/sessions/subagents" -maxdepth 1 \
+            -name '*.jsonl' -type f -newermt "@$newest" -printf '%T@ %p\n' 2>/dev/null |
+            sort -rn | while read -r ts path; do
+                # The cwd is read as a value, not matched as a substring: pi writes compact JSON, a
+                # fixture may not, and a path is exact either way.
+                head -c 600 "$path" 2>/dev/null |
+                    sed -n 's/.*"cwd"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' |
+                    grep -qxF "$SESSION_CWD" || continue
+                printf '%s\n' "${ts%%.*}"
+                break
+            done)
+        [ -n "$value" ] && [ "$value" -gt "$newest" ] 2>/dev/null && newest=$value
+    fi
     printf '%s' "$newest"
 }
 

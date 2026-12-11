@@ -44,7 +44,7 @@ echo "pi-preflight: subagent extension present"
 # so the subagent exited with an error).
 #
 # The roster is the definitions directory, not a list maintained beside it (friction-51). What the gate
-# added for friction-20 checked was the two names this project dispatches - `qwen-reviewer`, named by
+# added for friction-20 checked was the two names this project dispatches - the review class, named by
 # skills/exploit-signature-pipeline.md, bin/cve-worker.sh and bin/pr-review-worker.sh, and the `review`
 # fallback beside it - and the entry reported by friction-51 lived in the gap that left: a definition in
 # the directory no name in the list covered, so its dead model rotted quietly. Naming it would fix that

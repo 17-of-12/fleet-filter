@@ -7,6 +7,7 @@ watchdog. These tests drive the shared script against real processes, because th
 which signal it measured and against which directory.
 """
 
+import json
 import os
 import shutil
 import subprocess
@@ -142,6 +143,60 @@ class StallWatchTest(unittest.TestCase):
             proc.wait()
         self.assertEqual(code, 1,
                          "the sibling's transcript was counted as this session's work")
+
+    def subagent_transcript(self, cwd, name="subagent.jsonl"):
+        """A subagent transcript the way pi writes one: the session header carries its cwd."""
+        directory = os.path.join(self.pi_home, ".pi", "agent", "sessions", "subagents")
+        os.makedirs(directory, exist_ok=True)
+        path = os.path.join(directory, name)
+        with open(path, "w") as handle:
+            # Compact, exactly as pi writes it - a fixture that is prettier than production is how
+            # the re-cut push test came to pin a shape the real call never had.
+            handle.write(json.dumps({"type": "session", "version": 3, "id": "scratch",
+                                     "timestamp": "2026-12-10T21:58:19.888Z", "cwd": cwd},
+                                    separators=(",", ":")) + "\n")
+        return path
+
+    def test_a_subagent_in_this_cwd_counts_as_progress(self):
+        """A parent waiting on its reviewer is silent in every other signal.
+
+        Measured 2026-12-10 on CVE-2026-0342: the parent wrote nothing for 1847s while its reviewer
+        ran, and the watchdog stopped the session one second after the reviewer's last byte.
+        """
+        transcript = self.subagent_transcript(self.worktree)
+        os.utime(self.log, (time.time() - 60, time.time() - 60))
+        proc = self.sleeper()
+        watcher = self.start_watcher(proc.pid, stall_seconds=2)
+        try:
+            for _ in range(8):              # the reviewer works; the parent says nothing
+                with open(transcript, "a") as handle:
+                    handle.write("{}\n")
+                time.sleep(0.4)
+            code, _err = self.finish(watcher, proc)
+        finally:
+            proc.poll() is None and proc.kill()
+        self.assertEqual(code, 0,
+                         "the reviewer's own transcript was not counted as this session's progress")
+
+    def test_a_subagent_in_another_cwd_cannot_keep_this_session_alive(self):
+        """Another lane's reviewer must not count, for the reason the sibling session must not."""
+        sibling = self.worktree + "4"
+        os.makedirs(sibling)
+        transcript = self.subagent_transcript(sibling)
+        os.utime(self.log, (time.time() - 60, time.time() - 60))
+        proc = self.sleeper()
+        watcher = self.start_watcher(proc.pid, stall_seconds=2)
+        try:
+            for _ in range(5):
+                with open(transcript, "a") as handle:
+                    handle.write("{}\n")
+                time.sleep(1)
+            code = watcher.wait(timeout=20)
+        finally:
+            proc.kill()
+            proc.wait()
+        self.assertEqual(code, 1,
+                         "a sibling lane's subagent was counted as this session's work")
 
     def test_this_sessions_own_transcript_counts_as_progress(self):
         """pi appends to the transcript while generating, so it is the signal that proves liveness."""

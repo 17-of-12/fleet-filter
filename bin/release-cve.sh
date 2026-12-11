@@ -188,7 +188,7 @@ PR=$(bin/publish-open-pr.py --branch "$BRANCH" --title "signatures: ${CVE}" \
 note "pull request #${PR} (an existing one for this CVE is reused, not duplicated)"
 note "pull request #${PR}"
 
-# The review is a qwen-reviewer subagent, dispatched by the session that called this script: a shell
+# The review is a fleet-filter-reviewer subagent, dispatched by the session that called this script: a shell
 # process cannot spawn a subagent, and re-implementing one with `pi --print` would silently be a
 # different reviewer with a different prompt. So the contract is: this script opens the PR and prints
 # the number; the session reviews it, posts the verdict with bin/publish-review.py, and merges.
@@ -199,7 +199,7 @@ The pull request is open. The session that dispatched this work now:
   1. bin/review-packet.sh --pr ${PR} --out tmp/review-${PR}
      -> diff.patch (the content), commits.txt (what the commits claim), files.txt (scope),
         meta.json (base/head, ahead/behind, mergeability)
-  2. spawn a subagent of the read-only review class (qwen-reviewer) over that directory, and tell it
+  2. spawn a subagent of the read-only review class (fleet-filter-reviewer) over that directory, and tell it
      to review ADVERSARIALLY - assume the change is wrong and try to prove it - on BOTH:
        content:  the counterexample, the request that slips past the new rule, the test that passes
                  for the wrong reason, the doc sentence the code does not support
