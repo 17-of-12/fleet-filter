@@ -165,7 +165,8 @@ GET /wp-login.php  (nothing to do with IIS)         both      404  missing-404
   A row must not mean one thing in the terminal and another in the ledger.
 - `check-<arm>.txt` is the full 33-request matrix, `exploit-direct-<arm>.txt` the 15 requests the entry
   declares; both from the same file, both hashed (`bodies/` in the A/B holds the bytes the hashes name),
-  and **both end in the verdict line `poc.py main()` prints** (`{"arm": "vuln", "verdict": "EXPLOITED", ...}`).
+  and **both end in the JSON verdict block `poc.py main()` prints** - ` "arm": "vuln",` then
+  ` "verdict": "EXPLOITED",` (indent 1, one key per line; the patched file's says `NOT-VULNERABLE`).
   The first recording of these four files predated that print, so the ledger quoted a verdict the files
   did not contain; they were re-run at 04:39:26Z and the rows came back byte-identical.
 - The A/B counters have to be consistent with the reports before the manifest quotes them. This run: with

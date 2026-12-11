@@ -23,9 +23,14 @@ reference's steps 3-5) turn those bytes into a *proven* key rather than a suspic
 So "does this response show the vulnerability" is decidable from the response alone, and this
 harness decides it with the reference's own code rather than with a hand-written expectation:
 `lab/iis-145705/app/iis_httpsys.py` (the victim) and this file both `import reference_poc`, and
-`classify()` below is the classification the A/B report, the Containerfile's `--self-test` and
-`lab/exploits/CVE-2026-145705/manifest.json` all use, so a row cannot mean one thing in the
-terminal and another in the ledger (the 63030 rule, applied to answer classes).
+`classify()` below is the classification this file's own reports and the A/B use; it decides a row
+with the reference's validators, never with a hand-written expectation. The Containerfile's
+`--self-test` is a separate call site: `app/iis_httpsys.py` asks the reference directly
+(`parse_multipart`, `find_stale_part`, `scan_secrets`, `verify_viewstate_mac`) and prints its own
+class strings, so the two agree because both ask the reference and not because one calls the other -
+a distinction the round-2 review of PR #124 had to extract from this docstring, which used to credit
+`classify()` with the self-test's call site. Either way a row cannot mean one thing in the terminal
+and another in the ledger (the 63030 rule, applied to answer classes).
 
 The probe list is the store's, not a local copy
 -----------------------------------------------
