@@ -456,6 +456,26 @@
      "note": "the same Containerfile with ARM=patched: `range_mode: correct` (the satisfiable ranges only, which is what a fixed HTTP.sys, nginx and Apache all answer) plus `reject_tilde`, Microsoft's published request-filtering workaround for this CVE, so /WEB~1.CON answers 400 - the control the ledger needs to show the leak comes from the parser and not from the container."
     },
     {
+     "container": "ff-iis-105519-vuln",
+     "image": "localhost/ff-iis-105519:1.0.0-vuln",
+     "version": "1.0.0",
+     "cve": "CVE-2026-105519",
+     "ports": [
+      8134
+     ],
+     "note": "Added 2026-12-11 from lab/iis-105519/provision.sh. The IIS path-equivalence victim for CVE-2026-105519 (the ASP.NET cookieless `/(A(...))` family): app/iis_patheq.py, whose route table, file bytes and answer table are generated from the store entry by lab/iis-105519/build-vhost.py with `ARM=vuln`, so the equivalence resolvers answer `/(X(A))/web.config.js/ssssss/..?\\..\\\\?rid=...` with the 957-byte web.config while `/web.config` itself answers the Forms-auth 302. Image id 99b1881165af077b2790dfed0004526c81d43c9168f9b8083dea2807e9c6cb17, RepoDigest sha256:530f1d83ad711672b3deb280d8352f7af351c0382940ee5f69e184580430ab61 (both from data/lab/poc-runs/CVE-2026-105519-20261211T123111Z/provision.log). The estate has no Windows host, so this is a built victim the way ff-iis-145705 and ff-apim-139934 are; lab/apps/iis.md records what the emulation does and does not prove."
+    },
+    {
+     "container": "ff-iis-105519-patched",
+     "image": "localhost/ff-iis-105519:1.0.0-patched",
+     "version": "1.0.0-patched",
+     "cve": "CVE-2026-105519",
+     "ports": [
+      8135
+     ],
+     "note": "Added 2026-12-11 from lab/iis-105519/provision.sh. The fixed twin, same Containerfile with ARM=patched (image id 61fbf95a297813cea0098eeb01c70bd77121db143921d222be76c56b918f03ca, RepoDigest sha256:05c115f88a135a1fbd888e0c068bba242f1a57e08d4e678161cd67325cb251e2): the `strict` resolver, so every equivalence spelling answers `404 missing-404` and nothing is disclosed - the control that makes the vuln arm's 47 disclosures evidence of the bug rather than of the container."
+    },
+    {
      "container": "ff-apm-145717-vuln",
      "image": "localhost/ff-apm-145717:1.0.0-vuln",
      "version": "1.0.0",

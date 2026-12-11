@@ -40,7 +40,7 @@ variant's `positive` URIs are sent *and* its `negative` URIs - a signature is on
 requests it must not match are also on the wire (63030, CVE-2021-41773) - plus one `GET /` as the
 benign control, so a run that asks "did the rule tariff honest traffic" always answers it.
 
-That matters more here than for a single-shape entry. This entry has five variants and 66 positive
+That matters more here than for a single-shape entry. This entry has five variants and 67 positive
 request targets: the cookieless `(X(A))` spelling and its token variants, the `web.config.js` /
 `default.aspx.js` extension spellings, the `//`, `\`, `.`/`..` separator spellings, the site's own
 surface, and each one's negatives (`/web.config-old`, `/web.configx`, `/WEB~1.CON`, `/index.html`,
