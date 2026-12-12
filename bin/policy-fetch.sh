@@ -116,7 +116,11 @@ reload() {
     if [ -n "$PIDFILE" ]; then
         kill -HUP "$(cat "$PIDFILE")"
     else
-        systemctl kill --signal=HUP "$UNIT"
+        # sudo -n, never a bare systemctl: as a non-root caller the bare form is a polkit
+        # action (org.freedesktop.systemd1.manage-units), which raises an authorisation
+        # dialog in whatever desktop session is logged in. A service cannot answer one,
+        # and nobody should have to. -n means "fail rather than prompt".
+        sudo -n systemctl kill --signal=HUP "$UNIT"
     fi
 }
 

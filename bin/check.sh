@@ -306,5 +306,37 @@ if [ "$DO_PYTHON" -eq 1 ] && [ -x "$REPO_ROOT/bin/exploit-regress.py" ] \
     fi
 fi
 
+# privilege: no mutating systemctl without sudo
+#
+# A bare `systemctl kill|stop|start|restart|reload|enable|disable|daemon-reload` is a polkit action
+# (org.freedesktop.systemd1.manage-units) when the caller is not root. Polkit asks the logged-in
+# desktop session to authorise it, so a service or a timer that runs one raises an authorisation
+# dialog in front of whoever is at the screen - and a service has nobody to answer it. Measured
+# 2026-12-12 07:38:21: a polkit-agent-helper ran for 12 s in the user session during an
+# install-runtime.sh run. Two accounts that run these units (agent, fleet-filter-gw) have no
+# sudoers entry at all, which makes the bare form the only path they have.
+#
+# The rule is mechanical, so it is a check rather than a review note: every mutating systemctl in
+# the shipped scripts carries `sudo -n`, and `-n` means "fail rather than prompt".
+if [ -d "$REPO_ROOT/bin" ]; then
+    bare_systemctl="$(
+        grep -rnE '(^|[;&|(]|[[:space:]])systemctl[[:space:]]+(kill|stop|start|restart|reload|enable|disable|mask|unmask|daemon-reload)' \
+            "$REPO_ROOT/bin" 2>/dev/null \
+            | grep -vE 'sudo[[:space:]]+-n[[:space:]]+systemctl' \
+            | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' || true
+    )"
+    printf '%-34s ' "privilege: systemctl under sudo -n"
+    if [ -z "$bare_systemctl" ]; then
+        echo "PASS"
+    else
+        echo "FAIL"
+        echo "--- output (privilege: systemctl under sudo -n) ---"
+        printf '%s\n' "$bare_systemctl"
+        echo "use: sudo -n systemctl ... (a bare call becomes a polkit dialog)"
+        echo "----------------------"
+        FAILURES=$((FAILURES + 1))
+    fi
+fi
+
 echo "result:  $([ "$FAILURES" -eq 0 ] && echo 'all checks passed' || echo "$FAILURES check(s) failed")"
 [ "$FAILURES" -eq 0 ] || exit 1
