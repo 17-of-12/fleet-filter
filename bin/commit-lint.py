@@ -22,11 +22,12 @@ this message be" - so the tool that writes release commits asks this file instea
 copy of the width and the prefix rules in bash.
 
 friction-115 is the same defect with the brackets left off. The ` #123` form was given to the
-parenthesised scope only, so `pr-review #126: commit fixes` - the subject bin/pr-review-worker.sh's
-stage 3 recipe produces and the subject fourteen commits in this history carry - stayed refused while
-`fix(lab #126): ...` passed, and a review-fix round paid a refusal plus a rewrite to find the spelling
-this file already allowed inside brackets. The bare scope now takes the same reference rule, and stage 3
-pipes its draft through `--compose` instead of handing git a subject for the hook to refuse.
+parenthesised scope only, so `pr-review #126: commit fixes` - the subject
+bin/pr-review-worker.sh's stage 3 recipe produces, and the shape thirteen commits in the private
+history carry, eight of them published here - stayed refused while `fix(lab #126): ...` passed, and a
+review-fix round paid a refusal plus a rewrite to find the spelling this file already allowed inside
+brackets. The bare scope now takes the same reference rule, and stage 3 pipes its draft through
+`--compose` instead of handing git a subject for the hook to refuse.
 
 The report's third half (friction-65) was that the rules were only readable here or in CONTRIBUTING.md,
 while the recipe that tells a session to commit names neither: the #87 fix commit was refused for an
@@ -65,8 +66,9 @@ TYPES = ("feat", "fix", "docs", "test", "refactor", "perf", "chore", "security",
 SCOPE = r"(?:[a-z0-9._/-]+(?: #\d+)?|#\d+)"
 # The same scope written without brackets. friction-49 added the ` #123` reference to SCOPE alone, so the
 # bare form stayed `[a-z][a-z0-9._/-]*` and refused `pr-review #126: commit fixes` - the subject the
-# review recipe writes, and the shape fourteen commits here carry - while `fix(lab #126): ...` passed
-# (friction-115). The rule exists to refuse a subject that is a sentence about the work, and a lowercase
+# review recipe writes, and the shape thirteen commits in that history carry (the eight in the published
+# tree are among them) - while `fix(lab #126): ...` passed (friction-115). The rule exists to refuse a
+# subject that is a sentence about the work, and a lowercase
 # name plus its ` #123` is not a sentence with or without brackets. The conservative call: extend only
 # the reference rule to the bare form - a lowercase name with ` #123`, or a bare `#123` - and nothing
 # else, so `CVE-2026-139934:` stays refused for its capital exactly as before, and a space that belongs

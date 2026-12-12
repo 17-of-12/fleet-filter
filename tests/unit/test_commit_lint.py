@@ -72,10 +72,11 @@ class Subjects(unittest.TestCase):
         """friction-115: `pr-review #126: commit fixes` was refused while `fix(lab #126): ...` passed.
 
         The friction-49 fix gave the ` #123` reference to the parenthesised scope and left the bare form
-        as `[a-z][a-z0-9._/-]*`, so the subject the review recipe writes - the shape fourteen commits in
-        this history carry, and the subject of the commit this session was asked to write - cost a
-        refusal and a rewrite before it could land. `fix(lab #126): ...` passed the whole time, which is
-        how the session knew the rules allowed the number and not where.
+        as `[a-z][a-z0-9._/-]*`, so the subject the review recipe writes - the shape thirteen commits in
+        the private history carry, eight of them published here - and the subject of the commit this
+        session was asked to write - cost a refusal and a rewrite before it could land. `fix(lab #126):
+        ...` passed the whole time, which is how the session knew the rules allowed the number and not
+        where.
 
         The reference rule is the only thing the bare form gained, and this pins what stayed refused: a
         space belonging to no reference, a `#` with no number, and a leading capital. Those three are the
