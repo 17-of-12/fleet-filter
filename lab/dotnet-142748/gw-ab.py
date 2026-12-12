@@ -134,12 +134,19 @@ max_entries = 10000
 
 
 def sha256(path_or_text):
+    """Hash a file's bytes, or a string's utf-8 bytes - never a decoded read of a binary file.
+
+    This helper used to read every path in text mode: correct for the policy.toml it was written
+    for, and a UnicodeDecodeError on anything that is not valid UTF-8. friction-109 hit that on
+    lab/fortinet-147577/gw-ab.py, which hashes the gateway binary as well as the policy, and every
+    copy in this family now carries the same fix. A policy.toml hashes the same either way - every
+    digest recorded in data/lab/poc-runs is the digest of the file's bytes - so no published
+    evidence moves.
+    """
     if os.path.isfile(str(path_or_text)):
-        with open(path_or_text) as handle:
-            text = handle.read()
-    else:
-        text = str(path_or_text)
-    return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()
+        with open(path_or_text, "rb") as handle:
+            return hashlib.sha256(handle.read()).hexdigest()
+    return hashlib.sha256(str(path_or_text).encode("utf-8", "replace")).hexdigest()
 
 
 def slug(text):

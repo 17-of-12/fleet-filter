@@ -14,6 +14,7 @@ document says exactly what is depended on so the dependency can be pinned, repla
 | a local model provider | configured in `~/.pi/agent/settings.json` | The loop must not depend on a remote API |
 | the agent roster | `~/.pi/agent/agents/*.md`, every definition in it - the default `PI_AGENTS` is derived from the directory (friction-51); the reviewer this project dispatches is `fleet-filter-reviewer`, the project-scoped class on Qwen4 35B A3B (chosen over the shared `qwen-reviewer` on melchior because it decodes about twice as fast and the review has to finish inside the lane's stall window) | A definition whose `model:` pi refuses cannot be spawned, so the session loses its reviewer without anything else reporting it |
 | the project skill | `skills/exploit-signature-pipeline.md` in this repository | Loaded into the agent's system prompt; the workflow itself |
+| the `pkill` refusal | `~/.pi/agent/extensions/ban-pkill.ts` | `pkill -f <pattern>` matches the invoking shell's own command line and kills the session that ran it - three CVE sessions on 2026-12-11. Without this hook an agent can rediscover that trap at the cost of an hour of work; with it the command is refused before it runs and `bin/gateway-stop.sh` is named as the alternative |
 
 `bin/pi-preflight.sh` checks each of the above, plus the completion checklist, and exits non-zero
 naming the missing item. For the roster it goes further than an existence test: for each name in
