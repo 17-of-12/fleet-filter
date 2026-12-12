@@ -76,6 +76,34 @@ def tracked_paths():
     return [os.path.normpath(line) for line in out.split() if line]
 
 
+# The roots a document can cite that the export has an opinion about, and why the answer is asked of
+# the exporter instead of matched here. Four roots were spelled out inside the test and read as one
+# rule - "everything under them is pruned" - which is true of var/, docs/design/ and docs/handoffs/
+# and false of data/, because KEPT excepts three of its subdirectories (friction item 12's complaint
+# about a second copy of an exclusion list, in a new place). Friction item 113 is what that cost: the
+# export ships `data/lab/sessions/cve-2026-105519-deploy-20261211T124947Z`, `bin/exploit-upstream.py`
+# told the lane to cite that session in the corpus, and the corpus row was refused by a test quoting a
+# rule the exporter does not apply - a full `bin/check.sh` to find out. The covered set is unchanged;
+# what changed is that `published_name()` decides, exactly as `published_paths()` and
+# `bin/private-commits.py` already let it decide.
+CITABLE_ROOTS = ("data/", "var/", "docs/design/", "docs/handoffs/")
+# Every root keeps its trailing slash so a word like `variants` is not read as a citation of `var`.
+CITATION = re.compile(r"`((?:%s)[^`]*)`" % "|".join(re.escape(root) for root in CITABLE_ROOTS))
+
+
+def cited_unpublished_paths(text, module):
+    """Every quoted path in `text` that the export does not ship, as (line number, path) pairs.
+
+    Backticks are what makes a mention a promise: prose that names a directory without them is not
+    quoting a file, and a fenced command block is the command's own text - `bin/check.sh` checks the
+    commands themselves through `bin/liveness.py` and `PublishedLayoutReferenceTest`, not through
+    here. A directory citation ends in a slash; `os.path.normpath` inside `published_name()` drops it,
+    so the spelling and the name are handled by one call.
+    """
+    return [(lineno, span) for lineno, line in enumerate(text.splitlines(), 1) for span in
+            CITATION.findall(line) if module.published_name(span) is None]
+
+
 def published_paths():
     """Every path the export publishes, asked of the exporter's own predicate.
 
@@ -166,9 +194,10 @@ class PublishedNameTest(unittest.TestCase):
 class InternalBookkeepingTest(unittest.TestCase):
     """Build bookkeeping in a published document is a leak of the process, not of a secret.
 
-    Bundle numbers, work-item ids and paths under `data/` are how this project tracks its own build.
-    A reader of a public document cannot follow any of them: the bundle list is internal, and the
-    cited measurement is not in the public tree. Both rot silently, so both are checked.
+    Bundle numbers and work-item ids are how this project tracks its own build, and a quoted `data/`
+    path is only useful if the export ships it: three of its subdirectories are published and the rest
+    is not, so the third check asks the exporter which side a citation falls on rather than assuming
+    (friction item 113). All three of these rot silently, so all three are checked.
     """
 
     @classmethod
@@ -211,16 +240,46 @@ class InternalBookkeepingTest(unittest.TestCase):
         self.assertEqual(offenders, [], "build bookkeeping published: %s" % offenders)
 
     def test_no_published_document_cites_an_unpublished_path(self):
-        """`data/...` is pruned from the export, so a citation of it is a dead end for the reader."""
+        """A quoted path promises the export has the file; the exporter decides whether it does.
+
+        The old version of this check asked "does the path start with data/, var/, docs/design/ and
+        docs/handoffs/" and called all of them pruned, so it refused a citation of a run directory the
+        export ships (friction item 113). The question it is meant to ask is the one `published_name()`
+        answers: is this path in the tree a reader gets.
+        """
         offenders = []
         for doc in self.published_files():
-            for lineno, line in enumerate(open(os.path.join(ROOT, doc)).read().splitlines(), 1):
-                # `var/` and `data/` are pruned from the export; docs/design and docs/handoffs are
-                # unpublished by the allowlist. `lab/exploits` is published, so it is not listed -
-                # the prefix must include the slash so a word like `variants` does not match `var`.
-                for path in re.findall(r"`((?:data/|var/|docs/design/|docs/handoffs/)[^`]*)`", line):
-                    offenders.append((doc, lineno, path))
-        self.assertEqual(offenders, [], "published documents cite unpublished paths: %s" % offenders)
+            text = open(os.path.join(ROOT, doc), errors="replace").read()
+            offenders.extend((doc, lineno, path) for lineno, path in
+                             cited_unpublished_paths(text, self.mod))
+        self.assertEqual(offenders, [],
+                         "published documents cite paths the export does not ship: %s" % offenders)
+
+    def test_the_citation_rule_separates_a_shipped_run_directory_from_a_dropped_one(self):
+        """Both sides of the rule, pinned (friction item 113).
+
+        A rule that flags everything protects nothing, so the fixture carries the exact citation the
+        refusing lane wrote and the three shapes a careless implementation still gets wrong: a `data`
+        sibling that is not kept, a `var` match on the word `variants`, and a renamed file's private
+        name. Asserting the accepted side is the point - a check that only ever fails cannot tell the
+        two apart.
+        """
+        fixture = "\n".join((
+            "The run: `data/lab/poc-runs/CVE-2026-105519-20261211T123111Z/` and the deploy session",
+            "`data/lab/sessions/cve-2026-105519-deploy-20261211T124947Z`, the capture",
+            "`data/lab/posture/report.json`, the log `var/replay/cron.log`, the record",
+            "`docs/design/ADR-0001.md` and the note `docs/handoffs/HANDOFF.md`.",
+            "The word `variants` is not a path and `lab/exploits/CVE-2026-105519/manifest.json` is.",
+        ))
+        self.assertEqual([(3, "data/lab/posture/report.json"), (3, "var/replay/cron.log"),
+                          (4, "docs/design/ADR-0001.md"), (4, "docs/handoffs/HANDOFF.md")],
+                         cited_unpublished_paths(fixture, self.mod))
+        # The two accepted shapes on their own, so the fix cannot be "match nothing" or "match everything".
+        self.assertEqual([], cited_unpublished_paths(
+            "the session lives in `data/lab/sessions/x`", self.mod))
+        self.assertEqual([], cited_unpublished_paths("several `variants` were probed", self.mod))
+        self.assertEqual([], cited_unpublished_paths(
+            "the ledger row is `data/lab/poc-runs/CVE-2026-105519-20261211T123111Z/`", self.mod))
 
 
 @unittest.skipUnless(exporter_present(), "the exporter is not published; this test covers it only")
