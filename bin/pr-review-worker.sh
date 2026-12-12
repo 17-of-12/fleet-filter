@@ -255,9 +255,14 @@ STAGE 2 - verifier subagent, on the findings and nothing else.
 STAGE 3 - act, on verified findings only.
   CONFIRMED: fix in ${REPO} on main, and commit the fix under the worktree lock - the checkout is
   shared with the release and drift timers, and an unwrapped commit is how one session's edit
-  replaced another's on the same file. One locked command, the add and the commit inside it:
+  replaced another's on the same file. One locked command, the add and the commit inside it, and the
+  subject comes from bin/commit-lint.py rather than from a draft git refuses: the same call
+  bin/publish-public.sh makes for release commits (friction-49), and the reason every review-fix round
+  used to cost two commits, the first one rejected (friction-115).
     bin/worktree-lock.sh "pr-review #${PR}: commit fixes" -- \
-        bash -c 'cd ${REPO} && git add <the files you fixed> && git commit -m "<what changed>"'
+        bash -c 'cd ${REPO} && git add <the files you fixed> \
+            && git commit -m "\$(printf "pr-review #${PR}: %s\n" "<what changed>" \
+                 | bin/commit-lint.py --message-file - --compose)"'
   Exit 75 means a writer holds the lock: wait sixty seconds and retry once, and if it is refused
   again, do not commit without the lock - record the refusal in the notes and fail the pull request.
   Then re-publish the SAME branch:

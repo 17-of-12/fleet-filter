@@ -68,6 +68,41 @@ class Subjects(unittest.TestCase):
         """Sessions label commits by the item they are fixing; that is a prefix, not an essay."""
         self.assertEqual(LINT.findings("friction-21: create the parent directory", []), [])
 
+    def test_a_bare_scope_may_carry_the_reference_the_parenthesised_one_allows(self):
+        """friction-115: `pr-review #126: commit fixes` was refused while `fix(lab #126): ...` passed.
+
+        The friction-49 fix gave the ` #123` reference to the parenthesised scope and left the bare form
+        as `[a-z][a-z0-9._/-]*`, so the subject the review recipe writes - the shape fourteen commits in
+        this history carry, and the subject of the commit this session was asked to write - cost a
+        refusal and a rewrite before it could land. `fix(lab #126): ...` passed the whole time, which is
+        how the session knew the rules allowed the number and not where.
+
+        The reference rule is the only thing the bare form gained, and this pins what stayed refused: a
+        space belonging to no reference, a `#` with no number, and a leading capital. Those three are the
+        conservative half of the call - the alternative was to widen the class to anything up to the
+        colon, which admits `pr-review fixes:` and every other two-word subject.
+        """
+        self.assertEqual(LINT.findings("pr-review #126: commit fixes", []), [])
+        self.assertEqual(LINT.findings("#126: commit fixes", []), [])  # `(#126)` was; `#126:` was not
+        for subject in ("pr-review commits: x", "pr-review #abc: x", "Pr-review #126: x", "a b: x"):
+            self.assertTrue(any("type(scope)" in p for p in LINT.findings(subject, [])), subject)
+
+    def test_the_command_the_ledger_records_now_exits_zero(self):
+        """The accepted repro, run the way the hook runs it, not only the regex behind it.
+
+        friction-58's shape: a fix asserted an internal and left the caller path unheld, so the recorded
+        command still failed. The ledger's repro is `printf 'pr-review #126: commit fixes\\n' |
+        bin/commit-lint.py --message-file -`, so the test runs that command and asserts the exit code.
+        It also pins what --compose answers for a message the rules already accept: the message itself.
+        Before the fix compose() bolted a prefix on it (`chore: pr-review #126: commit fixes`), which is
+        what bin/publish-public.sh used to publish.
+        """
+        done = subprocess.run([sys.executable, os.path.join(ROOT, "bin", "commit-lint.py"),
+                               "--message-file", "-"], input="pr-review #126: commit fixes\n",
+                              capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(LINT.compose("pr-review #126: commit fixes"), "pr-review #126: commit fixes")
+
     def test_a_sentence_about_the_work_fails(self):
         """This is the drift: a subject that describes the thinking instead of the change."""
         problems = LINT.findings("The lane's own close check, tested rather than assumed", [])
@@ -525,6 +560,52 @@ class TheRulesAreStatedWhereTheyRefuse(unittest.TestCase):
         for line in module.rules_text().splitlines():
             self.assertIn("commit-lint: %s" % line, output,
                           "the failing range report did not print the rule set: %r" % line)
+
+    def test_the_prose_rule_lines_match_the_grammar_the_code_compiles(self):
+        """Four of the rule lines are prose, and this is the file that has to keep them honest.
+
+        `test_the_rules_text_is_generated_from_the_constants_it_states` holds the four generated lines.
+        The `prefix:`, `scope:`, `skipped:` and `compose:` lines are written sentences about SUBJECT,
+        SCOPE, BARE_SCOPE, AUTO_MERGE and compose() - the module docstring says this file pins them, and
+        until friction-115 changed the grammar it did not, so the sentence describing the old shape could
+        have stayed on the page while the code moved. Pin all four verbatim and pin that the constants
+        they name are still the ones SUBJECT is built from.
+        """
+        text = LINT.rules_text()
+        for line in (
+            "  prefix:  `type(scope):`, or a bare `scope:` naming the work item "
+            "(friction-21:, gh.md:, pr-review #126:)",
+            "  scope:   lowercase name, optionally ` #123`, or `#123` - bare or in `()`; else it is a "
+            "sentence",
+            "  skipped: subjects git writes (Merge branch 'x' into y, Revert \"x\"): no author chose "
+            "them",
+            "  compose: `--message-file - --compose` rewrites a draft message into this shape",
+        ):
+            self.assertIn(" ".join(line.split()), " ".join(text.split()), "missing rule line: %r" % line)
+        # The prose names two constants; if either stops being part of SUBJECT the sentence is a doc that
+        # lies about the gate, which is the failure class this file keeps being written for.
+        self.assertIn(LINT.SCOPE, LINT.SUBJECT.pattern)
+        self.assertIn(LINT.BARE_SCOPE, LINT.SUBJECT.pattern)
+
+    def test_the_review_recipe_asks_this_file_for_the_message(self):
+        """friction-115's other half: stage 3 committed `git commit -m "<what changed>"` and got a refusal.
+
+        The rules lived in this file and CONTRIBUTING.md while the recipe named neither, so a draft
+        sentence cost a refused commit plus a rewrite - friction-65's complaint, one file later.
+        bin/publish-public.sh fixed its half by calling --compose (see AMessageFromTheReleaseTool); the
+        review worker's stage 3 is the same kind of caller - a script writing a message it never checks -
+        and now pipes its draft through this file too. Asserted here rather than in a pr-review-worker
+        test because the contract belongs to the gate the message has to satisfy, and this is the file a
+        change to bin/commit-lint.py is required to run.
+        """
+        with open(os.path.join(ROOT, "bin", "pr-review-worker.sh")) as handle:
+            recipe = " ".join(handle.read().split())
+        self.assertIn("bin/commit-lint.py --message-file - --compose", recipe)
+        # The prompt's heredoc is unquoted, so a literal `$()` has to be escaped to survive it - an
+        # unescaped one runs while the prompt is being built and the recipe loses the message. Pinned
+        # here because the escaping is the part a later edit is most likely to "tidy" away.
+        self.assertIn('git commit -m "\\$(printf', recipe,
+                      "the commit no longer uses the message this file composes")
 
     def test_the_help_output_carries_the_same_block(self):
         """`--help` prints the rules verbatim, which is what pins RawDescriptionHelpFormatter.
