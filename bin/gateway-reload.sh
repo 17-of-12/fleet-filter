@@ -39,7 +39,12 @@ since=$(date '+%Y-%m-%d %H:%M:%S')
 if [ -n "$PIDFILE" ]; then
     kill -HUP "$(cat "$PIDFILE")" || die "could not signal the process in $PIDFILE"
 else
-    systemctl kill --signal=HUP "$UNIT" || die "could not signal $UNIT"
+    # sudo -n, never bare systemctl: as a non-root caller the bare form is a polkit action
+    # (org.freedesktop.systemd1.manage-units) and raises an authorisation dialog in the
+    # logged-in desktop session. -n fails instead of prompting, so an agent or a service
+    # gets an error it can report rather than a dialog nobody is there to answer.
+    sudo -n systemctl kill --signal=HUP "$UNIT" \
+        || die "could not signal $UNIT (sudo -n failed; check the sudoers rule for this user)"
 fi
 note "sent SIGHUP"
 

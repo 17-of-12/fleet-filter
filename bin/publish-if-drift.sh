@@ -67,6 +67,23 @@ cd "$REPO" || exit 1
 exec 9>"$LOCK" || exit 1
 flock -n 9 || { echo "publish-if-drift: another run holds the lock"; exit 0; }
 
+# The records describe the public tree, and this lane is one of the two ways work reaches it (a release
+# pull request is the other). Eleven records sat at `released` on 2026-12-12 while public main already
+# carried their ledger manifests, because nothing compared the two. Reconcile before the comparison, so
+# the question this script asks - "is the tree behind?" - is asked about records that describe the tree.
+# A dry run reports; only a live run writes. Best effort either way: a mint failure or an API outage
+# must not stop a publish, so the status is reported and the run continues. bin/ops-watch.py escalates
+# a record whose claim the tree contradicts.
+if [ "$DRY_RUN" -eq 0 ]; then
+    if ! "$(repo_python)" "${REPO}/bin/reconcile-published.py" --apply; then
+        echo "publish-if-drift: could not reconcile the lifecycle records against the public tree" >&2
+    fi
+else
+    if ! "$(repo_python)" "${REPO}/bin/reconcile-published.py"; then
+        echo "publish-if-drift: could not reconcile the lifecycle records against the public tree" >&2
+    fi
+fi
+
 # The worktree lock, across the whole gate-and-export section and nothing outside it: the gate
 # judges a tree and the export ships it, so a commit landing in between would publish a tree the
 # gate never saw, and an export reading a file while a writer is mid-commit would ship half of it.
@@ -194,16 +211,6 @@ TOKEN=$(bin/github-token.py) || { echo "publish-if-drift: cannot mint a token"; 
 # umask first, then write: a token file created 0644 and chmod-ed afterwards is readable for that
 # window, and /tmp is world-writable and predictable.
 ( umask 077 && printf '%s' "$TOKEN" > "$TOKEN_FILE" ) || { echo "publish-if-drift: cannot write $TOKEN_FILE"; exit 1; }
-
-# The records describe the public tree, and this lane is one of the two ways work reaches it (a release
-# pull request is the other). Eleven records sat at `released` on 2026-12-12 while public main already
-# carried their ledger manifests, because nothing compared the two. Reconcile before the comparison, so
-# the question this script asks - "is the tree behind?" - is asked about records that describe the tree.
-# Best effort by design: a mint failure or an API outage must not stop a publish, so the status is
-# reported and the run continues. bin/ops-watch.py escalates a record whose claim the tree contradicts.
-if ! "$(repo_python)" "${REPO}/bin/reconcile-published.py" --apply; then
-    echo "publish-if-drift: could not reconcile the lifecycle records against the public tree" >&2
-fi
 
 # Reuse the branch of the release pull request that is already open, and fall back to one branch per
 # day. The header promises not to publish over an open release pull request, but publish-open-pr.py is
@@ -383,6 +390,10 @@ print(found.group(0).upper() if found else "")' 2>/dev/null || true)
                 || echo "publish-if-drift: could not queue ${STALE_CVE} for a re-cut; it needs a person" >&2
         fi
         for cve in $(printf '%s' "$OPEN_RELEASE" | sed -n 's#release/\(cve-[0-9]*-[0-9]*\)$#\1#p' | tr 'a-z' 'A-Z'); do
+            # The title-read path above already recorded and queued this CVE when the branch named one.
+            # This loop then recorded it a second time - a duplicate history entry that the `|| true`
+            # on the next line kept quiet - so the same requeue was journalled twice per stale release.
+            [ "$cve" = "$STALE_CVE" ] && continue
             "$(repo_python)" bin/loop-state.py record "$cve" --to decided --force \
                 --because "release pull request #${STALE_PR} was open ${AGE_HOURS}h: ${GATE_STATE}" \
                 --owner drift >/dev/null 2>&1 || true
