@@ -259,10 +259,13 @@ class InternalBookkeepingTest(unittest.TestCase):
         """Both sides of the rule, pinned (friction item 113).
 
         A rule that flags everything protects nothing, so the fixture carries the exact citation the
-        refusing lane wrote and the three shapes a careless implementation still gets wrong: a `data`
-        sibling that is not kept, a `var` match on the word `variants`, and a renamed file's private
-        name. Asserting the accepted side is the point - a check that only ever fails cannot tell the
-        two apart.
+        refusing lane wrote and every shape a careless implementation still gets wrong here: a `data`
+        sibling that is not kept, a `var` match on the word `variants`, and a `docs/` path outside the
+        three evidence roots. A renamed file's private name cannot be one of those shapes - the
+        citation pattern only matches spans under the citable roots, and the exporter renames only
+        files under `apache/` and `gateway/` - so that direction is pinned by the published_name()
+        tests above, not by this fixture. Asserting the accepted side is the point - a check that
+        only ever fails cannot tell the two apart.
         """
         fixture = "\n".join((
             "The run: `data/lab/poc-runs/CVE-2026-105519-20261211T123111Z/` and the deploy session",
@@ -274,7 +277,8 @@ class InternalBookkeepingTest(unittest.TestCase):
         self.assertEqual([(3, "data/lab/posture/report.json"), (3, "var/replay/cron.log"),
                           (4, "docs/design/ADR-0001.md"), (4, "docs/handoffs/HANDOFF.md")],
                          cited_unpublished_paths(fixture, self.mod))
-        # The two accepted shapes on their own, so the fix cannot be "match nothing" or "match everything".
+        # The accepted side on its own: three assertions over two shapes (a shipped `data/` directory
+        # and the word `variants`), so the fix cannot be "match nothing" or "match everything".
         self.assertEqual([], cited_unpublished_paths(
             "the session lives in `data/lab/sessions/x`", self.mod))
         self.assertEqual([], cited_unpublished_paths("several `variants` were probed", self.mod))

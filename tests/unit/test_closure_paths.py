@@ -38,10 +38,19 @@ class RecordReachesTheEnd(unittest.TestCase):
         self.assertIn("--to reviewing", read("bin", "release-cve.sh"))
 
     def test_a_merge_records_published(self):
-        """The merge is the only moment the claim becomes true in public."""
+        """The merge is the only moment the claim becomes true in public, so it is recorded at the merge.
+
+        The record used to be written by the worker after `--merge-only` returned 0, which covered only
+        the merges the worker performed: PR #126 merged inside its session at 01:46:59Z and
+        CVE-2026-105519 was still `released` when it was read seven minutes later. The tool that
+        performs the merge writes the record now, so the session, the worker and the machine mode all
+        get it.
+        """
+        publish = read("bin", "publish-review.py")
+        self.assertIn('"--to", "published"', publish)
+        self.assertIn("def record_published(", publish)
         worker = read("bin", "pr-review-worker.sh")
-        self.assertIn("--to published", worker)
-        self.assertIn("cve_of_pr", worker)
+        self.assertIn("record_published", worker)
 
 
 class OneLanePerPull_Request(unittest.TestCase):

@@ -36,20 +36,6 @@ LOCK="${FLEET_FILTER_PR_LOCK:-${REPO}/tmp/run/pr-review.lock}"
 die() { echo "pr-review-worker: $*" >&2; exit 1; }
 note() { echo "pr-review-worker: $*" >&2; }
 
-# The release branch is named release/cve-2026-1234, so the CVE is the branch. Reading it from the API
-# rather than from the diff keeps the record honest when a release carries tooling as well.
-cve_of_pr() {
-    local pr=$1 token head
-    token=$("${REPO}/bin/github-token.py" 2>/dev/null) || return 0
-    head=$(curl -sS -m 20 -H "Authorization: Bearer ${token}" \
-        -H "Accept: application/vnd.github+json" \
-        "https://api.github.com/repos/17-of-12/fleet-filter/pulls/${pr}" 2>/dev/null |
-        "$(repo_python)" -c 'import json,sys
-try: print(json.load(sys.stdin).get("head", {}).get("ref", ""))
-except Exception: pass' 2>/dev/null)
-    printf '%s' "$head" | sed -n 's#^release/\(cve-[0-9]*-[0-9]*\)$#\1#p' | tr 'a-z' 'A-Z'
-}
-
 merge_or_recut() {
     # Merge a pass that is already posted. Exit 3 from publish-review is not a refusal: it means the
     # base moved, so the pull request is re-cut from its own commits instead of being retried while
@@ -63,17 +49,12 @@ merge_or_recut() {
         return 0
     fi
     [ "$rc" -eq 0 ] || die "merge refused for #${pr}"
-    # The merge is the moment the claim becomes true in public. Recording it here is what makes
-    # `published` reachable at all: nothing wrote it, so every finished CVE sat at `released` for ever.
-    local cve
-    cve=$(cve_of_pr "$pr")
-    if [ -n "${cve}" ]; then
-        "$(repo_python)" "${REPO}/bin/loop-state.py" record "$cve" --to published --force \
-            --because "pull request #${pr} merged" --owner review >/dev/null 2>&1 \
-            || note "#${pr}: could not record ${cve} as published"
-    else
-        note "#${pr}: no CVE in the head branch; nothing to record as published"
-    fi
+    # The merge is the moment the claim becomes true in public, and `published` is recorded there - but
+    # by the tool that merges, not by this wrapper. It used to be recorded here, which only covered the
+    # merges this script performed: a session that followed the procedure (post the verdict, then
+    # `bin/publish-review.py --pr N --merge-only`) merged inside the session and the record stayed at
+    # `released` for ever. PR #126 merged at 2026-12-12T01:46:59Z and CVE-2026-105519 was still
+    # `released` when it was read seven minutes later. See record_published() in bin/publish-review.py.
 }
 
 while [ $# -gt 0 ]; do
