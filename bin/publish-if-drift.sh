@@ -390,6 +390,10 @@ print(found.group(0).upper() if found else "")' 2>/dev/null || true)
                 || echo "publish-if-drift: could not queue ${STALE_CVE} for a re-cut; it needs a person" >&2
         fi
         for cve in $(printf '%s' "$OPEN_RELEASE" | sed -n 's#release/\(cve-[0-9]*-[0-9]*\)$#\1#p' | tr 'a-z' 'A-Z'); do
+            # The title-read path above already recorded and queued this CVE when the branch named one.
+            # This loop then recorded it a second time - a duplicate history entry that the `|| true`
+            # on the next line kept quiet - so the same requeue was journalled twice per stale release.
+            [ "$cve" = "$STALE_CVE" ] && continue
             "$(repo_python)" bin/loop-state.py record "$cve" --to decided --force \
                 --because "release pull request #${STALE_PR} was open ${AGE_HOURS}h: ${GATE_STATE}" \
                 --owner drift >/dev/null 2>&1 || true

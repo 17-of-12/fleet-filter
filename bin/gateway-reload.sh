@@ -44,7 +44,7 @@ else
     # logged-in desktop session. -n fails instead of prompting, so an agent or a service
     # gets an error it can report rather than a dialog nobody is there to answer.
     sudo -n systemctl kill --signal=HUP "$UNIT" \
-        || die "could not signal $UNIT (sudo -n failed: no passwordless rule for this user)"
+        || die "could not signal $UNIT (sudo -n failed; check the sudoers rule for this user)"
 fi
 note "sent SIGHUP"
 

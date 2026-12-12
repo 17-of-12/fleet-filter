@@ -35,6 +35,15 @@ LINK = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 # the docs were reorganised, because the markdown check never looked at them.
 DOC_REFERENCE = re.compile(r"docs/[A-Za-z0-9_./-]+\.md")
 
+# A tool named in prose, in a code span that contains nothing else: `bin/dispatch.py`. The span has to
+# be the whole reference, because a shell command that happens to contain a path (`cd /opt/tree &&
+# sudo -n bin/preflight.sh`) names a tool in *another* tree and is not ours to check.
+TOOL_REFERENCE = re.compile(r"`(bin/[a-z0-9][a-z0-9-]*\.(?:py|sh))`")
+
+# A span is a plan, not a lie, when the sentence says so. ROADMAP.md says plainly that a capability
+# named there does not exist yet; this is the same rule for a document that describes a target state.
+PLANNED = re.compile(r"\b(planned|proposed|not built|does not exist|would|will add)\b", re.I)
+
 
 def files_matching(patterns):
     """Files matching the patterns, from git when available and from the filesystem when not.
@@ -102,6 +111,13 @@ def check(link, source):
     return None
 
 
+def tool_references(text):
+    """Every `bin/...` a document names as a tool, as (line number, path, planned-or-not)."""
+    for lineno, line in enumerate(text.splitlines(), 1):
+        for path in TOOL_REFERENCE.findall(line):
+            yield lineno, path, bool(PLANNED.search(line))
+
+
 def main(argv=None):
     """CLI entry point: verify every relative link and exit non-zero when one is broken."""
     parser = argparse.ArgumentParser(description="Verify relative links in tracked Markdown")
@@ -124,6 +140,25 @@ def main(argv=None):
                     failures.append((source, lineno, link, problem))
                 elif args.list:
                     print("ok      %-40s %s" % (source, link))
+
+    # A document that names a tool is a document about this tree, and a moved or renamed script is the
+    # same small lie as a dead link. Design documents describe a target state, so a line that marks a
+    # tool as planned is allowed to name one that does not exist yet.
+    for source in tracked_markdown():
+        try:
+            text = open(os.path.join(REPO_ROOT, source)).read()
+        except (OSError, UnicodeDecodeError):
+            continue
+        for lineno, path, planned in tool_references(text):
+            total += 1
+            if os.path.exists(os.path.join(REPO_ROOT, path)):
+                if args.list:
+                    print("ok      %-40s %s" % (source, path))
+            elif planned:
+                if args.list:
+                    print("planned %-40s %s" % (source, path))
+            else:
+                failures.append((source, lineno, path, "named tool does not exist"))
 
     for source in tracked_code():
         try:
