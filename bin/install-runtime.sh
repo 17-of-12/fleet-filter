@@ -130,7 +130,7 @@ retire_dispatch_driven() {
         fi
         if [ "$(systemctl is-enabled "$timer" 2>/dev/null || true)" != "disabled" ] \
                 || [ "$(systemctl is-active "$timer" 2>/dev/null || true)" = "active" ]; then
-            sudo systemctl disable --now "$timer" >/dev/null 2>&1 || true
+            sudo -n systemctl disable --now "$timer" >/dev/null 2>&1 || true
             note "disabled ${timer}: the dispatcher drives that lane"
         fi
     done
@@ -176,7 +176,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
     exit 0
 fi
 
-sudo systemctl daemon-reload || die "daemon-reload failed"
+sudo -n systemctl daemon-reload || die "daemon-reload failed"
 ensure_state_dirs
 retire_dispatch_driven
 note "units reloaded"

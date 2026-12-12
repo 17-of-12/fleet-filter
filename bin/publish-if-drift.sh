@@ -67,6 +67,23 @@ cd "$REPO" || exit 1
 exec 9>"$LOCK" || exit 1
 flock -n 9 || { echo "publish-if-drift: another run holds the lock"; exit 0; }
 
+# The records describe the public tree, and this lane is one of the two ways work reaches it (a release
+# pull request is the other). Eleven records sat at `released` on 2026-12-12 while public main already
+# carried their ledger manifests, because nothing compared the two. Reconcile before the comparison, so
+# the question this script asks - "is the tree behind?" - is asked about records that describe the tree.
+# A dry run reports; only a live run writes. Best effort either way: a mint failure or an API outage
+# must not stop a publish, so the status is reported and the run continues. bin/ops-watch.py escalates
+# a record whose claim the tree contradicts.
+if [ "$DRY_RUN" -eq 0 ]; then
+    if ! "$(repo_python)" "${REPO}/bin/reconcile-published.py" --apply; then
+        echo "publish-if-drift: could not reconcile the lifecycle records against the public tree" >&2
+    fi
+else
+    if ! "$(repo_python)" "${REPO}/bin/reconcile-published.py"; then
+        echo "publish-if-drift: could not reconcile the lifecycle records against the public tree" >&2
+    fi
+fi
+
 # The worktree lock, across the whole gate-and-export section and nothing outside it: the gate
 # judges a tree and the export ships it, so a commit landing in between would publish a tree the
 # gate never saw, and an export reading a file while a writer is mid-commit would ship half of it.
@@ -194,16 +211,6 @@ TOKEN=$(bin/github-token.py) || { echo "publish-if-drift: cannot mint a token"; 
 # umask first, then write: a token file created 0644 and chmod-ed afterwards is readable for that
 # window, and /tmp is world-writable and predictable.
 ( umask 077 && printf '%s' "$TOKEN" > "$TOKEN_FILE" ) || { echo "publish-if-drift: cannot write $TOKEN_FILE"; exit 1; }
-
-# The records describe the public tree, and this lane is one of the two ways work reaches it (a release
-# pull request is the other). Eleven records sat at `released` on 2026-12-12 while public main already
-# carried their ledger manifests, because nothing compared the two. Reconcile before the comparison, so
-# the question this script asks - "is the tree behind?" - is asked about records that describe the tree.
-# Best effort by design: a mint failure or an API outage must not stop a publish, so the status is
-# reported and the run continues. bin/ops-watch.py escalates a record whose claim the tree contradicts.
-if ! "$(repo_python)" "${REPO}/bin/reconcile-published.py" --apply; then
-    echo "publish-if-drift: could not reconcile the lifecycle records against the public tree" >&2
-fi
 
 # Reuse the branch of the release pull request that is already open, and fall back to one branch per
 # day. The header promises not to publish over an open release pull request, but publish-open-pr.py is
