@@ -130,8 +130,11 @@ retire_dispatch_driven() {
         fi
         if [ "$(systemctl is-enabled "$timer" 2>/dev/null || true)" != "disabled" ] \
                 || [ "$(systemctl is-active "$timer" 2>/dev/null || true)" = "active" ]; then
-            sudo -n systemctl disable --now "$timer" >/dev/null 2>&1 || true
-            note "disabled ${timer}: the dispatcher drives that lane"
+            if sudo -n systemctl disable --now "$timer" >/dev/null 2>&1; then
+                note "disabled ${timer}: the dispatcher drives that lane"
+            else
+                note "could not disable ${timer}: sudo -n failed (no passwordless rule, or sudo refuses it)"
+            fi
         fi
     done
 }
