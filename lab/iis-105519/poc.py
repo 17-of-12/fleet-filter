@@ -43,8 +43,12 @@ benign control, so a run that asks "did the rule tariff honest traffic" always a
 That matters more here than for a single-shape entry. This entry has five variants and 67 positive
 request targets: the cookieless `(X(A))` spelling and its token variants, the `web.config.js` /
 `default.aspx.js` extension spellings, the `//`, `\`, `.`/`..` separator spellings, the site's own
-surface, and each one's negatives (`/web.config-old`, `/web.configx`, `/WEB~1.CON`, `/index.html`,
-`/wp-login.php`). Sending the declared set - and only the declared set - is what makes a claim about
+surface, and each one's negatives - the entry's 28 declared negative requests, 15 unique strings: the
+`/web.config` spellings (`/web.config`, `/web.config.js`, `.aspx`, `.html`, `.xml`, `/web.config/`,
+`//web.config`, `///web.config`, `/./web.config`, `/docs/web.config`), `/index.html`,
+`/wp-login.php`, `/random.js`, `/site/assets/app.js` and the `a(s)` token spelling. The
+`/web.config-old`, `/web.configx` and `/WEB~1.CON` negatives belong to the 145705 lane, not to this
+entry, and are not sent here. Sending the declared set - and only the declared set - is what makes a claim about
 the entry rather than about a favourite request.
 
 Usage:
