@@ -401,6 +401,7 @@ def main(argv=None):
         print("loop-state: no queue at %s" % args.queue)
         return 0
     changed = 0
+    refused = 0
     for name in sorted(os.listdir(args.queue)):
         # A `.json.done` entry is finished work, and a record left in `working` beside it is a record
         # nobody closed. Skipping those entries is why CVE-2026-87887 sat at `working` for three days
@@ -417,12 +418,25 @@ def main(argv=None):
             # entry that reached blocked or neutralized has been merged. Without this, the state machine
             # only ever sees the queue side and the record drifts.
             suggested = "published" if ledger_status(cve) in ("blocked", "neutralized") else "decided"
-        if suggested and legal(record["state"], suggested) and record["state"] != suggested:
-            transition(cve, suggested, "reconciled: %s" % json.dumps(
-                {k: v for k, v in observation.items() if k != "suggested"}), owner="reconcile")
-            print("%-18s %s -> %s" % (cve, record["state"], suggested))
-            changed += 1
-    print("loop-state: %d record(s) moved" % changed)
+        if not suggested or record["state"] == suggested:
+            continue
+        if not legal(record["state"], suggested):
+            # The evidence-backed suggestion can name a move the table does not allow: a `working`
+            # record beside a finished queue entry, with a ledger verdict of blocked or neutralized,
+            # suggests `published` - and `working` has no edge to it. This guard used to skip that
+            # silently, so a record stuck in exactly the shape the branch above was written for read
+            # the same as one with nothing to do. Saying the refusal out loud is the fix; the move
+            # itself is not forced, because the ledger is evidence that the work finished, not that a
+            # pull request merged, and `published` claims the merge.
+            print("%-18s %s -> %s refused: not a legal transition; the record needs the merge that "
+                  "owns it" % (cve, record["state"], suggested))
+            refused += 1
+            continue
+        transition(cve, suggested, "reconciled: %s" % json.dumps(
+            {k: v for k, v in observation.items() if k != "suggested"}), owner="reconcile")
+        print("%-18s %s -> %s" % (cve, record["state"], suggested))
+        changed += 1
+    print("loop-state: %d record(s) moved, %d refused" % (changed, refused))
     return 0
 
 

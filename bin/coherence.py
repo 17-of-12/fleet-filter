@@ -180,7 +180,7 @@ RECORDS = (
         "name": "lifecycle records",
         "tokens": ("lifecycle",),
         "writers": ("bin/loop-state.py",),
-        "readers": ("bin/dispatch.py", "bin/cve-worker-drain.sh"),
+        "readers": ("bin/dispatch.py", "bin/cve-worker-drain.sh", "bin/ops-watch.py"),
         "roles": {"bin/revert-release.sh": "writes through bin/loop-state.py's CLI, never the file"},
         "fact": {"owner": "bin/loop-state.py", "appenders": {},
                  "claim": "loop-state.py is the only module allowed to move a record"},

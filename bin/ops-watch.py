@@ -26,6 +26,7 @@ Usage:
 """
 
 import argparse
+import base64
 import importlib.util
 import calendar
 import hashlib
@@ -463,6 +464,91 @@ def check_gateway_binary(artifacts_dir=None, binary_path=None):
     return findings
 
 
+def parse_published_stamp(text):
+    """The private commit named in a `.published-tree` stamp, or None when the stamp cannot name one.
+
+    The exporter writes three lines into every export, and the second is `Private commit: <sha>`. That
+    line is the only thing that says which private commit the public tree was built from, so the lag
+    between the two trees is a rev-list against it - no export build, and no second copy of the
+    publish rule inside the watcher.
+    """
+    if not text:
+        return None
+    match = re.search(r"^Private commit:\s*([0-9a-f]{40})\s*$", text, re.M)
+    return match.group(1) if match else None
+
+
+def check_public_lag():
+    """(commits, sha) that public main is behind this checkout, or None when unmeasurable.
+
+    `check_drift` above answers a different question: it counts commits the *private* remote does not
+    have. On 2026-12-12 04:15Z that line read `0` while six paths awaited publication, because a
+    commit pushed to origin/main is not a commit the public tree has. This reads the stamp the export
+    carries and counts what came after it.
+    """
+    document = api("/contents/.published-tree")
+    if not isinstance(document, dict) or "content" not in document:
+        return None
+    text = base64.b64decode(document["content"]).decode("utf-8", "replace")
+    sha = parse_published_stamp(text)
+    if not sha:
+        return None
+    out = subprocess.run(["git", "-C", REPO, "rev-list", "--count", "%s..HEAD" % sha],
+                         capture_output=True, text=True)
+    if out.returncode != 0 or not out.stdout.strip().isdigit():
+        return None
+    return int(out.stdout.strip()), sha
+
+
+def check_lifecycle():
+    """(claims the public tree contradicts, records that are behind it) - two different answers.
+
+    `bin/loop-state.py` records intent and the public tree is the fact, but nothing compared the two:
+    four records were found by hand on 2026-12-12. The two directions are not the same severity and
+    must not be reported as one:
+
+    A `published` record with no manifest on public main is a claim the tree contradicts. That is a
+    fault and belongs in ATTENTION.
+
+    A `released`/`reviewing` record whose manifest *is* public is bookkeeping debt, not a fault. The
+    hourly drift publish copies the whole private tree, so content reaches public without a release
+    pull request merging; eleven records sat in that shape when this check was first run, and none of
+    them was a false claim. Reporting those as faults is how a watcher trains its reader to ignore it.
+
+    A record in any other state is not read, and an API failure is raised as "cannot look" rather
+    than answered as agreement.
+    """
+    directory = os.path.join(state_dir(), "lifecycle")
+    claims, behind = [], []
+    if not os.path.isdir(directory):
+        return claims, behind
+    for name in sorted(os.listdir(directory)):
+        if not name.endswith(".json"):
+            continue
+        try:
+            with open(os.path.join(directory, name)) as handle:
+                record = json.load(handle)
+        except (OSError, ValueError):
+            continue
+        cve, state = record.get("cve") or name[:-5], record.get("state")
+        if state not in ("released", "reviewing", "published"):
+            continue
+        path = "/contents/lab/exploits/%s/manifest.json?ref=main" % cve
+        try:
+            api(path)
+            present = True
+        except urllib.error.HTTPError as error:
+            if error.code != 404:
+                raise
+            present = False
+        if state == "published" and not present:
+            claims.append((cve, state, "says published but lab/exploits/%s/manifest.json is not on "
+                                       "public main" % cve))
+        elif state in ("released", "reviewing") and present:
+            behind.append(cve)
+    return claims, behind
+
+
 def check_disk():
     """Free space where the run directories and logs live."""
     state = state_dir()
@@ -527,13 +613,40 @@ def main(argv=None):
     try:
         drift = check_drift()
         if drift is None:
-            lines.append("unpublished commits: unknown (the measurement failed)")
-            problems.append("could not measure unpublished commits")
+            lines.append("unpushed private commits: unknown (the measurement failed)")
+            problems.append("could not measure unpushed private commits")
         else:
-            lines.append("unpublished commits: %d" % drift)
+            lines.append("unpushed private commits: %d" % drift)
     except Exception as error:
-        lines.append("unpublished commits: check failed (%s)" % error)
+        lines.append("unpushed private commits: check failed (%s)" % error)
         problems.append("could not measure drift: %s" % error)
+
+    try:
+        lag = check_public_lag()
+        if lag is None:
+            lines.append("public tree lag: unknown (the stamp could not be read)")
+            problems.append("could not measure the public tree lag")
+        else:
+            commits, sha = lag
+            lines.append("public tree lag: %d commit(s) since %.8s" % (commits, sha))
+    except Exception as error:
+        lines.append("public tree lag: check failed (%s)" % error)
+        problems.append("could not measure the public tree lag: %s" % error)
+
+    try:
+        claims, behind = check_lifecycle()
+        if claims:
+            lines.append("lifecycle: %d published claim(s) the public tree contradicts" % len(claims))
+            for cve, state, why in claims:
+                problems.append("%s (%s): %s" % (cve, state, why))
+        elif behind:
+            lines.append("lifecycle: %d record(s) behind the public tree, no false claims"
+                         % len(behind))
+        else:
+            lines.append("lifecycle: records agree with public main")
+    except Exception as error:
+        lines.append("lifecycle: unknown (the check could not run: %s)" % error)
+        problems.append("could not compare the lifecycle records with public main: %s" % error)
 
     try:
         free = check_disk()
