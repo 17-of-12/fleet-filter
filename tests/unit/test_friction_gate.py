@@ -10,6 +10,7 @@ import importlib.util
 import json
 import os
 import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -250,10 +251,18 @@ class AResolvedReportIsClosed(unittest.TestCase):
     def test_a_command_that_now_exits_zero_closes_the_item(self):
         """The defect is gone; the item is done, and the record names the commit it was checked at."""
         self.file_one("exit 1")
-        with mock.patch.object(self.gate, "repro_still_fails", return_value=False):
+        with mock.patch.object(self.gate, "repro_still_fails", return_value=False) as asked:
             rows = self.gate.audit_queue(self.module, self.queue, Counter(), True)
         self.assertEqual([row["action"] for row in rows], ["done"])
         self.assertEqual(self.module.status(1, self.module.read()), "done")
+        # A mock that always answers False would also answer False for an item whose recorded command was
+        # never read, so pin the wiring it hides: the gate has to ask about this item's own proof.repro,
+        # in the directory recorded with it (proof.cwd), and the closure has to name the commit it ran at.
+        asked.assert_called_once_with("exit 1", cwd=os.getcwd())
+        head = subprocess.run(["git", "-C", self.gate.REPO, "rev-parse", "--short", "HEAD"],
+                              capture_output=True, text=True).stdout.strip()
+        self.assertEqual(self.module.fold(self.module.read()).get(1, {}).get("commit"), head,
+                         "the closed record names the commit the proof was re-run at")
 
     def test_a_command_that_still_fails_leaves_the_item_alone(self):
         """Re-running the proof must not retire a defect that is still in the tree."""
@@ -261,7 +270,18 @@ class AResolvedReportIsClosed(unittest.TestCase):
         with open(probe, "w") as handle:
             handle.write("exit 7\n")
         self.file_one("bash %s" % probe)
-        rows = self.gate.audit_queue(self.module, self.queue, Counter(), True)
+        seen = []
+        real = self.gate.repro_still_fails
+
+        def watching(repro, timeout=None, cwd=None):
+            """Record what the gate asked about, then answer with the real judgement."""
+            seen.append(repro)
+            return real(repro, timeout, cwd)
+
+        with mock.patch.object(self.gate, "repro_still_fails", watching):
+            rows = self.gate.audit_queue(self.module, self.queue, Counter(), True)
+        self.assertEqual(seen, ["bash %s" % probe],
+                         "the gate re-ran the recorded command, not nothing at all")
         self.assertEqual([row for row in rows if row["action"] == "done"], [])
         self.assertNotEqual(self.module.status(1, self.module.read()), "done",
                             "a command that still fails must not close the item")
