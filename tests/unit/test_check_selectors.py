@@ -76,6 +76,9 @@ def build_checkout(root):
     root.mkdir(parents=True, exist_ok=True)
     (root / "bin").mkdir(exist_ok=True)
     shutil.copy(CHECK_SH, root / "bin" / "check.sh")
+    # The privilege step shells out to its own checker, so the fixture carries the real one:
+    # a stub would prove nothing about the pattern, and the stub bin/ has no systemctl to find.
+    shutil.copy(CHECK_SH.parent / "check-privilege.sh", root / "bin" / "check-privilege.sh")
     (root / "gateway").mkdir(exist_ok=True)
     venv = root / ".venv" / "bin"
     venv.mkdir(parents=True)

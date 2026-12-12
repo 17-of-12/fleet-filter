@@ -195,7 +195,7 @@ concluded "specific to the CI environment or the exported tree". It was neither:
 `tests/unit/test_claim_expiry.py`, asserted a result that depends on the wall clock (see
 `lab/exploits/CVE-2026-133469/attempt-notes.md`, session 2). Two rules came out of it, both general:
 
-* **Read the job log before ruling anything out.** `bin/github-token.py` mints a fresh installation
+* **Read the job log before ruling anything out.** the GitHub App token minter mints a fresh installation
   token; `curl -H "Authorization: token $TOK" -L
   https://api.github.com/repos/17-of-12/fleet-filter/actions/jobs/<job_id>/logs` follows the redirect
   to the log. A check run's own `output.logs_url` is often null, and the cached token file goes stale

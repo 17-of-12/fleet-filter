@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# fleet-filter-unit - the only privileged verb the fleet-filter service account may perform.
+#
+# Why a wrapper instead of a sudoers rule with an argument pattern: this host runs sudo-rs, which
+# refuses wildcards in command arguments ("wildcards are not allowed in command arguments"), so
+# `systemctl restart fleet-filter-*` cannot be expressed at all. A root-owned wrapper with the
+# allowlist inside it is the same grant with the check in a file someone can read and test.
+#
+# Granted to `agent` in /etc/sudoers.d/50-fleet-filter-agent as, in full:
+#   agent ALL=(root) NOPASSWD: /usr/local/sbin/fleet-filter-unit
+# A command spec with no argument pattern permits any arguments, so the validation below IS the
+# security boundary. Change it the way you would change a firewall rule.
+#
+# Why this exists at all: a bare `systemctl kill|stop|start|restart|reload` is polkit action
+# org.freedesktop.systemd1.manage-units for a non-root caller, and pkcheck on this host answers
+# auth_admin_keep -- it always asks, and it asks the logged-in desktop session. On 2026-12-12
+# 07:38:21 an authorisation dialog appeared on Shawn's screen for a service that had nobody in
+# front of it. `sudo -n` fails closed instead; this wrapper is what it is allowed to run.
+set -euo pipefail
+
+usage() {
+    echo "usage: fleet-filter-unit {kill|stop|start|restart|reload} <fleet-filter-*.service|*.timer>" >&2
+    exit 2
+}
+
+[ "$#" -eq 2 ] || usage
+verb=$1
+unit=$2
+
+case "$verb" in
+    kill|stop|start|restart|reload) ;;
+    *) usage ;;
+esac
+
+# The unit must be one of this project's own, and a plain unit name. Three patterns, because any one
+# of them alone is bypassable: the prefix check accepts `fleet-filter-../../etc/x`, the character
+# check accepts `fleet-filter-x.socket`, and the suffix check accepts nothing else.
+case "$unit" in
+    fleet-filter-*) ;;
+    *) echo "fleet-filter-unit: $unit is not a fleet-filter unit" >&2; exit 2 ;;
+esac
+case "$unit" in
+    */*|*[!a-z0-9.-]*) echo "fleet-filter-unit: refused: '$unit' is not a unit name" >&2; exit 2 ;;
+esac
+case "$unit" in
+    *.service|*.timer) ;;
+    *.*) echo "fleet-filter-unit: refused: '$unit' is not a .service or .timer" >&2; exit 2 ;;
+    # systemctl appends .service to a bare name; do it here so the check above stays meaningful.
+    *) unit="$unit.service" ;;
+esac
+
+if [ "$verb" = kill ]; then
+    exec /usr/bin/systemctl kill --signal=HUP "$unit"
+fi
+exec /usr/bin/systemctl "$verb" "$unit"

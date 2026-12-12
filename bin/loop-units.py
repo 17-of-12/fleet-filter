@@ -48,6 +48,10 @@ TIMERS = tuple(registry().unit_pairs()) + INFRA_TIMERS
 # Units that ship in this repository but run on the fleet's hosts, not on the control node that drives
 # the loop. Naming them here is what lets a test compare the whole directory against the two lists and
 # fail on a timer that belongs to neither - which is how a new stage ends up monitored by nothing.
+# "Host unit" means the repository defines it for a deployment host, not that this workstation runs it:
+# build-prune, gateway-rebuild, ui-sync and webtree-audit are deployed on build01 and lab-web01, name
+# that host's account and interpreter, and have never been installed here. `fleet-filter-dispatch` is
+# this host's only scheduler, and `units()` below is the set ops-watch counts.
 HOST_UNITS = (
     "fleet-filter-build-prune.timer",
     "fleet-filter-gateway-cert.timer",
