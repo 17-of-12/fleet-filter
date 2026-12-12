@@ -332,6 +332,9 @@ def add(lane, what, kind="tool", where="", cve="", state=None, repro=None):
     in the way) and it has to be capable of running the file it names (friction-117), because an exit
     status from a command that could not execute its own file is not evidence about the subject reported.
     FLEET_FILTER_FRICTION_FORCE files either way and records the reason as `proof.fault`.
+
+    The directory the command ran in is stored as `proof.cwd`: a relative path in the command names the
+    file that was there, so a gate that later re-runs the proof has to run it here to judge the same claim.
     """
     if not what.strip():
         raise SystemExit("friction: --what is required; say what the environment did wrong")
@@ -342,7 +345,7 @@ def add(lane, what, kind="tool", where="", cve="", state=None, repro=None):
     proof = {}
     if repro:
         done = subprocess.run(repro, shell=True, capture_output=True, text=True, timeout=120)
-        proof = {"repro": repro, "exit": done.returncode,
+        proof = {"repro": repro, "exit": done.returncode, "cwd": os.getcwd(),
                  "output": (done.stdout + done.stderr).strip().splitlines()[:2]}
         if done.returncode == 0 and not os.environ.get("FLEET_FILTER_FRICTION_FORCE"):
             raise SystemExit(

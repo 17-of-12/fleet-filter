@@ -39,15 +39,26 @@ file it names**. Item 114 was accepted on `--repro
 <repository>/.venv/bin/python bin/check.sh --all` - a bash script handed to CPython,
 which exits 1 with a `SyntaxError` while `./bin/check.sh --all` exits 0 - so the ledger held a record
 whose evidence measured the interpreter instead of the subject, and the session later assigned to fix it
-re-derived the command from scratch. A file's `#!` line says what language it is written in, so a program
-asked to run a file written in a different language is refused, with the command that would have worked
-named in the refusal. `FLEET_FILTER_FRICTION_FORCE` still files it, and the record then carries the reason
-as `proof.fault` rather than looking like a usable proof.
+re-derived the command from scratch. A file's `#!` line says what language it is written in, and a file
+without one is judged by its extension (`.py`, `.pyw` is python; `.sh`, `.bash`, `.zsh` is shell), so a
+program asked to run a file written in a different language is refused. Where the `#!` line names the
+interpreter the refusal also names the command that would have worked (`run bash <file> --all instead`);
+an extension-only judgement names the language but has no command to offer, since the file never named
+one. `FLEET_FILTER_FRICTION_FORCE` still files it, and the record then carries the reason as
+`proof.fault` rather than looking like a usable proof.
+
+The record also stores **where** the command ran, as `proof.cwd`, because "this failure no longer
+reproduces" is a claim about a directory as much as a command: a relative path in the repro means the
+file that was there, not whatever the repository root holds today. The gate re-runs the stored command in
+that directory before it closes an item, and spends at most three re-runs a pass on a long queue.
 
 What is deliberately **not** refused: a command line the tool cannot read (unbalanced quoting), a program
 that is not an interpreter (`pytest`, `make`, a script run directly - its arguments are not its own
-source), and an exit 127 or 126, because a tool the host does not have or a script nobody made executable
-is itself the obstacle a lane reports. Refusing those would hide the finding behind the report.
+source), a program it cannot see through (`sudo python3 x`, `timeout 60 python3 x`, `(python3 x)` - the
+name it reads is `sudo`, `timeout`, `(python3`, so the interpreter behind it is unknown), the file a
+redirect writes when it is written apart from its operator (`python3 2> err.log x.py` is read as running
+`err.log`), and an exit 127 or 126, because a tool the host does not have or a script nobody made
+executable is itself the obstacle a lane reports. Refusing those would hide the finding behind the report.
 | read | `bin/friction.py list`, `bin/friction-report.py --recurring` | the digest, and the decision lane |
 | decide | `bin/friction-review.sh` | a bounded agent session, once every two hours |
 | queue | `bin/friction-dispatch.py` | the timer, from whatever was accepted |

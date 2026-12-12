@@ -169,18 +169,20 @@ def second_sighting(folded, parked, parked_at):
     return None
 
 
-def repro_still_fails(repro, timeout=None):
+def repro_still_fails(repro, timeout=None, cwd=None):
     """None when the command cannot be judged, False when it now exits 0, True when it still fails.
 
-    The command is the evidence the report was accepted on, so it is the evidence that closes it. A
-    timeout or a missing shell is "cannot judge" and leaves the item alone: an item is not closed
-    because this gate could not run its proof.
+    The command is the evidence the report was accepted on, so it is the evidence that closes it, and it
+    is re-run in the directory the report recorded as `proof.cwd` - a relative path in that command means
+    the file that was there when the report was filed, not whatever the repository root holds today. A
+    timeout, a vanished directory or a missing shell is "cannot judge" and leaves the item alone: an item
+    is not closed because this gate could not run its proof.
     """
     if not repro or not repro.strip():
         return None
     try:
         done = subprocess.run(repro, shell=True, capture_output=True, text=True,
-                              timeout=timeout or REPRO_TIMEOUT, cwd=REPO)
+                              timeout=timeout or REPRO_TIMEOUT, cwd=cwd or REPO)
     except (subprocess.TimeoutExpired, OSError):
         return None
     return done.returncode != 0
@@ -221,7 +223,8 @@ def audit_queue(module, queue, counts, apply, now=None):
             continue
         if repro_budget > 0:
             reported = folded.get(item_id) or {}
-            still = repro_still_fails((reported.get("proof") or {}).get("repro"))
+            proof = reported.get("proof") or {}
+            still = repro_still_fails(proof.get("repro"), cwd=proof.get("cwd"))
             if still is not None:
                 repro_budget -= 1
             if still is False:
