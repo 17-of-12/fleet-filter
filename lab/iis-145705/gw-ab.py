@@ -14,7 +14,11 @@ lab/apim-139934/), and the reasons are the reasons those files carry:
 * **a fresh source address per probe**, because the gateway answers a quarantined source from its map
   (`on_quarantined = "inline"`, `map_memo_ttl = 300`): once an address is claimed, every later request
   from it is answered from the map and not by the rule under test. With 42 fixtures here, the first
-  claimed path would otherwise decide every later row.
+  claimed path would otherwise decide every later row. The address comes from `probe_source()` rather
+  than an expression in the loop - the first version built `"127.0.0.%d.%d"`, five octets, every curl
+  died with `(45) Could not bind to '127.0.0.2.2'`, and the run still exited 0 (friction-107); the
+  four-octet form is the one the sibling harnesses use (lab/dotnet-142748/gw-ab.py:231,
+  lab/f5-145717/gw-ab.py:208).
 
 The two arms
 ------------
@@ -134,12 +138,19 @@ max_entries = 10000
 
 
 def sha256(path_or_text):
+    """Hash a file's bytes, or a string's utf-8 bytes - never a decoded read of a binary file.
+
+    This helper used to read every path in text mode: correct for the policy.toml it was written
+    for, and a UnicodeDecodeError on anything that is not valid UTF-8. friction-109 hit that on
+    lab/fortinet-147577/gw-ab.py, which hashes the gateway binary as well as the policy, and every
+    copy in this family now carries the same fix. A policy.toml hashes the same either way - every
+    digest recorded in data/lab/poc-runs is the digest of the file's bytes - so no published
+    evidence moves.
+    """
     if os.path.isfile(str(path_or_text)):
-        with open(path_or_text) as handle:
-            text = handle.read()
-    else:
-        text = str(path_or_text)
-    return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()
+        with open(path_or_text, "rb") as handle:
+            return hashlib.sha256(handle.read()).hexdigest()
+    return hashlib.sha256(str(path_or_text).encode("utf-8", "replace")).hexdigest()
 
 
 def slug(text):
@@ -233,6 +244,49 @@ def row_line(spec, result):
         if result["class"].startswith("gateway-inline") else "")
 
 
+def probe_source(index):
+    """The source address for probe `index` - one fresh *and valid* loopback address per probe.
+
+    Two requirements live in this one line, and both belong in a function for the reason friction-106
+    established: anything that only runs when a probe runs is untested until a gateway is standing, so
+    the first execution of the expression happens in front of a real arm.
+
+    * fresh, because a gateway answers a quarantined source from its map, so a reused address measures
+      the map and not the rule (the reason in the module docstring);
+    * valid, because friction-107: this harness formatted two indices into a *three-octet* template,
+      `"127.0.0.%d.%d"`, so probe 0 asked curl for `--interface 127.0.0.2.2` - five octets, not an
+      address. Every curl died with `(45) Could not bind`, every row was recorded `no-response`, and
+      the A/B still exited 0. The four-octet form the siblings use (lab/dotnet-142748/gw-ab.py:231,
+      lab/f5-145717/gw-ab.py:208) is `"127.0.%d.%d"`: two indices fill it, 250 probes share a third
+      octet, and the range it can name is indices 0..63499 (third octet 2..255, fourth 2..251).
+
+    `tests/unit/test_gw_ab.py` parses every address in that range with `ipaddress` and binds the ones
+    this run uses, so a five-octet address cannot come back without failing the suite.
+    """
+    return "127.0.%d.%d" % (index // 250 + 2, index % 250 + 2)
+
+
+def answer_set_error(arm, rows):
+    """Return why `rows` is not a publishable result for `arm`, or None when it is. (friction-107)
+
+    The half of friction-107 the address fix alone does not close: that run recorded 42 rows of
+    `no-response`, wrote `check-with.txt`, counted `probes: 42, inline: 0, proxied: 42`, and exited 0.
+    A harness that only fails when a probe *crashes* cannot separate "the rule did not fire" from
+    "nothing ever reached the rule", and the second one is a broken harness reported as a finding - the
+    class of failure lab/apps/iis.md records as the expensive one, and the reason
+    lab/fortinet-147577/gw-ab.py:211 refuses an arm with no probes.
+
+    So the answer set is checked before the report is written: no rows, or rows that all failed to
+    answer, is an error rather than a result. One answered row is enough - an arm whose control answers
+    and whose exploits do not is a real, if unwelcome, measurement.
+    """
+    if not rows:
+        return "%s arm produced no probe rows" % arm
+    if all(row["class"] == "no-response" for row in rows):
+        return "%s arm probed %d times and received no answer on any of them" % (arm, len(rows))
+    return None
+
+
 def probe_arm(arm, port, backend, run):
     """Send every fixture the entry declares (plus `GET /`) to one arm, each from a fresh source.
 
@@ -249,7 +303,7 @@ def probe_arm(arm, port, backend, run):
                        "target": "/", "headers": {}, "protocol": "http/1.1"})
     lines, rows = [], []
     for index, spec in enumerate(probes):
-        source = "127.0.%d.%d" % (index // 250 + 2, index % 250 + 2)   # not 127.0.0.x.y - fric 107
+        source = probe_source(index)
         result = poc.probe("http://127.0.0.1:%d" % port, spec["target"], spec["method"],
                            host_header=host_header, headers=spec.get("headers"),
                            protocol=spec.get("protocol", "http/1.1"), source=source)
@@ -279,6 +333,11 @@ def run_arm(arm, port, backend, repo, run, render_args, generated_at, commit, ga
     # "127.0.0.1:8830 is already accepting" and every retry after that measured the stale arm.
     try:
         lines, rows = probe_arm(arm, port, backend, run)
+        # Friction-107: an arm where nothing answered used to be published and exit 0. The check sits
+        # inside the `try` so a refused arm still releases the port through the `finally` below.
+        refused = answer_set_error(arm, rows)
+        if refused:
+            raise SystemExit("gw-ab: %s" % refused)
         time.sleep(1.0)  # the spool writer flushes claims asynchronously
         spool = sorted(os.listdir(os.path.join(run, arm, "spool")))
         with open(os.path.join(run, "check-%s.txt" % arm), "w") as handle:

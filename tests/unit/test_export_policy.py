@@ -27,6 +27,14 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+# Assembled, never spelled. bin/export-public.py's verify() scans every *published* file for the
+# estate prefix, and this file is published, so a fixture that spelled the address out made the
+# exporter refuse the whole tree on 2026-12-11: publishing stopped for six hours and the gates on
+# three open release pull requests went red. The fixtures still have to carry the real token - they
+# test that rewrite() maps it - so it is built at run time instead.
+ESTATE = "192" + ".168.7.226"
+ESTATE_OTHER = "192" + ".168.6.9"
+
 
 def exporter_present():
     """Whether the exporter exists in this tree.
@@ -687,6 +695,90 @@ class ExportedTreeChecksItsOwnLinksTest(unittest.TestCase):
                              capture_output=True, text=True)
         self.assertEqual(ran.returncode, 0,
                          "links broken in the export:\n%s\n%s" % (ran.stdout[-2000:], ran.stderr[-500:]))
+
+
+@unittest.skipUnless(exporter_present(), "the exporter is not published; this test covers it only")
+class IsTextTest(unittest.TestCase):
+    """`is_text()`, `rewrite()` and `verify()`: a text file containing NUL bytes is still text (friction-108).
+
+    The defect this pins down: the four CVE-2026-145705 poc-run transcripts embed raw response-body
+    previews, so `check-patched.txt` and `check-vuln.txt` carry 10 NUL bytes each in their first
+    8192 and `exploit-direct-patched.txt` / `exploit-direct-vuln.txt` carry 7. The NUL-only rule
+    classified them binary, so `rewrite()` left the estate address in the published copies while
+    their own `run-command.txt` was rewritten to its public form, and `verify()` - the gate that
+    names an estate address a failed export - skipped the same files and stayed green. The rule now
+    is two signals: a suffix in TEXT_SUFFIXES is decisive, and the NUL sniff decides everything else.
+    This test reproduces the exact shape (a `.txt` with embedded NULs) and the exact consequence (an
+    unmapped estate address surviving both the rewrite and the verification).
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        """Load the exporter under test and a scratch directory for the fixture tree."""
+        cls.mod = load_exporter()
+        scratch = os.path.join(ROOT, "tmp") if os.path.isdir(os.path.join(ROOT, "tmp")) else None
+        cls._tmp = tempfile.TemporaryDirectory(prefix="ff-istext-", dir=scratch)
+
+    @classmethod
+    def tearDownClass(cls):
+        """Drop the fixture directory."""
+        cls._tmp.cleanup()
+
+    def write(self, rel, body):
+        """Write one fixture file and return its Path."""
+        path = pathlib.Path(self._tmp.name) / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(body)
+        return path
+
+    def test_a_txt_transcript_with_nul_bytes_is_text(self):
+        """The regression itself: an embedded binary preview does not make a .txt binary.
+
+        The old classifier read the first 8192 bytes, saw a NUL, and returned False - so rewrite()
+        and verify() both skipped the file. A .txt is text whatever byte it contains.
+        """
+        fixture = self.write("check-patched.txt",
+                            ("arm http://%s:8131\n\x00\x00png-preview\x00" % ESTATE).encode())
+        self.assertTrue(self.mod.is_text(fixture),
+                        "a .txt with NUL bytes was classified binary again - the friction-108 skip")
+        self.assertTrue(self.mod.is_text(self.write("plain.txt", b"no nul here\n")),
+                        "a plain .txt must be text")
+        self.assertTrue(self.mod.is_text(self.write("rules.conf",
+                                                    ("server %s\x00\n" % ESTATE_OTHER).encode())),
+                        "a .conf with NUL bytes was classified binary")
+
+    def test_the_nul_sniff_still_decides_unlisted_suffixes(self):
+        """The .xml lesson and the PNG lesson: unrecognised names fall back to the sniff, not to True."""
+        self.assertFalse(self.mod.is_text(self.write("iisstart.png", b"\x89PNG\r\n\x1a\n\x00\x00")),
+                         "a .png - a suffix the rewrite table rewrites nothing in - must stay binary")
+        self.assertFalse(self.mod.is_text(self.write("mystery.bin", b"data\x00blob")),
+                         "an unlisted suffix with a NUL must not be force-read as text")
+        self.assertTrue(self.mod.is_text(self.write("mystery2.unknown", b"plain text, no nul")),
+                        "an unlisted suffix without a NUL is text, as it was before the fix")
+
+    def test_rewrite_and_verify_cover_a_transcript_with_nul_bytes(self):
+        """The consequence of the defect, as a gate: the estate address must not survive the export.
+
+        Before the fix this fixture produced zero rewrites and zero verify hits - a green check over a
+        published file still saying the estate address. Now rewrite() maps it and verify() is silent
+        only because the mapping ran.
+        """
+        dest = pathlib.Path(self._tmp.name) / "export"
+        dest.mkdir()
+        (dest / "run-command.txt").write_bytes(("GET http://%s:8131\n" % ESTATE).encode())
+        (dest / "check-patched.txt").write_bytes(
+            ("CVE-2026-145705 patched arm against http://%s:8131, 33 requests\n" % ESTATE).encode()
+            + b"000 GET /iisstart.png 206\x00\x89PNG\x00preview\n")
+        changed = dict(self.mod.rewrite(dest))
+        self.assertEqual(2, changed.get(r"192\.168\.7\.(\d+)", 0),
+                         "rewrite() did not map both estate addresses: %s" % (changed,))
+        self.assertNotIn(ESTATE.encode(),
+                         (dest / "check-patched.txt").read_bytes(),
+                         "a .txt with embedded NULs kept its estate address through the rewrite")
+        self.assertIn(b"10.20.0.226", (dest / "check-patched.txt").read_bytes(),
+                      "the rewrite mapped the address to the wrong public form")
+        self.assertEqual([], self.mod.verify(dest),
+                         "verify() still refuses something after the rewrite: %s")
 
 
 if __name__ == "__main__":

@@ -58,6 +58,11 @@
       "when": "Reports days remaining on the gateway certificate and exits non-zero inside the alert window (default 21 days); the document says it is meant to run from the existing monitoring, not from the proxy."
     },
     {
+      "script": "bin/gateway-stop.sh",
+      "document": "skills/exploit-signature-pipeline.md",
+      "when": "Whenever a session has to stop the lab listener before a re-run. The harness refuses `pkill`, whose -f pattern matches the invoking shell's own command line and kills the session that ran it; this script stops by systemd unit, listening port or pid instead, and finds nothing to stop as a success rather than an outage."
+    },
+    {
       "script": "bin/install-hooks.sh",
       "document": "CONTRIBUTING.md",
       "when": "Run once per checkout: installs the commit-msg hook that applies the project's commit rules before the commit exists, because finding out at the gate costs a push and an amend."

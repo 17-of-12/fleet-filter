@@ -150,7 +150,7 @@ bin/lab-session.py --name cve-2026-87887-deploy-<TS> \
 | the A/B's first arm answers its own negatives | if a probe reuses a source address the arm already claimed, the map answers it, not the rule: one fresh `--interface` per probe (`gw-ab.py` does this) |
 | `bin/gateway-reload.sh` prints "could not signal … Access denied" and exits 0 through a pipe | the unit form needs `sudo -n`; the `--pid/--log` form is the one that works from a non-tty session (also recorded in `bin/friction.py`) |
 | `bin/render-topology.py --out var/deploy/policy.toml` → FileNotFoundError | a fresh worktree has no `var/deploy`; `mkdir -p` it first (`bin/friction.py`) |
-| `pkill -f "…CVE-2026-87887…"` killed the shell that ran it | procps matches the shell's own command line; `pgrep` then `kill <pid>` (`bin/friction.py`) |
+| `pkill -f "…CVE-2026-87887…"` killed the shell that ran it | procps matches the shell's own command line; `pgrep` then `kill <pid>` (`bin/friction.py`). The harness now refuses `pkill` outright (`~/.pi/agent/extensions/ban-pkill.ts`); stop a listener with `bin/gateway-stop.sh` (`--unit`, `--port` or `--pid`) |
 
 ## Related CVEs for this app
 

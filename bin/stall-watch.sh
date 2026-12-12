@@ -136,9 +136,13 @@ while kill -0 "$PID" 2>/dev/null; do
     if [ "$silent" -ge "$STALL_SECONDS" ]; then
         printf '%s: no log, commit, file or transcript movement for %ss; stopping the session\n' \
             "$LABEL" "$silent" >&2
+        # Claim before acting. The worker's `wait` returns the moment the session dies and it then
+        # reads this file to tell a stall from a session that failed by itself; writing it after the
+        # kill loses that race. On 2026-12-11 three sessions were recorded as "failed with status
+        # 143" for kills this watchdog had just made - the reason was on disk, a moment too late.
+        printf 'stalled\n' >"${LOG}.stalled"
         pkill -TERM -P "$PID" 2>/dev/null || true
         kill -TERM "$PID" 2>/dev/null || true
-        printf 'stalled\n' >"${LOG}.stalled"
         exit 1
     fi
 done
