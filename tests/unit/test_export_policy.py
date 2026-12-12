@@ -5,16 +5,19 @@ The rule this enforces: `docs/` is default-deny. A design record, a handoff or a
 internal unless someone deliberately lists it as public, because the failure mode of the other
 direction - exclude what must not ship - is that the next document created in a hurry gets published.
 
-Three things are checked, because either alone is insufficient:
+Four things are checked, because either alone is insufficient:
 
 1. the exporter keeps exactly the allowlisted documents and removes the directories that held the
    rest, so the public tree does not advertise that `handoffs/` ever existed;
 2. no public document links to an internal one, because a link to something unpublished is a 404 a
    reader finds instead of an answer;
 3. every command a published document prints is runnable in the published tree - the venv and the
-   `bin/` scripts it names have to be files the export actually contains (friction item 15).
+   `bin/` scripts it names have to be files the export actually contains (friction item 15);
+4. every published test module is importable in the exported tree - a module that reads a file the
+   export drops at import time dies there with FileNotFoundError (friction item 116).
 """
 
+import ast
 import importlib.util
 import os
 import pathlib
@@ -119,6 +122,179 @@ def published_paths():
     module = load_exporter()
     return {name for name in (module.published_name(path) for path in tracked_paths())
             if name is not None}
+
+
+# The repo files a test module touches when it is merely imported (friction item 116), and the
+# findings that makes against the export. The public gate imports every test module it ships, so a
+# module that loads a private script at import time - rather than inside a guarded method - ships
+# broken; `unpublished_import_reads()` is the rule, readable and assertable, and the cases below run
+# it over the real modules and over inline sources written for the purpose, the same shape
+# tests/unit/test_test_modules_import.py uses so a rule that stops biting fails here, not in CI.
+
+# Functions whose return value *is* a path (or a join of paths), in the spellings test modules use.
+PATH_BUILDERS = ("join", "Path", "abspath", "normpath", "realpath", "expanduser")
+# Functions that read a file's contents when called; `spec_from_file_location` names its file in
+# the second positional argument or the `location` keyword, the others in their first.
+FILE_READERS = ("open", "run_path", "module_from_spec", "spec_from_file_location")
+
+
+def _norm(path):
+    """Normalise a path fragment; the empty string is the repository root."""
+    return os.path.normpath(path) if path not in ("", None) else "."
+
+
+def _join(left, right):
+    """Join two normalised fragments the way `Path(a) / b` and `os.path.join(a, b)` do."""
+    if left in ("", "."):
+        return _norm(right) if right not in ("", None) else "."
+    if right in ("", "."):
+        return left
+    return _norm(os.path.join(left, right))
+
+
+def _string_value(node):
+    """The string a literal node carries, across interpreter versions (`ast.Str` to `ast.Constant`).
+
+    The constant node a bare string parses to was renamed once already, and `ast.Str` is gone from
+    the interpreters that only know `ast.Constant`; the same trap `test_test_modules_import.py`
+    documents for its own gate is documented here by reference instead of being hit twice.
+    """
+    if isinstance(node, ast.Constant):
+        return node.value if isinstance(node.value, str) else None
+    legacy = getattr(ast, "Str", None)
+    if legacy is not None and isinstance(node, legacy):
+        return node.s
+    return None
+
+
+def _dirname(path):
+    """The parent directory of a normalised path; `Path('bin').parent` is the repository root."""
+    head = os.path.dirname(_norm(path))
+    return _norm(head) if head else "."
+
+
+def path_expression(node, names):
+    """Every repository path the expression can evaluate to, given module-level `names`.
+
+    Recognises the spellings test modules actually use: string constants, `Path(...)`,
+    `os.path.join(...)`, `/`-joins, `__file__`, `.parent`, `os.path.dirname(...)`, and names bound
+    by module-level assignments. An unknown subexpression contributes nothing, so an f-string or a
+    variable holding a non-path never becomes a finding by accident.
+    """
+    literal = _string_value(node)
+    if literal is not None:
+        return {_norm(literal)}
+    if isinstance(node, ast.Name):
+        return set(names.get(node.id, ()))
+    if isinstance(node, ast.Attribute):
+        if node.attr == "parent":
+            return {_dirname(p) for p in path_expression(node.value, names)}
+        return set()
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+        left = path_expression(node.left, names)
+        right = path_expression(node.right, names)
+        if not left:
+            return set(right)
+        if not right:
+            return set(left)
+        return {_join(a, b) for a in left for b in right}
+    if isinstance(node, ast.Call):
+        func = node.func
+        name = func.id if isinstance(func, ast.Name) else (func.attr if isinstance(func, ast.Attribute) else None)
+        if name in ("resolve", "absolute") and isinstance(func, ast.Attribute):
+            return path_expression(func.value, names)
+        if name == "dirname" and node.args:
+            return {_dirname(p) for p in path_expression(node.args[0], names)}
+        if name in PATH_BUILDERS:
+            parts = [path_expression(arg, names) for arg in node.args]
+            parts = [part for part in parts if part]
+            if not parts:
+                return set()
+            joined = parts[0]
+            for part in parts[1:]:
+                joined = {_join(a, b) for a in joined for b in part}
+            return joined
+    return set()
+
+
+def _executed_calls(node):
+    """Call nodes that run when `node` runs: a function body executes only when called, a class
+    body executes at import, so the distinction is the same one Python's own import rules make."""
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        children = list(node.decorator_list) + list(node.args.defaults)
+        children += [d for d in node.args.kw_defaults if d is not None]
+        for child in children:
+            for call in _executed_calls(child):
+                yield call
+        return
+    if isinstance(node, ast.Lambda):
+        return
+    if isinstance(node, ast.Call):
+        yield node
+    for child in ast.iter_child_nodes(node):
+        for call in _executed_calls(child):
+            yield call
+
+
+def read_paths(node, names):
+    """Repo paths whose contents `node` reads when it executes.
+
+    `open(...)`, `Path(x).read_text()`, `importlib.util.spec_from_file_location(name, x)` and
+    `module_from_spec(spec)` all pull a file's bytes in; a mention of a path without a read - a
+    constant, a comment, a docstring - is not one, which is the difference between
+    `tests/unit/test_review_packet.py` (which stores the exporter's path and skips when it is
+    absent) and the suite that broke the public gate (which loaded it at import).
+    """
+    found = set()
+    for call in _executed_calls(node):
+        func = call.func
+        name = func.id if isinstance(func, ast.Name) else (func.attr if isinstance(func, ast.Attribute) else None)
+        if name in ("read_text", "read_bytes") and isinstance(func, ast.Attribute):
+            found |= path_expression(func.value, names)
+            continue
+        if name not in FILE_READERS:
+            continue
+        args = list(call.args)
+        if name == "spec_from_file_location":
+            args = args[1:] + [kw.value for kw in call.keywords if kw.arg == "location"]
+        for arg in args:
+            found |= path_expression(arg, names)
+    return found
+
+
+def module_reads(tree, relpath):
+    """Every path this module reads at import time: top-level statements and class bodies.
+
+    Names bound by module-level assignments (`ROOT = ...`, `SPEC = spec_from_file_location(...)`)
+    are resolved, because the shape that broke (friction item 116) stored the path in a module
+    constant and handed the constant to the loader on the next line.
+    """
+    names = {"__file__": {_norm(relpath)}}
+    for statement in tree.body:
+        if isinstance(statement, ast.Assign):
+            value = path_expression(statement.value, names) | read_paths(statement.value, names)
+            for target in statement.targets:
+                if isinstance(target, ast.Name):
+                    names[target.id] = set(names.get(target.id, ())) | value
+    reads = set()
+    for statement in tree.body:
+        reads |= read_paths(statement, names)
+    return reads
+
+
+def unpublished_import_reads(source, relpath, module, tracked):
+    """The tracked-but-unpublished files `source` reads merely by being imported as `relpath`.
+
+    The file's own path is never a finding; a path that is not tracked is not a finding either,
+    because only tracked files can ever appear in the export, so a fixture writing a temp file
+    cannot make this rule fail for the wrong reason. An unparseable module returns no findings.
+    """
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return []
+    return sorted(p for p in module_reads(tree, relpath)
+                  if p != _norm(relpath) and p in tracked and module.published_name(p) is None)
 
 
 @unittest.skipUnless(exporter_present(), "the exporter is not published; this test covers it only")
@@ -373,6 +549,151 @@ class PublishedLayoutReferenceTest(unittest.TestCase):
         self.assertIn("bin/check.sh", self.published)
         self.assertNotIn("bin/publish-review.py", self.published,
                          "bin/publish-review.py is excluded; if that changes, this test must change")
+
+
+@unittest.skipUnless(exporter_present(), "the exporter is not published; this test covers it only")
+class PublishedTestImportTest(unittest.TestCase):
+    """A published test module must import in the exported tree (friction item 116).
+
+    The public gate runs every test module the export ships. `tests/unit/test_publish_records_published.py`
+    was committed (1e885e3) loading `bin/publish-review.py` at import time - a file in `EXCLUDED` -
+    and the PR #127 republish shipped a suite that died with FileNotFoundError, taking
+    `tests/unit/test_test_modules_import.py` and six gate checks with it. The stage 3 lookup
+    ("every test file that names a file the diff changes") matches test *names*, and no test name
+    can say that the new file reads a script the export drops; the break lives in the export's file
+    list, and nothing used to diff the outgoing list against `EXCLUDED`.
+
+    Item 12 asked for `EXCLUDED` to be derived rather than hand-listed and was rejected - each entry
+    is prose with a per-file reason - so the derivable half lives here: `unpublished_import_reads()`
+    answers which repo files a module reads by being imported, and no published test module may
+    have any. When a suite does, the two fixes are the ones already on the record: join `EXCLUDED`
+    (17757f9's move for this file's own subject) or move the read behind a method or an `isfile`
+    skip (17757f9's move for `tests/unit/test_closure_paths.py`). The fixtures below pin both sides
+    of every shape, so the rule itself fails here rather than in the gate it protects.
+    """
+
+    EXCLUDED_SCRIPT = "bin/publish-review.py"      # in EXCLUDED: the file that broke the gate
+    PUBLISHED_SCRIPT = "bin/check.sh"              # published: the accepted side of the same rule
+
+    @classmethod
+    def setUpClass(cls):
+        """Load the exporter and the tracked list once; the fixtures are judged against both."""
+        cls.mod = load_exporter()
+        cls.tracked = set(tracked_paths())
+        for script in (cls.EXCLUDED_SCRIPT, cls.PUBLISHED_SCRIPT):
+            assert script in cls.tracked, "fixture presupposes %s is tracked" % script
+
+    def findings(self, source, relpath="tests/unit/test_shape_fixture.py"):
+        """What the rule says about `source` standing at `relpath`."""
+        return unpublished_import_reads(source, relpath, self.mod, self.tracked)
+
+    def test_a_module_level_load_of_an_excluded_script_is_a_finding(self):
+        """The exact shape of 1e885e3: a module constant built from `__file__` and handed to the loader.
+
+        `Path(__file__).resolve().parent... / "bin" / "publish-review.py"` evaluates to
+        `bin/publish-review.py`, which the export does not ship, so importing this module in a
+        public checkout raises FileNotFoundError. A rule that missed this shape - and the first
+        attempt at it did, because the path is spelled from fragments - would not have caught the
+        failure this suite exists for.
+        """
+        source = "\n".join((
+            "import importlib.util, pathlib",
+            "ROOT = pathlib.Path(__file__).resolve().parent.parent.parent",
+            "SPEC = importlib.util.spec_from_file_location(",
+            "    'subject', ROOT / 'bin' / 'publish-review.py')",
+        ))
+        self.assertEqual(self.findings(source), [self.EXCLUDED_SCRIPT])
+
+    def test_the_same_load_inside_a_test_method_is_not_a_finding(self):
+        """A method body runs when the suite runs it, not when the module is imported.
+
+        `tests/unit/test_closure_paths.py` reads an excluded script inside one method and stays
+        published with an `isfile` skip; the import that the public gate performs succeeds whether
+        or not the file is there, so only module-level and class-level reads are findings.
+        """
+        source = "\n".join((
+            "import importlib.util, pathlib",
+            "ROOT = pathlib.Path(__file__).resolve().parent.parent.parent",
+            "class OneCase(unittest.TestCase):",
+            "    def test_one(self):",
+            "        importlib.util.spec_from_file_location(",
+            "            'subject', ROOT / 'bin' / 'publish-review.py')",
+        ))
+        self.assertEqual(self.findings(source), [])
+
+    def test_a_load_of_a_published_script_is_not_a_finding(self):
+        """The accepted side: a module that reads a published file imports fine in both trees."""
+        source = "\n".join((
+            "import importlib.util, pathlib, unittest",
+            "ROOT = pathlib.Path(__file__).resolve().parent.parent.parent",
+            "SPEC = importlib.util.module_from_spec(  # not really, but the read shape is the one",
+            "    importlib.util.spec_from_file_location('s', ROOT / 'bin' / 'check.sh'))",
+        ))
+        self.assertEqual(self.findings(source), [])
+
+    def test_a_path_stored_without_being_read_is_not_a_finding(self):
+        """`tests/unit/test_review_packet.py` keeps `bin/export-public.py` in a constant and skips
+        when the export has none; storing a path is not reading it, and only reads are findings.
+        """
+        stored = "\n".join((
+            "import os, unittest",
+            "ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))",
+            "SCRIPT = os.path.join(ROOT, 'bin', 'publish-review.py')",
+            "class OneCase(unittest.TestCase):",
+            "    def test_one(self):",
+            "        pass",
+        ))
+        self.assertEqual(self.findings(stored), [],
+                         "an assignment that spells the path but never reads it must stay silent")
+        read = "\n".join((
+            "import os, unittest",
+            "ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))",
+            "open(os.path.join(ROOT, 'bin', 'publish-review.py'))",
+            "class OneCase(unittest.TestCase):",
+            "    def test_one(self):",
+            "        pass",
+        ))
+        self.assertEqual(self.findings(read), [self.EXCLUDED_SCRIPT],
+                         "the same path, actually opened at module level, IS a finding")
+
+    def test_an_untracked_path_is_never_a_finding(self):
+        """Only tracked files can appear in an export, so a fixture reading a temp path is silent."""
+        source = "\n".join((
+            "import os, unittest",
+            "ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))",
+            "open(os.path.join(ROOT, 'not-a-tracked-file.json'))",
+        ))
+        self.assertEqual(self.findings(source), [])
+
+    def test_a_class_level_read_is_a_finding(self):
+        """Class bodies execute at import, so a read there runs in the public tree."""
+        source = "\n".join((
+            "import os, unittest",
+            "ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))",
+            "class OneCase(unittest.TestCase):",
+            "    DATA = open(os.path.join(ROOT, 'bin', 'publish-review.py'))",
+            "    def test_one(self):",
+            "        pass",
+        ))
+        self.assertEqual(self.findings(source), [self.EXCLUDED_SCRIPT])
+
+    def test_no_published_test_module_reads_a_file_the_export_drops(self):
+        """The gate itself: run the rule over every tracked test module the export ships.
+
+        An offender means one of two fixes, both already precedented: add the module to `EXCLUDED`
+        beside its subject, or move the offending read out of import time. The failure message names
+        the file and the path it reads, so the next session does not have to rediscover the pattern.
+        """
+        offenders = []
+        for path in sorted(p for p in self.tracked
+                           if p.startswith("tests/") and os.path.basename(p).startswith("test_")
+                           and p.endswith(".py") and self.mod.published_name(p) is not None):
+            source = open(os.path.join(ROOT, path), errors="replace").read()
+            for read in unpublished_import_reads(source, path, self.mod, self.tracked):
+                offenders.append("%s reads %s at import time" % (path, read))
+        self.assertEqual(offenders, [],
+                         "published test modules import files the export does not ship (friction "
+                         "item 116): %s" % offenders)
 
 
 @unittest.skipUnless(exporter_present(), "the exporter is not published; this test covers it only")
