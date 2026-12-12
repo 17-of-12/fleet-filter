@@ -37,6 +37,10 @@ class RecordReachesTheEnd(unittest.TestCase):
         """A record that stops at `released` describes a pull request that may never be reviewed."""
         self.assertIn("--to reviewing", read("bin", "release-cve.sh"))
 
+    @unittest.skipUnless(os.path.exists(os.path.join(ROOT, "bin", "publish-review.py")),
+                         "bin/publish-review.py stays private, so its body cannot be read in the "
+                         "published tree (the same exclusion bin/export-public.py records for its "
+                         "own suites)")
     def test_a_merge_records_published(self):
         """The merge is the only moment the claim becomes true in public, so it is recorded at the merge.
 
