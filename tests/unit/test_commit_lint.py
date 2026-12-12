@@ -9,6 +9,7 @@ import contextlib
 import importlib.util
 import io
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -72,11 +73,11 @@ class Subjects(unittest.TestCase):
         """friction-115: `pr-review #126: commit fixes` was refused while `fix(lab #126): ...` passed.
 
         The friction-49 fix gave the ` #123` reference to the parenthesised scope and left the bare form
-        as `[a-z][a-z0-9._/-]*`, so the subject the review recipe writes - the shape thirteen commits in
-        the private history carry, eight of them published here - and the subject of the commit this
-        session was asked to write - cost a refusal and a rewrite before it could land. `fix(lab #126):
-        ...` passed the whole time, which is how the session knew the rules allowed the number and not
-        where.
+        as `[a-z][a-z0-9._/-]*`, so the subject the review recipe writes - the shape `bin/commit-lint.py
+        --counts` keeps rows for, at 7da9c06 and at its published copy - and the subject of the commit
+        this session was asked to write - cost a refusal and a rewrite before it could land. `fix(lab
+        #126): ...` passed the whole time, which is how the session knew the rules allowed the number and
+        not where.
 
         The reference rule is the only thing the bare form gained, and this pins what stayed refused: a
         space belonging to no reference, a `#` with no number, and a leading capital. Those three are the
@@ -621,6 +622,181 @@ class TheRulesAreStatedWhereTheyRefuse(unittest.TestCase):
                 LINT.main(["--help"])
         self.assertEqual(raised.exception.code, 0)
         self.assertIn(LINT.rules_text(), stdout.getvalue())
+
+
+class NumbersWithTheirCommands(unittest.TestCase):
+    """friction-118: a count printed without the command under it is a preference, not a measurement.
+
+    PR #128's justification printed fourteen, a reviewer measuring the public clone reported eight, and
+    a verifier measuring the private history reported thirteen - three answers to one question, because
+    the file named neither the checkout it had read nor whether a subject sitting in two commits counted
+    once or twice. `bin/commit-lint.py` now keeps its counts as rows in `COUNTS`, printed by
+    `counts_text()` and re-measured by `--counts`. These tests hold the same ground
+    `test_the_rules_text_is_generated_from_the_constants_it_states` holds for the rules, for the reason
+    friction-37 names: a contract stated in prose and never executed is how a broken check ships green.
+    """
+
+    NUMBERS = (r"\d[\d,]*|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|"
+               r"fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty")
+    # A count is a number in front of a countable noun: `13 commits`, `13 distinct values`,
+    # `fourteen subjects`. Ordinals (`the fourteenth subject`) and measurements (`an 80-character
+    # subject`) are not counts of a set, so they are not caught and are not required to carry a command.
+    COUNT_PHRASE = re.compile(r"\b(%s)\s+(?:distinct\s+)?(commits?|subjects?|values?|messages?)\b"
+                              % NUMBERS, re.I)
+
+    def setUp(self):
+        """Track every scratch repository a test in this class builds, so tearDown can drop them."""
+        self.repos = []
+
+    def tearDown(self):
+        """Remove the scratch repositories this test created."""
+        for path in self.repos:
+            subprocess.run(["rm", "-rf", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def fixture(self, subjects):
+        """A fresh repository with one commit per subject, oldest first; returns its path."""
+        repo = tempfile.mkdtemp(prefix="commit-lint-counts-")
+        self.repos.append(repo)
+        subprocess.run(["git", "-C", repo, "init", "-q", "--initial-branch=main"], check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(["git", "-C", repo, "config", "user.email", "t@example.invalid"], check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(["git", "-C", repo, "config", "user.name", "t"], check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for index, subject in enumerate(subjects):
+            with open(os.path.join(repo, "file-%d" % index), "w") as handle:
+                handle.write(subject)
+            subprocess.run(["git", "-C", repo, "add", "file-%d" % index], check=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(["git", "-C", repo, "commit", "-q", "-m", subject], check=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return repo
+
+    def test_a_count_in_prose_needs_its_command_on_the_same_line(self):
+        """The defect, made unfashionable: any count the docstring states must be a row of the table.
+
+        Before the fix the file could say "thirteen commits in the private history carry, eight of them
+        published here" and nobody could tell which history `--format=%s` had been read, or whether the
+        eight were eight commits or eight distinct subjects. A count phrase that is not one of the
+        generated rows fails here.
+        """
+        rows = {line for line in LINT.counts_text().splitlines() if self.COUNT_PHRASE.search(line)}
+        self.assertEqual(len(rows), len(LINT.COUNTS), "counts_text() does not render a count per row")
+        for line in (LINT.__doc__ or "").splitlines():
+            if self.COUNT_PHRASE.search(line):
+                self.assertIn(line, rows, "a count with no command beside it (friction-118): %r" % line)
+
+    def test_the_docstring_quotes_the_generated_block_verbatim(self):
+        """Every line `counts_text()` prints is in the docstring, so prose and flag cannot diverge."""
+        text = LINT.counts_text()
+        for line in text.splitlines():
+            self.assertIn(line, LINT.__doc__, "counts_text() line missing from the docstring: %r" % line)
+        self.assertIn(LINT.NEWLY_ADMITTED_115_PATTERN, text)
+
+    def test_the_recorded_numbers_still_measure_what_their_commands_print(self):
+        """Run the commands the docstring quotes and compare - the check the report could not run.
+
+        The numbers are pinned to commits, so they cannot drift the way `--all` and a release branch do;
+        an edit that retypes a number without re-running the command is caught here. The
+        `resolves(...)`` guard keeps the test honest in a private checkout and silent in a tree that
+        carries neither of the private shas, instead of passing because nothing was measured.
+        """
+        measured = [(row, row.measured()) for row in LINT.COUNTS]
+        if LINT.resolves("7da9c06", LINT.REPO):
+            self.assertTrue([pair for pair in measured if pair[1] is not None],
+                            "the private shas resolve but census measured nothing (friction-37)")
+        for row, result in measured:
+            if result is None:
+                continue
+            self.assertEqual(result, (row.commits, row.distinct),
+                             "stale count: %s %s records %s, measured %s"
+                             % (row.checkout, row.ref, (row.commits, row.distinct), result))
+
+    def test_commits_and_distinct_values_are_two_answers_not_one(self):
+        """The half the sentence hid: one history answers twice, and printing one number is a guess.
+
+        Three commits carry the shape between two subjects, so the answer is "3 commits, 2 values" - the
+        same shape as the published tree's "11 commits, 8 values" that the report argued over. A census
+        that returned only one of the two would let the disagreement come back.
+        """
+        repo = self.fixture(["pr-review #126: commit fixes", "pr-review #126: commit fixes",
+                             "#128: correct the 14-subject claim", "fix(lab #126): restore the gate"])
+        self.assertEqual(LINT.census(repo, "HEAD"), (3, 2))
+
+    def test_the_counts_flag_prints_the_block_and_its_verdict(self):
+        """`--counts` is the printed answer and the re-measurement in one breath, like every refusal is.
+
+        Asserted through main(), the way check.sh and a human reach the file. The row line is asserted
+        in both of its forms - measured, or "not measurable from this checkout" - because the published
+        tree has no private shas and must still answer the question instead of failing it.
+        """
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            status = LINT.main(["--counts"])
+        output = stdout.getvalue()
+        self.assertEqual(status, 0, output)
+        self.assertIn(LINT.counts_text(), output)
+        for row in LINT.COUNTS:
+            self.assertIn("commit-lint: %s %s " % (row.checkout, row.ref), output,
+                          "--counts printed no verdict for %s %s" % (row.checkout, row.ref))
+
+    def test_a_number_history_disagrees_with_fails_the_flag(self):
+        """A wrong number has to fail something, or the table is decoration (friction-37 again).
+
+        The fixture's own counts are known, so a row can be written wrong and read back as STALE with
+        exit 1, then written right and read back as clean - the two branches of the comparison.
+        """
+        repo = self.fixture(["pr-review #126: commit fixes", "#128: correct the 14-subject claim"])
+        module = load(repo)
+        original = module.COUNTS
+        try:
+            module.COUNTS = (module.Count("HEAD", "private", 3, 2),)  # measured: 2 commits, 2 values
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                status = module.main(["--counts"])
+            self.assertEqual(status, 1, stdout.getvalue())
+            self.assertIn("STALE", stdout.getvalue())
+            module.COUNTS = (module.Count("HEAD", "private", 2, 2),)
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                status = module.main(["--counts"])
+            self.assertEqual(status, 0, stdout.getvalue())
+        finally:
+            module.COUNTS = original
+
+    def test_an_unmeasurable_checkout_answers_instead_of_failing(self):
+        """A tree with neither private sha nor published clone still answers, and exits 0.
+
+        Counting nothing is not the same as a stale number (see `census`): the first version of this
+        file's life had a count that could not be re-measured and reported it as fact anyway, and
+        reporting "not measurable" as a failure would make the published tree's CI red for a scratch
+        clone only the private checkout has.
+        """
+        empty = tempfile.mkdtemp(prefix="commit-lint-empty-")
+        self.repos.append(empty)
+        module = load(empty)
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            status = module.main(["--counts"])
+        self.assertEqual(status, 0, stdout.getvalue())
+        self.assertEqual(stdout.getvalue().count("is not measurable from this checkout"),
+                         len(module.COUNTS), stdout.getvalue())
+
+    def test_the_counted_shape_is_the_shape_the_gate_admits(self):
+        """The pattern the rows count is the grammar's own, not a second one that can drift from it.
+
+        A subject the table counts must be a subject `findings` accepts; anything the gate accepts but
+        the change did not add (`friction-21:`, which predates friction-115) must stay out of the count,
+        or the count measures the grammar rather than the change.
+        """
+        for subject in ("pr-review #126: commit fixes", "#126: commit fixes"):
+            self.assertTrue(LINT.NEWLY_ADMITTED_115.match(subject), subject)
+            self.assertEqual(LINT.findings(subject, []), [],
+                             "%r is counted by the table but refused by the gate" % subject)
+        for subject in ("fix(lab #126): restore the gate", "friction-21: create the parent directory",
+                        "Pr-review #126: commit fixes", "pr-review #126 commit fixes"):
+            self.assertIsNone(LINT.NEWLY_ADMITTED_115.match(subject),
+                              "%r is not the shape friction-115 added" % subject)
 
 
 if __name__ == "__main__":
