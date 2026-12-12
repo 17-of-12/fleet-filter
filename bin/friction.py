@@ -34,6 +34,8 @@ import fcntl
 import importlib.util
 import json
 import os
+import re
+import shlex
 import subprocess
 import sys
 import time
@@ -164,8 +166,173 @@ def _stamp(text):
         return 0.0
 
 
+# What a --repro has to be able to do before its exit status means anything (friction-117).
+#
+# `add` below records the exit status of --repro as the proof of a report, which makes that status the
+# whole evidence - and a status says something about the reported subject only when the command can
+# actually run the file it names. friction-114 was adjudicated on the repro
+# `<repository>/.venv/bin/python bin/check.sh --all`: a bash script handed to
+# CPython exits 1 with `SyntaxError: closing parenthesis ')' does not match opening parenthesis '['`
+# while `./bin/check.sh --all` exits 0. The ledger therefore certified a Python parse error as the
+# reproduction of a defect about the test gate, and the session later assigned to fix it spent a full
+# gate run plus git archaeology rediscovering the command the record should have held. The block below
+# reads a command line the way the shell would and refuses the one shape that cannot be evidence: a
+# program asked to execute a file written in a language it does not run.
+#
+PYTHON_NAMES = re.compile(r"^python(?:[0-9](?:\.[0-9]+)?)?[emw]?$")
+SHELL_NAMES = ("sh", "bash", "dash", "ksh", "zsh", "mksh", "rbash", "ash", "csh", "tcsh", "fish", "pwsh")
+PYTHON_SUFFIXES = (".py", ".py3", ".pyw")
+SHELL_SUFFIXES = (".sh", ".bash", ".ksh", ".zsh", ".bashrc", ".zshrc", ".profile")
+# The operators shlex leaves glued to a word (`echo a;` -> `a;`, `x&&y` -> `x&&y`), which are what divide
+# one simple command from the next once the line has been tokenised. Parens and redirects are not here:
+# `_file_argument` below skips them as words, so that `(cd x)` is not cut in half.
+SEPARATORS = re.compile(r"[&|;]+")
+ASSIGN_PREFIX = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+# Words that are argument syntax rather than an argument: a bare `&`, a pipe or paren left over from a
+# segment, or any redirect (`>`, `>>`, `2>`, `2>&1`).
+NON_ARGUMENT = re.compile(r"^(?:[&|;()]+|[0-9]*[<>]\S*)$")
+# Flags whose argument is a module or a command string and never a file: `python -m pytest` and
+# `bash -c "exit 3"` name nothing on disk, so there is nothing to compare the interpreter against.
+NON_FILE_FLAGS = ("-m", "-c")
+
+
+def program_language(program):
+    """The language a program runs - python, shell, or None when its own name does not say.
+
+    Only interpreters that name their language in their name can be judged from a command line without
+    running them. `pytest`, `make`, `cargo` and a script run directly take files that are not their own
+    source, so a file argument says nothing about whether they could run it; wrappers (`sudo`,
+    `timeout 60`) hide the interpreter they run, which costs the check below one look, never a refusal.
+    """
+    name = os.path.basename(program)
+    if PYTHON_NAMES.match(name):
+        return "python"
+    if name in SHELL_NAMES:
+        return "shell"
+    return None
+
+
+def file_identity(path):
+    """What a file says it is: its language, and the interpreter its `#!` line names.
+
+    The file answers the question a command poses, which is why a mismatch is a fact rather than a guess.
+    `(None, None)` means no opinion - an unreadable file, or one with neither a shebang nor a telling
+    extension - and the caller must not refuse a report over an absence of evidence.
+    """
+    try:
+        with open(path, "r", errors="replace") as handle:
+            first = handle.readline(200).strip()
+    except (OSError, ValueError):
+        return None, None
+    if first.startswith("#!"):
+        words = first[2:].split()
+        interpreter = words[0] if words else ""
+        # `#!/usr/bin/env bash` names /usr/bin/env, which runs `bash`; further words are env's own flags.
+        if os.path.basename(interpreter) == "env":
+            flagged = [word for word in words[1:] if not word.startswith("-")]
+            interpreter = flagged[0] if flagged else ""
+        return program_language(interpreter), (interpreter or None)
+    suffix = os.path.splitext(path)[1]
+    if suffix in PYTHON_SUFFIXES:
+        return "python", None
+    if suffix in SHELL_SUFFIXES:
+        return "shell", None
+    return None, None
+
+
+def _segments(line):
+    """The simple commands inside one shell line, each as its own list of words.
+
+    The line is tokenised by shlex first, because a quoted argument can hold operators
+    (`python -c "raise SystemExit(5)"`) and only a tokeniser knows the difference between that and two
+    commands; the operators left between words are then cut (`echo a;` is `echo` plus a command break).
+    A line with unbalanced quoting yields no commands at all, which costs a report a check and never a
+    refusal - this tool stays quiet rather than refusing a command line it cannot read.
+    """
+    try:
+        words = shlex.split(line)
+    except ValueError:
+        return []
+    segments, current = [], []
+    for word in words:
+        for piece in SEPARATORS.split(word):        # `a;` -> ['a', '']; `&&` -> ['', '']
+            if piece:
+                current.append(piece)
+            elif current:                           # an operator ends the command in progress
+                segments.append(current)
+                current = []
+    if current:
+        segments.append(current)
+    return segments
+
+
+def _file_argument(words):
+    """The file a command is pointed at, plus the words after it; (None, []) when it names no file.
+
+    `-m` and `-c` mean the next word is a module or a command string rather than a file, so those forms
+    end the search without naming anything; flags and redirects are walked past.
+    """
+    for index, word in enumerate(words):
+        if word in NON_FILE_FLAGS:
+            return None, []
+        if word.startswith("-") or NON_ARGUMENT.match(word):
+            continue
+        return word, words[index + 1:]
+    return None, []
+
+
+def invocations(line):
+    """Every (program, file, remaining words) a shell line asks the shell to run, one per simple command.
+
+    Real --repro values are compound as often as not - `d=$X; git archive HEAD | tar -x -C $d;
+    /usr/bin/python3 $d/tests/test_x.py` is how friction-116 filed its proof, and the file that matters
+    is in the last command - so every command in the line is read, not only the first. A `VAR=value`
+    prefix is dropped, because the assignment is not the program the shell runs.
+    """
+    found = []
+    for words in _segments(line):
+        while words and ASSIGN_PREFIX.match(words[0]):
+            words = words[1:]
+        if not words:
+            continue
+        target, after = _file_argument(words[1:])
+        found.append((words[0], target, after))
+    return found
+
+
+def invocation_fault(repro):
+    """Why this --repro proves nothing, or None when its exit status is evidence (friction-117).
+
+    One thing is refused: a program asked to execute a file written in a language it does not run - the
+    shape friction-114's accepted record was built on. An exit 127 (no such command) or 126 (no execute
+    bit) is deliberately *not* refused: a tool the host does not have, or a script nobody made runnable,
+    is itself the obstacle a lane reports, and refusing the report about it would hide the finding behind
+    the report. Only a command line that can be read is judged; one that cannot be parsed is accepted.
+    """
+    for program, target, after in invocations(repro):
+        asked = program_language(program)
+        if asked is None or not target or not os.path.isfile(target):
+            continue
+        written, declared = file_identity(target)
+        if written is None or written == asked:
+            continue
+        why = "%s cannot execute %s" % (program, target)
+        detail = "it declares %s" % declared if declared else "it is %s code" % written
+        run_instead = "%s %s%s" % (declared, shlex.quote(target),
+                                   "".join(" %s" % shlex.quote(word) for word in after)) if declared else ""
+        return "%s: %s, so its exit status measures %s, not the file%s" % (
+            why, detail, asked, "; run %s instead" % run_instead if run_instead else "")
+    return None
+
+
 def add(lane, what, kind="tool", where="", cve="", state=None, repro=None):
-    """Record one friction item and return it with its assigned id."""
+    """Record one friction item and return it with its assigned id.
+
+    The --repro is judged before the report is written: it has to fail (a passing command means nothing is
+    in the way) and it has to be capable of running the file it names (friction-117), because an exit
+    status from a command that could not execute its own file is not evidence about the subject reported.
+    FLEET_FILTER_FRICTION_FORCE files either way and records the reason as `proof.fault`.
+    """
     if not what.strip():
         raise SystemExit("friction: --what is required; say what the environment did wrong")
     if kind not in KINDS:
@@ -181,6 +348,17 @@ def add(lane, what, kind="tool", where="", cve="", state=None, repro=None):
             raise SystemExit(
                 "friction: the reproduction command exited 0, so nothing failed - do not file this.\n"
                 "  command: %s\n  output:  %s" % (repro, " / ".join(proof["output"])[:200]))
+        # friction-117: a nonzero status is only evidence when the command could run the file it names, so
+        # the shape of the command is judged too. Without this, the ledger stores the interpreter's own
+        # complaint as the reproduction of whatever the report is about.
+        fault = invocation_fault(repro)
+        if fault and not os.environ.get("FLEET_FILTER_FRICTION_FORCE"):
+            raise SystemExit(
+                "friction: the reproduction command cannot execute the file it names - do not file this.\n"
+                "  command: %s\n  why:     %s\n  output:  %s"
+                % (repro, fault, " / ".join(proof["output"])[:200]))
+        if fault:
+            proof["fault"] = fault
     path = ledger_path(state)
     # The repro runs before the lock on purpose: it may take the full 120s, and holding the ledger
     # hostage while a subprocess runs is how a lock becomes a queue. Everything that reads or writes
@@ -293,7 +471,8 @@ def main(argv=None):
     adder.add_argument("--what", required=True)
     adder.add_argument("--where", default="")
     adder.add_argument("--repro", default=None,
-                       help="the command that fails; recorded with its exit status and refused if it passes")
+                       help="the command that fails; run and recorded with its exit status, and refused if it "
+                            "passes or cannot execute the file it names (friction-117)")
     adder.add_argument("--cve", default="")
 
     sub.add_parser("list", help="print items with no decision, oldest first")

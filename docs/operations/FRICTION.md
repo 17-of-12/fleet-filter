@@ -33,6 +33,21 @@ bin/friction.py add --lane worker --kind tool --what "..." --where "path:line" \
 and refuses the report if it exits 0. The first day of this channel produced 41 reports in one minute, of
 which 85% described something the tree had already fixed - a session reporting what it read rather than
 what stopped it. A report whose command now passes is not a defect, so it never enters the ledger.
+
+It refuses a second thing, and for the same reason (friction-117): **a command that cannot execute the
+file it names**. Item 114 was accepted on `--repro
+<repository>/.venv/bin/python bin/check.sh --all` - a bash script handed to CPython,
+which exits 1 with a `SyntaxError` while `./bin/check.sh --all` exits 0 - so the ledger held a record
+whose evidence measured the interpreter instead of the subject, and the session later assigned to fix it
+re-derived the command from scratch. A file's `#!` line says what language it is written in, so a program
+asked to run a file written in a different language is refused, with the command that would have worked
+named in the refusal. `FLEET_FILTER_FRICTION_FORCE` still files it, and the record then carries the reason
+as `proof.fault` rather than looking like a usable proof.
+
+What is deliberately **not** refused: a command line the tool cannot read (unbalanced quoting), a program
+that is not an interpreter (`pytest`, `make`, a script run directly - its arguments are not its own
+source), and an exit 127 or 126, because a tool the host does not have or a script nobody made executable
+is itself the obstacle a lane reports. Refusing those would hide the finding behind the report.
 | read | `bin/friction.py list`, `bin/friction-report.py --recurring` | the digest, and the decision lane |
 | decide | `bin/friction-review.sh` | a bounded agent session, once every two hours |
 | queue | `bin/friction-dispatch.py` | the timer, from whatever was accepted |

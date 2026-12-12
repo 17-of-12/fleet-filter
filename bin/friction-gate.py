@@ -29,12 +29,19 @@ import importlib.util
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 from collections import Counter
 
 REPO = os.environ.get("FLEET_FILTER_REPO") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATE = os.environ.get("FLEET_FILTER_STATE", "/var/lib/fleet-filter")
+# An accepted item can be fixed later by a commit that names a different item. Nothing re-read the
+# claim, so ten items describing the verdict-pin seam sat open for four days after `f27006e` closed the
+# defect they named. The reported command is re-run and an item whose failure no longer reproduces is
+# closed; the budget keeps a dispatcher pass from spending a minute per item on a long queue.
+REPRO_TIMEOUT = 60
+REPRO_PER_PASS = 3
 
 RECURRENCE_MIN = int(os.environ.get("FLEET_FILTER_FRICTION_RECURRENCE", "2"))
 # How long a parked item may wait for its second sighting before the ledger rejects it. The park
@@ -162,6 +169,23 @@ def second_sighting(folded, parked, parked_at):
     return None
 
 
+def repro_still_fails(repro, timeout=None):
+    """None when the command cannot be judged, False when it now exits 0, True when it still fails.
+
+    The command is the evidence the report was accepted on, so it is the evidence that closes it. A
+    timeout or a missing shell is "cannot judge" and leaves the item alone: an item is not closed
+    because this gate could not run its proof.
+    """
+    if not repro or not repro.strip():
+        return None
+    try:
+        done = subprocess.run(repro, shell=True, capture_output=True, text=True,
+                              timeout=timeout or REPRO_TIMEOUT, cwd=REPO)
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    return done.returncode != 0
+
+
 def audit_queue(module, queue, counts, apply, now=None):
     """Re-check the queue: retire the unevidenced, re-queue the re-sighted, expire the silent.
 
@@ -177,8 +201,12 @@ def audit_queue(module, queue, counts, apply, now=None):
     """
     now = now if now is not None else time.time()
     retired = []
+    repro_budget = REPRO_PER_PASS
     if not os.path.isdir(queue):
         return retired
+    # The evidence lives in the ledger, not in the queue file: the queue entry is the work item, the
+    # ledger row is the report with its proof. Read once, here, and reuse for the park ageing below.
+    folded = module.fold(module.read(os.path.join(STATE, "friction.jsonl")))
     for name in sorted(os.listdir(queue)):
         if not name.endswith(".json"):
             continue
@@ -191,6 +219,19 @@ def audit_queue(module, queue, counts, apply, now=None):
         item_id = work.get("friction_id")
         if not item_id or module.status(item_id) in ("done", "gave-up", "attempt"):
             continue
+        if repro_budget > 0:
+            reported = folded.get(item_id) or {}
+            still = repro_still_fails((reported.get("proof") or {}).get("repro"))
+            if still is not None:
+                repro_budget -= 1
+            if still is False:
+                retired.append({"id": item_id, "action": "done", "reason": "",
+                                "why": "the reported failure no longer reproduces at HEAD"})
+                if apply:
+                    head = subprocess.run(["git", "-C", REPO, "rev-parse", "--short", "HEAD"],
+                                          capture_output=True, text=True).stdout.strip()
+                    module.action(item_id, "done", commit=head, state=STATE)
+                continue
         decision, reason, why = verdict(work, counts)
         if decision == "accept":
             continue
@@ -213,7 +254,6 @@ def audit_queue(module, queue, counts, apply, now=None):
         names = sorted(os.listdir(blocked_dir))
     except OSError:
         names = []
-    folded = module.fold(module.read(os.path.join(STATE, "friction.jsonl")))
     for name in names:
         if not name.endswith(".json"):
             continue
@@ -293,8 +333,9 @@ def main(argv=None):
         parked = sum(1 for row in retired if row["action"] == "parked")
         requeued = sum(1 for row in retired if row["action"] == "requeued")
         expired = sum(1 for row in retired if row["action"] == "expired")
-        print("friction-gate: %d parked, %d re-queued, %d expired%s"
-              % (parked, requeued, expired, "" if args.apply else " (dry run)"))
+        resolved = sum(1 for row in retired if row["action"] == "done")
+        print("friction-gate: %d parked, %d re-queued, %d expired, %d no longer reproduce%s"
+              % (parked, requeued, expired, resolved, "" if args.apply else " (dry run)"))
         return 0
     rows = []
     for item_id in sorted(folded):
