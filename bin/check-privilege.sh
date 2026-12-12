@@ -15,7 +15,13 @@
 #   3. a leading `[^[:alnum:]_.-]` class instead of a list of shell operators, so a quote, bracket or
 #      comma before the word counts while `mysystemctl` does not;
 #   4. a quote-agnostic `sudo -n` window, because the compliant form is written
-#      `["sudo", "-n", "systemctl", ...]` as often as `sudo -n systemctl ...`.
+#      `["sudo", "-n", "systemctl", ...]` as often as `sudo -n systemctl ...`;
+#   5. a per-occurrence suppression rather than a per-line one. A line-wide `grep -v` drops the whole
+#      line as soon as one compliant call appears on it, so
+#      `sudo -n systemctl daemon-reload && systemctl restart fleet-filter-gw` passed the check while
+#      its second call is the defect this file exists to catch. The compliant call is blanked out of
+#      the line and the line is matched again, so every call on it is judged on its own; the reported
+#      text stays the original line.
 #
 # `bin/fleet-filter-unit` is skipped by name: that file IS the privileged wrapper granted in
 # /etc/sudoers.d/50-fleet-filter-agent, it already runs as root when called, and wrapping it in
@@ -31,13 +37,27 @@ root=${1:-$(cd "$(dirname "$0")" && pwd)}
 # The pattern is double-quoted so its class can carry a literal single quote.
 pattern="(^|[^[:alnum:]_.-])([^[:space:]]*/)?systemctl[\"',[:space:]]+(kill|stop|start|restart|reload|enable|disable|mask|unmask|daemon-reload)"
 
+# What a compliant call looks like, in either spelling (note 4). It is used to blank the compliant
+# call out of the line rather than to drop the line (note 5).
+compliant='sudo.{0,20}-n.{0,20}systemctl'
+
+# The greps exit 1 when they simply have nothing to report, which is the clean answer and not an
+# error; only the filter failing to run is. `set +o pipefail` applies to this subshell only, so the
+# pipeline's status is the filter's own -- a filter that dies cannot print nothing and pass.
 hits=$(
+    set +o pipefail
     grep -rnE "$pattern" "$root" 2>/dev/null \
-        | grep -vP 'sudo.{0,20}-n.{0,20}systemctl' \
         | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' \
         | grep -vE '(^|/)bin/fleet-filter-unit:' \
         | grep -vE '(^|/)check-privilege\.sh:' \
-        || true
+        | priv_compliant="$compliant" priv_pattern="$pattern" perl -ne '
+            chomp;
+            my ($file, $line, $content) = split /:/, $_, 3;
+            next unless defined $content;
+            my ($compliant, $pattern) = @ENV{qw(priv_compliant priv_pattern)};
+            (my $rest = $content) =~ s/$compliant/SUDO_N_SYSTEMCTL/g;
+            print "$_\n" if $rest =~ /$pattern/;' \
+        || { echo "check-privilege: the filter could not run" >&2; exit 2; }
 )
 
 if [ -n "$hits" ]; then

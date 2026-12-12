@@ -10,8 +10,8 @@ sudoers grant with no record is a grant nobody can audit or revoke.
 |---|---|
 | account | `agent`, uid 997, gid 973, `--system`, home `/home/agent`, shell `/usr/sbin/nologin` |
 | privileged path | `/usr/local/sbin/fleet-filter-unit` (from `bin/fleet-filter-unit`), root:root 0755 |
-| sudoers | `/etc/sudoers.d/50-fleet-filter-agent`, root:root 0440 |
-| the grant, in full | `agent ALL=(root) NOPASSWD: /usr/local/sbin/fleet-filter-unit` |
+| sudoers | `/etc/sudoers.d/50-fleet-filter-agent`, root:root 0440 -- **revoked 2026-12-12** (file removed, `visudo -c` clean); the account and the wrapper are kept, and without the grant both are inert |
+| the grant, in full | `agent ALL=(root) NOPASSWD: /usr/local/sbin/fleet-filter-unit` -- the line to reinstate if the account is used again |
 
 The wrapper accepts exactly `kill|stop|start|restart|reload` on `fleet-filter-*.service` and
 `fleet-filter-*.timer`, appends `.service` to a bare name the way `systemctl` does, and refuses
@@ -64,8 +64,10 @@ None of these are defects in the grant; they are why those units have never run 
    `/usr/bin/python3.9`; this host has 3.14 (`.venv/pycvenv.cfg`). Those units need repointing at
    the venv, not a 3.9 install.
 3. **`fleet-filter-gw`** does not exist either, so `fleet-filter-gateway.service` cannot run.
-4. `fleet-filter-gateway-rebuild.service` starts `.../bin/rebuild-gateway.sh`, which is not in the
-   repository at any path -- the unit can never start as written.
+4. `fleet-filter-gateway-rebuild.service` starts `.../bin/rebuild-gateway.sh`. This row first said
+   that script "is not in the repository at any path", which is wrong: it exists and is tracked
+   (`bin/rebuild-gateway.sh`, 4,483 bytes), as `deploy/HANDOFF-20261212-POLKIT.md` records. The unit
+   fails for the reason the other rows give -- the tree in its `WorkingDirectory` does not exist here.
 
 ## Revocation
 
