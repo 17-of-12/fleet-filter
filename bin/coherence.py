@@ -181,7 +181,11 @@ RECORDS = (
         "tokens": ("lifecycle",),
         "writers": ("bin/loop-state.py",),
         "readers": ("bin/dispatch.py", "bin/cve-worker-drain.sh", "bin/ops-watch.py"),
-        "roles": {"bin/revert-release.sh": "writes through bin/loop-state.py's CLI, never the file"},
+        "roles": {"bin/revert-release.sh": "writes through bin/loop-state.py's CLI, never the file",
+                  "bin/reconcile-published.py":
+                      "moves a record through bin/loop-state.py's transition(), never the JSON",
+                  "bin/publish-if-drift.sh":
+                      "runs bin/reconcile-published.py as a chain step; writes nothing itself"},
         "fact": {"owner": "bin/loop-state.py", "appenders": {},
                  "claim": "loop-state.py is the only module allowed to move a record"},
     },

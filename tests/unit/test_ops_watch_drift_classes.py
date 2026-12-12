@@ -65,8 +65,13 @@ class PublicLagIsCounted(unittest.TestCase):
         self.repository = tempfile.mkdtemp()
         self.run_ = ["git", "-C", self.repository]
         subprocess.run(self.run_ + ["init", "-q"], check=True)
+        # `git commit` needs an identity, and a CI runner has no ambient one (~/.gitconfig belongs to
+        # the runner, not to this repository), so a fixture that inherits it is green on a developer
+        # host and red in the gate (friction 120). The identity belongs to the fixture.
+        identity = ["-c", "user.name=Test Fixture", "-c", "user.email=fixture@localhost"]
         for message in ("first", "second", "third"):
-            subprocess.run(self.run_ + ["commit", "-q", "--allow-empty", "-m", message], check=True)
+            subprocess.run(self.run_ + identity
+                           + ["commit", "-q", "--allow-empty", "-m", message], check=True)
 
     def tearDown(self):
         """Remove the scratch repository this test built."""
