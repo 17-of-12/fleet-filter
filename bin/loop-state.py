@@ -20,7 +20,11 @@ States:
   working     a session has been spawned at least once
   released    the work merged to private main with nothing left ahead
   reviewing   a release pull request is open
-  published   the release pull request merged
+  published   the work is on the public tree: a release pull request merged, or a drift publish
+              carried it. The second route is not a lesser one - the hourly drift publish copies the
+              whole private tree, so most content reaches public that way, and the record is about the
+              fact (is it out?) rather than about which door it used. `bin/reconcile-published.py`
+              moves a record on that evidence when the tree already has the ledger manifest.
   parked      the loop gave up; a person has to unstick it
   rejected    a review decided it is not work for this project
 
