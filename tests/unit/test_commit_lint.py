@@ -715,9 +715,10 @@ class NumbersWithTheirCommands(unittest.TestCase):
     def test_commits_and_distinct_values_are_two_answers_not_one(self):
         """The half the sentence hid: one history answers twice, and printing one number is a guess.
 
-        Three commits carry the shape between two subjects, so the answer is "3 commits, 2 values" - the
-        same shape as the published tree's "11 commits, 8 values" that the report argued over. A census
-        that returned only one of the two would let the disagreement come back.
+        Three commits carry the shape between two subjects, so the answer is "3 commits, 2 values".
+        The COUNTS rows keep the same pair apart everywhere else too (13/13, 14/14, 8/8) - a linear
+        history repeats a subject rarely. A census that returned only one of the two would let the
+        disagreement the report argued over come back.
         """
         repo = self.fixture(["pr-review #126: commit fixes", "pr-review #126: commit fixes",
                              "#128: correct the 14-subject claim", "fix(lab #126): restore the gate"])
@@ -770,14 +771,24 @@ class NumbersWithTheirCommands(unittest.TestCase):
         Counting nothing is not the same as a stale number (see `census`): the first version of this
         file's life had a count that could not be re-measured and reported it as fact anyway, and
         reporting "not measurable" as a failure would make the published tree's CI red for a scratch
-        clone only the private checkout has.
+        clone only the private checkout has. Both checkout names have to be set aside to see it:
+        `load()` neutralises FLEET_FILTER_REPO, and FLEET_FILTER_CLONE - the name this change
+        introduces, read into PUBLISHED_CLONE at import - is cleared and restored here too, because
+        leaving it set measures the real clone and answers "not measurable" twice instead of thrice.
         """
         empty = tempfile.mkdtemp(prefix="commit-lint-empty-")
         self.repos.append(empty)
-        module = load(empty)
-        stdout = io.StringIO()
-        with contextlib.redirect_stdout(stdout):
-            status = module.main(["--counts"])
+        saved_clone = os.environ.pop("FLEET_FILTER_CLONE", None)
+        try:
+            module = load(empty)
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                status = module.main(["--counts"])
+        finally:
+            if saved_clone is None:
+                os.environ.pop("FLEET_FILTER_CLONE", None)
+            else:
+                os.environ["FLEET_FILTER_CLONE"] = saved_clone
         self.assertEqual(status, 0, stdout.getvalue())
         self.assertEqual(stdout.getvalue().count("is not measurable from this checkout"),
                          len(module.COUNTS), stdout.getvalue())
@@ -797,6 +808,20 @@ class NumbersWithTheirCommands(unittest.TestCase):
                         "Pr-review #126: commit fixes", "pr-review #126 commit fixes"):
             self.assertIsNone(LINT.NEWLY_ADMITTED_115.match(subject),
                               "%r is not the shape friction-115 added" % subject)
+
+    def test_an_unknown_checkout_is_a_bug_and_not_a_verdict(self):
+        """`checkout_path` raises ValueError for a name outside CHECKOUTS, as its comment promises.
+
+        The comment calls a bad checkout name a bug in bin/commit-lint.py rather than a verdict, so it
+        raises ValueError instead of `sys.exit(str)`, which exits 1 - the code that already means "a
+        commit breaks a rule" here (friction-58). This class's own docstring calls a contract stated in
+        prose and never executed "how a broken check ships green" (friction-37), so the two documented
+        names and what they resolve to are asserted alongside the raise.
+        """
+        self.assertRaises(ValueError, LINT.checkout_path, "nope")
+        self.assertEqual(LINT.CHECKOUTS, {"private": "$REPO", "published": "$PUBLISHED_CLONE"})
+        self.assertEqual(LINT.checkout_path("private"), LINT.REPO)
+        self.assertEqual(LINT.checkout_path("published"), LINT.PUBLISHED_CLONE)
 
 
 if __name__ == "__main__":

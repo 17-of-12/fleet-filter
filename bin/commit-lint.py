@@ -43,7 +43,7 @@ rules_text() gives: every second copy of a number is a future disagreement with 
 the only counts of history this file states, and they name the ref, the checkout, and both answers:
 
   the counts bin/commit-lint.py keeps, each beside the command that produced it (friction-118)
-  shape:   `^(?:[a-z][a-z0-9._/-]* #\d+|#\d+): ` - the subjects friction-115 admits
+  shape:   `^(?:[a-z][a-z0-9._/-]* #\d+|#\d+): \S` - the subjects friction-115 admits
   rule:    name the ref, name the checkout, and say which is counted: commits, or values
   7da9c06   private   13 commits, 13 distinct values  git -C $REPO log 7da9c06 --no-merges --format=%s
   6e0ae0b   private   14 commits, 14 distinct values  git -C $REPO log 6e0ae0b --no-merges --format=%s
@@ -110,8 +110,10 @@ SUBJECT = re.compile(r"^(?:(?:%s)(?:%s)?!?|%s): \S"
 # The half of BARE_SCOPE that friction-115 added - a name carrying a ` #123` reference, or a bare
 # `#123` - kept as a pattern of its own so a count can name what it counted (friction-118). The same
 # string is printed as the `shape:` line of counts_text(): a number and the rule behind it are one
-# constant, not a sentence that can drift from the code it describes.
-NEWLY_ADMITTED_115_PATTERN = r"^(?:[a-z][a-z0-9._/-]* #\d+|#\d+): "
+# constant, not a sentence that can drift from the code it describes. The `: \S` ending is SUBJECT's
+# own: without it the shape counted `pr-review #126: `, a prefix with no subject behind it, which the
+# gate refuses - so the count would have included subjects the grammar never admitted.
+NEWLY_ADMITTED_115_PATTERN = r"^(?:[a-z][a-z0-9._/-]* #\d+|#\d+): \S"
 NEWLY_ADMITTED_115 = re.compile(NEWLY_ADMITTED_115_PATTERN)
 # Subjects git and GitHub write for us. No author chose them, so linting them proves nothing: git's own
 # "Merge branch 'x' into y" and GitHub's "Merge <sha> into <sha>".
@@ -275,9 +277,14 @@ COUNTS = (
 def census(repo, ref):
     """(commits, distinct subject values) whose subject matches NEWLY_ADMITTED_115, or None.
 
-    Two numbers because they answer two questions: the same published history answered "11 commits" and
-    "8 values", and a report that prints one without saying which is the whole of friction-118. Merge
-    commits are excluded for the reason `log` excludes them - git wrote them, nobody authored them.
+    Two numbers because they answer two questions: how many commits carry the shape, and how many
+    distinct subjects. Printing one without naming which is friction-118 in full. Every ref the rows
+    cover answers both the same way (13/13, 14/14, 8/8); a linear history rarely repeats a subject,
+    and test_commits_and_distinct_values_are_two_answers_not_one builds the case where they part.
+    An earlier revision of this docstring quoted "11 commits, 8 values" - a pair no ref in either
+    history produces, which is an unrowed count in the file written to end unrowed counts, so it is
+    removed rather than corrected. Merge commits are excluded for the reason `log` excludes them -
+    git wrote them, nobody authored them.
 
     None means "this checkout cannot answer", which `--counts` prints as such rather than as a zero: a
     published tree has no tmp/public-clone and a scratch clone has no private shas, and friction-37's
