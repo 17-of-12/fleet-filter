@@ -39,6 +39,8 @@ SCRIPTS=(
     "ops-watch.py:fleet-filter-ops-watch"
     "web-candidates.py:fleet-filter-web-candidates"
     "candidate-review.sh:fleet-filter-candidate-review"
+    # The service account's only privileged verb; granted in /etc/sudoers.d/50-fleet-filter-agent.
+    "fleet-filter-unit:fleet-filter-unit"
     "publish-site.sh:fleet-filter-publish-site"
     "digest.py:fleet-filter-digest"
     # Imported by the digest and the watch, so it has to exist beside them.

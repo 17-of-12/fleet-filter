@@ -144,7 +144,13 @@ def main(argv=None):
     # A document that names a tool is a document about this tree, and a moved or renamed script is the
     # same small lie as a dead link. Design documents describe a target state, so a line that marks a
     # tool as planned is allowed to name one that does not exist yet.
-    for source in tracked_markdown():
+    #
+    # Scope is docs/ and only docs/. A lab note records what a session ran on the private tree - "the
+    # token minter", `bin/export-public.py` in a generated PUBLICATION.md - and the exported copy of
+    # that record is still true even though the tool it names is deliberately unpublished; the first
+    # run of this check in the export found 157 such references and none of them was a stale path. The
+    # operational documents are the ones a reader follows, and those are under docs/.
+    for source in [name for name in tracked_markdown() if name.startswith("docs/")]:
         try:
             text = open(os.path.join(REPO_ROOT, source)).read()
         except (OSError, UnicodeDecodeError):
