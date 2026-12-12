@@ -12,6 +12,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 from collections import Counter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -213,6 +214,57 @@ class ParkDrainer(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(self.queue, "blocked", "friction-1.json")))
 
 
+
+
+class AResolvedReportIsClosed(unittest.TestCase):
+    """An accepted item can be fixed later by a commit that names a different id.
+
+    Ten items describing the verdict-pin seam stayed open for four days after `f27006e` closed the
+    defect they named, because nothing re-read the claim. The reported command is the evidence the
+    report was accepted on, so it is also the evidence that closes it - and a command that still fails
+    must leave the item exactly where it was.
+    """
+
+    def setUp(self):
+        """A scratch state directory, a queue, and the environment set before the ledger is loaded."""
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        os.environ["FLEET_FILTER_STATE"] = self.tmp
+        self.addCleanup(os.environ.pop, "FLEET_FILTER_STATE", None)
+        self.gate = load("friction_gate_repro")
+        self.module = self.gate.ledger()
+        self.queue = os.path.join(self.tmp, "friction-queue")
+        os.makedirs(self.queue)
+
+    def file_one(self, repro):
+        """File one accepted report with this reproduction command, and queue it for work."""
+        self.module.add("worker", "the command fails on this host", "tool", "bin/x.sh:1", "",
+                        self.tmp, repro=repro)
+        self.module.decide(1, "accept", "the report names a command that fails", self.tmp)
+        with open(os.path.join(self.queue, "friction-1.json"), "w") as handle:
+            json.dump({"id": "friction-1", "friction_id": 1, "kind": "tool",
+                       "what": "the command fails on this host", "where": "bin/x.sh:1",
+                       "lane": "worker", "reported_at": "2026-12-01T00:00:00Z",
+                       "definition_of_done": "the command exits 0"}, handle)
+
+    def test_a_command_that_now_exits_zero_closes_the_item(self):
+        """The defect is gone; the item is done, and the record names the commit it was checked at."""
+        self.file_one("exit 1")
+        with mock.patch.object(self.gate, "repro_still_fails", return_value=False):
+            rows = self.gate.audit_queue(self.module, self.queue, Counter(), True)
+        self.assertEqual([row["action"] for row in rows], ["done"])
+        self.assertEqual(self.module.status(1, self.module.read()), "done")
+
+    def test_a_command_that_still_fails_leaves_the_item_alone(self):
+        """Re-running the proof must not retire a defect that is still in the tree."""
+        probe = os.path.join(self.tmp, "probe.sh")
+        with open(probe, "w") as handle:
+            handle.write("exit 7\n")
+        self.file_one("bash %s" % probe)
+        rows = self.gate.audit_queue(self.module, self.queue, Counter(), True)
+        self.assertEqual([row for row in rows if row["action"] == "done"], [])
+        self.assertNotEqual(self.module.status(1, self.module.read()), "done",
+                            "a command that still fails must not close the item")
+
 if __name__ == "__main__":
     unittest.main()
-
