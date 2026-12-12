@@ -21,9 +21,10 @@ The CVE lane's p90 and its maximum are the same number, 119 minutes — one minu
 two-hour ceiling, which is the shape a cap leaves behind. The ceilings are now far above the tail
 (four hours for the CVE lane, three for review, two for friction) and the thing that stops a stuck
 session in those two lanes is a watchdog: thirty silent minutes across three signals — the session's
-own log, a commit, or a changed file — stop it. A session that is slow but moving runs on. The
-friction lane has the ceiling only; its longest session is 30 minutes against a two-hour cap, so a
-hang there costs the whole ceiling and nothing else.
+own log, a commit, or a changed file — stop it. A session that is slow but moving runs on. The friction
+lane runs the same watcher (`bin/friction-worker.sh`, `--label friction-worker`) and keeps a two-hour
+ceiling as its backstop, so a hang there costs thirty minutes; its longest measured session is 30
+minutes, which is why the ceiling has never been reached.
 
 ## Shape
 

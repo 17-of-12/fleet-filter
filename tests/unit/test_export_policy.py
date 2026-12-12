@@ -13,8 +13,9 @@ Four things are checked, because either alone is insufficient:
    reader finds instead of an answer;
 3. every command a published document prints is runnable in the published tree - the venv and the
    `bin/` scripts it names have to be files the export actually contains (friction item 15);
-4. every published test module is importable in the exported tree - a module that reads a file the
-   export drops at import time dies there with FileNotFoundError (friction item 116).
+4. no published test module reads a file the export drops at import time - a module that does dies
+   there with `FileNotFoundError` (friction item 116); importability itself is
+   `tests/unit/test_test_modules_import.py`'s gate, this file checks the read half of it.
 """
 
 import ast
@@ -132,7 +133,7 @@ def published_paths():
 # tests/unit/test_test_modules_import.py uses so a rule that stops biting fails here, not in CI.
 
 # Functions whose return value *is* a path (or a join of paths), in the spellings test modules use.
-PATH_BUILDERS = ("join", "Path", "abspath", "normpath", "realpath", "expanduser")
+PATH_BUILDERS = ("join", "Path", "abspath", "normpath", "realpath", "expanduser", "str")
 # Functions that read a file's contents when called; `spec_from_file_location` names its file in
 # the second positional argument or the `location` keyword, the others in their first.
 FILE_READERS = ("open", "run_path", "module_from_spec", "spec_from_file_location")
@@ -167,6 +168,26 @@ def _string_value(node):
     return None
 
 
+def _joined_strings(node, names, limit=32):
+    """The strings an f-string can evaluate to, the way `f"{ROOT}/bin/x.py"` spells a path.
+
+    Parts are concatenated, because that is what an f-string does - `os.path.join` would drop the
+    left side whenever the right one looks absolute. A part this rule cannot resolve makes the whole
+    f-string unknown rather than partly known, so `f"{untracked}/x.py"` cannot invent a path.
+    """
+    options = [""]
+    for part in node.values:
+        if isinstance(part, ast.FormattedValue):
+            values = path_expression(part.value, names)
+        else:
+            literal = _string_value(part)
+            values = {literal} if literal is not None else set()
+        if not values:
+            return set()
+        options = sorted({joined + value for joined in options for value in values})[:limit]
+    return set(options)
+
+
 def _dirname(path):
     """The parent directory of a normalised path; `Path('bin').parent` is the repository root."""
     head = os.path.dirname(_norm(path))
@@ -176,16 +197,21 @@ def _dirname(path):
 def path_expression(node, names):
     """Every repository path the expression can evaluate to, given module-level `names`.
 
-    Recognises the spellings test modules actually use: string constants, `Path(...)`,
-    `os.path.join(...)`, `/`-joins, `__file__`, `.parent`, `os.path.dirname(...)`, and names bound
-    by module-level assignments. An unknown subexpression contributes nothing, so an f-string or a
-    variable holding a non-path never becomes a finding by accident.
+    Recognises the spellings test modules actually use: string constants, f-strings built from
+    them, `Path(...)`, `str(...)`, `os.path.join(...)`, `/`-joins, `__file__`, `.parent`,
+    `os.path.dirname(...)`, and names bound by module-level assignments. An unknown subexpression
+    contributes nothing, so a variable holding a non-path never becomes a finding by accident - and
+    the same silence is the expensive direction of this rule (friction item 116 shipped a suite that
+    could not be imported), which is why `str()` and f-strings are folded rather than skipped: every
+    spelling left out here is a read the gate cannot see.
     """
     literal = _string_value(node)
     if literal is not None:
         return {_norm(literal)}
     if isinstance(node, ast.Name):
         return set(names.get(node.id, ()))
+    if isinstance(node, ast.JoinedStr):
+        return {_norm(s) for s in _joined_strings(node, names)}
     if isinstance(node, ast.Attribute):
         if node.attr == "parent":
             return {_dirname(p) for p in path_expression(node.value, names)}
@@ -257,9 +283,24 @@ def read_paths(node, names):
         args = list(call.args)
         if name == "spec_from_file_location":
             args = args[1:] + [kw.value for kw in call.keywords if kw.arg == "location"]
+        elif name == "open":
+            # `open(path, mode)`: the first positional argument names the file and everything after
+            # it is a setting, so reading every argument as a path made the mode one too - a tree
+            # with a tracked file named `w` would report it as read by every `open(..., "w")`.
+            args = args[:1] + [kw.value for kw in call.keywords if kw.arg == "file"]
         for arg in args:
             found |= path_expression(arg, names)
     return found
+
+
+def is_main_guard(statement):
+    """Whether a top-level statement is the `if __name__ == "__main__":` block.
+
+    That block runs when the file is executed and never when it is imported, so a read that lives
+    only inside it cannot break the public tree. `ast.dump` matches both operand orders, the same
+    way `is_main_guard()` at `tests/unit/test_test_modules_import.py:47` does it.
+    """
+    return isinstance(statement, ast.If) and "__main__" in ast.dump(statement.test)
 
 
 def module_reads(tree, relpath):
@@ -267,17 +308,20 @@ def module_reads(tree, relpath):
 
     Names bound by module-level assignments (`ROOT = ...`, `SPEC = spec_from_file_location(...)`)
     are resolved, because the shape that broke (friction item 116) stored the path in a module
-    constant and handed the constant to the loader on the next line.
+    constant and handed the constant to the loader on the next line. The `__main__` guard is a
+    top-level statement that is not import time, so it is excluded; any other top-level `if` body
+    does run on import and stays in.
     """
+    body = [statement for statement in tree.body if not is_main_guard(statement)]
     names = {"__file__": {_norm(relpath)}}
-    for statement in tree.body:
+    for statement in body:
         if isinstance(statement, ast.Assign):
             value = path_expression(statement.value, names) | read_paths(statement.value, names)
             for target in statement.targets:
                 if isinstance(target, ast.Name):
                     names[target.id] = set(names.get(target.id, ())) | value
     reads = set()
-    for statement in tree.body:
+    for statement in body:
         reads |= read_paths(statement, names)
     return reads
 
@@ -677,6 +721,44 @@ class PublishedTestImportTest(unittest.TestCase):
         ))
         self.assertEqual(self.findings(source), [self.EXCLUDED_SCRIPT])
 
+    def test_a_read_inside_the_main_guard_is_not_a_finding(self):
+        """`if __name__ == "__main__":` executes the file, it does not import it.
+
+        The same statement ungated is a finding (the fixture above), so this pins the exclusion
+        rather than passing because nothing is recognised at all.
+        """
+        guarded = "\n".join((
+            "import os",
+            "ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))",
+            'if __name__ == "__main__":',
+            "    open(os.path.join(ROOT, 'bin', 'publish-review.py'))",
+        ))
+        self.assertEqual(self.findings(guarded), [],
+                         "a read only inside the main guard never runs when the module is imported")
+
+    def test_an_open_mode_is_not_mistaken_for_a_path(self):
+        """`open(path, 'w')` reads one file; the mode is a setting, not a second file."""
+        source = "\n".join((
+            "import os",
+            "ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))",
+            "open(os.path.join(ROOT, 'bin', 'check.sh'), 'w')",
+        ))
+        self.assertEqual(module_reads(ast.parse(source), "tests/unit/test_shape_fixture.py"),
+                         {"bin/check.sh"}, "the 'w' mode must not be read as a path")
+
+    def test_a_path_spelled_as_an_f_string_or_with_str_still_resolves(self):
+        """The expensive direction is a read the rule cannot see, so the common spellings resolve.
+
+        `f"{ROOT}/bin/x.py"` and `str(os.path.join(ROOT, "bin", "x.py"))` name the same file as
+        `Path(...) / "bin" / "x.py"`; a rule that recognised only the last two reported nothing for
+        the first two, and the failure it exists for (friction item 116) is exactly a miss.
+        """
+        prefix = ("import os",
+                  "ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))")
+        for line in ("open(f'{ROOT}/bin/publish-review.py')",
+                     "open(str(os.path.join(ROOT, 'bin', 'publish-review.py')))"):
+            self.assertEqual(self.findings("\n".join(prefix + (line,))), [self.EXCLUDED_SCRIPT], line)
+
     def test_no_published_test_module_reads_a_file_the_export_drops(self):
         """The gate itself: run the rule over every tracked test module the export ships.
 
@@ -684,11 +766,19 @@ class PublishedTestImportTest(unittest.TestCase):
         beside its subject, or move the offending read out of import time. The failure message names
         the file and the path it reads, so the next session does not have to rediscover the pattern.
         """
+        candidates = sorted(p for p in self.tracked
+                            if p.startswith("tests/") and os.path.basename(p).startswith("test_")
+                            and p.endswith(".py") and self.mod.published_name(p) is not None)
+        self.assertGreater(len(candidates), 40,
+                           "the gate is about to check almost nothing: a gate that iterates an empty "
+                           "list passes and protects nothing, which is the guard "
+                           "tests/unit/test_test_modules_import.py:167 pins for its own module list")
         offenders = []
-        for path in sorted(p for p in self.tracked
-                           if p.startswith("tests/") and os.path.basename(p).startswith("test_")
-                           and p.endswith(".py") and self.mod.published_name(p) is not None):
-            source = open(os.path.join(ROOT, path), errors="replace").read()
+        for path in candidates:
+            if not os.path.isfile(os.path.join(ROOT, path)):
+                continue  # tracked but absent from the worktree: nothing to read, so not a finding
+            with open(os.path.join(ROOT, path), errors="replace") as handle:
+                source = handle.read()
             for read in unpublished_import_reads(source, path, self.mod, self.tracked):
                 offenders.append("%s reads %s at import time" % (path, read))
         self.assertEqual(offenders, [],

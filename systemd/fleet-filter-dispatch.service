@@ -4,6 +4,11 @@ After=network-online.target
 
 [Service]
 Type=oneshot
+# 3 is the dispatch contract's BLOCKED: the pass refused to start a lane because a precondition did
+# not hold, and it wrote a durable record of which one. That is the loop working, so the unit must not
+# read as a fault in `systemctl status` and in the digest - exit 2 (cannot look) and 1 (work failed)
+# stay failures, because those are the two the contract means as faults.
+SuccessExitStatus=3
 # The lanes run as the checkout's owner, like their own units did: run as root and git refuses the
 # repository as "dubious ownership", which is exactly how the first live dispatch failed.
 User=operator
