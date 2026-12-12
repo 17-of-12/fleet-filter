@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Check commits against Conventional Commits, and keep the subject short enough to read in a log.
+# Raw because the counts block below quotes a regular expression, and `\d` in a plain string is an
+# invalid escape (ruff W605) rather than the two characters it means to show.
+r"""Check commits against Conventional Commits, and keep the subject short enough to read in a log.
 
 Why this exists
 ---------------
@@ -23,11 +25,36 @@ copy of the width and the prefix rules in bash.
 
 friction-115 is the same defect with the brackets left off. The ` #123` form was given to the
 parenthesised scope only, so `pr-review #126: commit fixes` - the subject
-bin/pr-review-worker.sh's stage 3 recipe produces, and the shape thirteen commits in the private
-history carry, eight of them published here - stayed refused while `fix(lab #126): ...` passed, and a
-review-fix round paid a refusal plus a rewrite to find the spelling this file already allowed inside
-brackets. The bare scope now takes the same reference rule, and stage 3 pipes its draft through
-`--compose` instead of handing git a subject for the hook to refuse.
+bin/pr-review-worker.sh's stage 3 recipe produces - stayed refused while `fix(lab #126): ...` passed,
+and a review-fix round paid a refusal plus a rewrite to find the spelling this file already allowed
+inside brackets. The bare scope now takes the same reference rule, and stage 3 pipes its draft through
+`--compose` instead of handing git a subject for the hook to refuse. How many commits carry the shape
+that change admitted is `--counts`'s business now; this paragraph stopped keeping its own answer.
+
+friction-118 is the same defect one line later: a count printed without the command under it, so the
+answer depends on what you counted. PR #128's justification printed fourteen; the reviewer who measured
+the public clone reported eight, the verifier who measured the private history reported thirteen, and
+both were right under a rule the file never named - which checkout it had read, and whether a repeated
+subject counts once or once per commit. The sentence that read "thirteen ... eight of them published here"
+could not be re-measured, and the first attempt to file it was itself refused because the tree had
+moved under the repro. So a count in this file is a row of `COUNTS` now, and `counts_text()` prints the
+rows beside the command that produced them - generated from the rows `--counts` re-runs, for the reason
+rules_text() gives: every second copy of a number is a future disagreement with the first. The rows are
+the only counts of history this file states, and they name the ref, the checkout, and both answers:
+
+  the counts bin/commit-lint.py keeps, each beside the command that produced it (friction-118)
+  shape:   `^(?:[a-z][a-z0-9._/-]* #\d+|#\d+): ` - the subjects friction-115 admits
+  rule:    name the ref, name the checkout, and say which is counted: commits, or values
+  7da9c06   private   13 commits, 13 distinct values  git -C $REPO log 7da9c06 --no-merges --format=%s
+  6e0ae0b   private   14 commits, 14 distinct values  git -C $REPO log 6e0ae0b --no-merges --format=%s
+  0255fb9   published 8 commits, 8 distinct values  git -C $PUBLISHED_CLONE log 0255fb9 --no-merges --format=%s
+
+The three refs are chosen because git cannot lie about them: 7da9c06 is the commit PR #128 reviewed,
+6e0ae0b is the review fix on top of it - and its own subject, `pr-review #128: correct the 14-subject
+claim in the friction-115 docs`, is the fourteenth subject the change admits, which is how a correct
+count and a correct command still disagreed - and 0255fb9 is that commit's exported copy in the
+published repo, the eight the reviewer counted. No row uses `--all` or a moving branch: a number that
+changes when somebody else commits is not a measurement either.
 
 The report's third half (friction-65) was that the rules were only readable here or in CONTRIBUTING.md,
 while the recipe that tells a session to commit names neither: the #87 fix commit was refused for an
@@ -47,8 +74,13 @@ import re
 import subprocess
 import sys
 import textwrap
+from collections import namedtuple
 
 REPO = os.environ.get("FLEET_FILTER_REPO") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# The exported copy of this tree, under the name bin/publish-if-drift.sh:17 and bin/review-packet.sh:73
+# give it. A count of "the published tree" has to name which clone it means (friction-118), and this is
+# the only place that answer lives.
+PUBLISHED_CLONE = os.environ.get("FLEET_FILTER_CLONE") or os.path.join(REPO, "tmp", "public-clone")
 TYPES = ("feat", "fix", "docs", "test", "refactor", "perf", "chore", "security", "build", "ci")
 # Two shapes are allowed. `type(scope): subject` is the convention. A bare `scope: subject` is accepted
 # where the scope names the work item (`friction-21:`, `cve-2026-12345:`, `gh.md:`) - sessions label
@@ -66,9 +98,8 @@ TYPES = ("feat", "fix", "docs", "test", "refactor", "perf", "chore", "security",
 SCOPE = r"(?:[a-z0-9._/-]+(?: #\d+)?|#\d+)"
 # The same scope written without brackets. friction-49 added the ` #123` reference to SCOPE alone, so the
 # bare form stayed `[a-z][a-z0-9._/-]*` and refused `pr-review #126: commit fixes` - the subject the
-# review recipe writes, and the shape thirteen commits in that history carry (the eight in the published
-# tree are among them) - while `fix(lab #126): ...` passed (friction-115). The rule exists to refuse a
-# subject that is a sentence about the work, and a lowercase
+# review recipe writes, and the shape the rows in COUNTS below count - while `fix(lab #126): ...` passed
+# (friction-115). The rule exists to refuse a subject that is a sentence about the work, and a lowercase
 # name plus its ` #123` is not a sentence with or without brackets. The conservative call: extend only
 # the reference rule to the bare form - a lowercase name with ` #123`, or a bare `#123` - and nothing
 # else, so `CVE-2026-139934:` stays refused for its capital exactly as before, and a space that belongs
@@ -76,6 +107,12 @@ SCOPE = r"(?:[a-z0-9._/-]+(?: #\d+)?|#\d+)"
 BARE_SCOPE = r"(?:[a-z][a-z0-9._/-]*(?: #\d+)?|#\d+)"
 SUBJECT = re.compile(r"^(?:(?:%s)(?:%s)?!?|%s): \S"
                      % ("|".join(TYPES), r"\(" + SCOPE + r"\)", BARE_SCOPE))
+# The half of BARE_SCOPE that friction-115 added - a name carrying a ` #123` reference, or a bare
+# `#123` - kept as a pattern of its own so a count can name what it counted (friction-118). The same
+# string is printed as the `shape:` line of counts_text(): a number and the rule behind it are one
+# constant, not a sentence that can drift from the code it describes.
+NEWLY_ADMITTED_115_PATTERN = r"^(?:[a-z][a-z0-9._/-]* #\d+|#\d+): "
+NEWLY_ADMITTED_115 = re.compile(NEWLY_ADMITTED_115_PATTERN)
 # Subjects git and GitHub write for us. No author chose them, so linting them proves nothing: git's own
 # "Merge branch 'x' into y" and GitHub's "Merge <sha> into <sha>".
 AUTO_MERGE = re.compile(r"^Merge (branch |remote-tracking branch |pull request |[0-9a-f]{7,40} (into|the) )")
@@ -172,8 +209,13 @@ def log(range_spec):
     return commits
 
 
-def resolves(ref):
-    """Whether a git ref names an object in this checkout; a depth-1 checkout has only the commit it fetched.
+def resolves(ref, repo=None):
+    """Whether a git ref names an object in `repo` (this checkout by default).
+
+    The repo argument exists for `census`: a count names a checkout (see CHECKOUTS) and the question "does
+    this ref exist" has to be asked of the checkout the count names, not of whichever one this file lives
+    in. The default keeps every existing caller - `range_spec`, `baseline_range`, the tests - asking about
+    REPO.
 
     `^{object}` is what makes the question mean what it says: `git rev-parse --verify <40 hex>` answers a
     well-formed sha that no object backs (measured here: it prints the string and exits 0), so without the
@@ -181,8 +223,113 @@ def resolves(ref):
     then dies with `Invalid revision range` - which is how a green tree was reported as a failed gate on
     every release after 2026-12-05, by the check whose own input file was the defect.
     """
-    return subprocess.run(["git", "-C", REPO, "rev-parse", "--verify", "--quiet", "%s^{object}" % ref],
-                          capture_output=True).returncode == 0
+    return subprocess.run(["git", "-C", repo or REPO, "rev-parse", "--verify", "--quiet",
+                           "%s^{object}" % ref], capture_output=True).returncode == 0
+
+
+# The two checkouts a count can name, printed as the names the rest of the project uses for them and
+# resolved by checkout_path below.
+CHECKOUTS = {"private": "$REPO", "published": "$PUBLISHED_CLONE"}
+
+
+def checkout_path(checkout):
+    """The directory a count's checkout names: this repository, or the exported clone beside it."""
+    if checkout not in CHECKOUTS:
+        # ValueError, not SystemExit(str): sys.exit("message") exits 1, and 1 already means "a commit
+        # breaks a rule" here (friction-58). A bad checkout name is a bug in this file, not a verdict.
+        raise ValueError("unknown checkout %r" % checkout)
+    return REPO if checkout == "private" else PUBLISHED_CLONE
+
+
+class Count(namedtuple("Count", "ref checkout commits distinct")):
+    """One number this file quotes about history, stated with the command that produced it.
+
+    The row is the unit because a number on its own is the defect (friction-118): "14" was correct in
+    one checkout and wrong in another, and "commits" was correct for a history and wrong for a count of
+    subjects. `command()` prints what `measured()` runs, so quoting a row quotes a runnable command.
+    """
+
+    def command(self):
+        """The git command whose output this row counts."""
+        return "git -C %s log %s --no-merges --format=%%s" % (CHECKOUTS[self.checkout], self.ref)
+
+    def measured(self):
+        """Re-run this row's command; (commits, distinct values), or None if it cannot run here."""
+        return census(checkout_path(self.checkout), self.ref)
+
+
+# Every count this file states. Refs are pinned to commits rather than to branches: `--all` and `main`
+# move when anybody else commits, and a number that moves under the reader is the second half of
+# friction-118 (the first attempt to file it was refused because the tree had moved under the repro).
+COUNTS = (
+    # The commit PR #128 reviewed - the friction-115 fix, before its own subject existed.
+    Count("7da9c06", "private", 13, 13),
+    # The review fix itself: its subject is the fourteenth the change admits, the reason "14" and "13"
+    # were both reported as the answer to one question.
+    Count("6e0ae0b", "private", 14, 14),
+    # The same change as published: what the reviewer counting the public clone measured.
+    Count("0255fb9", "published", 8, 8),
+)
+
+
+def census(repo, ref):
+    """(commits, distinct subject values) whose subject matches NEWLY_ADMITTED_115, or None.
+
+    Two numbers because they answer two questions: the same published history answered "11 commits" and
+    "8 values", and a report that prints one without saying which is the whole of friction-118. Merge
+    commits are excluded for the reason `log` excludes them - git wrote them, nobody authored them.
+
+    None means "this checkout cannot answer", which `--counts` prints as such rather than as a zero: a
+    published tree has no tmp/public-clone and a scratch clone has no private shas, and friction-37's
+    lesson is that a check which measures nothing must not hand back the number it was asked for.
+    """
+    if not os.path.isdir(repo) or not resolves(ref, repo):
+        return None
+    out = subprocess.run(["git", "-C", repo, "log", "--no-merges", "--format=%s", ref],
+                         capture_output=True, text=True)
+    if out.returncode != 0:
+        return None
+    matched = [subject.strip() for subject in out.stdout.splitlines()
+               if subject.strip() and NEWLY_ADMITTED_115.match(subject.strip())]
+    return len(matched), len(set(matched))
+
+
+def counts_text():
+    """The COUNTS rows as text: each number with its command, and the rule the numbers apply."""
+    lines = [
+        "the counts bin/commit-lint.py keeps, each beside the command that produced it (friction-118)",
+        "  shape:   `%s` - the subjects friction-115 admits" % NEWLY_ADMITTED_115_PATTERN,
+        "  rule:    name the ref, name the checkout, and say which is counted: commits, or values",
+    ]
+    for row in COUNTS:
+        lines.append("  %-9s %-9s %d commits, %d distinct values  %s"
+                     % (row.ref, row.checkout, row.commits, row.distinct, row.command()))
+    return "\n".join(lines)
+
+
+def print_counts():
+    """Print COUNTS and re-run every row's command: the `--counts` answer, exit 1 on a stale number.
+
+    Re-running is the point. A number that cannot be checked is the state friction-118 was filed
+    against; a number that is printed *and* measured in the same breath fails the run the moment the
+    history stops agreeing with the document. A row this checkout cannot answer is reported, not
+    failed - see `census`.
+    """
+    print(counts_text())
+    stale = 0
+    for row in COUNTS:
+        measured = row.measured()
+        if measured is None:
+            print("commit-lint: %s %s is not measurable from this checkout" % (row.checkout, row.ref))
+            continue
+        if measured != (row.commits, row.distinct):
+            stale += 1
+            print("commit-lint: STALE %s %s: recorded %d commits, %d distinct values, measured %d, %d"
+                  % (row.checkout, row.ref, row.commits, row.distinct, measured[0], measured[1]))
+        else:
+            print("commit-lint: %s %s measures %d, %d - as recorded"
+                  % (row.checkout, row.ref, measured[0], measured[1]))
+    return 1 if stale else 0
 
 
 def range_spec(args):
@@ -333,6 +480,10 @@ def main(argv=None):
     parser.add_argument("--rules", action="store_true",
                         help="print the rules this file enforces and exit 0 - the same block a refusal "
                              "prints, and it works without a git checkout (friction-65)")
+    parser.add_argument("--counts", action="store_true",
+                        help="print every count this file states with the command that produced it, then "
+                             "re-run each command and exit 1 on a number history no longer agrees with "
+                             "(friction-118)")
     parser.add_argument("--range", default=None,
                         help="git range to check (default: from the recorded baseline)")
     parser.add_argument("--all", action="store_true", help="check every commit, not just a range")
@@ -350,6 +501,11 @@ def main(argv=None):
         # never depends on whether this checkout can resolve a git ref.
         print(rules_text())
         return 0
+    if args.counts:
+        # Same reason as --rules: the counts are the file's own numbers, and answering with them should
+        # not depend on the range the gate happens to lint. Rows this checkout cannot measure are
+        # reported and still exit 0 (see print_counts).
+        return print_counts()
     if args.message_file is None and args.compose:
         # --compose without --message-file still has to get the text from somewhere: read stdin rather
         # than ignoring the flag and falling through to a range lint that composes nothing.
