@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from unittest import mock
 from collections import Counter
@@ -285,6 +286,51 @@ class AResolvedReportIsClosed(unittest.TestCase):
         self.assertEqual([row for row in rows if row["action"] == "done"], [])
         self.assertNotEqual(self.module.status(1, self.module.read()), "done",
                             "a command that still fails must not close the item")
+
+class AParkMissingItsDeferIsRestored(unittest.TestCase):
+    """A park is only a decision if the defer that half of it is written down.
+
+    `park_time` reads the defer record to age a park. A gate that parked a file and recorded only the
+    accept left an item nothing could reach: `friction-dispatch` skips blocked ids and the worker finds
+    no queue file for it, so eleven of them sat there until 2026-12-13.
+    """
+
+    def setUp(self):
+        """A scratch state root and queue, with the environment set before the ledger is loaded."""
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        os.environ["FLEET_FILTER_STATE"] = self.tmp
+        self.addCleanup(os.environ.pop, "FLEET_FILTER_STATE", None)
+        self.gate = load("friction_gate_defer")
+        self.module = self.gate.ledger()
+        self.queue = os.path.join(self.tmp, "friction-queue")
+        os.makedirs(os.path.join(self.queue, "blocked"))
+
+    def park_without_a_defer(self):
+        """Reproduce the older gate's shape: a blocked file, and an accept as the only ledger row."""
+        self.module.add("worker", "one sighting only", "tool", "bin/y.sh:1", "", self.tmp)
+        self.module.decide(1, "accept", "names a verifiable failure", self.tmp)
+        with open(os.path.join(self.queue, "blocked", "friction-1.json"), "w") as handle:
+            json.dump({"id": "friction-1", "friction_id": 1, "what": "one sighting only"}, handle)
+
+    def test_a_fresh_park_gets_the_defer_it_was_missing(self):
+        """The file stays parked; the missing half is written so the age rule can see it."""
+        self.park_without_a_defer()
+        rows = self.gate.audit_queue(self.module, self.queue, Counter(), True)
+        self.assertEqual([row["action"] for row in rows], ["deferred"])
+        folded = self.module.fold(self.module.read())
+        self.assertEqual(folded[1]["decision"], "defer")
+
+    def test_an_old_park_is_expired_on_the_age_of_its_file(self):
+        """An item parked for longer than the window without a second sighting is rejected, not kept."""
+        self.park_without_a_defer()
+        path = os.path.join(self.queue, "blocked", "friction-1.json")
+        old = time.time() - (self.gate.PARK_DAYS + 1) * 86400
+        os.utime(path, (old, old))
+        rows = self.gate.audit_queue(self.module, self.queue, Counter(), True)
+        self.assertEqual([row["action"] for row in rows], ["expired"])
+        self.assertTrue(os.path.exists(path + ".rejected"))
+
 
 if __name__ == "__main__":
     unittest.main()

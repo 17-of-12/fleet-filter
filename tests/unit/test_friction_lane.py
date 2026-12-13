@@ -9,6 +9,7 @@ import importlib.util
 import json
 import os
 import shutil
+import subprocess
 import tempfile
 import unittest
 
@@ -121,6 +122,72 @@ class TheLane(unittest.TestCase):
         self.assertEqual(registry.install_pairs()["bin/friction-worker.sh"],
                          "fleet-filter-friction-worker")
         self.assertTrue(os.path.exists(os.path.join(ROOT, "systemd", "fleet-filter-friction.timer")))
+
+
+class TheDirtyCheck(unittest.TestCase):
+    """The refusal that decides whether a session starts must not kill the worker instead.
+
+    `grep` exits 1 when it selects nothing, and each half of the check is an assignment from a pipeline
+    under `set -e -o pipefail`. On 2026-12-13 a clean tree made the worker exit 1 in zero seconds with
+    no message, so a stray file it was supposed to ignore instead stopped the lane for two hours.
+    """
+
+    def setUp(self):
+        """A throwaway repository with a tracked file, a stub ledger, and a queue directory."""
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.repo = os.path.join(self.tmp, "repo")
+        os.makedirs(os.path.join(self.repo, "bin"))
+        self.write_ledger_stub()
+        self.git("init", "-q")
+        self.git("add", "bin/friction.py")
+        self.git("-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "init")
+        self.state = os.path.join(self.tmp, "state")
+        os.makedirs(os.path.join(self.state, "friction-queue"))
+
+    def write_ledger_stub(self):
+        """A ledger with nothing to say, so the dirty check is the last thing that can fail."""
+        path = os.path.join(self.repo, "bin", "friction.py")
+        with open(path, "w") as handle:
+            handle.write("#!/usr/bin/env python3\nimport sys\nsys.exit(0)\n")
+        os.chmod(path, 0o755)
+
+    def git(self, *args):
+        """Run git in the throwaway repository."""
+        return subprocess.run(["git", "-C", self.repo] + list(args), capture_output=True, text=True)
+
+    def run_worker(self):
+        """The worker in dry-run against the throwaway repository, returning the finished process."""
+        env = dict(os.environ)
+        env.update({"FLEET_FILTER_REPO": self.repo, "FLEET_FILTER_STATE": self.state,
+                    "FLEET_FILTER_FRICTION_QUEUE": os.path.join(self.state, "friction-queue"),
+                    "FLEET_FILTER_FRICTION_LOCK": os.path.join(self.tmp, "friction.lock")})
+        return subprocess.run(["bash", os.path.join(ROOT, "bin", "friction-worker.sh"), "--dry-run"],
+                              capture_output=True, text=True, env=env)
+
+    def test_a_clean_tree_exits_cleanly(self):
+        """Nothing to refuse: the worker reaches its own empty-queue answer, not a silent exit 1."""
+        done = self.run_worker()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("friction queue is empty", done.stdout)
+
+    def test_a_stray_at_the_root_is_named_and_ignored(self):
+        """An untracked file with no directory is foreign junk and must not stop the lane."""
+        with open(os.path.join(self.repo, "sys"), "w") as handle:
+            handle.write("%!PS-Adobe-3.0\n")
+        done = self.run_worker()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("ignoring untracked file", done.stderr)
+        self.assertIn("? sys", done.stderr)
+
+    def test_a_modified_tracked_file_still_refuses_and_says_what(self):
+        """In-flight work from another session is the case the refusal exists for."""
+        with open(os.path.join(self.repo, "bin", "friction.py"), "a") as handle:
+            handle.write("# another session\n")
+        done = self.run_worker()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("uncommitted work", done.stderr)
+        self.assertIn("bin/friction.py", done.stderr)
 
 
 if __name__ == "__main__":

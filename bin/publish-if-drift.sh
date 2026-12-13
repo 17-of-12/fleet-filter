@@ -97,9 +97,21 @@ gate_and_export() {
 # the one it publishes: uncommitted fixes make it green while HEAD is broken, and an uncommitted
 # experiment blocks publishing that HEAD does not need. release-cve.sh already refuses a dirty worktree;
 # this is the same rule.
-if [ -n "$(git status --porcelain)" ]; then
+#
+# Untracked files are reported and ignored, because `git archive HEAD` cannot carry one: no commit will
+# take it, so it cannot make the gate green for a broken HEAD. Refusing on them took publication down
+# for eight hours on 2026-12-13 - a 22 MB ImageMagick `sys` at the root, written by something outside
+# the project, failed every drift pass with `?? sys` from 05:13 while ten commits waited.
+PORCELAIN=$(git status --porcelain)
+STRAY=$(printf '%s\n' "$PORCELAIN" | { grep -E '^\?\?' || true; })
+DIRTY=$(printf '%s\n' "$PORCELAIN" | { grep -vE '^\?\?' || true; })
+if [ -n "$STRAY" ]; then
+    echo "publish-if-drift: ignoring untracked file(s), which no commit will carry:"
+    printf '%s\n' "$STRAY" | head -5
+fi
+if [ -n "$DIRTY" ]; then
     echo "publish-if-drift: the working tree is dirty; commit or stash before publishing"
-    git status --porcelain | head -5
+    printf '%s\n' "$DIRTY" | head -5
     exit 1
 fi
 
