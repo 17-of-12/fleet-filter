@@ -69,6 +69,15 @@
 #                   item 9); crates.io answers HTTP 403 to a request with no User-Agent, which is why
 #                   the request is built in one place - bin/upstream-checksums.py - and not re-typed
 #                   per session
+#   tests.txt       every test file that names a path this pull request changes - the friction item 35
+#                   rule, as a product instead of a prompt (friction item 125). The rule is "run every
+#                   test file that names a changed path", looked up by file *name* and never by path,
+#                   because a test holds `prs-needing-review.py` and not `bin/prs-needing-review.py`;
+#                   it used to live only in two worker prompts, so every session re-derived it by hand
+#                   and a reviewer told to stay inside the packet ran two of the six files that cover
+#                   PR #132 - the one that fails on this host being one of the four it did not. The
+#                   lookup is bin/packet-tests.py, and the file names the paths that have no test at all
+#                   instead of leaving "nothing here" to be mistaken for "nothing to run"
 #
 # Usage: review-packet.sh --pr 12 --out tmp/review-12
 #        review-packet.sh --pr 12 --out tmp/review-12 --check
@@ -704,6 +713,31 @@ case "$checksum_status" in
     1) printf 'review-packet: %s\n' "$checksum_summary" >&2 ;;
     *) printf 'review-packet: upstream checksums could not be checked (exit %s): %s\n' \
           "$checksum_status" "$checksum_summary" >&2 ;;
+esac
+
+# The tests this pull request obliges a reviewer to run (friction item 125).
+#
+# Friction item 35 is the reason the set exists at all: a fix to bin/prs-needing-review.py changed
+# get()'s exit code, the fix's own new test passed, and tests/unit/test_pr_queue.py - the file that
+# pins that contract - went red in CI, costing a second republish round and a red gate on the fix.
+# The rule was written into two worker prompts as a grep to run by hand, which is how it stayed:
+# friction item 125 is a stage 1 reviewer, correctly confined to the packet, running two of the six
+# test files that cover PR #132 - and the one that fails on this host was not one of the two. A rule
+# a reviewer has to leave the packet to apply is a rule the packet does not have, so the answer moved
+# into bin/packet-tests.py and is written here like the two products above it.
+#
+# The same containment rule as the checksum step applies: every answer is reported and none of them
+# costs the packet. Exit 1 is "these changed paths have no test naming them" - a finding about the
+# content, printed where findings are printed - and exit 2 is "the lookup could not answer", which is
+# never allowed to read as a pass (friction item 33).
+tests_status=0
+tests_summary=$(python3 "$REPO/bin/packet-tests.py" --packet "$OUT" --repo "$REPO" \
+                    --out "$OUT/tests.txt") || tests_status=$?
+case "$tests_status" in
+    0) : ;;
+    1) printf 'review-packet: %s\n' "$tests_summary" >&2 ;;
+    *) printf 'review-packet: the test lookup could not answer (exit %s): %s\n' \
+          "$tests_status" "$tests_summary" >&2 ;;
 esac
 
 # The private commits the export was built from, appended below the pull request's own commits.
