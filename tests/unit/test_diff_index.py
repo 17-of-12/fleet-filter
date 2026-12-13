@@ -66,6 +66,12 @@ def make_repo(root, specs):
     """
     os.makedirs(root, exist_ok=True)
     subprocess.run(["git", "init", "-q", "-b", "main", root], capture_output=True, text=True, check=True)
+    # The commit below needs an identity, and a fresh repo inherits none of the caller's local config:
+    # on a host (or a CI runner) whose own git config names no user, a bare `git commit` there exits 128
+    # and every case in this file errors, while the same file passes at home (friction-126). Every other
+    # test here that creates a repository names one the same way (tests/unit/test_recut.py:30).
+    git(root, "config", "user.name", "Drift Tester")
+    git(root, "config", "user.email", "tester@example.invalid")
     for path, content in sorted(specs.items()):
         target = os.path.join(root, path)
         os.makedirs(os.path.dirname(target) or root, exist_ok=True)

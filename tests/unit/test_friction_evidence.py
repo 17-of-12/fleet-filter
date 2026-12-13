@@ -86,8 +86,14 @@ class Evidence(unittest.TestCase):
         The accepted record read `<repository>/.venv/bin/python bin/check.sh --all`
         and so certified a Python SyntaxError as the reproduction of a defect about the test gate. The
         refusal names the file's own `#!` line as the reason and the command that would have worked.
+
+        It refuses without running anything. It used to execute the command and quote what it printed,
+        which is how a fixture whose second line was `import sys` handed the shell ImageMagick's screen
+        capture: a 22 MB PostScript called `sys` appeared in the checkout and the command blocked on the
+        display for the whole 120s timeout (2026-12-13).
         """
-        script = write(self.state, "gate.sh", "#!/usr/bin/env bash\nexit 3\n")
+        script = write(self.state, "gate.sh", "#!/usr/bin/env bash\ntouch %s\nexit 3\n"
+                       % shlex.quote(os.path.join(self.state, "ran")))
         repro = command(sys.executable, script, "--all")
         with self.assertRaises(SystemExit) as caught:
             FRICTION.add("worker", "the gate is broken", "gate", "bin/x.py:1", state=self.state,
@@ -96,7 +102,8 @@ class Evidence(unittest.TestCase):
         self.assertIn("cannot execute", message)
         self.assertIn("it declares bash", message)
         self.assertIn("run bash %s --all instead" % shlex.quote(script), message)
-        self.assertIn("exit 3", message, "the refusal should quote what the command actually printed")
+        self.assertFalse(os.path.exists(os.path.join(self.state, "ran")),
+                         "a command the report cannot rely on must not be executed at all")
         self.assertEqual(FRICTION.read(FRICTION.ledger_path(self.state)), [],
                          "a refused report must not be written to the ledger")
 

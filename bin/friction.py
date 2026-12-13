@@ -344,6 +344,18 @@ def add(lane, what, kind="tool", where="", cve="", state=None, repro=None):
     # succeeds describes something that is not in the way.
     proof = {}
     if repro:
+        # friction-117: a nonzero status is only evidence when the command could run the file it names, so
+        # the shape of the command is judged as well. It is judged *first*, before anything is executed:
+        # a command that cannot run its own file proves nothing by running, and on 2026-12-13 the order
+        # cost more than nothing. `/usr/bin/sh tool.py` where tool.py began `import sys` did not fail -
+        # `import` is ImageMagick's screen capture, so a shell ran it with a window named sys, wrote a
+        # 22 MB PostScript called `sys` into the checkout and blocked on the display for the full 120s
+        # timeout. Three lanes then refused to run on the stray file, and it was traced to this test.
+        fault = invocation_fault(repro)
+        if fault and not os.environ.get("FLEET_FILTER_FRICTION_FORCE"):
+            raise SystemExit(
+                "friction: the reproduction command cannot execute the file it names - do not file this.\n"
+                "  command: %s\n  why:     %s" % (repro, fault))
         done = subprocess.run(repro, shell=True, capture_output=True, text=True, timeout=120)
         proof = {"repro": repro, "exit": done.returncode, "cwd": os.getcwd(),
                  "output": (done.stdout + done.stderr).strip().splitlines()[:2]}
@@ -351,15 +363,6 @@ def add(lane, what, kind="tool", where="", cve="", state=None, repro=None):
             raise SystemExit(
                 "friction: the reproduction command exited 0, so nothing failed - do not file this.\n"
                 "  command: %s\n  output:  %s" % (repro, " / ".join(proof["output"])[:200]))
-        # friction-117: a nonzero status is only evidence when the command could run the file it names, so
-        # the shape of the command is judged too. Without this, the ledger stores the interpreter's own
-        # complaint as the reproduction of whatever the report is about.
-        fault = invocation_fault(repro)
-        if fault and not os.environ.get("FLEET_FILTER_FRICTION_FORCE"):
-            raise SystemExit(
-                "friction: the reproduction command cannot execute the file it names - do not file this.\n"
-                "  command: %s\n  why:     %s\n  output:  %s"
-                % (repro, fault, " / ".join(proof["output"])[:200]))
         if fault:
             proof["fault"] = fault
     path = ledger_path(state)
