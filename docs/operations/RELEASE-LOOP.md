@@ -26,6 +26,12 @@ lane runs the same watcher (`bin/friction-worker.sh`, `--label friction-worker`)
 ceiling as its backstop, so a hang there costs thirty minutes; its longest measured session is 30
 minutes, which is why the ceiling has never been reached.
 
+A ceiling is not a cadence. Across the 39 friction sessions with a watchdog on record the median run
+is 22 minutes and the p90 is 54; the two-hour figure is the timeout, not the work. The *cadence* - how
+often the lane is eligible at all - was also two hours until 2026-12-12, which throttled a 13-item
+queue to a day and a half of wall clock while each fix took twenty minutes. It is one hour now, and it
+costs nothing when the queue is empty: the worker exits before starting a session.
+
 ## Shape
 
 ```

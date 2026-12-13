@@ -49,6 +49,11 @@
 #   published.txt   the head sha and the head branch, the local clone of the published tree and the
 #                   commands that read or hash a file exactly as published - the branch is the value
 #                   stage 3 republishes with --branch
+#   checksums.txt   the registry checksum for every pin this pull request changes in a changed
+#                   lockfile, so a version-pin bump can be verified without leaving the packet (friction
+#                   item 9); crates.io answers HTTP 403 to a request with no User-Agent, which is why
+#                   the request is built in one place - bin/upstream-checksums.py - and not re-typed
+#                   per session
 #
 # Usage: review-packet.sh --pr 12 --out tmp/review-12
 #        review-packet.sh --pr 12 --out tmp/review-12 --check
@@ -574,6 +579,25 @@ summary = {
 }
 (out / "meta.json").write_text(json.dumps(summary, indent=2) + "\n")
 PY
+
+# Upstream checksums for every lockfile the pull request changes (friction item 9): the one hard check
+# on a version-pin bump, put into the packet so a reviewer neither leaves it to run the query nor
+# rediscovers that crates.io answers HTTP 403 to a request with no User-Agent. The request, the scope
+# (only the pins this diff changes), the exit codes and the wording all live in bin/upstream-checksums.py;
+# the build survives every one of them, because a mismatch is a finding to review and an unreachable
+# registry is an outage - neither is a reason to lose the products this script has already written.
+checksum_status=0
+checksum_summary=$(python3 "$REPO/bin/upstream-checksums.py" --packet "$OUT" --repo "$REPO" \
+                       --out "$OUT/checksums.txt") || checksum_status=$?
+# Exit 1 is "a pin disagrees with the registry": a finding about the content, so it is reported where
+# findings are reported and the packet still stands. Exit 2 is "no answer" (unreadable packet, cannot
+# write, registry unreachable). Only exit 0 is silent, so neither result is mistaken for a clean pass.
+case "$checksum_status" in
+    0) : ;;
+    1) printf 'review-packet: %s\n' "$checksum_summary" >&2 ;;
+    *) printf 'review-packet: upstream checksums could not be checked (exit %s): %s\n' \
+          "$checksum_status" "$checksum_summary" >&2 ;;
+esac
 
 # The private commits the export was built from, appended below the pull request's own commits.
 #
