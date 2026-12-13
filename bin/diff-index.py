@@ -143,6 +143,7 @@ def git_resolver(repo):
     as the generator wrote it and says so.
     """
     def resolve(names):
+        """Resolve every abbreviated name in one call, or name the repository that would not answer."""
         try:
             done = subprocess.run(["git", "-C", repo, "cat-file", "--batch-check"],
                                   input="\n".join(names), capture_output=True, text=True)
