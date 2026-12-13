@@ -103,7 +103,11 @@ def write_python(path, body):
 
 
 def stamp(offset=0.0):
-    """An ISO 8601 UTC stamp `offset` seconds from now, in the form the leases carry."""
+    """An ISO 8601 UTC stamp `offset` seconds from now, in the form the leases carry.
+
+    Every call reads the clock again, so two calls are two instants: a test that needs one instant twice
+    holds the value in a name instead of calling twice (friction-81).
+    """
     moment = DISPATCH.utcnow() + DISPATCH.datetime.timedelta(seconds=offset)
     return DISPATCH.stamp(moment)
 
@@ -611,6 +615,12 @@ class Cadence(unittest.TestCase):
     The change added this surface and asserted none of it. The two Order tests only filtered the new
     entries out of their old assertions, so an order that scheduled the wrong lane, or scheduled none,
     still passed - the shape friction item 46 named: a suite that is green because it checks nothing.
+
+    Friction item 81 is this class's own defect: `test_last_run_is_the_newest_row_for_that_lane...`
+    recorded `stamp(-3600)` and then asserted against a *second* `stamp(-3600)`, so the two sides of the
+    comparison were two reads of a moving clock and differed by a second whenever a second elapsed
+    between them. The gate then spent a full re-run proving the failure was not the commit's. Each
+    instant is read once and named; `tests/unit/test_test_clocks.py` now refuses the pattern anywhere.
     """
 
     def setUp(self):
@@ -630,9 +640,11 @@ class Cadence(unittest.TestCase):
     def test_last_run_is_the_newest_row_for_that_lane_and_none_for_another(self):
         """The cadence reads the journal, so another lane's row must not answer for this one."""
         self.assertIsNone(DISPATCH.last_run(self.state, "friction"))
-        self.record("friction", stamp(-7200))
-        self.record("friction", stamp(-3600))
-        self.assertEqual(DISPATCH.parse_stamp(stamp(-3600)), DISPATCH.last_run(self.state, "friction"))
+        oldest, newest = stamp(-7200), stamp(-3600)
+        self.record("friction", oldest)
+        self.record("friction", newest)
+        self.assertEqual(DISPATCH.parse_stamp(newest), DISPATCH.last_run(self.state, "friction"),
+                         "the newest row is not the instant this test recorded")
         self.assertIsNone(DISPATCH.last_run(self.state, "publish-drift"),
                           "a row recorded for friction answered for publish-drift")
 

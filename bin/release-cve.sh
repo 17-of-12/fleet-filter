@@ -214,7 +214,8 @@ The pull request is open. The session that dispatched this work now:
   3. VERIFY the reviewer's claims yourself before anything goes out: open every file it names, confirm
      every line it cites, and check the commit claims against git. Neither agent's word is evidence.
   4. bin/publish-review.py --pr ${PR} --verdict <pass|fail> --notes "reviewer (adversarial, content+git):
-     <notes> | verified by primary: <what you opened, what you found>"
+     <the reviewer's verdict> | verifier: <which findings you confirmed and which you refuted, with
+     the measurement> | verified by primary: <what you opened, what you found>"
   5. on pass, once the gate check reports: bin/publish-review.py --pr ${PR} --merge-only
 CONTRACT
 [ "$OPEN_ONLY" -eq 1 ] || note "waiting for the session to review; nothing else to do here"

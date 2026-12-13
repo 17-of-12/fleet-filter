@@ -269,9 +269,35 @@ def audit_queue(module, queue, counts, apply, now=None):
             continue
         item_id = work.get("friction_id")
         record = folded.get(item_id)
+        if not item_id or not record:
+            continue
+        # A park whose ledger says accept was written by a gate that never recorded its defer, so the
+        # ageing below could never see it: `park_time` reads the defer, found none, and left the file
+        # there for ever (friction-8, and ten others). Restore the missing half rather than re-queueing
+        # them: a park means the evidence was one sighting, and the ledger's accept does not change
+        # that. An old park is expired now, on the age the file itself records.
+        if record.get("decision") == "accept":
+            age_days = (now - os.path.getmtime(path)) / 86400.0
+            if age_days > PARK_DAYS:
+                expired.append(item_id)
+                retired.append({"id": item_id, "action": "expired",
+                                "reason": "low-evidence: parked %d day(s), no second sighting"
+                                          % int(age_days),
+                                "why": "parked without a defer record; the file's age settles it"})
+                if apply:
+                    os.replace(path, path + ".rejected")
+                    module.decide(item_id, "reject", "parked %d day(s) with no second sighting"
+                                  % int(age_days), STATE)
+            else:
+                retired.append({"id": item_id, "action": "deferred",
+                                "reason": "low-evidence",
+                                "why": "parked without a defer record; recording it so the park ages"})
+                if apply:
+                    module.decide(item_id, "defer", "parked without a defer record; restored", STATE)
+            continue
         # Only the gate's own parks are re-examined. A worker-parked item or a human's decision is
         # already somebody else's call, and a defer written long ago is not the same thing as a park.
-        if not item_id or not record or record.get("decision") != "defer":
+        if record.get("decision") != "defer":
             continue
         parked_at = park_time(record, path, reason_path)
         sighting = second_sighting(folded, record, parked_at)
@@ -337,8 +363,10 @@ def main(argv=None):
         requeued = sum(1 for row in retired if row["action"] == "requeued")
         expired = sum(1 for row in retired if row["action"] == "expired")
         resolved = sum(1 for row in retired if row["action"] == "done")
-        print("friction-gate: %d parked, %d re-queued, %d expired, %d no longer reproduce%s"
-              % (parked, requeued, expired, resolved, "" if args.apply else " (dry run)"))
+        deferred = sum(1 for row in retired if row["action"] == "deferred")
+        print("friction-gate: %d parked, %d re-queued, %d expired, %d no longer reproduce, "
+              "%d defer restored%s" % (parked, requeued, expired, resolved, deferred,
+                                       "" if args.apply else " (dry run)"))
         return 0
     rows = []
     for item_id in sorted(folded):

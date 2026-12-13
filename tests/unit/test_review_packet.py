@@ -74,10 +74,37 @@ that clone before it builds (`--no-fetch` opts out, and a failed fetch never abo
 announces every answer to the reuse question, including "does not exist yet, building it".
 `PublicCloneRefresh` runs the real script against a throwaway root whose clone sits behind the head, and
 `CachedPacketReuse` pins the announcement.
+
+A twelfth gap, from friction item 80: `diff.patch` could not be reproduced by anything. PR 101's packet is
+63 lines where `git -C tmp/public-clone diff 5e9570487cad 64fe2369860e` is 62 - `bin/publish-review.py`
+printed the response with `print`, which appends a newline the endpoint never sent - and its header for
+the second file reads `@@ -108,6 +108,31 @@ def test_an_empty_range_reports_nothing_to_check(self)` where
+git reads `@@ -108,6 +108,31 @@ class TheRange(unittest.TestCase):`, because the patch is GitHub's rendering
+and git derives that heading from its own pattern. The content, the per-file counts (10/1, 25/0) and the
+35+/1- stat all matched, so the pull request was fine and the reviewer and the verifier each spent their
+first calls proving it - friction item 31's shape from the other side: the packet exists so a reviewer
+never crawls the tree, and its patch was not provably the diff it names. `bin/review-packet.sh` now writes
+a four-line header over the patch that names the exact command which produced it and hashes the bytes
+below it, and `bin/publish-review.py` emits exactly the bytes it fetched instead of those bytes plus a
+newline. `DiffPatchProvenance` pins the header and the hash; `tests/unit/test_publish_review_diff.py`
+pins the bytes.
+
+A thirteenth gap, from friction item 119: `published.txt` documented three ways to read a file "exactly
+as published" and never said that `bin/export-public.py` rewrites file bodies on the way out, so the
+published copy of a path matches its private copy only when the file's bytes hit no rule in `REWRITES`.
+PR 129's reviewer hashed the published `tests/unit/test_export_policy.py` (`1264f6a2d6ad`), could not
+match it to the private blob at HEAD (`c01f7c74a0ec`) or to the exported commit `a437256`
+(`5c1ff9ae0510`), and spent a measurement proving the two trees held the same change - a check the
+packet could have answered in one line, and the same class of cost as friction item 92's rewritten
+literals and friction item 102's moved HEAD. `bin/review-packet.sh` now states the rule in
+`published.txt`, the invariant the exporter states over `REWRITES` and `docs/PUBLISHING.md` state for
+reviewers; `PublishedHashRule` pins the wording against the list the file is written from, so it runs
+on every gate without a pull request, and `PacketShape` checks the live file.
 """
 
 import ast
 import datetime
+import hashlib
 import importlib.util
 import json
 import os
@@ -450,6 +477,59 @@ def published_row(text, key):
     return ""
 
 
+# The python heredoc in bin/review-packet.sh - the half that writes files.json, structure.txt and
+# published.txt. Parsed rather than grepped, because prose anywhere in the script can mention a rule
+# (friction item 31's shape: a documented behaviour and a different implementation), so a claim about
+# what published.txt *says* has to read the list the file is written from.
+PY_HEREDOC = re.compile("python3 - [^\\n]*<<'PY'\\n(.*?)\\nPY$", re.M | re.S)
+
+# What friction item 119 says published.txt owes a reviewer before they compare anything: the exporter's
+# name, the fact that it rewrites bodies, the reach that rewrite has into a .py file's string literals,
+# the consequence (a mismatch proves nothing), the document that states the invariant, and the private
+# commit a published file is actually comparable to. One entry per assertion, so a rewording that drops
+# a phrase names the phrase it dropped instead of failing on the whole paragraph.
+#
+# The document is pinned as `the private repository's PUBLISHING.md`, not as `docs/PUBLISHING.md`
+# (friction item 121): the export does not ship that checklist, and a shipped file that names a
+# `docs/*.md` the export lacks is a dead reference in the published tree - the failure
+# tests/unit/test_export_policy.py's ExportedTreeChecksItsOwnLinksTest caught. Naming it without the
+# private path is what keeps the sentence true in both trees.
+REWRITE_RULE_PHRASES = (
+    "bin/export-public.py",
+    "every file body on the way out",
+    "string literals",
+    "expected output of a rewrite, not a finding",
+    "the private repository's PUBLISHING.md",
+    "exported commit",
+)
+
+
+def published_block(script=None):
+    """The lines `bin/review-packet.sh` writes into published.txt, read out of the script's own source.
+
+    Every string literal of the `published` list the heredoc assigns, joined the way the script joins
+    them - the literals on the left of a `"..." % value` count too, which is how the rows carrying a sha
+    are written. Fails with the shape that moved when the script stops building the file this way, so a
+    refactor says so instead of reporting an empty match.
+    """
+    text = script_text() if script is None else script
+    match = PY_HEREDOC.search(text)
+    if match is None:
+        raise AssertionError("bin/review-packet.sh has no python heredoc, so nothing writes published.txt")
+    heredoc = match.group(1)
+    assignment = next((node for node in ast.parse(heredoc).body
+                       if isinstance(node, ast.Assign)
+                       and any(isinstance(t, ast.Name) and t.id == "published" for t in node.targets)),
+                      None)
+    if assignment is None:
+        raise AssertionError("the packet's python block no longer assigns a `published` list")
+    lines = [literal.value for literal in ast.walk(assignment.value)
+             if isinstance(literal, ast.Constant) and isinstance(literal.value, str)]
+    if not lines:
+        raise AssertionError("the `published` list holds no string literals, so published.txt is empty")
+    return "\n".join(lines)
+
+
 def outline_sections(text):
     """structure.txt as {path: [rows]} - the sections the packet's own layout defines by `== path`."""
     sections, current = {}, None
@@ -633,6 +713,62 @@ class PublicClonePath(unittest.TestCase):
                       "the python block is not given $CLONE, so published.txt cannot print the path")
         self.assertIn('os.environ.get("PUBLIC_CLONE", "")', text,
                       "published.txt reads a clone path from somewhere other than the shell's $CLONE")
+
+
+class PublishedHashRule(unittest.TestCase):
+    """published.txt has to say what a hash of a published file means (friction item 119).
+
+    The entry is a review of PR 129 that hashed the published copy of
+    `tests/unit/test_export_policy.py`, got `1264f6a2d6ad`, and could not match it to the private blob
+    at HEAD (`c01f7c74a0ec`) or to the exported commit `a437256` (`5c1ff9ae0510`). All three numbers
+    were right and the reading was wrong: `bin/export-public.py` rewrites every body through `REWRITES`,
+    so a published file is byte-identical to its private source only when its bytes match no rule - and
+    the private HEAD had moved past the commit the export was cut from. The packet printed the three
+    commands to run and not one word about what they return, which is the trap stage 2 exists for, paid
+    for in a measurement of a file the packet already held.
+
+    The fix is a sentence in the generated file, so the test is that sentence: it reads the list the
+    script writes published.txt from (see `published_block`) rather than a comment that could say
+    anything. Like `ScriptDocumented`, `SkillDocumented` and `PublicClonePath` it needs no pull request,
+    so it runs on every gate instead of skipping in the cases where the defect survives (friction
+    item 46); `PacketShape` checks the same phrases on a packet the script actually built.
+    """
+
+    def test_every_part_of_the_rule_is_in_the_file(self):
+        """Each phrase on its own, because "mentions the export" is satisfied by a stray filename."""
+        block = published_block()
+        for phrase in REWRITE_RULE_PHRASES:
+            self.assertIn(phrase, block,
+                          "published.txt does not state the rule a published hash follows: %r" % phrase)
+
+    def test_the_rule_is_the_one_handed_to_published_txt(self):
+        """The friction-12 shape: a value the script builds and a value it writes are two things.
+
+        `ScriptDocumented` compares documented names with written names; this pins that the list read
+        above is the one handed to `published.txt`, so the rule cannot live in a second variable the
+        writer never uses, and the file the rule lives in is still the file with the read commands.
+        """
+        text = script_text()
+        self.assertIn('(out / "published.txt").write_text("\\n".join(published) + "\\n")', text,
+                      "published.txt is not written from the `published` list the suite reads")
+        self.assertIn("  git -C", published_block(),
+                      "the file no longer carries the read commands the rule is attached to")
+
+    def test_the_header_advertises_the_rule_it_writes(self):
+        """`--help` prints the header, so the header has to promise what the file now delivers.
+
+        The same rule friction item 31 filed - a documented description and a different file - applied
+        to the new section: the file gained a rule and the header still described published.txt as the
+        commands alone.
+        """
+        help_text = subprocess.run([SCRIPT, "--help"], capture_output=True, text=True).stdout
+        lines = help_text.splitlines()
+        entry = next((index for index, line in enumerate(lines)
+                      if line.strip().startswith("published.txt")), None)
+        self.assertIsNotNone(entry, "--help no longer documents published.txt")
+        block = "\n".join(lines[entry:entry + 6])
+        self.assertTrue("rewrit" in block and "friction item 119" in block,
+                        "the header describes published.txt without the rule it now writes: %r" % block)
 
 
 class PrivateCommitRecord(unittest.TestCase):
@@ -1018,6 +1154,30 @@ def write_pull(path, pull):
     return path
 
 
+# The line in a packet's diff.patch that carries the hash of the patch under it (friction item 80). The
+# lines above it are prose the reviewer reads; this one is the machine-readable half, and it is what lets
+# a test - or a reviewer - check the file against the command it names without re-running that command.
+DIFF_SHA_LINE = re.compile(r"^# sha256 of everything below this line: ([0-9a-f]{64})$")
+
+
+def packet_diff(path):
+    """A packet's diff.patch as (header, body, recorded_sha); ('', text, '') if it has no header.
+
+    friction item 80 put a provenance header over the patch, so a test that wants the *content* has to ask
+    for the body: comparing the whole file against a generator's output would compare a header plus those
+    bytes, which is how the packet's diff drifted from the diff it claimed. The split is the hash line and
+    not a line count, so the header can be reworded without breaking the contract, and the body's bytes are
+    kept exactly - trailing newline included, because one newline too many is the defect.
+    """
+    with open(path) as handle:
+        lines = handle.read().split("\n")
+    for index, line in enumerate(lines):
+        match = DIFF_SHA_LINE.match(line)
+        if match:
+            return "\n".join(lines[:index]), "\n".join(lines[index + 1:]), match.group(1)
+    return "", "\n".join(lines), ""
+
+
 def run_script(root, *args, **env_extra):
     """Run `root/bin/review-packet.sh` with $FLEET_FILTER_REPO=root; return (status, stdout, stderr).
 
@@ -1089,6 +1249,14 @@ class CachedPacketReuse(unittest.TestCase):
         """One file from a packet directory."""
         with open(os.path.join(packet_dir, name)) as handle:
             return handle.read()
+
+    def read_diff(self, packet_dir):
+        """The patch in `packet_dir`/diff.patch, provenance header removed (see `packet_diff`).
+
+        A rebuilt packet carries the header friction item 80 added, so the fixture's diff lives below it;
+        the header itself is `DiffPatchProvenance`'s subject, not this suite's.
+        """
+        return packet_diff(os.path.join(packet_dir, "diff.patch"))[1]
 
     def live_pull(self, number=83):
         """The pull request payload GitHub answers for the recut PR 83, in the shape `--pull` takes."""
@@ -1171,7 +1339,7 @@ class CachedPacketReuse(unittest.TestCase):
         self.assertIn("diff.patch is missing or empty", err,
                       "the rebuild did not name the product it is missing: %r" % err.strip()[:400])
         self.assertNotEqual(0, status, "a build that cannot reach the API exited green")
-        self.assertEqual("stub diff\n", self.read(packet, "diff.patch"),
+        self.assertEqual("stub diff\n", self.read_diff(packet),
                          "it said rebuilding and then did not build: the diff is not the fixture's")
 
     def test_a_packet_behind_the_head_is_rebuilt_and_every_difference_is_named(self):
@@ -1192,7 +1360,7 @@ class CachedPacketReuse(unittest.TestCase):
                       "a superseded packet was not reported as rebuilding: %r" % err.strip()[:400])
         self.assertIn("head moved: the packet holds 4f1116400000, pull request #83 is now at 044b58800000",
                       err, "the rebuild does not name the way it differs: %r" % err.strip()[:400])
-        self.assertEqual("stub diff\n", self.read(packet, "diff.patch"),
+        self.assertEqual("stub diff\n", self.read_diff(packet),
                          "it said rebuilding and then did not build: the diff is not the fixture's")
         self.assertNotEqual(0, status, "a build that cannot reach the API exited green")
 
@@ -1250,7 +1418,7 @@ class CachedPacketReuse(unittest.TestCase):
                       "a first build printed no decision at all: %r" % (out + err).strip()[:300])
         self.assertNotIn("reusing", out.lower(), "a directory that is not there was reported as reused")
         self.assertNotEqual(0, status, "a build that cannot reach the API exited green")
-        self.assertEqual("stub diff\n", self.read(target, "diff.patch"),
+        self.assertEqual("stub diff\n", self.read_diff(target),
                          "it announced a build and then did not build: the diff is not the fixture's")
 
     def test_check_still_answers_from_a_saved_payload(self):
@@ -1352,6 +1520,10 @@ class PublicCloneRefresh(unittest.TestCase):
         with open(os.path.join(self.root, "tmp", out_name, name)) as handle:
             return handle.read()
 
+    def read_diff(self, out_name):
+        """The patch in `tmp/<out_name>`/diff.patch, provenance header removed (friction item 80)."""
+        return packet_diff(os.path.join(self.root, "tmp", out_name, "diff.patch"))[1]
+
     def test_a_build_fetches_the_head_it_is_describing_into_the_clone(self):
         """The defect in one assertion: a packet that names a head the clone cannot read.
 
@@ -1375,7 +1547,7 @@ class PublicCloneRefresh(unittest.TestCase):
                          "the fetch moved the clone's own branch; a packet build must not republish")
         self.assertIn(self.head, out, "the build did not say which commit it fetched: %r" % out.strip())
         self.assertIn("refreshed", out.lower(), "the fetch happened without being reported: %r" % out)
-        self.assertEqual("stub diff\n", self.read("review-121", "diff.patch"),
+        self.assertEqual("stub diff\n", self.read_diff("review-121"),
                          "it fetched and then did not build: the diff is not the fixture's")
 
     def test_no_fetch_builds_without_touching_the_clone(self):
@@ -1390,7 +1562,7 @@ class PublicCloneRefresh(unittest.TestCase):
         self.assertIsNone(git_output(self.clone, "cat-file", "-t", self.head),
                           "--no-fetch fetched the head into the clone anyway")
         self.assertNotIn("refreshed", out.lower(), "--no-fetch reported a refresh it did not do")
-        self.assertEqual("stub diff\n", self.read("review-121", "diff.patch"),
+        self.assertEqual("stub diff\n", self.read_diff("review-121"),
                          "opting out of the fetch stopped the build instead of only the fetch")
 
     def test_a_clone_that_is_not_a_repository_is_reported_and_the_build_continues(self):
@@ -1406,7 +1578,7 @@ class PublicCloneRefresh(unittest.TestCase):
         status, out, err = self.build("review-121", clone=plain)
         self.assertIn("no git repository at %s" % plain, err,
                       "a plain directory passed itself off as a clone: %r" % (out + err).strip()[:300])
-        self.assertEqual("stub diff\n", self.read("review-121", "diff.patch"),
+        self.assertEqual("stub diff\n", self.read_diff("review-121"),
                          "a clone that cannot be fetched aborted a build that needs nothing from it")
 
     def test_a_failed_fetch_is_reported_and_does_not_abort_the_build(self):
@@ -1427,7 +1599,7 @@ class PublicCloneRefresh(unittest.TestCase):
         self.assertIn("may fall back to the private checkout", err,
                       "the report does not say what the packet loses: %r" % err.strip()[:400])
         self.assertNotEqual(0, status, "a build that cannot reach the API exited green")
-        self.assertEqual("stub diff\n", self.read("review-121", "diff.patch"),
+        self.assertEqual("stub diff\n", self.read_diff("review-121"),
                          "a failed fetch stopped the build instead of only the fetch")
 
     def test_a_reused_packet_fetches_nothing(self):
@@ -1452,6 +1624,110 @@ class PublicCloneRefresh(unittest.TestCase):
         self.assertEqual("the diff this packet was built from\n", self.read("review-121-cached",
                                                                             "diff.patch"),
                          "the reused packet was rewritten")
+
+
+class DiffPatchProvenance(unittest.TestCase):
+    """diff.patch has to name the command that produced it and hold exactly those bytes (friction 80).
+
+    The entry is a review spent on its own first file. `tmp/review-101/diff.patch` is 63 lines where
+    `git -C tmp/public-clone diff 5e9570487cad 64fe2369860e` is 62 - `bin/publish-review.py` printed the
+    endpoint's body with `print`, which appends a newline the response never contained - and its second
+    hunk header reads `@@ -108,6 +108,31 @@ def test_an_empty_range_reports_nothing_to_check(self)` where
+    git reads `@@ -108,6 +108,31 @@ class TheRange(unittest.TestCase):`, because the packet's patch is
+    GitHub's rendering and git derives that heading from its own pattern. The content, the per-file counts
+    (10/1, 25/0) and the 35+/1- diffstat all agreed, so the pull request was fine and the reviewer and the
+    verifier each spent their first calls proving it - the packet exists so a reviewer never crawls the
+    tree, and this packet could not be pinned to the diff it names without crawling.
+
+    The fix is two halves and this suite owns the packet's: `bin/review-packet.sh` writes a header over the
+    patch naming the command it ran and hashing the bytes below it, so the claim is checkable without
+    re-running anything, and the file can no longer hold a byte the command did not print. The other half -
+    the generator emitting exactly what it fetched, instead of those bytes plus a newline - is pinned in
+    `tests/unit/test_publish_review_diff.py`.
+
+    Like `CachedPacketReuse`, every case runs the real script in a throwaway root, so it needs no pull
+    request and cannot report green by running nothing (friction item 46).
+    """
+
+    PR = 101                                  # the pull request the entry names
+    BODY = ("diff --git a/bin/commit-lint.py b/bin/commit-lint.py\n"
+            "index 908b7d4..752f146 100755\n"
+            "--- a/bin/commit-lint.py\n"
+            "+++ b/bin/commit-lint.py\n"
+            "@@ -72,11 +72,20 @@ def log(range_spec):\n"
+            " \n"
+            "+        raise SystemExit(2)\n")   # the shape PR 101's patch had: header, index, hunks
+
+    def setUp(self):
+        """No root yet: `build` makes one per case so no case can read another case's diff.patch."""
+        self.root = None
+
+    def tearDown(self):
+        """Leave no fixture behind, following the rule this file applies to its own packets."""
+        import shutil
+        if self.root:
+            shutil.rmtree(self.root, ignore_errors=True)
+
+    def build(self, diff_body=BODY, pr=PR):
+        """Build a packet whose generator prints `diff_body`; return (status, path to diff.patch).
+
+        The root is built here rather than in `setUp` because the generator's output is what varies between
+        cases, and it is baked into the root's `bin/publish-review.py` stub (see `stub_repo_root`).
+        """
+        self.root = stub_repo_root(scratch(), diff_body)
+        os.symlink(SCRIPT, os.path.join(self.root, "bin", "review-packet.sh"))
+        out = os.path.join(self.root, "tmp", "review-%d" % pr)
+        status, _, _ = run_script(self.root, "--pr", str(pr), "--out", out)
+        return status, os.path.join(out, "diff.patch")
+
+    def test_the_header_names_the_command_the_script_ran(self):
+        """The entry's fix in one line: `# generated by:` is the command, spelled the way the script spells it."""
+        status, path = self.build()
+        header, body, _ = packet_diff(path)
+        self.assertNotEqual(0, status, "a build that cannot reach the API exited green")
+        self.assertEqual(["# review-packet: the diff of pull request %d" % self.PR,
+                          "# generated by: python3 %s/bin/publish-review.py --pr %d --show-diff"
+                          % (self.root, self.PR)],
+                         header.split("\n")[:2],
+                         "the patch does not name the command that produced it: %r" % header[:200])
+        self.assertIn("friction item 80", header,
+                      "the header does not name the defect it exists to answer")
+        self.assertEqual(self.BODY, body,
+                         "the bytes under the header are not what the named command printed")
+
+    def test_the_recorded_hash_covers_the_patch_and_nothing_else(self):
+        """The half a reviewer cannot get from prose: the file proves its own bytes (the 63-vs-62 half).
+
+        A header that only names a command still leaves the question of whether this file is what that
+        command printed - the exact thing the entry's reviewer checked by hand. The header therefore hashes
+        everything below the hash line, and this recomputes it: an extra trailing newline, a truncated
+        write, or an edit after the build all fail here without anyone opening git.
+        """
+        _, path = self.build()
+        header, body, recorded = packet_diff(path)
+        self.assertEqual(hashlib.sha256(body.encode("utf-8")).hexdigest(), recorded,
+                         "diff.patch: the hash in the header is not the hash of the patch below it")
+        self.assertEqual(len(header.split("\n")), 3,
+                         "the header is not the three documented lines above the hash line: %r" % header)
+        self.assertTrue(body.endswith("\n"), "the patch does not end with a newline at all")
+        self.assertFalse(body.endswith("\n\n"),
+                         "the patch carries the trailing empty line `print` used to add")
+
+    def test_a_packet_is_built_with_the_documented_header_and_no_other_shape(self):
+        """The published description and the written file are one contract (friction item 31's rule).
+
+        `ScriptDocumented` compares names; this compares the shape of the file the header describes, so a
+        rewrite that drops the hash line - or moves it below the patch, where it can no longer be checked -
+        fails instead of leaving the documentation describing a packet nobody writes.
+        """
+        published = subprocess.run([SCRIPT, "--help"], capture_output=True, text=True).stdout
+        self.assertIn("sha256 of everything below this line", published,
+                      "the header advertises diff.patch but not the hash a reviewer checks it with")
+        _, path = self.build()
+        with open(path) as handle:
+            first = handle.read().split("\n")[0]
+        self.assertEqual("# review-packet: the diff of pull request %d" % self.PR, first,
+                         "the file's first line is not the one the header documents: %r" % first)
 
 
 class PacketShape(unittest.TestCase):
@@ -1644,6 +1920,10 @@ class PacketShape(unittest.TestCase):
         self.assertIn("head commit:", text)
         self.assertIn("pull/%d/head" % self.number, text)
         self.assertIn("raw.githubusercontent.com", text)
+        for phrase in REWRITE_RULE_PHRASES:
+            self.assertIn(phrase, text,
+                          "the live published.txt does not state the rule it is documented to state: %r"
+                          % phrase)
 
     def test_published_names_the_branch_stage_three_republishes(self):
         """published.txt has to carry the head branch, not only the head sha (friction item 28).

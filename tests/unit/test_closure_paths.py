@@ -8,6 +8,7 @@ behaviour, which for a shell script it sometimes is.
 
 import importlib.util
 import os
+import subprocess
 import shutil
 import tempfile
 import unittest
@@ -331,6 +332,74 @@ class ClaimsOnlyThePullRequestItSelected(unittest.TestCase):
         backoff = source.index('if why != "merge" and recent_failure(state.get("agent-review")')
         claim = source.index('if not claim(pull["number"], args.claim):')
         self.assertLess(backoff, claim, "claiming before the backoff check orphans claims")
+
+
+class ThePublishDirtyCheck(unittest.TestCase):
+    """A file no commit can carry must not stop publication.
+
+    `git archive HEAD` is what gets exported, so an untracked file cannot make a broken HEAD look
+    green. Refusing on one anyway took publication down for eight hours on 2026-12-13: a 22 MB
+    ImageMagick `sys` at the root failed every drift pass from 05:13 with `?? sys` while ten commits
+    waited to go out.
+    """
+
+    def setUp(self):
+        """A throwaway repository holding the script and the few things it sources."""
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.repo = os.path.join(self.tmp, "repo")
+        os.makedirs(os.path.join(self.repo, "bin"))
+        os.makedirs(os.path.join(self.repo, "config"))
+        shutil.copy(os.path.join(ROOT, "bin", "publish-if-drift.sh"), os.path.join(self.repo, "bin"))
+        self.stub("bin/token-file.sh", 'FLEET_FILTER_TOKEN_FILE=%s/token\nexport FLEET_FILTER_TOKEN_FILE\n'
+                  % self.tmp)
+        self.stub("bin/worktree-lock.sh", 'worktree_lock() { shift 2; "$@"; }\n')
+        self.stub("bin/export-public.py", "import sys\nsys.exit(0)\n")
+        self.stub("bin/reconcile-published.py", "import sys\nsys.exit(0)\n")
+        self.stub("bin/publish-public.sh", 'echo "public tree is current"\n')
+        self.stub("bin/github-token.py", 'echo token\n')
+        with open(os.path.join(self.repo, "config", "lanes.json"), "w") as handle:
+            handle.write("{}\n")
+        self.git("init", "-q")
+        self.git("add", "-A")
+        self.git("-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "init")
+
+    def stub(self, name, body):
+        """Write an executable stand-in for a command the script calls."""
+        path = os.path.join(self.repo, name)
+        shebang = "#!/usr/bin/env python3\n" if name.endswith(".py") else "#!/bin/bash\n"
+        with open(path, "w") as handle:
+            handle.write(shebang + body)
+        os.chmod(path, 0o755)
+
+    def git(self, *args):
+        """Run git in the throwaway repository."""
+        return subprocess.run(["git", "-C", self.repo] + list(args), capture_output=True, text=True)
+
+    def run_drift(self):
+        """A dry run of the drift script; it stops at the stubbed export, which is past the check."""
+        env = dict(os.environ)
+        env.update({"FLEET_FILTER_REPO": self.repo, "FLEET_FILTER_STATE": self.tmp,
+                    "FLEET_FILTER_PUBLISH_LOCK": os.path.join(self.tmp, "lock"),
+                    "FLEET_FILTER_GATE_LOG": os.path.join(self.tmp, "gate.log")})
+        return subprocess.run(["bash", os.path.join(self.repo, "bin", "publish-if-drift.sh"),
+                               "--dry-run"], capture_output=True, text=True, env=env)
+
+    def test_an_untracked_file_is_named_and_ignored(self):
+        """The dirty refusal is not what stops a run holding only a foreign file at the root."""
+        with open(os.path.join(self.repo, "sys"), "w") as handle:
+            handle.write("%!PS-Adobe-3.0\n")
+        done = self.run_drift()
+        self.assertIn("ignoring untracked file", done.stdout)
+        self.assertNotIn("the working tree is dirty", done.stdout)
+
+    def test_a_modified_tracked_file_still_refuses(self):
+        """Uncommitted work is the case the refusal exists for: HEAD is not what the gate saw."""
+        with open(os.path.join(self.repo, "config", "lanes.json"), "w") as handle:
+            handle.write('{"cadence_seconds": 1}\n')
+        done = self.run_drift()
+        self.assertIn("the working tree is dirty", done.stdout)
+        self.assertEqual(done.returncode, 1)
 
 
 if __name__ == "__main__":

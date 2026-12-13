@@ -5,7 +5,7 @@ The rule this enforces: `docs/` is default-deny. A design record, a handoff or a
 internal unless someone deliberately lists it as public, because the failure mode of the other
 direction - exclude what must not ship - is that the next document created in a hurry gets published.
 
-Four things are checked, because either alone is insufficient:
+Five things are checked, because either alone is insufficient:
 
 1. the exporter keeps exactly the allowlisted documents and removes the directories that held the
    rest, so the public tree does not advertise that `handoffs/` ever existed;
@@ -15,7 +15,10 @@ Four things are checked, because either alone is insufficient:
    `bin/` scripts it names have to be files the export actually contains (friction item 15);
 4. no published test module reads a file the export drops at import time - a module that does dies
    there with `FileNotFoundError` (friction item 116); importability itself is
-   `tests/unit/test_test_modules_import.py`'s gate, this file checks the read half of it.
+   `tests/unit/test_test_modules_import.py`'s gate, this file checks the read half of it; and
+5. this file's own source survives the export's rewrite untouched - the table is applied to the text of
+   a published Python file, so a mapped token spelled here is published as its replacement, which is how
+   a reviewer and a verifier came to read two different tests at one line number (friction item 92).
 """
 
 import ast
@@ -31,13 +34,19 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-# Assembled, never spelled. bin/export-public.py's verify() scans every *published* file for the
-# estate prefix, and this file is published, so a fixture that spelled the address out made the
-# exporter refuse the whole tree on 2026-12-11: publishing stopped for six hours and the gates on
-# three open release pull requests went red. The fixtures still have to carry the real token - they
-# test that rewrite() maps it - so it is built at run time instead.
+# Assembled, never spelled. bin/export-public.py's rewrite() applies its table to the *text* of every
+# published file - this one included - and its verify() refuses a published file that still carries an
+# estate token. Spelling a mapped value out here does two things. It can make the exporter refuse the
+# whole tree: a fixture that spelled the address out did exactly that on 2026-12-11, publishing stopped
+# for six hours and the gates on three open release pull requests went red. And it publishes the
+# fixture as whatever the table maps it to, so the copy a reader gets asserts over a value the private
+# test never mentions - friction item 92, and the reason the rule covers every mapped token now, not
+# addresses alone. The fixtures still have to carry the real tokens, because they test that rewrite()
+# maps them, so every one of them is built at run time. `SourceLiteralTest` enforces it on this file.
 ESTATE = "192" + ".168.7.226"
 ESTATE_OTHER = "192" + ".168.6.9"
+PRIVATE_WEB_HOST = "tool" + "box01"                  # published as `lab-web01`
+CHECKOUT = "/home/" + "user/projects/fleet-filter"   # published as `<repository>`
 
 
 def exporter_present():
@@ -440,8 +449,8 @@ class InternalBookkeepingTest(unittest.TestCase):
                   r"\bdesign records?\b", r"\bhandoffs?\b",
                   # Notes addressed to the maintainer: a decision we have not taken, or a host only
                   # our deployment has.
-                  r"\bowner (?:decision|directive)\b", r"\blab-web01\b", r"\butility\.is\b", r"\blab-web01\b",
-                  r"\bff-(?:apache|control|wp|fpm)\b")
+                  r"\bowner (?:decision|directive)\b", r"\b" + PRIVATE_WEB_HOST + r"\b",
+                  r"\butility\.is\b", r"\blab-web01\b", r"\bff-(?:apache|control|wp|fpm)\b")
         offenders = []
         for doc in self.published_files():
             for lineno, line in enumerate(open(os.path.join(ROOT, doc)).read().splitlines(), 1):
@@ -573,7 +582,7 @@ class PublishedLayoutReferenceTest(unittest.TestCase):
         The shipped defect was wording, and wording is what this pins: the broken invocation matches,
         the resolved one does not, and neither the venv-creation nor the activation line does.
         """
-        broken = "0 4 * * 1  cd <repository> && .venv/bin/python bin/x.py"
+        broken = "0 4 * * 1  cd %s && .venv/bin/python bin/x.py" % CHECKOUT
         resolved = "  PYTHON=$([ -x .venv/bin/python ] && echo .venv/bin/python || echo python3)"
         self.assertEqual([m.group(1) for m in self.VENV_PREFIX.finditer(broken)], ["bin/x.py"])
         self.assertEqual(list(self.VENV_PREFIX.finditer(resolved)), [])
@@ -984,7 +993,8 @@ class ManifestAndCheckTest(unittest.TestCase):
 
     # The six shapes `published_name()` answers for, in seven entries: a published script, an excluded
     # one, an allowlisted document, an internal document, a kept file under an excluded root, and a
-    # rename (private `apache/lab-web01.httpd.conf` published as `apache/lab-web01.httpd.conf`).
+    # rename - the vhost whose private name is `PRIVATE_WEB_HOST` and whose published name the
+    # `PUBLISHED` list spells out below, so neither side of that pair is inferred from the other.
     TREE = {
         "bin/check.sh": "#!/bin/sh\n",
         "bin/publish-review.py": "#!/usr/bin/env python3\n",
@@ -992,7 +1002,7 @@ class ManifestAndCheckTest(unittest.TestCase):
         "docs/PUBLISHING.md": "# publishing\n",
         "data/run.log": "a run log under an excluded root\n",
         "data/lab/sessions/example.json": "{}\n",
-        "apache/lab-web01.httpd.conf": "# a vhost that ships as lab-web01\n",
+        "apache/" + PRIVATE_WEB_HOST + ".httpd.conf": "# a vhost that ships as lab-web01\n",
     }
     PUBLISHED = ["bin/check.sh", "docs/README.md", "data/lab/sessions/example.json",
                  "apache/lab-web01.httpd.conf"]
@@ -1253,6 +1263,75 @@ class IsTextTest(unittest.TestCase):
                       "the rewrite mapped the address to the wrong public form")
         self.assertEqual([], self.mod.verify(dest),
                          "verify() still refuses something after the rewrite: %s")
+
+
+@unittest.skipUnless(exporter_present(), "the exporter is not published; this test covers it only")
+class SourceLiteralTest(unittest.TestCase):
+    """This file's own source has to survive the export's rewrite (friction item 92).
+
+    A review read the packet's `diff.patch` - the export's copy of this module - while the verification
+    quoted the private blob, and the two did not agree about what one line of this file said. Settling it
+    took a published-versus-private comparison, because the table in `bin/export-public.py` is applied to
+    the *text* of a Python file and so rewrites the literals this module asserts on. Three lines here
+    were affected, and all three read differently once published: a banned pattern naming the lab web
+    host came back as that host's published name, duplicating the entry beside it, so the published test
+    checked one pattern twice and stopped checking the other; a fixture key for a renamed vhost came back
+    as its own rename target, so the published fixture no longer held a rename to check; and a cron-line
+    fixture's checkout path came back as the `<repository>` placeholder, so the published copy tested a
+    string the private one never mentions.
+
+    The rule is the one already written over `ESTATE` above - assemble a mapped value, never spell it -
+    and this is the check that stops a fourth instance. Requiring the bytes to come back unchanged is a
+    stronger claim than requiring `verify()` to pass: verify() is content the moment the table has mapped
+    the token away, whereas a rewritten fixture is the defect.
+
+    Covering one file is the conservative call, not an oversight. Most of the Python files the export
+    publishes change under the table because the rewritten value is the point - a lab harness published
+    with the published address is correct rather than damaged - so asserting this of every published test
+    module would push the whole suite into the assembly idiom to protect the one module whose literals
+    are its own data. What would change the call: a second published test module that needs a mapped
+    token as a fixture value - widen the covered set to every published `tests/unit/test_*.py` - or a
+    decision to make `rewrite()` parse Python and rewrite only literals, the alternative
+    `bin/export-public.py` rejects in the comment over its `REWRITES` table.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        """Load the exporter and read this module's source once, then publish it once."""
+        cls.mod = load_exporter()
+        cls.source = pathlib.Path(__file__).read_text()
+        cls.published, cls.hits = cls.as_published(cls.mod, cls.source)
+
+    @staticmethod
+    def as_published(module, source):
+        """`source` as the export publishes it, plus the rules it applied, without building a tree.
+
+        `rewrite()` walks a destination directory, so a directory holding this one file is that walk with
+        one file. A full export needs the Rust toolchain and about 23 seconds to answer a question about
+        one path, and the shape of the destination cannot matter here: `is_text()` reads the suffix, and
+        this is a `.py`. The scratch goes under `tmp/`, a real disk, rather than the quota'd tmpfs
+        `extract()` documents it ran out of.
+        """
+        scratch = os.path.join(ROOT, "tmp") if os.path.isdir(os.path.join(ROOT, "tmp")) else None
+        with tempfile.TemporaryDirectory(prefix="ff-source-", dir=scratch) as tmp:
+            target = os.path.join(tmp, "test_export_policy.py")
+            with open(target, "w", encoding="utf-8") as handle:
+                handle.write(source)
+            hits = module.rewrite(pathlib.Path(tmp))
+            with open(target, encoding="utf-8") as handle:
+                return handle.read(), hits
+
+    def test_the_export_applies_no_rule_to_this_file(self):
+        """No rule of the table matches this file, so its published bytes are its source.
+
+        The message names the rules that did match, because the whole point of the check is that a
+        rewritten fixture is a defect in the source, not a property of the export.
+        """
+        self.assertEqual([], self.hits,
+                         "the export rewrites this file, so its published copy is not this file: %s"
+                         % (self.hits,))
+        self.assertEqual(self.source, self.published,
+                         "the published copy of this module differs from its source")
 
 
 if __name__ == "__main__":

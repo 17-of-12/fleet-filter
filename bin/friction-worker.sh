@@ -54,8 +54,11 @@ flock -n 9 || { echo "friction-worker: a friction session is already running" >&
 # something outside the project three times on 2026-12-12, and it refused every friction pass for the
 # evening. Those are reported and ignored; everything else still blocks.
 PORCELAIN=$(git -C "$REPO" status --porcelain 2>/dev/null)
-DIRTY=$(printf '%s\n' "$PORCELAIN" | grep -vE '^\?\? [^/]+$' | head -5)
-STRAY=$(printf '%s\n' "$PORCELAIN" | grep -E '^\?\? [^/]+$' | head -5)
+# `|| true` on both: `grep` exits 1 when it selects nothing, the line is an assignment under
+# `set -e -o pipefail`, and a clean tree therefore killed the worker silently - exit 1 in zero seconds
+# with no message at all, which the lane recorded as a failed session from 04:33 on 2026-12-13.
+DIRTY=$(printf '%s\n' "$PORCELAIN" | { grep -vE '^\?\? [^/]+$' || true; } | head -5)
+STRAY=$(printf '%s\n' "$PORCELAIN" | { grep -E '^\?\? [^/]+$' || true; } | head -5)
 if [ -n "$STRAY" ]; then
     echo "friction-worker: ignoring untracked file(s) at the checkout root, which no commit will take:" >&2
     printf '  %s\n' "$STRAY" >&2
