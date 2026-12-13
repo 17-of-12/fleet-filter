@@ -220,7 +220,7 @@
         }
       ],
       "item_argument": null,
-      "cadence_seconds": 7200,
+      "cadence_seconds": 3600,
       "dispatcher_driven": true,
       "agent": "friction",
       "install": {

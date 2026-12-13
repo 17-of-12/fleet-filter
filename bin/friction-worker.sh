@@ -48,12 +48,36 @@ flock -n 9 || { echo "friction-worker: a friction session is already running" >&
 # The session works in the shared checkout, so it must not start on top of somebody else's in-flight
 # work: the first real run found the tree holding another session's staged changes and could not commit
 # its own fix. Refusing is the correct outcome, and it costs nothing but a tick.
-if [ -n "$(git -C "$REPO" status --porcelain 2>/dev/null)" ]; then
-    echo "friction-worker: the checkout has uncommitted work; not starting a session on top of it" >&2
+# Another session's in-flight work is a modified tracked file, and that is what this refuses. An
+# untracked file with no directory of its own (`?? sys`) is not in-flight work and no scoped commit
+# will ever pick it up: a 22 MB ImageMagick PostScript with that name was written into this checkout by
+# something outside the project three times on 2026-12-12, and it refused every friction pass for the
+# evening. Those are reported and ignored; everything else still blocks.
+PORCELAIN=$(git -C "$REPO" status --porcelain 2>/dev/null)
+DIRTY=$(printf '%s\n' "$PORCELAIN" | grep -vE '^\?\? [^/]+$' | head -5)
+STRAY=$(printf '%s\n' "$PORCELAIN" | grep -E '^\?\? [^/]+$' | head -5)
+if [ -n "$STRAY" ]; then
+    echo "friction-worker: ignoring untracked file(s) at the checkout root, which no commit will take:" >&2
+    printf '  %s\n' "$STRAY" >&2
+fi
+if [ -n "$DIRTY" ]; then
+    # Naming the paths is the difference between "a lane is blocked" and "this file is why".
+    echo "friction-worker: the checkout has uncommitted work; not starting a session on top of it:" >&2
+    printf '  %s\n' "$DIRTY" >&2
     exit 0
 fi
 
-ITEM=$(ls -1 "$QUEUE"/*.json 2>/dev/null | head -1)
+# The first item that still needs work, not the first file on disk: closing an item writes the ledger
+# and leaves its queue file, so `ls | head -1` would hand the session an item that is already done.
+# `actionable` is the ledger's own answer to "what is left".
+# An actionable item is not always a queued one: the ledger predates the queue, so a few accepted
+# items have no file. They are named and skipped rather than blocking the lane, because the item
+# exists and somebody should see it - the dispatch pass files new ones.
+ITEM=
+for id in $("$(repo_python)" "$REPO/bin/friction.py" actionable 2>/dev/null | awk '{print $1}'); do
+    if [ -f "$QUEUE/friction-${id}.json" ]; then ITEM="$QUEUE/friction-${id}.json"; break; fi
+    echo "friction-worker: friction-${id} is actionable but has no queue file" >&2
+done
 [ -n "$ITEM" ] || { echo "friction-worker: friction queue is empty"; exit 0; }
 ID=$(basename "$ITEM" .json)
 FRICTION_ID=$(sed -n 's/.*"friction_id": *\([0-9]*\).*/\1/p' "$ITEM" | head -1)
