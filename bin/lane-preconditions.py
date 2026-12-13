@@ -70,6 +70,7 @@ import datetime
 import json
 import os
 import shlex
+import re
 import subprocess
 import sys
 import tempfile
@@ -198,6 +199,9 @@ def _tail(text, lines=1):
     return body[-1] if body else "(no output)"
 
 
+STRAY = re.compile(r"^\?\? [^/]+$")
+
+
 def _measure(argv, timeout, what):
     """Run one measurement, turning a missing tool or a timeout into CANNOT LOOK rather than a verdict."""
     try:
@@ -217,10 +221,23 @@ def clean_tree(ctx):
     the fix loop ask. A dirty tree is the block that wedged three lanes for 29 hours, so it is also
     the one that must be recorded rather than printed and forgotten.
     """
-    out = _measure(["git", "-C", ctx.repo, "status", "--porcelain"], ctx.timeout, "git status")
+    # `-uall` lists untracked files one per line; without it git collapses a directory that holds
+    # only unknown files to `?? bin/`, which says a directory is dirty without saying what in it is.
+    out = _measure(["git", "-C", ctx.repo, "status", "--porcelain", "-uall"], ctx.timeout, "git status")
     if out.returncode != 0:
         raise CannotLook("git status exited %d in %s: %s" % (out.returncode, ctx.repo, _tail(out.stderr)))
     changed = [line.strip() for line in out.stdout.splitlines() if line.strip()]
+    # An untracked file with no directory of its own is not a change any lane can act on: no scoped
+    # commit picks it up and `git archive HEAD` cannot carry it. One 22 MB ImageMagick `sys` at the
+    # root, written by something outside the project, blocked three lanes on 2026-12-13 - publish-drift
+    # for eight hours, pr-review, and friction - each of them correctly reporting a clean tree as
+    # dirty. Those are named and left out; an untracked file inside a directory still blocks, because
+    # that is plausibly a session's new file and a merge needing that path will refuse anyway.
+    strays = [line for line in changed if STRAY.match(line)]
+    changed = [line for line in changed if not STRAY.match(line)]
+    if strays:
+        print("lane-preconditions: ignoring %d untracked file(s) at the checkout root: %s"
+              % (len(strays), ", ".join(strays[:3])), file=sys.stderr)
     if not changed:
         return ready()
     return blocked("dirty-tree", "%d path(s) differ from HEAD; first: %s" % (len(changed), changed[0]))

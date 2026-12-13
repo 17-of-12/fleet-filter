@@ -805,6 +805,21 @@ class Predicates(unittest.TestCase):
         self.assertEqual(verdict.reason_class, "dirty-tree")
         self.assertIn("data.txt", verdict.detail)
 
+    def test_a_stray_at_the_checkout_root_is_not_a_dirty_tree(self):
+        """No scoped commit picks it up and `git archive HEAD` cannot carry it.
+
+        One 22 MB ImageMagick `sys` at the root, written by something outside the project, blocked
+        publish-drift for eight hours, then pr-review and friction, each of them correctly reporting a
+        clean checkout as dirty. An untracked file inside a directory still blocks: that is plausibly a
+        session's new file, and a merge that needs the path will refuse anyway.
+        """
+        (self.repo / "sys").write_text("%!PS-Adobe-3.0\n")
+        self.assertEqual(PRECONDITIONS.clean_tree(self.ctx).kind, PRECONDITIONS.READY)
+        (self.repo / "bin" / "new-file.py").write_text("# a session's work in progress\n")
+        verdict = PRECONDITIONS.clean_tree(self.ctx)
+        self.assertEqual(verdict.kind, PRECONDITIONS.BLOCKED)
+        self.assertIn("bin/new-file.py", verdict.detail)
+
     def test_a_passing_gate_is_cached_per_commit(self):
         """Minutes of gate must not be re-spent on every tick; a pass is remembered for its commit."""
         patcher = self.install_gate(0)
