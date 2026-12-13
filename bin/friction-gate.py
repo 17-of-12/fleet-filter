@@ -276,7 +276,13 @@ def audit_queue(module, queue, counts, apply, now=None):
         # there for ever (friction-8, and ten others). Restore the missing half rather than re-queueing
         # them: a park means the evidence was one sighting, and the ledger's accept does not change
         # that. An old park is expired now, on the age the file itself records.
-        if record.get("decision") == "accept":
+        # An action narrows that: `gave-up`/`attempt`/`done` beside an accept is the worker's word on
+        # the item (the attempt ceiling in bin/friction-worker.sh parks the file and records `gave-up`
+        # on top of the gate's accept, and revise() folds the two into one row). The line below this
+        # branch already says a worker-parked item is somebody else's call; the check was missing from
+        # the branch itself, so a worked item was re-decided to defer, and aged out as low-evidence,
+        # because a different tool ran out of attempts on it (found reviewing #134).
+        if record.get("decision") == "accept" and not record.get("action"):
             age_days = (now - os.path.getmtime(path)) / 86400.0
             if age_days > PARK_DAYS:
                 expired.append(item_id)
@@ -286,6 +292,9 @@ def audit_queue(module, queue, counts, apply, now=None):
                                 "why": "parked without a defer record; the file's age settles it"})
                 if apply:
                     os.replace(path, path + ".rejected")
+                    # Same as the expire path below: the note travels with the item it describes.
+                    if os.path.exists(reason_path):
+                        os.replace(reason_path, reason_path + ".rejected")
                     module.decide(item_id, "reject", "parked %d day(s) with no second sighting"
                                   % int(age_days), STATE)
             else:

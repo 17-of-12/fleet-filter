@@ -332,5 +332,52 @@ class AParkMissingItsDeferIsRestored(unittest.TestCase):
         self.assertTrue(os.path.exists(path + ".rejected"))
 
 
+class AWorkedItemIsNotReDecidedByTheRestore(unittest.TestCase):
+    """The accept-restore is for a gate that forgot its defer, not for a worker that gave up.
+
+    `bin/friction-worker.sh` parks an item it cannot finish by moving the queue file into `blocked/`
+    and recording `gave-up`, and `friction.py`'s `revise()` merges that onto the gate's earlier
+    accept, so the folded row reads `decision: accept` with `action: gave-up`. That row looked like a
+    missing defer, so the restore branch rewrote it to `defer` - or rejected it as low-evidence once
+    the file aged - which is the gate overruling a call the worker had already made (#134 review).
+    """
+
+    def setUp(self):
+        """Scratch state root holding an item that was filed, accepted, worked and given up on."""
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        os.environ["FLEET_FILTER_STATE"] = self.tmp
+        self.addCleanup(os.environ.pop, "FLEET_FILTER_STATE", None)
+        self.gate = load("friction_gate_worked")
+        self.module = self.gate.ledger()
+        self.queue = os.path.join(self.tmp, "friction-queue")
+        os.makedirs(os.path.join(self.queue, "blocked"))
+        self.module.add("worker", "one sighting only", "tool", "bin/y.sh:1", "", self.tmp)
+        self.module.decide(1, "accept", "names a verifiable failure", self.tmp)
+        self.module.action(1, "gave-up", state=self.tmp)
+        self.path = os.path.join(self.queue, "blocked", "friction-1.json")
+        with open(self.path, "w") as handle:
+            json.dump({"id": "friction-1", "friction_id": 1, "what": "one sighting only"}, handle)
+
+    def test_a_fresh_worked_park_produces_no_row_and_keeps_the_gave_up(self):
+        """A parked item with an action on it is left alone, not folded into a fresh defer."""
+        rows = self.gate.audit_queue(self.module, self.queue, Counter(), True)
+        self.assertEqual(rows, [], "the gate re-decided an item the worker had already closed")
+        self.assertEqual(self.module.fold(self.module.read())[1]["decision"], "accept")
+        self.assertEqual(self.module.status(1, self.module.read()), "gave-up")
+        self.assertTrue(os.path.exists(self.path), "the parked file must not move")
+        self.assertFalse(os.path.exists(self.path + ".rejected"))
+
+    def test_an_aged_worked_park_is_not_rejected_for_the_workers_exhaustion(self):
+        """The age rule belongs to gate parks; a worker's exhausted item is not low-evidence."""
+        old = time.time() - (self.gate.PARK_DAYS + 1) * 86400
+        os.utime(self.path, (old, old))
+        rows = self.gate.audit_queue(self.module, self.queue, Counter(), True)
+        self.assertEqual(rows, [])
+        self.assertTrue(os.path.exists(self.path))
+        self.assertFalse(os.path.exists(self.path + ".rejected"))
+        self.assertEqual(self.module.status(1, self.module.read()), "gave-up")
+
+
 if __name__ == "__main__":
     unittest.main()

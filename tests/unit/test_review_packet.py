@@ -100,6 +100,16 @@ literals and friction item 102's moved HEAD. `bin/review-packet.sh` now states t
 `published.txt`, the invariant the exporter states over `REWRITES` and `docs/PUBLISHING.md` state for
 reviewers; `PublishedHashRule` pins the wording against the list the file is written from, so it runs
 on every gate without a pull request, and `PacketShape` checks the live file.
+
+A fourteenth gap, from friction item 123: `diff.patch` spelled every blob in GitHub's 8 characters
+(`index 3cefac4a..7e13bbc6`) while the `git diff df91ac62ae71..3d2558180a0b` the same packet recommends
+spells the same two blobs in 7 (`index 3cefac4..7e13bbc`) - the width git abbreviates to is a function of
+the repository, so the two were never going to agree, and a reviewer comparing them got a false mismatch
+on every file line. `bin/review-packet.sh` now runs the fetched patch through `bin/diff-index.py`, which
+expands every name the public clone can resolve to the 40 characters `git diff --full-index` prints and
+leaves the rest as written; `DiffPatchProvenance` checks the packet's half (the header line that quotes
+the answer, and a build over a clone that holds the blobs), and `tests/unit/test_diff_index.py` pins the
+module's rule itself.
 """
 
 import ast
@@ -185,6 +195,16 @@ def git_head(repo):
 def git_content(repo, revision, name):
     """The exact content `revision` holds for `name` in `repo`; None when git has no such blob."""
     return git_output(repo, "show", "%s:%s" % (revision, name))
+
+
+def git_head_blob(repo, revision, name):
+    """The 40-character blob sha `revision` holds for `name`, stripped; None when git has no such blob.
+
+    `git_output` returns stdout exactly (the script's `blob()` does too), so an `index` line built from it
+    needs the newline taken off - the same reason `git_head` strips its answer.
+    """
+    output = git_output(repo, "rev-parse", "%s:%s" % (revision, name))
+    return None if output is None else output.strip()
 
 
 def commit_file(repo, path, subject, body=""):
@@ -1105,7 +1125,7 @@ class ExcludedPathsMarked(unittest.TestCase):
 # The two bin/ modules a throwaway root has to *contain* for the script to run as itself: `--check` runs
 # the first, and the builder calls the second. Linked rather than copied, so the test runs the same code a
 # review runs and cannot pass by testing a fixture that only exists in the test.
-LINKED_MODULES = ("packet-freshness.py", "private-commits.py")
+LINKED_MODULES = ("packet-freshness.py", "private-commits.py", "diff-index.py")
 
 
 def stub_repo_root(root, diff_body="stub diff\n"):
@@ -1158,6 +1178,13 @@ def write_pull(path, pull):
 # lines above it are prose the reviewer reads; this one is the machine-readable half, and it is what lets
 # a test - or a reviewer - check the file against the command it names without re-running that command.
 DIFF_SHA_LINE = re.compile(r"^# sha256 of everything below this line: ([0-9a-f]{64})$")
+
+# The line `bin/review-packet.sh` writes over the patch to state what it did to the object names
+# (friction item 123), and the counts it claims. Pinned as a shape so rewording the line fails a test
+# instead of quietly dropping the claim - the same rule that makes `diff.patch` state its own hash.
+INDEX_CLAIM = re.compile(r"^# index lines: (?:(?P<full>\d+)/(?P<total>\d+) object names spelled in full"
+                         r"(?:, (?P<left>\d+) left as written)?|no index lines in this patch)"
+                         r"(?: \((?P<where>.*)\))? \(friction item 123\)$")
 
 
 def packet_diff(path):
@@ -1647,6 +1674,11 @@ class DiffPatchProvenance(unittest.TestCase):
 
     Like `CachedPacketReuse`, every case runs the real script in a throwaway root, so it needs no pull
     request and cannot report green by running nothing (friction item 46).
+
+    The header gained a fourth line from friction item 123 - how the patch's object names were spelled - and
+    two cases here own that line: one recomputes its counts from the patch, one builds over a clone that
+    holds the blobs so the patch carries the 40-character names `git diff --full-index` would print. The
+    normalisation rule itself, which needs no packet at all, is pinned in `tests/unit/test_diff_index.py`.
     """
 
     PR = 101                                  # the pull request the entry names
@@ -1672,13 +1704,45 @@ class DiffPatchProvenance(unittest.TestCase):
         """Build a packet whose generator prints `diff_body`; return (status, path to diff.patch).
 
         The root is built here rather than in `setUp` because the generator's output is what varies between
-        cases, and it is baked into the root's `bin/publish-review.py` stub (see `stub_repo_root`).
+        cases, and it is baked into the root's `bin/publish-review.py` stub (see `stub_repo_root`). This
+        root has no public clone, which is one of the two answers the index line can give.
         """
         self.root = stub_repo_root(scratch(), diff_body)
         os.symlink(SCRIPT, os.path.join(self.root, "bin", "review-packet.sh"))
         out = os.path.join(self.root, "tmp", "review-%d" % pr)
         status, _, _ = run_script(self.root, "--pr", str(pr), "--out", out)
         return status, os.path.join(out, "diff.patch")
+
+    def build_over_clone(self, pr=PR):
+        """Build a packet whose clone holds the blobs the generator names; return (status, path, full pair).
+
+        `build` cannot answer friction item 123's question, because its root has no public clone for
+        `bin/diff-index.py` to read - so this root gets a real repository with two versions of
+        `bin/commit-lint.py`, and the generator prints GitHub's 8-character spelling of that pair. The
+        returned `full pair` is the `index <40>..<40> <mode>` line `git diff --full-index` writes for the
+        same two blobs, which is what the patch is supposed to agree with.
+        """
+        self.root = scratch()
+        clone = os.path.join(self.root, "tmp", "public-clone")
+        make_repo(clone, {"bin/commit-lint.py": ("the first version", "")})
+        before = git_head_blob(clone, "HEAD", "bin/commit-lint.py")
+        with open(os.path.join(clone, "bin/commit-lint.py"), "w", encoding="utf-8") as handle:
+            handle.write("the second version\n")
+        git(clone, "commit", "-aq", "-m", "the second version")
+        after = git_head_blob(clone, "HEAD", "bin/commit-lint.py")
+        full_pair = "index %s..%s 100644" % (before, after)
+        stub_body = ("diff --git a/bin/commit-lint.py b/bin/commit-lint.py\n"
+                     "index %s..%s 100644\n"
+                     "--- a/bin/commit-lint.py\n"
+                     "+++ b/bin/commit-lint.py\n"
+                     "@@ -1 +1 @@\n"
+                     "-the first version\n"
+                     "+the second version\n" % (before[:8], after[:8]))
+        stub_repo_root(self.root, stub_body)
+        os.symlink(SCRIPT, os.path.join(self.root, "bin", "review-packet.sh"))
+        out = os.path.join(self.root, "tmp", "review-%d" % pr)
+        status, _, _ = run_script(self.root, "--pr", str(pr), "--out", out)
+        return status, os.path.join(out, "diff.patch"), full_pair
 
     def test_the_header_names_the_command_the_script_ran(self):
         """The entry's fix in one line: `# generated by:` is the command, spelled the way the script spells it."""
@@ -1707,8 +1771,48 @@ class DiffPatchProvenance(unittest.TestCase):
         header, body, recorded = packet_diff(path)
         self.assertEqual(hashlib.sha256(body.encode("utf-8")).hexdigest(), recorded,
                          "diff.patch: the hash in the header is not the hash of the patch below it")
-        self.assertEqual(len(header.split("\n")), 3,
-                         "the header is not the three documented lines above the hash line: %r" % header)
+        self.assertEqual(len(header.split("\n")), 4,
+                         "the header is not the four documented lines above the hash line: %r" % header)
+
+    def test_the_index_line_claims_the_counts_the_patch_actually_holds(self):
+        """The line friction item 123 added is checked against the patch instead of being trusted.
+
+        A header that says the names were normalised, over a patch whose names were not, is the same class
+        of failure as a hash that lies - and this root has no public clone, so nothing *could* be resolved.
+        The counts the line prints are recomputed from the body's own index lines, which is what a reviewer
+        without the clone has to do by hand.
+        """
+        _, path = self.build()                              # the generator's 7-character pair, unresolvable
+        header, body, _ = packet_diff(path)
+        claims = [line for line in header.split("\n") if line.startswith("# index lines: ")]
+        self.assertEqual(1, len(claims), "the header has no index line to check: %r" % header)
+        claim = INDEX_CLAIM.match(claims[0])
+        self.assertIsNotNone(claim, "the index line is not the documented shape: %r" % claims[0])
+        names = re.findall(r"^index ([0-9a-f]{4,40})\.\.([0-9a-f]{4,40})", body, re.MULTILINE)
+        self.assertTrue(names, "the header counted names in a body that has none")
+        self.assertEqual(len(names) * 2, int(claim.group("total")),
+                         "the header counts names the patch does not have: %r" % claims[0])
+        self.assertEqual(sum(1 for pair in names for name in pair if len(name) == 40), int(claim.group("full")),
+                         "the header says more names are spelled in full than the patch spells in full")
+        self.assertEqual(len(names) * 2 - sum(1 for pair in names for name in pair if len(name) == 40),
+                         int(claim.group("left") or 0), "the header's 'left as written' count is wrong")
+
+    def test_a_packet_built_over_a_clone_spells_the_blobs_the_way_git_does(self):
+        """The entry's defect, fixed and measured in the same place: the packet and git agree on the pair.
+
+        The generator prints GitHub's 8-character spelling of two blobs the clone holds; the diff.patch that
+        comes out carries the 40-character names, so the comparison the entry says cost a reviewer their
+        first calls has one answer in the file itself.
+        """
+        status, path, full_pair = self.build_over_clone()
+        header, body, recorded = packet_diff(path)
+        self.assertNotEqual(0, status, "a build that cannot reach the API exited green")
+        self.assertIn(full_pair, body,
+                      "the patch still carries the abbreviated pair: %r" % body.split("\n")[1])
+        self.assertIn("2/2 object names spelled in full", header,
+                      "the header did not report the normalisation it performed")
+        self.assertEqual(hashlib.sha256(body.encode("utf-8")).hexdigest(), recorded,
+                         "the header's hash no longer covers the bytes it claims to")
         self.assertTrue(body.endswith("\n"), "the patch does not end with a newline at all")
         self.assertFalse(body.endswith("\n\n"),
                          "the patch carries the trailing empty line `print` used to add")

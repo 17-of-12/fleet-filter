@@ -33,14 +33,19 @@
 #
 # Produces, under --out:
 #   diff.patch      the content, behind the header that stamps those bytes (friction item 80): the
-#                   pull request, the exact command that produced the file, the line
-#                   `# sha256 of everything below this line: <hash>`, and then the patch. Four lines of
-#                   header, and the bytes under them are exactly what the named command prints. PR 101's
-#                   patch matched neither the command that wrote it - `print` appended a newline, so the
-#                   file was 63 lines where the diff is 62 - nor `git diff` in the clone, because GitHub
-#                   renders the heading after `@@ -N,M +N,M @@` from its own pattern and can name a
-#                   different enclosing definition than git does. The reviewer and the verifier each spent
-#                   their first calls proving the patch was the tree; the header answers that without them.
+#                   pull request, the exact command that produced the file, what those bytes were then
+#                   put through (friction item 123), and the line
+#                   `# sha256 of everything below this line: <hash>`. Five lines of header, and the
+#                   bytes under them are what that command prints once bin/diff-index.py has spelled
+#                   every object name in the patch's `index` lines in full. PR 101's patch matched
+#                   neither the command that wrote it - `print` appended a newline, so the file was 63
+#                   lines where the diff is 62 - nor `git diff` in the clone, because GitHub renders the
+#                   heading after `@@ -N,M +N,M @@` from its own pattern and can name a different
+#                   enclosing definition than git does, and because it abbreviates object names to 8
+#                   characters where git on this host writes 7 - the second half is friction item 123,
+#                   and a reviewer comparing the packet with git got a false mismatch on every file
+#                   until the names were spelled out. The reviewer and the verifier each spent their
+#                   first calls proving the patch was the tree; the header answers that without them.
 #   commits.txt     the pull request's commits with their bodies, plus every private commit that
 #                   accounts for the exported paths - what the merge actually brings in (the rule
 #                   and its limits live in bin/private-commits.py)
@@ -247,12 +252,42 @@ if ! python3 "$REPO/bin/publish-review.py" --pr "$PR" --show-diff >"$patch_body"
     die "could not fetch the diff"
 fi
 [ -s "$patch_body" ] || { rm -f "$patch_body"; die "the diff is empty"; }
+
+# ...and the bytes are put through bin/diff-index.py before the header is written (friction item 123).
+# GitHub's patch spells `.published-tree` as `index 3cefac4a..7e13bbc6` while `git diff` for the same
+# pair spells the same two blobs `index 3cefac4..7e13bbc`: the width git abbreviates to is a function
+# of how many objects a repository holds, so GitHub's 8 and this host's 7 were always going to disagree,
+# and a reviewer who compared the packet against git - the comparison published.txt invites - got a
+# mismatch on every single file line and had to re-read the file to find the content identical. The
+# script now expands every name it can resolve in $CLONE to the 40 characters `git diff --full-index`
+# prints, and the header line below quotes its answer, so "normalised" and "partially normalised, four
+# names the clone could not resolve" are distinguishable without opening git.
+#
+# The call is not allowed to cost the packet: exit 0 (everything spelled out) and exit 1 (some names
+# left as written) are both usable, and any other exit leaves the fetched bytes in place and says the
+# helper failed - the same rule the checksum step below follows, and friction item 33's rule that "I
+# could not look" is a different answer from "it is fine".
+index_status=0
+index_note=$(python3 "$REPO/bin/diff-index.py" --patch "$patch_body" --repo "$CLONE" 2>&1) \
+    || index_status=$?
+case "$index_status" in
+    # 0 and 1 are both answers about this patch: "everything expanded" and "expanded what it could". The
+    # line it printed says which, so the packet does not have to be rebuilt to find out.
+    0|1) index_note=$(printf '%s' "${index_note:-}" | tr -s '[:space:]' ' ') ;;
+    # Anything else is "the helper could not answer" (friction item 33), and the patch keeps the bytes the
+    # generator printed. Flattened the way `refresh_public_clone` flattens git's complaint, because a
+    # multi-line answer would add a line above the hash line and move the hash.
+    *) index_note=$(printf 'not normalised, bin/diff-index.py exited %s: %s' "$index_status" \
+                           "${index_note:-no output}" | tr -s '[:space:]' ' ') ;;
+esac
+[ -n "$index_note" ] || index_note="bin/diff-index.py printed nothing"
 generator="python3 $REPO/bin/publish-review.py --pr $PR --show-diff"
 {
     printf '# review-packet: the diff of pull request %s\n' "$PR"
     printf '# generated by: %s\n' "$generator"
     printf "# GitHub renders this patch, so the heading after \"@@ ... @@\" is GitHub's, not git's "\
 "(friction item 80)\n"
+    printf '# index lines: %s (friction item 123)\n' "$index_note"
     printf '# sha256 of everything below this line: %s\n' "$(sha256sum <"$patch_body" | cut -d' ' -f1)"
     cat "$patch_body"
 } >"$OUT/diff.patch"
