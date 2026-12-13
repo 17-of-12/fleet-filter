@@ -26,9 +26,12 @@ What is pinned
 * `render()` - every changed path gets a section, a path with no test says so in words instead of going
   missing, the header states the rule and fills the command's blanks, and the summary counts are the
   sections' own counts;
-* the command line - `--packet`/`--paths-file`, the `<packet>/tests.txt` default, `--out -`, and the three
-  exit codes (0 every code path tested, 1 a code path with none, 2 no answer), including the scope call
-  that a document with no test is listed but does not set the status;
+* the command line - every invocation the module documents is actually run: `--packet` (the
+  `<packet>/tests.txt` default), `--packet ... --out -`, and `--paths-file ... --tests-dir ... --out ...`,
+  plus the `--paths-file` form with no `--out` to derive one from; the three exit codes (0 every code
+  path tested, 1 a code path with none, 2 no answer - a missing list, an empty list, a missing tests
+  tree, and no list named at all), including the scope call that a document with no test is listed but
+  does not set the status;
 * that `bin/review-packet.sh` actually runs this script for the packet it documents (friction item 12: a
   documented behaviour and an unimplemented one are two different things).
 """
@@ -287,6 +290,47 @@ class TheExitStatusIsTheAnswer(unittest.TestCase):
         self.assertIn("== bin/one.py", stdout)
         self.assertFalse(os.path.isfile(os.path.join(packet, "tests.txt")),
                          "--out - still wrote the packet file")
+
+    def test_paths_file_with_an_explicit_tests_dir_and_out_is_the_other_invocation(self):
+        """`--paths-file` (with `--tests-dir` and `--out`) answers the same lookup without a packet.
+
+        It is the second documented invocation and the one for a caller holding a path list with no
+        packet; without a test it is a documented command line nobody runs and anything could be behind it.
+        """
+        root = scratch()
+        write(os.path.join(root, "tests/unit/test_a.py"), 'X = "one.py"\n')
+        paths = write(os.path.join(root, "paths.txt"), "1 0  bin/one.py\n")
+        out = write(os.path.join(root, "report.txt"), "placeholder")
+        status, _, stderr = run("--paths-file", paths, "--repo", root,
+                                "--tests-dir", os.path.join(root, "tests"), "--out", out)
+        self.assertEqual(0, status, "--paths-file could not answer: %s" % stderr.strip())
+        self.assertIn("== bin/one.py", read(out))
+
+    def test_two_when_paths_file_is_named_but_no_destination_can_be_derived(self):
+        """The second guard in `main()`: no `--packet` to default `--out` to, and no `--out` given.
+
+        `--repo` alone used to satisfy the first guard, so this is the branch the rest of the suite never
+        reached; guessing a destination here would drop a report into the caller's cwd.
+        """
+        paths = write(os.path.join(scratch(), "paths.txt"), "1 0  bin/one.py\n")
+        status, _, stderr = run("--paths-file", paths, "--repo", ROOT)
+        self.assertEqual(2, status, "--paths-file without --out did not refuse: %s" % stderr.strip())
+        self.assertIn("--out is required", stderr)
+
+    def test_two_when_the_path_list_is_empty_rather_than_missing(self):
+        """A `files.json` of `[]` names nothing to look up: exit 2, not a vacuous 0.
+
+        `code_without_test` is 0 when there are no code paths, so without the guard an empty list exits
+        "every code path has a test" - friction item 33's "I could not look" dressed up as "it is fine".
+        """
+        root = scratch()
+        write(os.path.join(root, "tests/unit/test_a.py"), "x = 1\n")
+        packet = os.path.join(root, "packet")
+        write(os.path.join(packet, "files.json"), "[]")
+        status, _, stderr = run("--packet", packet, "--repo", root)
+        self.assertEqual(2, status, "an empty path list read as a pass: %s" % stderr.strip())
+        self.assertFalse(os.path.isfile(os.path.join(packet, "tests.txt")),
+                         "a run that could not answer still wrote a report")
 
 
 class TheBuilderRunsTheLookupItDocuments(unittest.TestCase):

@@ -38,7 +38,7 @@ The rule, stated here because every caller depends on it being one rule
     answers from "it is fine", and it is what the review prompt asks for ("say so in the notes
     instead of treating the new test as proof");
   * the repository asked is the private checkout (`--repo`, default `$FLEET_FILTER_REPO`, then this
-    script's own repository - the same resolution `bin/review-packet.sh:25` uses). The packet
+    script's own repository - the same resolution `bin/review-packet.sh:96` uses). The packet
     describes the published tree; the gate runs the private tests, and the contract that went red in
     friction-35 lives in the private tree, so the private tree is the one worth answering from.
 
@@ -62,7 +62,7 @@ Usage
     bin/packet-tests.py --packet tmp/review-132 --repo /repo --tests-dir /repo/tests
 
 `--packet` reads the pull request's path list out of the packet's own `files.json` (or `files.txt`,
-the same two shapes `bin/private-commits.py:184` accepts); `--paths-file` names that list directly,
+the same two shapes `bin/private-commits.py:255` accepts); `--paths-file` names that list directly,
 for a caller holding one without a packet. One of the two is required, and `--out` is required when
 there is no packet to derive a destination from.
 
@@ -70,8 +70,8 @@ Exit status is the answer, so a caller reports it instead of guessing it:
 
     0  the lookup answered, and every code path the pull request changes has a test naming it
     1  the lookup answered, and at least one code path (.py/.sh/.bash) has no test naming it
-    2  the lookup could not answer: no path list, an unreadable list, no tests tree, or no way to
-       write the report (friction item 33 - an unanswered question is not a pass)
+    2  the lookup could not answer: no path list (or an empty one), an unreadable list, no tests
+       tree, or no way to write the report (friction item 33 - an unanswered question is not a pass)
 """
 
 import argparse
@@ -107,7 +107,7 @@ def read_paths(spec):
     Both shapes are accepted because the packet holds both and the caller should not have to know
     which: a JSON list of the API's file objects (or plain strings) when the file starts with `[`,
     otherwise one path per line, which is how `files.txt` spells a path - as the last field of
-    `<+n> <-n>  <path>`. Same rule as `bin/private-commits.py:184`, same reason: a second copy of the
+    `<+n> <-n>  <path>`. Same rule as `bin/private-commits.py:255`, same reason: a second copy of the
     reader is how friction item 12 shipped a printed value and a computed value that disagreed.
     """
     with open(spec) as handle:
@@ -236,14 +236,16 @@ def render(rows, files, repo, tests_dir, source):
 def build(packet, repo, paths_file="", tests_dir=""):
     """(text, counts) for one packet - or one `--paths-file` - answered from `repo`'s tests tree.
 
-    Raises OSError for every case where there is no answer to write: a missing path list, a tests tree
-    that does not exist, an unreadable list. The caller turns those into exit 2, which is the difference
-    between "nothing names this file" and "I could not look" (friction item 33).
+    Raises OSError for every case where there is no answer to write: a missing path list, one that names
+    no paths, a tests tree that does not exist, an unreadable list. The caller turns those into exit 2,
+    which is the difference between "nothing names this file" and "I could not look" (friction item 33).
     """
     if paths_file:
         paths, source = read_paths(paths_file), paths_file
     else:
         paths, source = paths_from(packet)
+    if not paths:
+        raise IOError("the path list %s names no paths" % source)
     tests_dir = tests_dir or os.path.join(repo, "tests")
     if not os.path.isdir(tests_dir):
         raise IOError("no tests tree at %s" % tests_dir)
