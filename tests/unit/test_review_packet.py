@@ -110,6 +110,23 @@ expands every name the public clone can resolve to the 40 characters `git diff -
 leaves the rest as written; `DiffPatchProvenance` checks the packet's half (the header line that quotes
 the answer, and a build over a clone that holds the blobs), and `tests/unit/test_diff_index.py` pins the
 module's rule itself.
+
+A fifteenth gap, from friction item 125: the packet had no test lookup, so the friction item 35 rule -
+run every test file that names a changed path, looked up by file name and not by path - lived only as
+prose in two worker prompts, was re-derived by hand every session, and was skipped by the reviewer it
+was written for: a stage 1 reviewer correctly confined to the packet ran two of the six test files that
+cover PR #132, and the one that fails on this host was one of the four it did not. `bin/review-packet.sh`
+now runs `bin/packet-tests.py` and writes `tests.txt`; the rule itself is pinned in
+`tests/unit/test_packet_tests.py`, and `PacketShape` checks the live file against the module so a build
+that writes some other path list's answer fails as loudly as one that writes nothing.
+
+A sixteenth gap, from friction item 127: `commits.txt` could not name the commit that introduced the
+`.venv` block in `bin/cve-worker.sh`. PR #134 shipped that hunk; the path's newest commit was 39091fa,
+and 8f21da3 - the commit that wrote the block - was already in `origin/main`, so nothing in the rule
+could reach it. A path was answered with one commit when its content is written by several:
+`PathOwnerRecord` builds a repository where one file is written by three commits, and where a later
+commit that only deleted lines owns none of the file, and asserts the annotation names every one of
+them - the blame answer for the content that shipped, and the `git log` answer for the deletion.
 """
 
 import ast
@@ -886,6 +903,124 @@ class PrivateCommitRecord(unittest.TestCase):
                               head=self.commits["bin/beta.sh"][0])
         self.assertEqual({self.commits["bin/beta.sh"][1]}, private_shas(out),
                          "--head was ignored while resolving paths, so the answer came from HEAD's history")
+
+
+class PathOwnerRecord(unittest.TestCase):
+    """A path is written by several commits; naming only its newest one loses their messages (127).
+
+    PR #134 shipped the `.venv` block 8f21da3 added to `bin/cve-worker.sh` while `commits.txt` named
+    only 39091fa, the newest commit for that path, because `git log -1 <head> -- path` was the whole
+    per-path rule and 8f21da3 was already in `origin/main`, where the `origin/main..HEAD` half of the
+    rule cannot reach it. The reviewer had the hunk and no message to read it against.
+
+    The fixture is that shape in miniature: `bin/tool.sh` written by three commits (header, venv block,
+    reworded header), and `bin/quiet.sh` whose newest commit only deleted a line, so it owns no line of
+    the file blame would name. One test asks for a path whose content came from three commits, one asks
+    for a path whose newest commit is a deletion, and one asks for the whole export at once. Each fails
+    against the `git log -1` rule it replaces: the first two each name commits the old answer left out,
+    in opposite directions, so the suite pins the union rather than either half of it.
+    """
+
+    # tool.sh is written by three commits so the file has three owners and one newest; quiet.sh is
+    # written by two, and the second deletes a line, so it is a newest commit that owns no lines.
+    TOOL_FIRST = "#!/bin/sh\n# the header, written by the first commit\n"
+    TOOL_SECOND = "#!/bin/sh\n# the header, written by the first commit\n" \
+                   "# the venv block, written by the second commit\nln -s /srv/repo/.venv .venv\n"
+    TOOL_THIRD = "#!/bin/sh\n# the header, rewritten by the third commit\n" \
+                 "# the venv block, written by the second commit\nln -s /srv/repo/.venv .venv\n"
+
+    @classmethod
+    def setUpClass(cls):
+        """Five commits over two paths, the same content committed twice where a commit changes one file."""
+        cls.tmp = scratch()
+        cls.repo = os.path.join(cls.tmp, "repo")
+        os.makedirs(os.path.join(cls.repo, "bin"))
+        git(cls.repo, "init", "-q", "-b", "main")
+        cls.first = commit_paths(cls.repo, {"bin/tool.sh": cls.TOOL_FIRST,
+                                           "bin/quiet.sh": "one\ntwo\nthree\n"},
+                                "feat(tool): add the two scripts", "Both files, first content.")
+        cls.second = commit_paths(cls.repo, {"bin/tool.sh": cls.TOOL_SECOND,
+                                            "bin/quiet.sh": "one\ntwo\nthree\n"},
+                                 "fix(tool): link the venv into a new worktree",
+                                 "The block PR #134 shipped without a message naming it.")
+        cls.third = commit_paths(cls.repo, {"bin/tool.sh": cls.TOOL_THIRD,
+                                           "bin/quiet.sh": "one\ntwo\nthree\n"},
+                                "fix(tool): reword the header",
+                                "The newest commit for bin/tool.sh, and the only one the old rule named.")
+        cls.fourth = commit_paths(cls.repo, {"bin/tool.sh": cls.TOOL_THIRD,
+                                            "bin/quiet.sh": "one\ntwo\n"},
+                                 "fix(quiet): drop a line", "A deletion: this commit owns no line.")
+        cls.fifth = commit_paths(cls.repo, {"bin/tool.sh": cls.TOOL_THIRD,
+                                           "bin/quiet.sh": "one\ntwo\n", "README.md": "the readme\n"},
+                                "docs: add the readme", "The export every case below is cut from.")
+
+    @classmethod
+    def tearDownClass(cls):
+        """Remove the throwaway repository."""
+        import shutil
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def paths_file(self, name, text):
+        """Write a paths file into the scratch directory and return its path."""
+        path = os.path.join(self.tmp, name)
+        with open(path, "w") as handle:
+            handle.write(text)
+        return path
+
+    def test_a_path_written_by_several_commits_names_every_one_of_them(self):
+        """The defect in one assertion: the newest commit was named and the hunk's author was not.
+
+        Asking about `bin/tool.sh` as of the commit that last changed it used to answer with that commit
+        alone, so the header line and the `.venv` block shipped with no message describing the commits
+        that wrote them. The answer is now all three: blame names the two older owners, `git log -1`
+        still names this one, and every one of them appears with its own subject.
+        """
+        out = private_commits(self.repo, self.paths_file("tool.txt", "bin/tool.sh\n"),
+                              head=self.third[0])
+        self.assertEqual({self.first[1], self.second[1], self.third[1]}, private_shas(out),
+                         "bin/tool.sh's content came from three commits and the annotation named %s"
+                         % ", ".join(sorted(private_shas(out))))
+        self.assertIn("fix(tool): link the venv into a new worktree", out,
+                      "the commit that wrote the venv block has no line a reviewer can read")
+        self.assertEqual("", self.exclusion_free(out), "the annotation is not the plain commit list")
+
+    @staticmethod
+    def exclusion_free(text):
+        """'' for a plain commit list; the only other line shape the annotator writes, reported if present.
+
+        The fixture has no `bin/export-public.py` beside it, so it must not gain an exclusion note; a
+        note is also not a commit line, so `private_shas` would not have noticed one appearing here.
+        """
+        return "\n".join(line for line in text.splitlines()
+                         if line.startswith("#   excluded from the export"))
+
+    def test_a_commit_that_only_deleted_lines_is_still_named(self):
+        """Blame alone would swing the defect the other way; a deletion owns no lines to be attributed.
+
+        `bin/quiet.sh`'s newest commit deleted a line and so owns none of the file, while the lines that
+        remain belong to the commit that wrote them. Naming only the newest (the old rule) missed the
+        writer; naming only the line owners (blame) would miss the deleter. The annotation is the union,
+        so asking about quiet.sh as of the readme commit names the readme, the deletion and the writer.
+        """
+        out = private_commits(self.repo, self.paths_file("quiet.txt", "bin/quiet.sh\n"),
+                              head=self.fifth[0])
+        self.assertEqual({self.first[1], self.fourth[1], self.fifth[1]}, private_shas(out),
+                         "quiet.sh's newest commit owns no line, and its lines belong to another "
+                         "commit; the answer was %s" % ", ".join(sorted(private_shas(out))))
+
+    def test_every_path_of_an_export_is_answered_and_nothing_is_reported_missing(self):
+        """All three paths at once, the way the packet asks: every path resolves, none is a ghost.
+
+        The per-path rules are exercised separately above; this is the call `bin/review-packet.sh`
+        actually makes - one paths file, the whole export - and it pins that widening one path's answer
+        did not lose another's: the footer that reports paths with no private history stays empty.
+        """
+        out = private_commits(self.repo, self.paths_file(
+            "all.txt", "bin/tool.sh\nbin/quiet.sh\nREADME.md\n"), head=self.fifth[0])
+        self.assertEqual({self.first[1], self.second[1], self.third[1], self.fourth[1], self.fifth[1]},
+                         private_shas(out), "the whole export did not resolve to its five commits")
+        self.assertNotIn("# no private commit for:", out,
+                         "a path the checkout can account for was reported as having no history")
 
 
 class ExportStampRecord(unittest.TestCase):
@@ -2092,6 +2227,28 @@ class PacketShape(unittest.TestCase):
         """The new files sit beside the old ones; a packet missing the diff is worse than one missing more."""
         for name in ("diff.patch", "commits.txt", "files.txt", "meta.json"):
             self.assertTrue(os.path.getsize(os.path.join(self.tmp, name)) > 0, name)
+
+    def test_the_packet_carries_the_test_lookup_for_its_own_paths(self):
+        """friction item 125 on the live packet: tests.txt is there, and it is this packet's answer.
+
+        `tests/unit/test_packet_tests.py` pins the module and pins that `bin/review-packet.sh` calls it;
+        this pins the artefact, because the way this regresses is a build that calls the module and writes
+        what some other path list said - friction item 12's shape again, a value a script computes and the
+        value it writes being two different things. Asking the module about the same packet and comparing
+        the whole file is the only assertion that cannot be satisfied by a stub.
+        """
+        text = self.read("tests.txt")
+        asked = subprocess.run([sys.executable, os.path.join(PACKET_REPO, "bin", "packet-tests.py"),
+                                "--packet", self.tmp, "--repo", PACKET_REPO, "--out", "-"],
+                               capture_output=True, text=True)
+        # 0 is "every code path has a test", 1 is "one of them does not"; both are answers worth the file.
+        self.assertIn(asked.returncode, (0, 1),
+                      "the lookup could not answer for this packet: %s" % asked.stderr.strip()[:300])
+        self.assertEqual(asked.stdout, text,
+                         "tests.txt is not what bin/packet-tests.py answers for this packet's files.json")
+        for path in self.changed_files():
+            self.assertIn("\n== %s\n" % path, "\n" + text,
+                          "tests.txt has no section for a path the packet lists: %s" % path)
 
     def test_the_packet_dates_itself_and_names_the_whole_head(self):
         """friction item 41 on the packet the script wrote, not only the function that stamps it.

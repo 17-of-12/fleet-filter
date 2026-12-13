@@ -19,8 +19,14 @@ The rule, stated here because every caller depends on it being one rule:
   * every commit the checkout has that `origin/main` lacks is named - the range review-packet.sh used
     to print by itself, kept because a branch commit that was excluded from the export (a ledger, a
     handoff) still explains why the tree moved;
-  * for every path the caller names - normally the pull request's `files.json` - the newest commit that
-    touched that path is named. That is the half that accounts for paths which landed before HEAD;
+  * for every path the caller names - normally the pull request's `files.json` - every commit that owns
+    a line of the exported copy of that path is named (`git blame` at the exported commit), beside the
+    newest commit that touched it (`git log -1`). That is the half that accounts for content which
+    landed before HEAD, and it replaces the newest commit alone (friction item 127): PR #134 shipped
+    the `.venv` block 8f21da3 added to bin/cve-worker.sh while naming only 39091fa, the newest commit
+    for that path, so a hunk the reviewer was asked to judge had no message describing it. One commit
+    per path was friction item 34's one-commit-per-export moved one level down - a path's content is
+    written by many commits and exactly one of them is the newest, the least informative one to name;
   * a path with no commit in this checkout's history is reported as such instead of going quiet, which
     is how a published file that was renamed, or never tracked here, looks to a reviewer;
   * a commit whose changed paths the export does not publish is marked under its line, because a named
@@ -114,9 +120,74 @@ def newest_commit(repo, *args):
 
     The revision has to be part of `args`: `git log -1 -- path` asks HEAD's history, so asking about a
     path as of `--head` means naming that head in the call, not relying on the checkout's default.
+
+    Two callers remain: `resolve_exported()` asks it about a commit (where "newest" is the answer it
+    wants), and `path_commits()` asks it about a path beside the blame answer. Using it alone for a path
+    is what friction item 127 objects to; `path_commits()` says why.
     """
     found = commits(repo, "-1", *args)
     return found[0] if found else None
+
+
+def blamed_shas(repo, revision, path):
+    """Every commit that owns at least one line of `path` as `revision` holds it, as full shas.
+
+    `git blame --porcelain` prints one header per line of the file, starting with the sha of the commit
+    that wrote that line - the boundary commit carries a `^` prefix, which is stripped because the sha
+    regex would otherwise miss it - and it spells a commit in full only the first time it appears, so
+    the shas are collected here and handed to `git log` rather than read out of the blame output, which
+    has no commit body to give. A line whose first field is not a 40-character hex sha is a header
+    field (`author`, `summary`, `filename`) or a content line (tab-indented) and is never mistaken for
+    one. Returns [] when git cannot blame the path at all.
+    """
+    output = git(repo, "blame", "--porcelain", revision, "--", path)
+    if output is None:
+        return []
+    found, seen = [], set()
+    for line in output.splitlines():
+        sha = line.split(" ", 1)[0].lstrip("^")
+        if sha in seen or not SHA.match(sha):
+            continue
+        seen.add(sha)
+        found.append(sha)
+    return found
+
+
+def path_commits(repo, revision, path):
+    """Every commit the exported copy of `path` is attributable to, newest first ([] when nothing knows).
+
+    A path has two answers and the annotation needs both (friction item 127). `git log -1 <revision> --
+    path` names the commit that most recently changed the file; `git blame <revision> -- path` names
+    every commit whose lines are still in it. PR #134's `commits.txt` named 39091fa for
+    bin/cve-worker.sh and lost the `.venv` block 8f21da3 had written there, because "newest" was the
+    whole rule - the newest commit a path has is not the work the path is, and it is the least
+    informative one of the several to name.
+
+    Blame alone would swing the defect the other way in the two shapes only `git log` answers: a commit
+    that deleted lines and a commit that only changed the mode own no lines to be attributed to, so
+    replacing the old rule outright would hide exactly the commits the old rule existed to name. The
+    answer is the union of the two, deduped and ordered newest-first - and for the common shape, a path
+    whose newest commit wrote its content, the two calls agree and the union is one commit. The cost is
+    size, and it is measurable: PR #134's private section goes from 11 commits and 18 KB to 154 commits
+    and 218 KB. The alternative that keeps it small, capping the list per path, is the "guess which ones
+    to drop" the module docstring refuses, so a cap waits for a report that finds the size a problem.
+    """
+    found = {}
+    shas = blamed_shas(repo, revision, path)
+    if shas:
+        blamed = commits(repo, "--no-walk", *shas)
+        if len(blamed) != len(shas):
+            warn("blame named %d commit(s) for %s at %s and git resolved %d"
+                 % (len(shas), path, revision, len(blamed)))
+        for commit in blamed:
+            found[commit["sha"]] = commit
+    newest = newest_commit(repo, revision, "--", path)
+    if newest is not None:
+        found.setdefault(newest["sha"], newest)
+    if not found:
+        return []
+    return sorted(found.values(), key=lambda c: (int(c["epoch"]) if c["epoch"].isdigit() else 0),
+                  reverse=True)
 
 
 def published_stamp(clone, rev=""):
@@ -265,19 +336,23 @@ def collect(repo, exported, paths):
     """(commits to name, paths with no history here) for the commit `resolve_exported()` picked.
 
     Every question is asked of that commit rather than of the checkout's default, which is what lets the
-    answer describe an export that is not the newest commit (friction item 102): asking `git log -1 --
-    path` as of the exported sha stops attributing a published path to a commit made after the export.
+    answer describe an export that is not the newest commit (friction item 102): asking about a path as
+    of the exported sha stops attributing a published path to a commit made after the export. A path's
+    answer is `path_commits()` - every commit owning a line of the exported copy - since friction item
+    127 showed that naming only the newest one leaves the rest of the path's shipped content without a
+    message; the exported commit and `origin/main..exported` are still named first, so a path nobody
+    changed is accounted for even when the path lookup has nothing to say.
     """
     named = {exported["sha"]: exported}
     for commit in unmerged(repo, exported):
         named.setdefault(commit["sha"], commit)
     missing = []
     for path in paths:
-        commit = newest_commit(repo, exported["sha"], "--", path)
-        if commit is None:
+        owners = path_commits(repo, exported["sha"], path)
+        if not owners:
             missing.append(path)
-        else:
-            named.setdefault(commit["sha"], commit)
+        for owner in owners:
+            named.setdefault(owner["sha"], owner)
     ordered = sorted(named.values(), key=lambda c: (int(c["epoch"]) if c["epoch"].isdigit() else 0),
                      reverse=True)
     return ordered, missing
@@ -296,10 +371,12 @@ def render(repo, exported, source, commits_named, missing, rules=None):
     lines = ["# private commits this export was built from, in %s" % repo,
              "# exported commit %s (%s)" % (exported["sha"], source),
              "# rule (bin/private-commits.py): the exported commit, every commit ahead of origin/main,",
-             "# and the newest commit that touched each path of the export - so every path in files.txt",
-             "# that the private tree tracks is attributable to a commit; a path the export generates",
-             "# itself (a PUBLICATION.md beside a rewritten manifest) has none and is named by the",
-             "# footer instead. PR 79 named one commit for eight paths.",
+             "# and every commit that owns a line of the exported copy of each path of the export - so",
+             "# every line in files.txt the private tree tracks is attributable to a commit, not only the",
+             "# newest one for its path (friction item 127); a path the export generates itself (a",
+             "# PUBLICATION.md beside a rewritten manifest) has none and is named by the footer instead.",
+             "# PR 79 named one commit for eight paths; PR #134 named one commit per path and still lost",
+             "# the .venv block bin/cve-worker.sh ships.",
              "# a commit whose paths the export does not publish says so on the line beneath it.", ""]
     for commit in commits_named:
         lines.append("%s %s: %s" % (commit["short"], commit["author"], commit["subject"]))
