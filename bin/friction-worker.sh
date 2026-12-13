@@ -73,8 +73,16 @@ fi
 # An actionable item is not always a queued one: the ledger predates the queue, so a few accepted
 # items have no file. They are named and skipped rather than blocking the lane, because the item
 # exists and somebody should see it - the dispatch pass files new ones.
+# A ledger that would not answer is not a queue that is empty. The first version piped the query
+# through `2>/dev/null`, so a missing script or a ledger error printed nothing, matched the empty
+# message byte for byte, and exited 0 - a broken lane that reports success every tick.
 ITEM=
-for id in $("$(repo_python)" "$REPO/bin/friction.py" actionable 2>/dev/null | awk '{print $1}'); do
+if ! ACTIONABLE=$("$(repo_python)" "$REPO/bin/friction.py" actionable 2>&1); then
+    echo "friction-worker: the ledger query failed; an unreadable ledger is not an empty queue" >&2
+    printf '%s\n' "$ACTIONABLE" >&2
+    exit 1
+fi
+for id in $(printf '%s\n' "$ACTIONABLE" | awk '{print $1}'); do
     if [ -f "$QUEUE/friction-${id}.json" ]; then ITEM="$QUEUE/friction-${id}.json"; break; fi
     echo "friction-worker: friction-${id} is actionable but has no queue file" >&2
 done

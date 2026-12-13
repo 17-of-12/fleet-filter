@@ -313,6 +313,17 @@ class CheckLockStatuses(unittest.TestCase):
                          MODULE.exit_status({"checked": 2, "matched": 0, "mismatched": 1,
                                              "unavailable": 1}))
 
+    def test_a_partially_answered_registry_is_not_a_pass(self):
+        """One pin matched and one the registry never answered for: still 2, not a clean 0.
+
+        The rule is about every pin the run attempted, not only about a run that answered nothing:
+        a bumped pin that matched used to certify a lockfile whose other pin nobody could confirm.
+        """
+        self.assertEqual(MODULE.EXIT_CANNOT_CHECK,
+                         MODULE.exit_status({"checked": 2, "matched": 1, "mismatched": 0,
+                                             "unavailable": 1}),
+                         "an unverified pin next to a verified one exited 0 - friction item 46 again")
+
     def test_nothing_to_check_is_quiet_and_exits_zero(self):
         """A lockfile the diff never touched checks nothing, says so, and does not call the registry."""
         root = scratch()

@@ -57,8 +57,8 @@ whose error path exited 1 and was read as a verdict):
 
     0  every pin checked matched, or there was nothing to check
     1  at least one pin's checksum does not match the registry's
-    2  the check could not run: no packet, an unreadable lockfile, or a registry that answered
-       nothing at all while pins were waiting on it (an outage is not a verification)
+    2  the check could not run: no packet, an unreadable lockfile, or a registry that did not answer
+       for a pin this run attempted (an outage is not a verification, not even a partial one)
 """
 
 import argparse
@@ -376,13 +376,16 @@ def exit_status(counts):
     """0 quiet, 1 any mismatch, 2 pins waiting on a registry that answered nothing.
 
     The ordering matters: a mismatch outranks an outage, because "these bytes are not the published
-    bytes" is the finding a reviewer is there for. All-unavailable with pins pending is exit 2 - the
-    check did not verify anything, and reporting that as a clean 0 is the friction item 46 shape
-    (a suite that goes green by running nothing).
+    bytes" is the finding a reviewer is there for. `checked` counts every pin this run attempted,
+    so any unavailable pin - not only an all-unavailable run - is exit 2 once nothing mismatched:
+    the run verified some of the pins and left the rest unverified, and reporting an unverified pin
+    as a clean 0 is the friction item 46 shape (a suite that goes green by running nothing). A
+    partial outage hid exactly that: one matching pin used to certify a lockfile whose other pin
+    nobody had confirmed.
     """
     if counts["mismatched"]:
         return EXIT_MISMATCH
-    if counts["checked"] and counts["unavailable"] == counts["checked"]:
+    if counts["unavailable"]:
         return EXIT_CANNOT_CHECK
     return EXIT_OK
 
