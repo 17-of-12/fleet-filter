@@ -28,10 +28,11 @@ REPO=${FLEET_FILTER_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 # interpreter on PATH. The published tree has no .venv, and a relative path is also wrong for any
 # caller whose cwd is not the repository. The work below happens in a worktree, so its callers pass
 # $WORKTREE rather than the repository's own venv.
-repo_python() {
-    local root="${1:-$REPO}"
-    if [ -x "${root}/.venv/bin/python" ]; then printf '%s' "${root}/.venv/bin/python"; else printf 'python3'; fi
-}
+# One resolver for the repository venv: bin/repo-python.sh, sourced (2026-12-14).
+# The repository first, then this script's own directory: a test that points $REPO at a scratch
+# tree still gets the resolver, and an installed copy in /usr/local/sbin gets it from the repo.
+[ -f "${REPO}/bin/repo-python.sh" ] && . "${REPO}/bin/repo-python.sh" \
+    || . "$(dirname "${BASH_SOURCE[0]}")/repo-python.sh"
 
 
 CVE=""

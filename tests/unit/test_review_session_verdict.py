@@ -186,6 +186,8 @@ raise SystemExit(int(os.environ.get("STUB_VERDICT_EXIT", "1")))
         repo = os.path.join(home, "repo")
         os.makedirs(os.path.join(repo, "bin"))
         shutil.copy(os.path.join(ROOT, "bin", "pr-review-worker.sh"), repo + "/bin")
+        # The worker sources the one repo_python resolver, from $REPO/bin when it is there.
+        shutil.copy(os.path.join(ROOT, "bin", "repo-python.sh"), repo + "/bin")
         for name, body in list(self.STUBS.items()) + list(self.SHELL_STUBS.items()):
             path = os.path.join(repo, "bin", name)
             with open(path, "w") as handle:

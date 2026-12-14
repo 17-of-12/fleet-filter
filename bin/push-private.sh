@@ -32,9 +32,11 @@ note() { printf 'push-private: %s\n' "$*" >&2; }
 # The repository venv when it exists, otherwise the interpreter on PATH: the same resolver every other
 # shell writer here carries, because an installed copy runs from /usr/local/sbin and the published
 # tree has no .venv at all (publish-if-drift.sh tells why a script needs its own copy).
-repo_python() {
-    if [ -x "${REPO}/.venv/bin/python" ]; then printf '%s' "${REPO}/.venv/bin/python"; else printf 'python3'; fi
-}
+# One resolver for the repository venv: bin/repo-python.sh, sourced (2026-12-14).
+# The repository first, then this script's own directory: a test that points $REPO at a scratch
+# tree still gets the resolver, and an installed copy in /usr/local/sbin gets it from the repo.
+[ -f "${REPO}/bin/repo-python.sh" ] && . "${REPO}/bin/repo-python.sh" \
+    || . "$(dirname "${BASH_SOURCE[0]}")/repo-python.sh"
 
 # The dispatcher's journal is the only place a lane's result outlives its own output, and a push that
 # only printed was invisible there: #95's review read the commit promise ("a failed push is now an

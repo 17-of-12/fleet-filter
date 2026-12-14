@@ -33,9 +33,11 @@ WORK=$(mktemp -d "${REPO}/tmp/rehearse.XXXXXX" 2>/dev/null || mktemp -d "${TMPDI
 trap 'lane_cleanup 2>/dev/null || true; rm -rf "$WORK"' EXIT
 # The repository venv when it exists, otherwise the interpreter on PATH. The published tree has no
 # .venv, so a hardcoded path makes these scripts unrehearsable outside this host - CI proved it.
-repo_python() {
-    if [ -x "${REPO:-.}/.venv/bin/python" ]; then printf '%s' "${REPO:-.}/.venv/bin/python"; else printf 'python3'; fi
-}
+# One resolver for the repository venv: bin/repo-python.sh, sourced (2026-12-14).
+# The repository first, then this script's own directory: a test that points $REPO at a scratch
+# tree still gets the resolver, and an installed copy in /usr/local/sbin gets it from the repo.
+[ -f "${REPO}/bin/repo-python.sh" ] && . "${REPO}/bin/repo-python.sh" \
+    || . "$(dirname "${BASH_SOURCE[0]}")/repo-python.sh"
 
 # Scripts called by the rehearsal run their own git commands, and CI has no committer identity: a revert
 # that cannot be committed looks exactly like a revert the code failed to do.

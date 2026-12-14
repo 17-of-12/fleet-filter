@@ -33,9 +33,11 @@ DRY_RUN=0
 # release-cve.sh:31); this one was missing it, so the two `$(repo_python)` calls added for the
 # stale-release guard died with "command not found" behind `2>/dev/null || true` and the guard never
 # ran - the run exited 0 having measured nothing.
-repo_python() {
-    if [ -x "${REPO}/.venv/bin/python" ]; then printf '%s' "${REPO}/.venv/bin/python"; else printf 'python3'; fi
-}
+# One resolver for the repository venv: bin/repo-python.sh, sourced (2026-12-14).
+# The repository first, then this script's own directory: a test that points $REPO at a scratch
+# tree still gets the resolver, and an installed copy in /usr/local/sbin gets it from the repo.
+[ -f "${REPO}/bin/repo-python.sh" ] && . "${REPO}/bin/repo-python.sh" \
+    || . "$(dirname "${BASH_SOURCE[0]}")/repo-python.sh"
 
 # One export per run, and it is built here.
 #
