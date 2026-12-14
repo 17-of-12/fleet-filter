@@ -24,7 +24,8 @@
 #   tmp/lanes/<lane>) never owns a venv: it links the shared venv of the main checkout, which is what
 #   .gitignore:3-4 records and what `venv_guidance` below prints (friction-27).
 # * `--lint` is the lint surface on its own (friction-128): ruff for Python, `cargo fmt --check` and
-#   `cargo clippy` for the gateway, and no test suite, no coherence check and no ledger gate. It
+#   `cargo clippy` for the gateway, plus the static privilege scan, and no test suite, no coherence
+#   check and no ledger gate. It
 #   exists because getting this answer used to cost a session. A stage-1 reviewer with a review packet
 #   typed `ruff`, got "command not found", and filed a finding it could not check - "ruff is not
 #   installed on this host", on a host whose ruff has always been `.venv/bin/ruff`. The invocation was
@@ -41,7 +42,8 @@
 #   bin/check.sh                 # rust + python, read-only
 #   bin/check.sh --rust          # gateway only (fmt, clippy, tests) - no python or doc step runs
 #   bin/check.sh --python        # ruff + every test suite under each interpreter
-#   bin/check.sh --lint          # lint only: ruff + cargo fmt --check + clippy, no test suite runs
+#   bin/check.sh --lint          # lint only: ruff, cargo fmt --check, clippy, check-privilege.sh;
+#                                 # no test suite, no coherence check, no ledger gate
 #   bin/check.sh --fix           # apply cargo fmt and ruff --fix first, then check
 #   TIMEOUT=120 bin/check.sh     # per-step ceiling in seconds (default 900)
 #   LOCK_WAIT=60 bin/check.sh    # seconds to wait for the cargo lock before failing (default 900)
@@ -83,13 +85,14 @@ while [ $# -gt 0 ]; do
     shift
 done
 # Default with no selector is "everything", so CI and a human run the same set by default. `--lint`
-# counts as a selector: alone it means both lanes' lint steps, and with `--rust` or `--python` it
-# narrows the selected lane to its lint steps instead of its tests (friction-128).
-if [ "$DO_RUST" -eq 0 ] && [ "$DO_PYTHON" -eq 0 ] && [ "$LINT_ONLY" -eq 0 ]; then
-    DO_RUST=1
-    DO_PYTHON=1
-fi
-if [ "$LINT_ONLY" -eq 1 ]; then
+# is a modifier on that selection, not a second selector: given alone it leaves the default (both
+# lanes) and removes the suites from it, and with `--rust` or `--python` it narrows the selected lane
+# to its lint steps instead of its tests (friction-128). PR 137 finding 1: the first version added a
+# second block (`if [ "$LINT_ONLY" -eq 1 ]; then DO_RUST=1; DO_PYTHON=1; fi`) that forced both lanes
+# whenever `--lint` was given, so `--python --lint` ran cargo and `--rust --lint` ran ruff - the
+# opposite of the sentence above it, and no case ran the combination. One default block is all the
+# flag needs to narrow a selection; LintOnly now runs the combinations.
+if [ "$DO_RUST" -eq 0 ] && [ "$DO_PYTHON" -eq 0 ]; then
     DO_RUST=1
     DO_PYTHON=1
 fi
@@ -286,7 +289,13 @@ if [ "$DO_PYTHON" -eq 1 ]; then
         echo "python:  $("$VENV/bin/python" --version) at $VENV"
         ruff_cmd="$(ruff_path)" || ruff_cmd=""
         if [ -n "$ruff_cmd" ]; then
-            ruff_version="$("$ruff_cmd" --version 2>&1 | head -n 1)" || ruff_version="unknown"
+            # PR 137 finding 3: piping through `head` lets a linter that answers on more than one line
+            # die of SIGPIPE, and `set -o pipefail` turns that into a failed substitution, so a
+            # working ruff was reported as `unknown`. Take the first line without a pipe; a ruff that
+            # fails outright still resolves to `unknown` rather than to an empty version.
+            ruff_raw="$("$ruff_cmd" --version 2>&1)" || ruff_raw=""
+            ruff_version="${ruff_raw%%$'\n'*}"
+            [ -n "$ruff_version" ] || ruff_version="unknown"
             echo "ruff:    ${ruff_version#ruff } at $ruff_cmd"
         else
             echo "ruff:    unresolved (the step below prints why)"
