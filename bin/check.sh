@@ -23,6 +23,13 @@
 #   Pythons on lab-web01 (3.6.8/3.9, measured). A `git worktree` checkout (tmp/worktrees/<CVE>,
 #   tmp/lanes/<lane>) never owns a venv: it links the shared venv of the main checkout, which is what
 #   .gitignore:3-4 records and what `venv_guidance` below prints (friction-27).
+# * `--lint` is the lint surface on its own (friction-128): ruff for Python, `cargo fmt --check` and
+#   `cargo clippy` for the gateway, and no test suite, no coherence check and no ledger gate. It
+#   exists because getting this answer used to cost a session. A stage-1 reviewer with a review packet
+#   typed `ruff`, got "command not found", and filed a finding it could not check - "ruff is not
+#   installed on this host", on a host whose ruff has always been `.venv/bin/ruff`. The invocation was
+#   a string inside this script and nowhere a reviewer reads, so the gate now prints the exact binary
+#   it linted with and `--lint` answers in seconds instead of running the whole Python lane.
 # * Every step runs under `timeout` and prints exactly one status line; on failure the captured
 #   output is echoed and the script exits. An unbounded command once consumed a whole session
 #   (the measure-request-cost.sh incident), so nothing here is allowed to run without a ceiling.
@@ -34,6 +41,7 @@
 #   bin/check.sh                 # rust + python, read-only
 #   bin/check.sh --rust          # gateway only (fmt, clippy, tests) - no python or doc step runs
 #   bin/check.sh --python        # ruff + every test suite under each interpreter
+#   bin/check.sh --lint          # lint only: ruff + cargo fmt --check + clippy, no test suite runs
 #   bin/check.sh --fix           # apply cargo fmt and ruff --fix first, then check
 #   TIMEOUT=120 bin/check.sh     # per-step ceiling in seconds (default 900)
 #   LOCK_WAIT=60 bin/check.sh    # seconds to wait for the cargo lock before failing (default 900)
@@ -44,6 +52,11 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 GATEWAY_DIR="${REPO_ROOT}/gateway"
 VENV="${VENV:-${REPO_ROOT}/.venv}"
+# RUFF - the ruff binary the Python lane lints with; empty means the venv's own, which is what
+# `ruff_path` below resolves. Friction-128: that path used to exist only inside this script, so a
+# session that did not know it concluded ruff was not installed. Making it a variable makes it both
+# overridable and reportable.
+RUFF="${RUFF:-}"
 TIMEOUT="${TIMEOUT:-900}"
 LOCK_WAIT="${LOCK_WAIT:-900}"
 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-${HOME}/.cache/fleet-filter-gateway/target}"
@@ -55,11 +68,13 @@ usage() {
 
 DO_RUST=0
 DO_PYTHON=0
+LINT_ONLY=0
 FIX=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --rust) DO_RUST=1 ;;
         --python) DO_PYTHON=1 ;;
+        --lint) LINT_ONLY=1 ;;
         --all) DO_RUST=1; DO_PYTHON=1 ;;
         --fix) FIX=1 ;;
         -h|--help) usage; exit 0 ;;
@@ -67,8 +82,14 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
-# Default with no selector is "everything", so CI and a human run the same set by default.
-if [ "$DO_RUST" -eq 0 ] && [ "$DO_PYTHON" -eq 0 ]; then
+# Default with no selector is "everything", so CI and a human run the same set by default. `--lint`
+# counts as a selector: alone it means both lanes' lint steps, and with `--rust` or `--python` it
+# narrows the selected lane to its lint steps instead of its tests (friction-128).
+if [ "$DO_RUST" -eq 0 ] && [ "$DO_PYTHON" -eq 0 ] && [ "$LINT_ONLY" -eq 0 ]; then
+    DO_RUST=1
+    DO_PYTHON=1
+fi
+if [ "$LINT_ONLY" -eq 1 ]; then
     DO_RUST=1
     DO_PYTHON=1
 fi
@@ -179,6 +200,50 @@ cargo_lock() {
     return 0
 }
 
+# ruff_path - print the ruff executable this checkout lints with, or nothing when there is none.
+#
+# Friction-128. The only working invocation on this host has always been `$VENV/bin/ruff` - ruff is
+# not on PATH and never was - and until now the only place that name was written down was the string
+# this script passed to run_step. A session that typed `ruff` instead was right about PATH, wrong
+# about the host, and it cost a verifier round to find that out. So the lookup is a function, the
+# report prints whatever it resolved, and `--lint` runs this step on its own.
+#
+# The order is two deep, on purpose:
+#   1. $RUFF          - an explicit override, the same shape as $VENV and $PYTHONS;
+#   2. $VENV/bin/ruff - the pinned copy from requirements-dev.txt (rule 15).
+# There is no silent PATH fallback. A ruff's verdict depends on which ruff it is, and a gate that
+# quietly substitutes a system copy reports a verdict the pinned toolchain did not produce; the copy
+# it used has to be on the report line, which is the difference between a measurement and a guess.
+# When the venv has no ruff the venv is incomplete, and `ruff_missing_reason` says so in words while
+# naming any PATH copy as the thing to point $RUFF at rather than using it unseen.
+ruff_path() {
+    if [ -n "$RUFF" ]; then
+        [ -x "$RUFF" ] || return 1
+        printf '%s' "$RUFF"
+        return 0
+    fi
+    [ -x "${VENV}/bin/ruff" ] || return 1
+    printf '%s' "${VENV}/bin/ruff"
+}
+
+# ruff_missing_reason - the evidence printed where a ruff version belongs when ruff_path found none.
+ruff_missing_reason() {
+    local on_path=""
+    if [ -n "$RUFF" ]; then
+        printf 'RUFF=%s is not an executable - unset RUFF to lint with %s/bin/ruff, or point it at a real one' \
+            "$RUFF" "${VENV}"
+        return 0
+    fi
+    on_path="$(command -v ruff 2>/dev/null)" || on_path=""
+    if [ -n "$on_path" ]; then
+        printf 'no ruff at %s/bin/ruff; a ruff is on PATH at %s and the gate will not use it unseen - fix the venv, or set RUFF=%s to lint with that copy' \
+            "${VENV}" "$on_path" "$on_path"
+        return 0
+    fi
+    printf 'no ruff at %s/bin/ruff and none on PATH; ruff is pinned in requirements-dev.txt, so the venv is incomplete - fix: %s/bin/pip install -r requirements-dev.txt, or set RUFF' \
+        "${VENV}" "${VENV}"
+}
+
 # /tmp on this host is a tmpfs with a per-user quota; accumulated exports have exhausted it and the
 # export step then fails with tar's "Disk quota exceeded", which reads like a broken exporter. The
 # exporter now names the cause itself. Pointing TMPDIR at the repository wholesale is not the fix: the
@@ -196,7 +261,11 @@ if [ "$DO_RUST" -eq 1 ]; then
             fi
             run_step "rust: cargo fmt --check" cargo fmt --all -- --check
             run_step "rust: cargo clippy" cargo clippy --all-targets -- -D warnings
-            run_step "rust: cargo test" cargo test
+            # `--lint` asks for lint and `cargo test` is not lint (friction-128): with a warm target
+            # directory it is most of this gate's runtime, which is the reason the fast path exists.
+            if [ "$LINT_ONLY" -eq 0 ]; then
+                run_step "rust: cargo test" cargo test
+            fi
         else
             # No lock, no cargo: a shared target directory is the failure this lock exists for, so
             # the rust steps are reported as failed rather than run unlocked.
@@ -210,43 +279,64 @@ fi
 
 if [ "$DO_PYTHON" -eq 1 ]; then
     if [ -x "$VENV/bin/python" ]; then
-        echo "python:  $("$VENV/bin/python" --version) at $VENV (ruff $("$VENV/bin/ruff" --version | awk '{print $2}'))"
+        # The two lines that answer "which interpreter, which ruff" (friction-128). The ruff line used
+        # to be a parenthetical built from a hardcoded `$VENV/bin/ruff`; it now names whatever
+        # `ruff_path` resolved, which is the difference between a report a session can read and a path
+        # it has to go and find in this script.
+        echo "python:  $("$VENV/bin/python" --version) at $VENV"
+        ruff_cmd="$(ruff_path)" || ruff_cmd=""
+        if [ -n "$ruff_cmd" ]; then
+            ruff_version="$("$ruff_cmd" --version 2>&1 | head -n 1)" || ruff_version="unknown"
+            echo "ruff:    ${ruff_version#ruff } at $ruff_cmd"
+        else
+            echo "ruff:    unresolved (the step below prints why)"
+        fi
         cd "$REPO_ROOT"
-        if [ "$FIX" -eq 1 ]; then
-            run_step "python: ruff --fix" "$VENV/bin/ruff" check --fix .
+        if [ -n "$ruff_cmd" ]; then
+            if [ "$FIX" -eq 1 ]; then
+                run_step "python: ruff --fix" "$ruff_cmd" check --fix .
+            fi
+            run_step "python: ruff check" "$ruff_cmd" check .
+        else
+            # ruff absent is a failure of the gate, not a skipped step: a lint gate that prints nothing
+            # when it has no linter is how "I could not look" gets read as "it is fine" (friction-33).
+            fail_step "python: ruff check" "$(ruff_missing_reason)"
         fi
-        run_step "python: ruff check" "$VENV/bin/ruff" check .
-        # The coherence check is the tree's own shape: every state record kind has an operational
-        # reader, every known fact has one writer, every lane has one scheduling surface, and every
-        # bin/ script is reachable from a unit, the dispatch registry, or another reachable script -
-        # or declared in config/tooling.json with the document that says when a human runs it.
-        run_step "coherence: the rooms connect" "$VENV/bin/python" \
-            "$REPO_ROOT/bin/coherence.py" check
-        # The interpreter matrix mirrors what actually executes this code in the field: the venv
-        # interpreter plus any older system interpreter present. Tests that need a module the
-        # interpreter lacks (for example PyYAML on a system Python) skip themselves and report it.
-        # The second interpreter exists to catch constructs that pass on the venv's Python and fail
-        # on an older system one. Naming a specific version made a fresh clone fail on any host that
-        # does not happen to ship it, which is most of them; use whatever system Python is present,
-        # and fall back to the venv alone when there is none.
-        if [ -z "${PYTHONS:-}" ]; then
-            PYTHONS="$VENV/bin/python"
-            for candidate in /usr/bin/python3 /usr/bin/python3.13 /usr/bin/python3.12 \
-                             /usr/bin/python3.11 /usr/bin/python3.10 /usr/bin/python3.9; do
-                if [ -x "$candidate" ]; then
-                    PYTHONS="$PYTHONS $candidate"
-                    break
-                fi
+        # `--lint` stops here: it asked for lint and has the verdict. Everything below is the rest of
+        # the Python lane, not lint (friction-128).
+        if [ "$LINT_ONLY" -eq 0 ]; then
+            # The coherence check is the tree's own shape: every state record kind has an operational
+            # reader, every known fact has one writer, every lane has one scheduling surface, and every
+            # bin/ script is reachable from a unit, the dispatch registry, or another reachable script -
+            # or declared in config/tooling.json with the document that says when a human runs it.
+            run_step "coherence: the rooms connect" "$VENV/bin/python" \
+                "$REPO_ROOT/bin/coherence.py" check
+            # The interpreter matrix mirrors what actually executes this code in the field: the venv
+            # interpreter plus any older system interpreter present. Tests that need a module the
+            # interpreter lacks (for example PyYAML on a system Python) skip themselves and report it.
+            # The second interpreter exists to catch constructs that pass on the venv's Python and fail
+            # on an older system one. Naming a specific version made a fresh clone fail on any host that
+            # does not happen to ship it, which is most of them; use whatever system Python is present,
+            # and fall back to the venv alone when there is none.
+            if [ -z "${PYTHONS:-}" ]; then
+                PYTHONS="$VENV/bin/python"
+                for candidate in /usr/bin/python3 /usr/bin/python3.13 /usr/bin/python3.12 \
+                                 /usr/bin/python3.11 /usr/bin/python3.10 /usr/bin/python3.9; do
+                    if [ -x "$candidate" ]; then
+                        PYTHONS="$PYTHONS $candidate"
+                        break
+                    fi
+                done
+            fi
+            for interpreter in $PYTHONS; do
+                [ -x "$interpreter" ] || { echo "warning: PYTHONS entry $interpreter not executable" >&2; continue; }
+                for suite in tests/unit/test_*.py tests/security/test_*.py; do
+                    [ -f "$suite" ] || continue
+                    run_step "python: $(basename "$suite") ($(basename "$interpreter"))" \
+                        "$interpreter" "$suite"
+                done
             done
         fi
-        for interpreter in $PYTHONS; do
-            [ -x "$interpreter" ] || { echo "warning: PYTHONS entry $interpreter not executable" >&2; continue; }
-            for suite in tests/unit/test_*.py tests/security/test_*.py; do
-                [ -f "$suite" ] || continue
-                run_step "python: $(basename "$suite") ($(basename "$interpreter"))" \
-                    "$interpreter" "$suite"
-            done
-        done
     else
         echo "python:  no venv at $VENV"
         venv_guidance "$REPO_ROOT" "$VENV"
@@ -261,7 +351,8 @@ fi
 # rehearsed failure path, a commit subject, a site ticker), so the whole block is gated on the
 # Python selection. It used to sit outside every branch: `check.sh --rust` ran seven non-Rust gates,
 # and a dead documentation link failed the Rust lane - a lane that is supposed to answer one question.
-if [ "$DO_PYTHON" -eq 1 ] && [ -x "$REPO_ROOT/bin/exploit-regress.py" ] \
+# `--lint` is gated out of it too: none of these gates is a lint gate (friction-128).
+if [ "$DO_PYTHON" -eq 1 ] && [ "$LINT_ONLY" -eq 0 ] && [ -x "$REPO_ROOT/bin/exploit-regress.py" ] \
         && [ -n "${VENV:-}" ] && [ -x "$VENV/bin/python" ]; then
     # Deliberately not `lab-inventory.py`: that talks to the lab over SSH, and the gate has to pass
     # on a box with no lab reachable. The ledger check is offline by construction.
