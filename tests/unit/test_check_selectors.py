@@ -3,7 +3,7 @@
 
 Purpose
 -------
-Three defects in one gate script, each invisible to a reviewer reading the diff and each proved here
+Four defects in one gate script, each invisible to a reviewer reading the diff and each proved here
 by running the real script against a throwaway checkout:
 
 1. **Selection leak.** The ledger, documentation-link, liveness, rehearsal, commit-subject and site
@@ -18,6 +18,15 @@ by running the real script against a throwaway checkout:
 3. **The suite list must cover the suites.** `bin/check.sh` runs each `tests/**/test_*.py` as a
    command; the docstring rule (`tests/unit/test_docstrings.py`) is only enforced if its file is in
    that list, so the list is asserted against the files on disk rather than assumed.
+
+4. **A lint gate with no reachable linter.** `bin/check.sh` linted through `$VENV/bin/ruff`, a path
+   written nowhere else, while this host has no `ruff` on PATH (still true: `command -v ruff` is
+   empty). A reviewer that typed `ruff` got "command not found" and filed the finding as "cannot
+   check" - friction-128, which cost a verifier round and nearly forced a republish of a refuted
+   E303 finding. The gate now resolves ruff through `ruff_path()`, prints the binary it resolved on
+   the `ruff:` line, fails the step with the fix when there is no ruff at all, and offers `--lint`,
+   which runs the lint steps and no test suite. The `LintOnly` cases below pin all four behaviours by
+   running the script.
 
 How it is checked
 -----------------
@@ -42,6 +51,10 @@ CHECK_SH = REPO / "bin" / "check.sh"
 
 # The step labels the Python selection owns. A `--rust` run that prints any of these is leaking.
 PYTHON_STEPS = ("python:", "coherence:", "ledger:", "docs:", "rehearsal:", "git:", "site:")
+
+# The Python-lane steps that are not lint. `--lint` may report `python: ruff check` and must not
+# report one of these (friction-128: the fix is a lint-only path, and its cost is the suites).
+NON_LINT_PYTHON_STEPS = ("coherence:", "ledger:", "docs:", "rehearsal:", "git:", "site:")
 
 # The bin/ scripts the ledger and documentation block runs when the Python selection is on.
 LEDGER_SCRIPTS = ("exploit-regress.py", "check-doc-links.py", "exploit-upstream.py", "liveness.py",
@@ -185,6 +198,102 @@ class Selection(unittest.TestCase):
         rust = run_check(self.root / "checkout", "--rust")
         self.assertEqual(0, rust.returncode, rust.stdout + rust.stderr)
         self.assertNotIn("docs: relative links resolve", rust.stdout, rust.stdout)
+
+
+class LintOnly(unittest.TestCase):
+    """`--lint` (friction-128): the lint steps, no suite, and a report that says which ruff ran.
+
+    The reported defect was not what ruff found, it was what a caller could run. `bin/check.sh` linted
+    through `$VENV/bin/ruff` and nothing else on this host could answer that question - `ruff` is not
+    on PATH here and never was - so a reviewer that typed `ruff` got "command not found" and filed a
+    finding it could not check, which a verifier then spent a round refuting. The four cases each run
+    the real script: what `--lint` runs, which ruff the report names, what `RUFF=` changes, and what a
+    venv with no ruff prints now that it cannot print an empty version.
+    """
+
+    def setUp(self):
+        """Give every case its own checkout, removed afterwards."""
+        self.root = pathlib.Path(tempfile.mkdtemp(prefix="check-lint-", dir=scratch_root()))
+        self.addCleanup(shutil.rmtree, str(self.root), True)
+        self.checkout = self.root / "checkout"
+        build_checkout(self.checkout)
+
+    def cargo_commands(self):
+        """Every argv the stub cargo recorded, in order (`--version` is the banner line)."""
+        log = self.checkout / "cargo.log"
+        return log.read_text().splitlines() if log.exists() else []
+
+    def test_lint_alone_runs_every_lint_step_and_no_test_suite(self):
+        """`--lint` is ruff + `cargo fmt --check` + `cargo clippy`: no cargo test, no suites, no ledger.
+
+        The name has to mean something, and the cheapest wrong version of it is a flag that prints the
+        ruff line and quietly drops the Rust half, or one that runs the whole gate anyway. Both are
+        caught here: the cargo argv list proves the Rust lane ran its two lint steps and not its test
+        suite, and the status lines prove the Python lane ran ruff and no suite or ledger gate.
+        """
+        result = run_check(self.checkout, "--lint")
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("python: ruff check", result.stdout, result.stdout)
+        # Friction-128's actual ask, answered off the report: the gate says which ruff it linted with.
+        self.assertIn("ruff:    0.0.0 (stub) at %s" % (self.checkout / ".venv" / "bin" / "ruff"),
+                      result.stdout, result.stdout)
+        self.assertIn("rust: cargo fmt --check", result.stdout, result.stdout)
+        self.assertIn("rust: cargo clippy", result.stdout, result.stdout)
+        self.assertNotIn("rust: cargo test", result.stdout, "--lint ran the Rust test suite")
+        self.assertEqual(["--version", "fmt --all -- --check", "clippy --all-targets -- -D warnings"],
+                         self.cargo_commands(), "the Rust lane ran something besides its lint steps")
+        lines = step_lines(result.stdout)
+        self.assertEqual([], [line for line in lines if re.match(r"^python: test_", line)],
+                         "--lint ran a Python test suite:\n%s" % result.stdout)
+        self.assertEqual([], [line for line in lines if line.startswith(NON_LINT_PYTHON_STEPS)],
+                         "--lint ran a Python gate that is not lint:\n%s" % result.stdout)
+        self.assertEqual([], ledger_steps_run(self.checkout),
+                         "--lint ran a ledger or documentation script")
+
+    def test_an_explicit_RUFF_is_the_copy_that_runs_and_says_so(self):
+        """`RUFF=` is the override, the banner names it, and the venv copy is not run behind it."""
+        named = self.root / "named-ruff"
+        write_exec(named, '#!/bin/sh\ncase "$1" in --version) echo "ruff 9.9.9 (named)" ;; esac\n'
+                         'touch "%s"\nexit 0\n' % (self.root / "named-ruff-ran"))
+        result = run_check(self.checkout, "--lint", RUFF=str(named))
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("ruff:    9.9.9 (named) at %s" % named, result.stdout, result.stdout)
+        self.assertTrue((self.root / "named-ruff-ran").exists(),
+                        "the step ran the venv ruff although RUFF named another copy")
+
+    def test_a_venv_without_ruff_fails_the_step_and_names_the_fix(self):
+        """A venv with no ruff is a broken venv: the step fails and prints the command, no empty version.
+
+        Pre-fix, the banner printed `(ruff )` with the version missing; the assertion here is that the
+        report now states the path it checked and the install that fixes it, and that the step is a
+        FAIL - a lint gate that skips its own absence reports green having checked nothing.
+        """
+        os.remove(self.checkout / ".venv" / "bin" / "ruff")
+        # PATH is pinned so a ruff installed somewhere else on this host cannot answer for the fixture.
+        result = run_check(self.checkout, "--lint",
+                           PATH="%s:/usr/bin:/bin" % (self.root / "stub-path"))
+        self.assertNotEqual(0, result.returncode, result.stdout)
+        self.assertIn("ruff:    unresolved", result.stdout, result.stdout)
+        self.assertIn("python: ruff check", result.stdout, result.stdout)
+        self.assertIn("no ruff at %s/.venv/bin/ruff" % self.checkout, result.stdout, result.stdout)
+        self.assertIn("requirements-dev.txt", result.stdout,
+                      "the failure names no command that would fix it:\n%s" % result.stdout)
+        self.assertNotIn("(ruff )", result.stdout, "the pre-fix empty version string is back")
+
+    def test_a_ruff_on_PATH_is_reported_but_never_linted_with_unseen(self):
+        """Rule 15 pins ruff in the venv, so a PATH ruff is named as an option, not used in silence."""
+        os.remove(self.checkout / ".venv" / "bin" / "ruff")
+        on_path = self.root / "stub-path" / "ruff"
+        write_exec(on_path, '#!/bin/sh\ntouch "%s"\necho "ruff 0.0.1 (stray)"\nexit 0\n'
+                   % (self.root / "path-ruff-ran"))
+        result = run_check(self.checkout, "--lint",
+                           PATH="%s:/usr/bin:/bin" % (self.root / "stub-path"))
+        self.assertNotEqual(0, result.returncode, result.stdout)
+        self.assertIn(str(on_path), result.stdout,
+                      "the report did not say which ruff it refused to use:\n%s" % result.stdout)
+        self.assertIn("set RUFF=%s" % on_path, result.stdout, result.stdout)
+        self.assertFalse((self.root / "path-ruff-ran").exists(),
+                         "the gate linted with a PATH ruff it was never told to use")
 
 
 class CargoLock(unittest.TestCase):
