@@ -181,7 +181,9 @@ bin/lane-preconditions.py --lane pr-review --check clean-tree,budget,token-minta
 
 ### The lease table
 
-`bin/dispatch.py` holds the leases and builds the work order. A lease is one JSON file,
+`bin/leases.py` holds the leases; `bin/dispatch.py` drives them and builds the work order. The table
+is a leaf module so `bin/lane-preconditions.py` can read a lease - the `no-competing-lease` predicate -
+without importing the dispatcher that imports it. A lease is one JSON file,
 `$FLEET_FILTER_STATE/leases/<resource>.json`:
 
 ```json

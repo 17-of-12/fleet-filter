@@ -82,7 +82,11 @@ class AStuckReleaseDoesNotBlockPublishing(unittest.TestCase):
     def test_the_publisher_ages_a_stale_release(self):
         """Deferring to a branch that never merges is not a guard, it is a stop."""
         source = read("bin", "publish-if-drift.sh")
-        self.assertIn("repo_python() {", source)
+        # The resolver lives once, in bin/repo-python.sh, and the script sources it: fifteen copies of
+        # this function drifted apart (release-cve.sh needed an argument, rehearse-failures.sh a
+        # default for an unset $REPO), so the check is that the publisher still has one.
+        self.assertIn('. "${REPO}/bin/repo-python.sh"', source)
+        self.assertIn('"$(repo_python)" "${REPO}/bin/release-pr-age.py"', source)
         self.assertIn("release-pr-age.py", source)
         self.assertIn("FLEET_FILTER_RELEASE_STALE_HOURS", source)
         # Requeued rather than parked: a red release PR is usually red from a lane defect that has since

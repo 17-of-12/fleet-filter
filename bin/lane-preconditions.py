@@ -360,18 +360,18 @@ def parse_stamp(text):
 
 
 def lease_module():
-    """Load bin/dispatch.py by path, so the lease file has one writer and one reader.
+    """Load bin/leases.py by path: the lease table's one reader and writer, and a leaf.
 
-    Imported inside the predicate rather than at module load: dispatch imports this file for its
-    blocked records, and a module-level pair of imports between the two would be a cycle.
+    This used to load bin/dispatch.py, which imports this file - a cycle hidden inside a function, and
+    a second place that had to know a lease record's shape. bin/leases.py imports neither of them.
     """
     import importlib.util
 
     here = os.path.dirname(os.path.abspath(__file__))
-    key = "fleet_filter_dispatch"
+    key = "fleet_filter_leases"
     if key in sys.modules:
         return sys.modules[key]
-    spec = importlib.util.spec_from_file_location(key, os.path.join(here, "dispatch.py"))
+    spec = importlib.util.spec_from_file_location(key, os.path.join(here, "leases.py"))
     module = importlib.util.module_from_spec(spec)
     sys.modules[key] = module
     spec.loader.exec_module(module)

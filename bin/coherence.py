@@ -134,14 +134,20 @@ RECORDS = (
     {
         "name": "lease table (checkout lease, lane leases)",
         "tokens": ['"leases"', "/leases"],
-        "writers": ("bin/dispatch.py",),
-        "readers": ("bin/dispatch.py",),
-        "roles": {"bin/install-runtime.sh": "provisioner: creates the state directories",
+        "writers": ("bin/leases.py",),
+        "readers": ("bin/leases.py",),
+        "roles": {"bin/dispatch.py": "drives the table through bin/leases.py, never the files: it "
+                                     "acquires, renews and releases the checkout and lane leases, and "
+                                     "the names it uses are re-exported from the leaf",
+                  "bin/lane-preconditions.py": "reads the table through bin/leases.py to answer "
+                                               "no-competing-lease; it loaded the dispatcher to do it "
+                                               "until 2026-12-14",
+                  "bin/install-runtime.sh": "provisioner: creates the state directories",
                   "bin/journal.py": "records the reclaim stream in journal.jsonl; the "
                                     "leases/reclaimed.log path in its LEGACY table is that stream's "
                                     "old file, and it never creates, renews or releases a lease"},
-        "fact": {"owner": "bin/dispatch.py", "appenders": {},
-                 "claim": "the checkout lease and every lane lease are dispatch.py's alone"},
+        "fact": {"owner": "bin/leases.py", "appenders": {},
+                 "claim": "the checkout lease and every lane lease are leases.py's alone"},
     },
     {
         "name": "worktree lock",

@@ -108,7 +108,7 @@ def stamp(offset=0.0):
     Every call reads the clock again, so two calls are two instants: a test that needs one instant twice
     holds the value in a name instead of calling twice (friction-81).
     """
-    moment = DISPATCH.utcnow() + DISPATCH.datetime.timedelta(seconds=offset)
+    moment = DISPATCH.utcnow() + datetime.timedelta(seconds=offset)
     return DISPATCH.stamp(moment)
 
 
