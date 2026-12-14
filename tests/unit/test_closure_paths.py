@@ -355,6 +355,8 @@ class ThePublishDirtyCheck(unittest.TestCase):
         os.makedirs(os.path.join(self.repo, "bin"))
         os.makedirs(os.path.join(self.repo, "config"))
         shutil.copy(os.path.join(ROOT, "bin", "publish-if-drift.sh"), os.path.join(self.repo, "bin"))
+        # The script sources the one repo_python resolver, from $REPO/bin when it is there.
+        shutil.copy(os.path.join(ROOT, "bin", "repo-python.sh"), os.path.join(self.repo, "bin"))
         self.stub("bin/token-file.sh", 'FLEET_FILTER_TOKEN_FILE=%s/token\nexport FLEET_FILTER_TOKEN_FILE\n'
                   % self.tmp)
         self.stub("bin/worktree-lock.sh", 'worktree_lock() { shift 2; "$@"; }\n')
