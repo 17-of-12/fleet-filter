@@ -206,9 +206,10 @@ class LintOnly(unittest.TestCase):
     The reported defect was not what ruff found, it was what a caller could run. `bin/check.sh` linted
     through `$VENV/bin/ruff` and nothing else on this host could answer that question - `ruff` is not
     on PATH here and never was - so a reviewer that typed `ruff` got "command not found" and filed a
-    finding it could not check, which a verifier then spent a round refuting. The four cases each run
-    the real script: what `--lint` runs, which ruff the report names, what `RUFF=` changes, and what a
-    venv with no ruff prints now that it cannot print an empty version.
+    finding it could not check, which a verifier then spent a round refuting. The cases each run the
+    real script: what `--lint` runs, which ruff the report names, what `RUFF=` changes, what a venv
+    with no ruff prints now that it cannot print an empty version and - added by the PR 137 review -
+    `--lint` combined with a lane selector, and the privilege step `--lint` also runs.
     """
 
     def setUp(self):
@@ -249,6 +250,30 @@ class LintOnly(unittest.TestCase):
                          "--lint ran a Python gate that is not lint:\n%s" % result.stdout)
         self.assertEqual([], ledger_steps_run(self.checkout),
                          "--lint ran a ledger or documentation script")
+        # PR 137 finding 2: the privilege scan runs on every invocation, `--lint` included, and the
+        # report has to name it. No constant covered it, so nothing below could notice it running.
+        self.assertIn("privilege: systemctl under sudo -n", result.stdout, result.stdout)
+
+    def test_lint_with_a_lane_selector_keeps_the_other_lane_out(self):
+        """`--python --lint` runs no cargo at all; `--rust --lint` runs no ruff at all.
+
+        PR 137 finding 1: the first version of `--lint` set `DO_RUST=1 DO_PYTHON=1` whenever the flag
+        was present, so `--python --lint` ran cargo fmt and clippy and `--rust --lint` ran ruff. The
+        usage block promised a narrowing the code did not implement, and no case ran the combination -
+        the friction-35 mistake in the fix itself, which is why the combinations are cases now.
+        """
+        python = run_check(self.checkout, "--python", "--lint")
+        self.assertEqual(0, python.returncode, python.stdout + python.stderr)
+        self.assertIn("python: ruff check", python.stdout, python.stdout)
+        self.assertEqual([], self.cargo_commands(),
+                         "--python --lint ran the Rust lane: %s" % self.cargo_commands())
+        rust = run_check(self.checkout, "--rust", "--lint")
+        self.assertEqual(0, rust.returncode, rust.stdout + rust.stderr)
+        self.assertEqual(["--version", "fmt --all -- --check", "clippy --all-targets -- -D warnings"],
+                         self.cargo_commands(),
+                         "--rust --lint ran something besides the Rust lint steps")
+        self.assertNotIn("python:", rust.stdout, rust.stdout)
+        self.assertNotIn("ruff:", rust.stdout, rust.stdout)
 
     def test_an_explicit_RUFF_is_the_copy_that_runs_and_says_so(self):
         """`RUFF=` is the override, the banner names it, and the venv copy is not run behind it."""
