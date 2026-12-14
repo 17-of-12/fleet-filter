@@ -127,6 +127,17 @@ could reach it. A path was answered with one commit when its content is written 
 `PathOwnerRecord` builds a repository where one file is written by three commits, and where a later
 commit that only deleted lines owns none of the file, and asserts the annotation names every one of
 them - the blame answer for the content that shipped, and the `git log` answer for the deletion.
+
+A seventeenth gap, from friction item 129: the header described `meta.json` as "base/head SHAs, the head
+branch, ahead/behind counts, file count, mergeability" while the writer built seventeen keys and two of
+the advertised ones were not among them - there was no `ahead` and no `behind`. PR 137's reviewer could
+not tell from the packet whether the head sat on current main (`mergeable_state` names a state and never
+a reason), filed it CANNOT VERIFY, and settled it with git - `head^` equal to the recorded base, which is
+what `behind == 0` says. The entry also described its fields in prose, which is why the class of defect
+survived: nothing could compare "ahead/behind counts" with a key. `MetaJsonFields` now compares the
+header's field list with the keys the `summary` dict holds, in both directions, and needs no pull
+request; the writer gained the two numbers - from GitHub's compare endpoint, with `compare_error` when
+that call cannot be read - and `PacketShape` checks the live packet's numbers against the same answer.
 """
 
 import ast
@@ -468,6 +479,85 @@ def written_products(text):
     return found
 
 
+# The two places `meta.json`'s fields are stated (friction item 129): the header entry that advertises
+# them, and the `summary` dict the python block writes. Both are read out of the script itself, so the
+# comparison runs on every gate whether or not a pull request exists.
+META_ENTRY = "meta.json"
+
+# A field named the way the entry now names every field: in backticks. Prose ("ahead/behind counts") is
+# not a field name - it is the shape that let the header promise a key for a month without having one.
+FIELD_REF = re.compile(r"`([a-z][a-z0-9_]*)`")
+
+# The one spread the summary is allowed to contain, in the form `bin/review-packet.sh` writes it:
+# `**freshness.stamp(meta)`, resolved through the module the script imports rather than a copy of names.
+SUMMARY_SPREAD = re.compile(r"^(\w+)\.stamp\((\w+)\)$")
+
+
+def header_entry(name, text=None):
+    """The header lines documenting one `--out` product: its entry line plus the prose wrapped under it.
+
+    `documented_products` returns entry *names*; this returns an entry's *text*, because the fields
+    advertised for meta.json can only be checked once one entry can be read apart from its neighbours. A
+    line belongs to the entry above it until the next entry line (DOC_ENTRY) - the same boundary
+    `documented_products` and `SkillDocumented` read these blocks with, so an entry cannot be widened or
+    narrowed to make a field list pass.
+    """
+    lines = header_of(script_text() if text is None else text).splitlines()
+    collected, keep = [], False
+    for line in lines:
+        match = DOC_ENTRY.match(line)
+        if match:
+            if keep and match.group(1) != name:
+                break
+            keep = keep or match.group(1) == name
+        if keep:
+            collected.append(line)
+    return "\n".join(collected)
+
+
+def documented_meta_fields(text=None):
+    """Every field the header advertises for meta.json, as the writer writes it: `head`, `ahead`, ..."""
+    return set(FIELD_REF.findall(header_entry(META_ENTRY, text)))
+
+
+def written_meta_keys(text=None):
+    """Every key the script's `summary` dict - the object written to meta.json - carries.
+
+    Parsed the way `published_block()` parses the list published.txt is written from (friction item 12:
+    a value a script builds and a value it writes are two different things, so the test reads the object
+    being written). A `**module.stamp(x)` spread is resolved by asking that module, so the three
+    friction-41 fields are checked against `bin/packet-freshness.py`, which is where they come from.
+    Anything the test cannot resolve raises rather than being skipped quietly, so a refactor that moves
+    the summary reports itself instead of reading as an empty field set.
+    """
+    source = script_text() if text is None else text
+    match = PY_HEREDOC.search(source)
+    if match is None:
+        raise AssertionError("bin/review-packet.sh has no python heredoc, so nothing writes meta.json")
+    heredoc = match.group(1)
+    assign = next((node for node in ast.parse(heredoc).body
+                   if isinstance(node, ast.Assign)
+                   and any(isinstance(t, ast.Name) and t.id == "summary" for t in node.targets)), None)
+    if assign is None:
+        raise AssertionError("the packet's python block no longer assigns a `summary`")
+    if not isinstance(assign.value, ast.Dict):
+        raise AssertionError("`summary` is no longer a dict literal, so its keys cannot be read")
+    keys = set()
+    for key, value in zip(assign.value.keys, assign.value.values):
+        if key is None:  # a `**spread`
+            spread = SUMMARY_SPREAD.match(ast.get_source_segment(heredoc, value) or "")
+            if spread is None or spread.group(1) != "freshness":
+                raise AssertionError("summary spreads something this test cannot resolve: %s"
+                                     % ast.get_source_segment(heredoc, value))
+            keys.update(FRESHNESS.stamp({}))
+        elif isinstance(key, ast.Constant) and isinstance(key.value, str):
+            keys.add(key.value)
+        else:
+            raise AssertionError("a summary key is not a plain string: %s"
+                                 % ast.get_source_segment(heredoc, key))
+    return keys
+
+
 def fenced_blocks(text):
     """Every fenced code block in a markdown document, as (fence_line, inner_lines) pairs."""
     blocks, fence, inner = [], None, None
@@ -711,6 +801,69 @@ class SkillDocumented(unittest.TestCase):
         self.assertIn("bin/review-packet.sh --pr N --out tmp/review-N", text,
                       "the skill no longer shows the command, so there is nothing to compare")
         self.assertTrue(documented_in_skill(text), "the packet block names no files at all")
+
+
+class MetaJsonFields(unittest.TestCase):
+    """What `meta.json` advertises and what it contains, in both directions (friction item 129).
+
+    The review of PR 137 read `--help`, found "ahead/behind counts" in the meta.json entry, looked in the
+    packet, and found neither key - so it could not tell whether the head sat on current main, filed the
+    question CANNOT VERIFY, and measured it with git (`head^` equal to the recorded base). The header had
+    described the fields in prose, which is the reason this went unfixed for as long as it did: prose is
+    not comparable with a dict, so `ScriptDocumented` could diff the *file* names and miss everything
+    inside one file. The entry now lists every key in backticks and this class diffs that list against
+    the `summary` dict the script writes - both directions, so a key written silently and a key promised
+    falsely both fail. Like `ScriptDocumented` it needs no pull request, so it runs on every gate.
+    """
+
+    def test_the_field_list_is_read_at_all(self):
+        """Guard the reader: an empty extraction would turn both checks below into a pass on nothing."""
+        self.assertTrue(documented_meta_fields(), "the header's meta.json entry names no field at all")
+        self.assertTrue(written_meta_keys(), "the script's summary dict has no keys, so meta.json is empty")
+
+    def test_every_field_the_header_advertises_the_writer_writes(self):
+        """The defect in one assertion: `ahead` and `behind` were advertised and never written."""
+        missing = sorted(documented_meta_fields() - written_meta_keys())
+        self.assertEqual([], missing, "advertised for meta.json but not written: %s" % ", ".join(missing))
+
+    def test_every_field_the_writer_writes_the_header_advertises(self):
+        """The other direction: a key a reviewer never hears about is a key nobody thinks to ask for."""
+        undocumented = sorted(written_meta_keys() - documented_meta_fields())
+        self.assertEqual([], undocumented,
+                         "written into meta.json but not in the header: %s" % ", ".join(undocumented))
+
+    def test_the_two_fields_the_report_named_exist(self):
+        """The complaint itself, pinned on its own: `ahead` and `behind`, the pair PR 137's reviewer wanted.
+
+        The set comparisons above say two documents disagree; this says the numbers a reviewer came to
+        the packet for are in it. It is checked separately because the pre-fix entry named them in prose
+        ("ahead/behind counts"), and prose is only in the extracted set once an entry is written the way
+        the fix writes it - so without this test the fix would have shipped with a suite that goes green
+        against the very script that caused the report.
+        """
+        for field in ("ahead", "behind"):
+            self.assertIn(field, written_meta_keys(),
+                          "friction item 129: meta.json advertises %s and the writer emits neither" % field)
+        self.assertIn("compare_error", written_meta_keys(),
+                      "ahead and behind can be null when GitHub cannot be asked, and nothing would say why")
+
+    def test_the_advertised_summary_is_the_object_written_to_meta_json(self):
+        """friction item 12 again: read the dict that is written, not a dict that happens to exist."""
+        text = script_text()
+        self.assertIn('(out / "meta.json").write_text(json.dumps(summary, indent=2) + "\\n")', text,
+                      "meta.json is not written from the `summary` the suite reads its fields from")
+
+    def test_help_prints_every_field_a_caller_could_grep_for(self):
+        """`--help` is the published interface, so the fields it promises have to be in what it prints.
+
+        The report quoted the help text, not the file, so this checks the answer the reviewer actually
+        read: the entry the previous test parsed out of the script has to appear, backticks and all, in
+        the output of `--help` - which is the same block, printed by the `sed` the `--help` branch runs.
+        """
+        help_text = subprocess.run([SCRIPT, "--help"], capture_output=True, text=True).stdout
+        for field in sorted(documented_meta_fields()):
+            self.assertIn("`%s`" % field, help_text,
+                          "--help advertises meta.json without the field %s" % field)
 
 
 # How a shell script spells the public-clone location: `${FLEET_FILTER_CLONE:-<default>}`.
@@ -2273,6 +2426,36 @@ class PacketShape(unittest.TestCase):
                         "generated_at does not describe this build: %s" % meta["generated_at"])
         self.assertIsNotNone(FRESHNESS.instant(meta.get("pr_updated_at")),
                              "pr_updated_at is missing or unparseable: %r" % (meta.get("pr_updated_at"),))
+
+    def test_the_packet_says_where_the_head_sits_relative_to_its_base(self):
+        """friction item 129 on live data: the two numbers the header promised, checked against GitHub.
+
+        `MetaJsonFields` proves the script writes `ahead` and `behind`; this proves the values, because
+        the way they regress is a writer that emits two nulls. The packet's own answer is compared with
+        the same compare call the builder makes, the way `test_published_names_the_branch_stage_three_
+        republishes` compares the branch with the pull request. A packet that could not reach the endpoint
+        says so in `compare_error`, and this test fails on that message rather than letting a null pair
+        pass for an answer (friction item 33) as long as the endpoint answers here.
+        """
+        meta = json.loads(self.read("meta.json"))
+        token = mint_token()
+        pull = github_get(token, "/repos/17-of-12/fleet-filter/pulls/%d" % self.number) if token else None
+        base = (pull or {}).get("base", {}).get("sha") or ""
+        if not base:
+            self.skipTest("the API gave no base sha for pull request %d" % self.number)
+        self.assertEqual(base[:12], meta["base"],
+                         "meta.json base is not pull request %d's base" % self.number)
+        comparison = github_get(token, "/repos/17-of-12/fleet-filter/compare/%s...%s"
+                                % (base, meta["head_sha"])) or {}
+        if comparison.get("ahead_by") is None or comparison.get("behind_by") is None:
+            self.skipTest("the compare endpoint answered nothing for %s...%s"
+                          % (base[:12], meta["head_sha"][:12]))
+        self.assertIsNone(meta.get("compare_error"),
+                          "the packet could not answer its own fields: %s" % meta.get("compare_error"))
+        self.assertEqual(comparison["ahead_by"], meta.get("ahead"),
+                         "meta.json ahead is not GitHub's ahead_by for this base/head pair")
+        self.assertEqual(comparison["behind_by"], meta.get("behind"),
+                         "meta.json behind is not GitHub's behind_by for this base/head pair")
 
     def test_commits_txt_accounts_for_every_changed_path(self):
         """friction item 34 on live data: one private commit cannot account for an eight-path export.
