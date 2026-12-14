@@ -52,9 +52,22 @@
 #   commits.json    the same commits as data: sha, author, message
 #   files.txt       per-file change counts, every page of them
 #   files.json      the same file list as data, straight from the API
-#   meta.json       base/head SHAs, the head branch, ahead/behind counts, file count, mergeability,
-#                   plus the packet's own age (friction item 41): `generated_at` when it was taken,
-#                   `head_sha` the whole head commit, and `pr_updated_at` when the pull request last moved
+#   meta.json       every key the builder writes, by name: `number` `title` `base` `head` `head_sha`
+#                   `generated_at` `pr_updated_at` `head_ref` `public_clone` `public_clone_has_head`
+#                   `private_head` `structure_sources` `commits` `changed_files` `files_listed`
+#                   `mergeable_state` `ahead` `behind` `compare_error` `body`. The three age fields are
+#                   computed by bin/packet-freshness.py (friction item 41), `head_ref` is the branch
+#                   stage 3 republishes (friction item 28), `public_clone` and `public_clone_has_head`
+#                   answer "can I hash a file as published" (friction item 4), `private_head` and
+#                   `structure_sources` say which tree structure.txt was cut from (friction item 48),
+#                   and `ahead` and `behind` say how far the head sits ahead of and behind the base
+#                   commit - `behind` being zero is what "the head is on current main" means, and
+#                   `compare_error` says why the two are null when GitHub's compare endpoint cannot be
+#                   read (friction item 129: this entry promised "ahead/behind counts" while the writer
+#                   emitted neither, so PR 137's reviewer could not tell that from the packet, could not
+#                   read why mergeable_state answered "blocked", and measured head^ against base with
+#                   git to settle it). Listing the keys instead of describing them is what makes
+#                   tests/unit/test_review_packet.py able to check the two agree.
 #   structure.txt   top-level definitions with line numbers for every changed file, so a finding
 #                   about where a definition sits is settled from the packet (friction item 2); the
 #                   content is the published blob whenever the clone can read it and the private file
@@ -386,6 +399,37 @@ def get_all(path, per_page=100):
         page += 1
 
 
+def branch_position(base_sha, head_sha):
+    """(ahead, behind, why_not): how far the head sits ahead of, and behind, the recorded base.
+
+    Friction item 129: the header advertised "ahead/behind counts" in meta.json and the writer emitted
+    neither, so PR 137's packet could not answer the question a reviewer always asks second - is this
+    head current, or is `mergeable_state: blocked` telling me the branch is behind - and the answer had
+    to be measured by hand with `head^ == base` in the clone. `mergeable_state` names a state and never
+    a reason; these two numbers are the reason half of the time.
+
+    The pull request payload has no ahead_by/behind_by, so the numbers come from GitHub's compare
+    endpoint for the same two commits the packet records. `base...head` is the three-dot form, so
+    `ahead` counts what the head has beyond the merge base and `behind` what the base has beyond it -
+    which makes "the head sits on current main" exactly `behind == 0`, the same thing the reviewer
+    proved with git.
+
+    The call never costs the packet: any failure leaves both counts null and returns the reason as
+    `why_not`, which the summary writes out as `compare_error`, because "I could not look" and "it is
+    zero" are different answers (friction item 33).
+    """
+    try:
+        comparison = get("/repos/17-of-12/fleet-filter/compare/%s...%s" % (base_sha, head_sha))
+    except Exception as error:  # noqa - every failure is an answer, not a reason to lose the packet
+        return None, None, "compare %s...%s could not be read: %s" % (
+            base_sha[:12], head_sha[:12], error)
+    ahead, behind = comparison.get("ahead_by"), comparison.get("behind_by")
+    if ahead is None or behind is None:
+        return None, None, "compare %s...%s answered no ahead_by/behind_by" % (
+            base_sha[:12], head_sha[:12])
+    return ahead, behind, None
+
+
 files = get_all("/repos/17-of-12/fleet-filter/pulls/%d/files" % meta["number"])
 commits = get_all("/repos/17-of-12/fleet-filter/pulls/%d/commits" % meta["number"])
 
@@ -422,6 +466,9 @@ for commit in commits:
 head = meta["head"]["sha"]
 head_ref = (meta["head"].get("ref") or "").strip()
 public_url = "https://github.com/17-of-12/fleet-filter.git"
+# Where the head sits relative to the base (friction item 129) - asked here, next to the two commits it
+# is measured between, and written into the summary below.
+ahead, behind, compare_error = branch_position(meta["base"]["sha"], head)
 
 
 def git_probe(cwd, *args):
@@ -691,6 +738,11 @@ summary = {
     "changed_files": meta.get("changed_files"),
     "files_listed": len(files),
     "mergeable_state": meta.get("mergeable_state"),
+    # How far the head sits ahead of and behind `base`, and why they are null when GitHub's compare
+    # endpoint cannot answer (friction item 129: advertised for months, never written).
+    "ahead": ahead,
+    "behind": behind,
+    "compare_error": compare_error,
     "body": (meta.get("body") or "")[:2000],
 }
 (out / "meta.json").write_text(json.dumps(summary, indent=2) + "\n")
