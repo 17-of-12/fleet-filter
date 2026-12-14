@@ -61,8 +61,11 @@
 #                   answer "can I hash a file as published" (friction item 4), `private_head` and
 #                   `structure_sources` say which tree structure.txt was cut from (friction item 48),
 #                   and `ahead` and `behind` say how far the head sits ahead of and behind the base
-#                   commit - `behind` being zero is what "the head is on current main" means, and
-#                   `compare_error` says why the two are null when GitHub's compare endpoint cannot be
+#                   commit - `behind` being zero is what "the head is on current main" means only for a
+#                   branch whose base *is* main, and only as of `generated_at`: the packet records the
+#                   base's sha and never a ref, so it cannot show that the base is main, and main moving
+#                   on later does not move `behind`. The `compare_error` says why the two are null when
+#                   GitHub's compare endpoint cannot be
 #                   read (friction item 129: this entry promised "ahead/behind counts" while the writer
 #                   emitted neither, so PR 137's reviewer could not tell that from the packet, could not
 #                   read why mergeable_state answered "blocked", and measured head^ against base with
@@ -411,8 +414,9 @@ def branch_position(base_sha, head_sha):
     The pull request payload has no ahead_by/behind_by, so the numbers come from GitHub's compare
     endpoint for the same two commits the packet records. `base...head` is the three-dot form, so
     `ahead` counts what the head has beyond the merge base and `behind` what the base has beyond it -
-    which makes "the head sits on current main" exactly `behind == 0`, the same thing the reviewer
-    proved with git.
+    which makes "the head sits on current main" exactly `behind == 0` only when the recorded base is
+    main, and only as of the moment the packet was built, because main moving on does not move
+    `behind`; that is the same thing the reviewer proved with git, for that head at that moment.
 
     The call never costs the packet: any failure leaves both counts null and returns the reason as
     `why_not`, which the summary writes out as `compare_error`, because "I could not look" and "it is
