@@ -514,6 +514,26 @@
       8129
      ],
      "note": "Added 2026-12-10. The same Containerfile with ARM=patched: 11.2.16-h4, the first build on the 11.2.16 line the advisory does not list as affected (image id 157e01a99101, digest sha256:72f895a029047845ab6a40c551bc895f285b01ba14a326dfdaec87e2b21b40ea). One field of the arm spec differs - verify_signature true - so the forged assertion is answered `400 SAMLResponse is invalid` while the signed one still authenticates: that pair is what makes the 400 evidence of a fix rather than of a dead container."
+    },
+    {
+     "container": "ff-dlink-151073-vuln",
+     "image": "localhost/ff-dlink-151073:1.01ALB12-vuln",
+     "version": "1.01ALB12",
+     "cve": "CVE-2026-151073",
+     "ports": [
+      8136
+     ],
+     "note": "Added 2026-12-14 from lab/dlink-151073/provision.sh. The D-Link DIR-820LW ncc2 dispatcher for CVE-2026-151073 (the mydlink `api_page` command injection): app/ncc2.py, whose page set and dispatcher answers are generated from the store entry by lab/dlink-151073/build-vhost.py with ARM=vuln, so `api_page=x;id` is interpolated into `echo x;id >> /var/log/mydlink_api.log` and run by /bin/sh - the container's own log gains the `uid=0(root)` line the injected `id` wrote. D-Link publishes no firmware image for an EOL router, so this is a built victim the way ff-apim-139934 and ff-iis-145705 are; image digest sha256:6ca5708505132345d46e573f38939de405211b346f4824a0846346f286a34479 (data/lab/poc-runs/CVE-2026-151073-20261214T232922Z/provision.log). 8136 is this CVE's port (8134/8135 are CVE-2026-105519); lab/apps/dlink.md records what the emulation does and does not prove."
+    },
+    {
+     "container": "ff-dlink-151073-patched",
+     "image": "localhost/ff-dlink-151073:1.01ALB12-patched",
+     "version": "1.01ALB12-patched",
+     "cve": "CVE-2026-151073",
+     "ports": [
+      8137
+     ],
+     "note": "Added 2026-12-14 from the same Containerfile with ARM=patched (digest sha256:59e94638b51ac06a82727e49ad590a8dd6fa53eeaa7ba3f45f3887371d134af7): the same 1.01ALB12 build with api_page validated against ^[A-Za-z0-9_.-]{1,64}$ and quoted before interpolation, so the same 58 routes answer and no command runs (`echo 'x;id' >> ...`, empty stdout, no `uid=` line in the log). The device is End of Support and no fixed firmware exists, so this arm is the mitigation twin rather than a release - the fact the CVE-2026-151073 ledger entry states rather than leaves to be inferred."
     }
    ]
   },
