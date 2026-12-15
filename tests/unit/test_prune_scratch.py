@@ -190,7 +190,7 @@ def test_declared_writers_are_real_files():
     # Where the export leaves out a cited file (bin/github-token.py's broker test is not published),
     # the citation cannot resolve. The table is written for the checkout it describes; the absence in
     # the published tree is the exporter's decision, not a fiction in the row.
-    private_checkout = os.path.isdir(os.path.join(REPO_ROOT, ".venv"))
+    private_checkout = is_private_checkout()
     for prefix, writer in sorted(ps.writers().items()):
         check(bool(writer.strip()), "%s states a writer" % prefix)
         for match in re.finditer(r"([\w./-]+\.(?:py|sh|rs))", writer):
@@ -198,6 +198,16 @@ def test_declared_writers_are_real_files():
                 continue
             check(os.path.exists(os.path.join(REPO_ROOT, match.group(1))),
                   "%s cites an existing file" % prefix, match.group(1))
+
+
+def is_private_checkout():
+    """Whether this tree is the private checkout rather than the published export.
+
+    `bin/github-token.py` is excluded from the export (bin/export-public.py EXCLUDED) and is the one
+    file that is never in the published tree but is always here. A `.venv` is not the marker: CI
+    builds one at the repository root before it runs the gate.
+    """
+    return os.path.exists(os.path.join(REPO_ROOT, "bin", "github-token.py"))
 
 
 def test_classifies_the_real_tmp_by_category():
@@ -239,11 +249,10 @@ def test_classifies_the_real_tmp_by_category():
         ("__pycache__", True, "protected"),
     ]
     # The honesty check below is about this checkout's tmp/, which is why it is skipped where that
-    # directory is not the one the rows were taken from. The published tree carries no tmp/ and no
-    # .venv; CI creates a tmp/ of its own while running earlier tests, so `isdir` alone read the
-    # export's throwaway directories as a checkout that had lost its protected entries (PR #140's
-    # gate, 2026-12-15).
-    private_checkout = os.path.isdir(os.path.join(REPO_ROOT, ".venv"))
+    # directory is not the one the rows were taken from. The published tree carries no tmp/; CI
+    # creates one while running earlier tests, so `isdir` alone read the export's throwaway
+    # directories as a checkout that had lost its protected entries (PR #140's gate, 2026-12-15).
+    private_checkout = is_private_checkout()
     present = set(os.listdir(os.path.join(REPO_ROOT, "tmp"))) if private_checkout and os.path.isdir(
         os.path.join(REPO_ROOT, "tmp")) else None
     for name, is_dir, expected in cases:
