@@ -1,0 +1,85 @@
+# CVE-2026-151073 (D-Link DIR-820LW through 1.01ALB12, OS command injection via api_page) victim.
+#
+# The vulnerable program is `ncc2`, the mydlink cloud agent D-Link ships in the router's firmware, and
+# there is no Linux image that contains it - the firmware is MIPS, D-Link stopped developing it in 2017
+# (SAP10264), and no firmware after 1.01ALB12 exists to containerise. So this image is the half of the
+# victim that can be built: the HTTP surface the advisory names (/mydlink/*.asp and /mydlink_api.ccp)
+# and, more importantly, the *behaviour* the CVE is about - a shell command built from `api_page` and
+# run through /bin/sh. The first version of this lane served the .asp paths from an Apache static
+# document root, which answers the request but executes nothing: an Apache 404 proved the path existed,
+# not that the parameter was injected (lab/apps/dlink.md records it). The program is one file,
+# app/ncc2.py, generated from the store entry like everything else in this lane, and it really calls
+# /bin/sh, so the evidence is the command's stdout rather than an assertion about it.
+#
+# What differs between the two images is one build arg, exactly as lab/iis-145705 and
+# lab/dotnet-142748 do it:
+#
+#   arms/vuln.json     api_page_escaping false - `echo x;id >> /var/log/mydlink_api.log` is what the
+#                      dispatcher builds, so `id` runs and its output comes back; the injection is
+#                      observable in the response body and in the log the command itself writes.
+#   arms/patched.json  api_page_escaping true - the same build with the value quoted by shlex before
+#                      it is interpolated (`echo 'x;id' >> ...`), which is the fix the VulnCheck
+#                      sentence names ("builds its unknown-page log command from the separately supplied
+#                      api_page value"): same route, same status, same headers, no command executed.
+#                      D-Link ships no fixed firmware, so this is a mitigation twin and
+#                      lab/exploits/CVE-2026-151073/manifest.json says so rather than implying a
+#                      release that never existed.
+#
+# Both specs, the route table and every static page are generated from
+# controller/signatures/signatures.yaml by lab/dlink-151073/build-vhost.py, so the image's route set
+# cannot disagree with the entry under test.
+#
+# Build context: lab/dlink-151073/tmp (assembled by provision.sh; `tmp/` is gitignored), which holds
+# this file plus app/{ncc2.py,routes.json,arms/}.
+
+ARG BASE_IMAGE=docker.io/library/python:3.12-alpine
+FROM ${BASE_IMAGE}
+
+ARG ARM=vuln
+LABEL org.opencontainers.image.title="ff-dlink-151073-${ARM}" \
+      org.opencontainers.image.description="D-Link DIR-820LW ncc2 ${ARM} dispatcher for CVE-2026-151073 lab victim" \
+      ff.victim="ff-dlink-151073-${ARM}" \
+      ff.product="d-link-dir-820lw-ncc2-lab" \
+      ff.cve="CVE-2026-151073" \
+      ff.arm="${ARM}"
+# The base image's digest on the host that runs this build is recorded in
+# lab/exploits/CVE-2026-151073/manifest.json (measured there with `podman inspect --format
+# {{index .RepoDigests 0}}`), not here: a moving tag in a build arg is worth pinning in the record
+# rather than in the file.
+
+COPY app /app
+
+# The checks baked into the image, the way lab/dotnet-142748's `nginx -t` line is - except that what
+# runs here is the victim's own code:
+#
+#   1. `--self-test` answers every row the arm spec declares and re-checks each answer against the row,
+#      so an image cannot ship a spec its own code contradicts (the failure mode lab/apim-139934
+#      records, where the answer table and the program that served it were built apart);
+#   2. `--execute` runs each declared command through the real /bin/sh and compares the captured stdout
+#      with the bytes recorded in the spec - on the vuln arm that is the exploit *executing* at build
+#      time (`x;id` prints `x` plus the uid line), on the patched arm it is the quoted argument printing
+#      its literal. The counterfactual is executed, not argued;
+#   3. the greps keep each arm honest about its own file: a vuln.json that grew quoting, or a
+#      patched.json without it, is a hand-edited file that got past the generator.
+RUN set -eu; \
+    grep -q '"generated_by": "lab/dlink-151073/build-vhost.py"' /app/routes.json; \
+    python3 -c "import json,sys; d=json.load(open('/app/routes.json')); sys.exit(0 if d['cve']=='CVE-2026-151073' else 1)"; \
+    case "${ARM}" in \
+      vuln)   grep -q '"api_page_escaping": false' /app/arms/vuln.json; \
+              ! grep -q '"api_page_escaping": true' /app/arms/vuln.json; \
+              python3 /app/ncc2.py --arm vuln --self-test > /dev/null; \
+              python3 /app/ncc2.py --arm vuln --execute > /dev/null ;; \
+      patched) grep -q '"api_page_escaping": true' /app/arms/patched.json; \
+              ! grep -q '"api_page_escaping": false' /app/arms/patched.json; \
+              python3 /app/ncc2.py --arm patched --self-test > /dev/null; \
+              python3 /app/ncc2.py --arm patched --execute > /dev/null ;; \
+      *) exit 1 ;; \
+    esac
+
+# The arm is a build arg, so the command line has to read it back from the environment: an exec-form
+# CMD would freeze `--arm vuln` into both images and the patched container would serve the vulnerable
+# spec while its own label claimed otherwise (lab/apim-139934 records that shape of bug).
+ENV FF_ARM=${ARM}
+WORKDIR /app
+EXPOSE 8080
+CMD sh -c 'exec python3 /app/ncc2.py --arm "$FF_ARM" --serve 8080'

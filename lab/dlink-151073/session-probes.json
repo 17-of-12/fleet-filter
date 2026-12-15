@@ -1,0 +1,84 @@
+[
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/mydlink/mydlink_api.asp?api_name=login&api_page=%22;id%3B",
+    "ua": "curl/8.12.1",
+    "note": "CVE-2026-151073 mydlink_asp_login_api_page (tier 1): the request the CVE names - the mydlink dispatcher page authorised by api_name=login, with api_page carrying a shell metacharacter payload. The value is the percent-encoded spelling of the PoC family's `\";id;\"` because a raw double quote in a request target is answered 400 by the gateway's own parser before detection runs (the same two not_the_vhost_answer rows the A/B records); the entry declares both spellings and the store's MEASURED block names which one is sendable."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/mydlink/mydlink_api.asp?api_name=LOGIN&api_page=x%3Bid",
+    "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+    "note": "the case-folded api_name and the encoded semicolon: the variant's case-insensitive spelling fixtures, sent from the same source to show the second match on a claimed source answers the quarantined profile rather than a second detection."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "POST",
+    "path": "/mydlink_api.ccp",
+    "data": "ddnsUsername=123123123&api_name=login&api_page=%22;id%3B",
+    "ua": "curl/8.12.1",
+    "headers": ["Content-Type: application/x-www-form-urlencoded"],
+    "note": "CVE-2026-151073 mydlink_api_login_body (tier 1, body_marker): the POST form of the same dispatcher call, the endpoint the older public research on this function posts to. A body_marker variant is the only way the gateway can enforce the body half at tier 1 (it compares a body against a literal, there is no body regex), so this row proves the body matcher fires on a live request and not only in the fixture list."
+  },
+  {
+    "group": "negative",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/mydlink/setstatus.asp?api_name=login&api_page=x;id",
+    "ua": "curl/8.12.1",
+    "note": "declared negative of mydlink_asp_login_api_page: the same payload on a different .asp page, which the anchored regex rejects. Answered from the now-claimed source, so the expected row is the quarantined profile (403 generic), not a detection - the distinction the store's over_matched text makes on a single-listener host."
+  },
+  {
+    "group": "negative",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/mydlink/mydlink_api.asp?api_name=setconfig&api_page=x;id",
+    "ua": "curl/8.12.1",
+    "note": "declared negative: the same injection payload behind an api_name the dispatcher does not authorise. On the victim this answers the authentication-required page and runs nothing (the row in the A/B that proves the api_name condition is measured, not only asserted in the regex)."
+  },
+  {
+    "group": "benign",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/",
+    "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+    "note": "the benign control from an address that has never been claimed: variant mydlink_dispatcher_surface declares `/` as its own tier-2 fixture, and the answer must be the origin's page with no deception header - the control not quarantining the site."
+  },
+  {
+    "group": "benign",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/index.html",
+    "ua": "curl/8.12.1",
+    "note": "the second declared surface path from the bystander address, proxied by the origin."
+  },
+  {
+    "group": "after",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/",
+    "ua": "curl/8.12.1",
+    "note": "after the drain: `/` from the claimed source. The map now holds 127.0.0.3, so this is answered by the quarantine (a drip), which is the effect the entry claims for a source that probed - and it is a different answer from the same path served to 127.0.0.2 in the row before."
+  },
+  {
+    "group": "after",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/mydlink/mydlink_api.asp?api_name=login&api_page=x;id",
+    "ua": "curl/8.12.1",
+    "note": "after the drain: the trigger path again from the claimed source - still matched by the rule, so it is still answered from the detection profile rather than proxied to the victim."
+  },
+  {
+    "group": "after",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/",
+    "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+    "note": "after the drain: the bystander still gets the origin's page, the control side of the deployment record."
+  }
+]
