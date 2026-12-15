@@ -1,5 +1,5 @@
 # Publication note
 
-Identifiers in this run directory were rewritten by `bin/export-public.py` before publication. A file here that carried an estate identifier no longer hashes to the value the run recorded; a file that carried none is published byte for byte, so most of the recorded hashes still verify exactly and the ones that differ are the files whose bytes contained a mapped identifier.
+Identifiers in this run directory were rewritten by `bin/export-public.py` before publication. A file that carried an estate identifier no longer hashes to the value the private tree recorded; one that carried none is published byte for byte, and that script's table decides which - the rule `docs/PUBLISHING.md` states for reviewers.
 
-Where a summary, manifest or log in this directory names a `sha256` for a policy or store, that value describes the **pre-export** file, which is the file the run actually used. The published file differs only in rewritten estate identifiers (host names, private addresses, provider names).
+`gateway-with-marker.log` quotes `sha256` values whose files this export does not publish beside them - a deployed policy, a spool, a state db the private tree keeps under `var/` - so they cannot be re-checked from the published tree: each one names the **private** file the run used, and the published copy of this file differs from the private one only in the rewritten identifiers above.

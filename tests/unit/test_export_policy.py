@@ -22,7 +22,9 @@ Five things are checked, because either alone is insufficient:
 """
 
 import ast
+import hashlib
 import importlib.util
+import json
 import os
 import pathlib
 import re
@@ -865,6 +867,27 @@ class PublicDocsAllowlistTest(unittest.TestCase):
         self.assertEqual(offenders, [], "README links to unpublished docs: %s" % offenders)
 
 
+def write_export(module, tmp, pre, post=None):
+    """An export directory plus the snapshot `main()` takes, as (dest, before).
+
+    `pre` maps a relative path to the file's pre-export text; `post` names the files `rewrite()`
+    would have replaced, written over afterwards. The order is the one main() uses - write,
+    snapshot with `evidence_hashes`, rewrite - so a file's recorded digest and its bytes differ
+    exactly when the export changed it, and the snapshot comes from the function main() calls
+    rather than a map the test could get wrong. Shared by `PublicationNoteTest` and
+    `RecordedDigestAuditTest`, which differ only in what the files hold.
+    """
+    dest = pathlib.Path(tmp) / "export"
+    for rel, text in pre.items():
+        path = dest / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    before = module.evidence_hashes(dest)
+    for rel, text in (post or {}).items():
+        (dest / rel).write_text(text)
+    return dest, before
+
+
 @unittest.skipUnless(exporter_present(), "the exporter is not published; this test covers it only")
 class PublicationNoteTest(unittest.TestCase):
     """Which note the exporter writes, beside which file, and when it writes none.
@@ -894,17 +917,12 @@ class PublicationNoteTest(unittest.TestCase):
 
         `files` are written, the snapshot is taken over them, then `rewritten` are overwritten - the
         order main() uses, so a file's recorded digest and its bytes differ exactly when the export
-        changed it.
+        changed it. The work lives in `write_export`, shared with `RecordedDigestAuditTest`; the
+        placeholder text is what this class cares about (it asserts wording, not digests).
         """
-        dest = pathlib.Path(tmp) / "export"
-        for rel in files:
-            path = dest / rel
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text('{"pre-export": "%s"}\n' % rel)
-        before = self.mod.evidence_hashes(dest)
-        for rel in rewritten:
-            (dest / rel).write_text('{"post-export": "%s"}\n' % rel)
-        return dest, before
+        return write_export(self.mod, tmp,
+                            dict((rel, '{"pre-export": "%s"}\n' % rel) for rel in files),
+                            dict((rel, '{"post-export": "%s"}\n' % rel) for rel in rewritten))
 
     def test_a_rewritten_ledger_manifest_gets_the_ledger_note(self):
         """The ledger gets its own wording even when the export lives nowhere near `lab`."""
@@ -972,6 +990,176 @@ class PublicationNoteTest(unittest.TestCase):
             note.write_text("# Written by the previous export\n")
             self.assertEqual(self.mod.note_rewritten_evidence(dest, before), 0)
             self.assertEqual(note.read_text(), "# Written by the previous export\n")
+
+
+@unittest.skipUnless(exporter_present(), "the exporter is not published; this test covers it only")
+class RecordedDigestAuditTest(unittest.TestCase):
+    """A run-directory note reports the digests it checked instead of promising them (friction-135).
+
+    The shipped sentence was "a file that carried none [an estate identifier] is published byte for
+    byte, so most of the recorded hashes still verify exactly". PR #140's run directory disproved
+    it: 0 of its 76 `body_sha256` values were the digest of the body file their own row cites,
+    because the harness had hashed `str(payload)`, the `b'...'` repr - fixed for future runs in
+    `lab/dlink-151073/gw-ab.py` at e3d0706, and nothing fixed the published copy or the note over
+    it. A reviewer read the sentence, hashed a body file, and reported "published bodies are not the
+    recorded bytes" as a refuted finding that cost a verifier round: the third entry of the class
+    friction-92 opened (a generated document asserting something its own bytes refute).
+
+    The fix is a check, so the test is one too rather than a wording preference. The fixture below
+    is an export whose record holds one digest in each of the six buckets `digest_audit`
+    distinguishes; the assertions pin the tally and pin the old promise *out* of the text. If the
+    exporter ever goes back to describing a file it has not read, the assertion that the promise is
+    absent is the one that fails, which is the point.
+    """
+
+    POLICY_PRIVATE = "policy = private\n"
+    BODY_OK = "HTTP/1.1 200 OK\r\n\r\n<html>ok</html>\n"
+    BODY_REPR = "HTTP/1.1 404 Not Found\r\n\r\n<!DOCTYPE html>\n"
+
+    @classmethod
+    def setUpClass(cls):
+        """Load the exporter once."""
+        cls.mod = load_exporter()
+
+    @staticmethod
+    def digest(text):
+        """The sha256 a record would hold for a file whose bytes are `text`."""
+        return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+    def six_bucket(self, tmp):
+        """An export holding one recorded digest in each bucket the audit knows, as (dest, before).
+
+        `arms.json` is rewritten (so it gets a note) and every digest in it is placed so it can only
+        land in one bucket: `with/policy.toml` rewritten and its private digest recorded
+        (`pre_export`), a body published unchanged (`matching`), a body whose row holds
+        `sha256(str(bytes))` (`repr_of_bytes`, the friction-135 shape), a body whose row holds an
+        unrelated digest (`foreign`), a body the export does not publish (`unpublished`), and a
+        `detection_sha256` with no `detection` beside it (`unresolved`).
+        """
+        digest = self.digest
+        record = {"arms": [{
+            "policy": "with/policy.toml",
+            "policy_sha256": digest(self.POLICY_PRIVATE),
+            "detection_sha256": "b" * 64,
+            "rows": [
+                {"body_file": "with/bodies/GET_ok", "body_sha256": digest(self.BODY_OK)},
+                {"body": "a=1&b=2", "body_file": "with/bodies/GET_repr",
+                 "body_sha256": digest(str(self.BODY_REPR.encode("utf-8")))},
+                {"body_file": "with/bodies/GET_other", "body_sha256": "f" * 64},
+                {"body_file": "with/bodies/GET_absent", "body_sha256": "a" * 64},
+            ],
+        }]}
+        return write_export(
+            self.mod, tmp,
+            {"data/lab/poc-runs/r1/arms.json": '{"pre-export": "the private record"}\n',
+             "data/lab/poc-runs/r1/with/policy.toml": self.POLICY_PRIVATE,
+             "data/lab/poc-runs/r1/with/bodies/GET_ok": self.BODY_OK,
+             "data/lab/poc-runs/r1/with/bodies/GET_repr": self.BODY_REPR,
+             "data/lab/poc-runs/r1/with/bodies/GET_other": "HTTP/1.1 200 OK\r\n\r\nother\r\n"},
+            {"data/lab/poc-runs/r1/arms.json": json.dumps(record, indent=1) + "\n",
+             "data/lab/poc-runs/r1/with/policy.toml": "policy = published\n"})
+
+    def test_every_digest_names_the_file_it_is_the_digest_of(self):
+        """`<name>_sha256` is paired the way the project's own records pair them, not guessed.
+
+        `body_sha256` resolves through `body_file` even in a row that also carries a `body` field
+        holding the request payload as text - hashing that text is the friction-135 mistake - a
+        `detection_sha256` with no `detection` key resolves to nothing rather than to a plausible
+        file, and a value that is not a hex digest is not a digest record at all.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            dest, _before = self.six_bucket(tmp)
+            record = dest / "data/lab/poc-runs/r1/arms.json"
+            self.assertEqual(
+                [("arms[0]/policy_sha256", "with/policy.toml"),
+                 ("arms[0]/detection_sha256", None),
+                 ("arms[0]/rows[0]/body_sha256", "with/bodies/GET_ok"),
+                 ("arms[0]/rows[1]/body_sha256", "with/bodies/GET_repr"),
+                 ("arms[0]/rows[2]/body_sha256", "with/bodies/GET_other"),
+                 ("arms[0]/rows[3]/body_sha256", "with/bodies/GET_absent")],
+                [(where, cited) for where, _value, cited in self.mod.recorded_digests(record)])
+
+    def test_the_audit_sorts_six_digests_into_six_answers(self):
+        """One digest per bucket, and none of the six counts is allowed to borrow another's value."""
+        with tempfile.TemporaryDirectory() as tmp:
+            dest, before = self.six_bucket(tmp)
+            self.assertEqual(
+                {"total": 6, "matching": 1, "pre_export": 1, "repr_of_bytes": 1, "foreign": 1,
+                 "unpublished": 1, "unresolved": 1},
+                self.mod.digest_audit(dest / "data/lab/poc-runs/r1/arms.json", dest, before))
+
+    def test_the_note_prints_the_tally_and_drops_the_promise(self):
+        """The note quotes numbers, and the sentence friction-135 reported is gone from it."""
+        with tempfile.TemporaryDirectory() as tmp:
+            dest, before = self.six_bucket(tmp)
+            # Two notes, not one: arms.json sits in `r1/` and the rewritten policy.toml in `r1/with/`,
+            # and a note belongs to every directory whose published bytes differ from the private ones.
+            self.assertEqual(2, self.mod.note_rewritten_evidence(dest, before))
+            note = (dest / "data/lab/poc-runs/r1/PUBLICATION.md").read_text()
+            self.assertIn("Identifiers in this run directory were rewritten", note)
+            self.assertIn("Digest audit of `arms.json`", note)
+            self.assertIn("Of the 6 `sha256` values in that file", note)
+            self.assertIn("* 1 - the digest of the published file the record names", note)
+            self.assertIn("* 1 - the digest of its Python repr", note)
+            self.assertIn("* 1 - the digest of its pre-export bytes", note)
+            self.assertNotIn("most of the recorded hashes still verify exactly", note,
+                             "the note is back to promising what it has not measured")
+
+    def test_a_note_written_from_an_all_matching_record_still_shows_every_count(self):
+        """A clean record prints the same six counts, so a silent line cannot hide a zero.
+
+        The failure mode this guards is the one the old note had in reverse: a note that lists only
+        what it found invites a reader to read silence as "nothing wrong here" without knowing what
+        was counted.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            body = "HTTP/1.1 200 OK\r\n\r\nonly body\r\n"
+            record = {"arms": [{"rows": [{"body_file": "with/bodies/GET_one",
+                                          "body_sha256": self.digest(body)}]}]}
+            dest, before = write_export(
+                self.mod, tmp,
+                {"data/lab/poc-runs/r2/arms.json": '{"pre-export": "private"}\n',
+                 "data/lab/poc-runs/r2/with/bodies/GET_one": body},
+                {"data/lab/poc-runs/r2/arms.json": json.dumps(record, indent=1) + "\n"})
+            self.assertEqual(1, self.mod.note_rewritten_evidence(dest, before))
+            note = (dest / "data/lab/poc-runs/r2/PUBLICATION.md").read_text()
+            self.assertIn("* 1 - the digest of the published file the record names", note)
+            for line in ("* 0 - the digest of its pre-export bytes",
+                         "* 0 - the digest of its Python repr",
+                         "* 0 - none of the above",
+                         "* 0 - the file it names is not published here",
+                         "* 0 - the record gives a digest and names no file"):
+                self.assertIn(line, note)
+
+    def test_a_log_that_quotes_a_hash_says_it_cannot_be_rechecked(self):
+        """A non-JSON evidence file has no field pairing to audit, so the note stops claiming.
+
+        Hashing a guessed file and reporting the result is how a note re-joins the friction-92 class,
+        so the wording says the values name the private file and leaves the arithmetic alone.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            dest, before = write_export(
+                self.mod, tmp,
+                {"data/lab/poc-runs/r3/response.log": "HTTP/1.1 200 OK\r\nx-sha256: private\n"},
+                {"data/lab/poc-runs/r3/response.log": "HTTP/1.1 200 OK\r\nx-sha256: " + "c" * 64 +
+                 "\n"})
+            self.assertEqual(1, self.mod.note_rewritten_evidence(dest, before))
+            note = (dest / "data/lab/poc-runs/r3/PUBLICATION.md").read_text()
+            self.assertIn("cannot be re-checked from the published tree", note)
+            self.assertNotIn("Digest audit of", note)
+            self.assertNotIn("most of the recorded hashes still verify exactly", note)
+
+    def test_a_directory_with_nothing_to_report_says_exactly_that(self):
+        """No digest, no hash-shaped string: the short note, unchanged from the one that was right."""
+        with tempfile.TemporaryDirectory() as tmp:
+            dest, before = write_export(
+                self.mod, tmp,
+                {"data/lab/poc-runs/r4/notes.txt": "provisioned, nothing hashed\n"},
+                {"data/lab/poc-runs/r4/notes.txt": "provisioned, nothing hashed (published)\n"})
+            self.assertEqual(1, self.mod.note_rewritten_evidence(dest, before))
+            note = (dest / "data/lab/poc-runs/r4/PUBLICATION.md").read_text()
+            self.assertIn("Nothing in this directory records a `sha256` of its own", note)
+            self.assertNotIn("Digest audit of", note)
 
 
 @unittest.skipUnless(exporter_present(), "the exporter is not published; this test covers it only")
