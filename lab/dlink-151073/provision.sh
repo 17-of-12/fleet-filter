@@ -30,7 +30,11 @@ cd "$(dirname "$0")"
 
 VULN_PORT=${VULN_PORT:-8136}
 PATCHED_PORT=${PATCHED_PORT:-8137}
-IMAGE_TAG=${IMAGE_TAG:-1.0.0}
+# PR #140 review: this defaulted to the generic `1.0.0`, so the images the build tagged
+# 1.0.0-vuln / 1.0.0-patched were not the images lab/manifest.json and the ledger declare
+# (1.01ALB12-vuln / -patched, the firmware revision the advisory names). One source for the tag.
+FIRMWARE=${FIRMWARE:-1.01ALB12}
+IMAGE_TAG=${IMAGE_TAG:-$FIRMWARE}
 SSH=${SSH-operator@10.20.0.226}
 SSH_KEY=${SSH_KEY:-~/.ssh/fleet_dispatch_key}
 STAGE=${STAGE:-$PWD/tmp}

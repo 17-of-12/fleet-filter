@@ -277,6 +277,15 @@ def check_sha256(path):
         check("%s hashes a path that does not exist as the string it is" % rel,
               fn(missing) == hashlib.sha256(missing.encode("utf-8")).hexdigest(),
               "the isfile guard or the utf-8 encode step moved")
+        with open(path, encoding="utf-8") as handle:
+            module_text = handle.read()
+        if "sha256(payload)" in module_text:
+            probe = b"HTTP/1.1 404 Not Found\r\n\r\n<!DOCTYPE html>\n"
+            check("%s hashes a bytes payload as its own bytes" % rel,
+                  fn(probe) == hashlib.sha256(probe).hexdigest(),
+                  "PR #140: this harness hashes a response body with sha256(payload); hashing "
+                  "str(payload) records the b'...' repr, so the row's body_sha256 is not the digest "
+                  "of the body file the same row cites")
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
 

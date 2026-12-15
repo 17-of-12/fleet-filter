@@ -121,7 +121,18 @@ max_entries = 10000
 
 
 def sha256(path_or_text):
-    """Hash a file's bytes, or a string's utf-8 bytes (friction-109: never a decoded read of binary)."""
+    """Hash a file's bytes, or a string's utf-8 bytes (friction-109: never a decoded read of binary).
+
+    PR #140 review: a `bytes` argument used to fall through to the `str(...)` branch, so it hashed
+    the *repr* (`b'...'`) instead of the payload, and every `body_sha256` written from a response
+    disagreed with the body file the same row cites (the response is bytes at the `sha256(payload)`
+    call site below). Bytes are now hashed as themselves; `str()` remains only for paths and text.
+    """
+    if isinstance(path_or_text, bytes):
+        if os.path.isfile(path_or_text):
+            with open(path_or_text, "rb") as handle:
+                return hashlib.sha256(handle.read()).hexdigest()
+        return hashlib.sha256(path_or_text).hexdigest()
     if os.path.isfile(str(path_or_text)):
         with open(path_or_text, "rb") as handle:
             return hashlib.sha256(handle.read()).hexdigest()
@@ -129,7 +140,18 @@ def sha256(path_or_text):
 
 
 def slug(text):
-    return re.sub(r"[^A-Za-z0-9._-]", "_", text)[:80]
+    """Filesystem-safe name for a request target.
+
+    PR #140 review: the old one-liner normalised and truncated without recording what it folded
+    away, so `api_page=x;id` and `api_page=x|id` both produced `..._api_page_x_id` and one body
+    file stood as the evidence for two different payloads (38 rows per arm cited 37 paths). When
+    normalisation or the 80-character cap loses information the name now carries a digest of the
+    target, so two targets that flatten alike still write two files.
+    """
+    flat = re.sub(r"[^A-Za-z0-9._-]", "_", text)
+    if flat == text and len(text) <= 80:
+        return flat
+    return "%s_%s" % (flat[:71], hashlib.sha256(str(text).encode("utf-8", "replace")).hexdigest()[:8])
 
 
 def render(repo, out_path, render_args):
