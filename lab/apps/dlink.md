@@ -14,8 +14,8 @@ Related: `lab/exploits/CVE-2026-151073/manifest.json` (the ledger entry),
 
 | container | host | ports | image | arm |
 | --- | --- | --- | --- | --- |
-| `ff-dlink-151073-vuln` | ff-apache02 (10.20.0.226) | 8136 | `localhost/ff-dlink-151073:1.01ALB12-vuln` @ `sha256:6ca57085…a34479` | `ncc2/1.01ALB12`, `X-Ncc2-Api-Validation: off` |
-| `ff-dlink-151073-patched` | ff-apache02 (10.20.0.226) | 8137 | `localhost/ff-dlink-151073:1.01ALB12-patched` @ `sha256:59e94638…134af7` | `ncc2/1.01ALB12`, `X-Ncc2-Api-Validation: on` |
+| `ff-dlink-151073-vuln` | ff-apache02 (10.20.0.226) | 8136 | `localhost/ff-dlink-151073:1.01ALB12-vuln` @ `sha256:6ca57085…a34479` | `ncc2/1.01ALB12`, quoting off |
+| `ff-dlink-151073-patched` | ff-apache02 (10.20.0.226) | 8137 | `localhost/ff-dlink-151073:1.01ALB12-patched` @ `sha256:59e94638…134af7` | `ncc2/1.01ALB12`, quoting on |
 
 One Containerfile, one `ARM` build arg, and an arm spec generated from the store entry — the pattern
 `lab/dotnet-142748`, `lab/apim-139934` and `lab/panos-0342` use when the vulnerable thing is a program
@@ -77,8 +77,11 @@ not written by hand, and both arms serve the same 58 declared routes (`check-*.t
 routes …, 0 mismatches*).
 
 The patched arm is a **mitigation twin**, not a release: D-Link publishes no fixed firmware, so
-`app/arms/patched.json` is the same 1.01ALB12 build with `api_page` validated against
-`^[A-Za-z0-9_.-]{1,64}$` and quoted before interpolation. The pair therefore proves the fix-shaped
+`app/arms/patched.json` is the same 1.01ALB12 build with `api_page` quoted before interpolation —
+the quoting switch is the one field the two arm specs differ on. (PR #140 removed the
+`^[A-Za-z0-9_.-]{1,64}$` validator and the `X-Ncc2-Api-Validation: on/off` header this runbook and
+the ledger used to advertise: `app/ncc2.py` implements neither, and emits only `Server`,
+`Content-Type` and `X-Frame-Options` on both arms.) The pair therefore proves the fix-shaped
 counterfactual; the ledger entry says so instead of leaving `1.01ALB12-patched` to be read as a
 firmware version (the same treatment `lab/acronis-87887` records for a vendor that ships one build).
 

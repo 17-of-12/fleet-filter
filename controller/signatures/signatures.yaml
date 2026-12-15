@@ -4293,6 +4293,14 @@ signatures:
       # (one prefix per payload spelling) would make the rule's enforceable set exactly the
       # payloads already known, which is the 115560 correction's "a hypothesis rather than an
       # observation" problem in the other direction.
+      #
+      # The same prefix under-matches, stated in the same voice (PR #140): a gateway compares
+      # literals, so this variant can only ever see `api_name=login&api_page=` in that order
+      # while app/ncc2.py's parse_params() merges query and body into one dict - so
+      # `GET /mydlink/mydlink_api.asp?api_page=x;id&api_name=login` executes and matches
+      # neither this prefix nor variant B's marker, and
+      # `POST /mydlink_api.ccp?api_name=login&api_page=x;id` with an empty body executes
+      # through the query and is covered only by the tier-2 surface variant.
       - name: mydlink_asp_login_api_page
         tier: [1, 2]
         match:
