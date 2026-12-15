@@ -191,7 +191,10 @@ RECORDS = (
                   "bin/reconcile-published.py":
                       "moves a record through bin/loop-state.py's transition(), never the JSON",
                   "bin/publish-if-drift.sh":
-                      "runs bin/reconcile-published.py as a chain step; writes nothing itself"},
+                      "runs bin/reconcile-published.py as a chain step; writes nothing itself",
+                  "bin/prune-scratch.py":
+                      "deletes stale scratch files whose names match a pattern list, including the "
+                      "worktree-lifecycle-* copies tests leave behind; never reads or writes a record"},
         "fact": {"owner": "bin/loop-state.py", "appenders": {},
                  "claim": "loop-state.py is the only module allowed to move a record"},
     },
@@ -210,7 +213,9 @@ RECORDS = (
         "tokens": ("installation-token",),
         "writers": (),
         "readers": ("bin/token-file.sh",),
-        "roles": {},
+        "roles": {"bin/prune-scratch.py":
+                      "names the path only in its list of stale token leftovers from before "
+                      "bin/token-file.sh became the resolver; it never resolves or writes a token"},
         "fact": {"owner": "bin/token-file.sh", "appenders": {}, "owner_writes": False,
                  "claim": "one resolver decides where the token lives; nobody hard-codes the path"},
         "resolver_users": ("bin/publish-if-drift.sh", "bin/push-private.sh", "bin/release-cve.sh"),
@@ -304,7 +309,9 @@ RECORDS = (
         "tokens": ("webtree-report", "webtree_report"),
         "writers": ("bin/webtree-scan-host.sh",),
         "readers": ("web/sync.py",),
-        "roles": {},
+        "roles": {"bin/prune-scratch.py":
+                      "matches the .webtree-report scratch filename when reaping; never reads or "
+                      "writes a report"},
         "fact": None,
     },
     {

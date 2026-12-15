@@ -59,6 +59,9 @@ SCRIPTS=(
     "correction.py:fleet-filter-correction"
     "render-site-ticker.py:fleet-filter-render-site-ticker"
     "revert-release.sh:fleet-filter-revert-release"
+    # The reaper for tmp/ (friction-131). Installed so the timer and an operator run the same code the
+    # repository ships - the whole point of this list is that a fix in bin/ is the fix the timer runs.
+    "prune-scratch.py:fleet-filter-prune-scratch"
 )
 UNITS=(
     fleet-filter-policy-publish.service
@@ -74,6 +77,9 @@ UNITS=(
     # them. The lane units themselves are appended from the registry below.
     fleet-filter-dispatch.service
     fleet-filter-dispatch.timer
+    # tmp/ retention (friction-131): every other unit writes there, this one empties it.
+    fleet-filter-scratch-prune.service
+    fleet-filter-scratch-prune.timer
 )
 
 # The lane scripts, lane units and retired timers are the registry's answer, never a second list here.
