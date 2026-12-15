@@ -4297,7 +4297,7 @@ signatures:
         tier: [1, 2]
         match:
           method: [GET, POST]
-          uri_regex: '^(?:/[mM][yY][dD][lL][iI][nN][kK]/[mM][yY][dD][lL][iI][nN][kK]_[aA][pP][iI]\.[aA][sS][pP])\?(?:[A-Za-z0-9_\-%.]+=[A-Za-z0-9_\-%.]*&)*api_name=[Ll][Oo][Gg][Ii][Nn]&api_page=(?:x;id|x%3Bid|%22;id%3B|";id;"|";wget\$\{IFS\}http://192\.168\.0\.100:9988/2\.txt;"|x\|id|x%60uname%20\-a%60|x\$\(id\))(?:&[^\s]*)?$'
+          uri_regex: '^(?:/[mM][yY][dD][lL][iI][nN][kK]/[mM][yY][dD][lL][iI][nN][kK]_[aA][pP][iI]\.[aA][sS][pP])\?(?:[A-Za-z0-9_\-%.]+=[A-Za-z0-9_\-%.]*&)*api_name=[Ll][Oo][Gg][Ii][Nn]&api_page=(?:x;id|x%3Bid|%22;id%3B|";id;"|";wget\$\{IFS\}http://(?:192\.168\.0\.100|10\.30\.0\.100):9988/2\.txt;"|x\|id|x%60uname%20\-a%60|x\$\(id\))(?:&[^\s]*)?$'
         gateway_prefixes:
           - '/mydlink/mydlink_api.asp?api_name=login&api_page='
           - '/mydlink/mydlink_api.asp?api_name=LOGIN&api_page='
