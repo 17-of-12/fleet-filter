@@ -25,6 +25,10 @@ INFRA_TIMERS = (
     ("fleet-filter-digest.timer", "fleet-filter-digest.service"),
     ("fleet-filter-github-audit.timer", "fleet-filter-github-audit.service"),
     ("fleet-filter-dispatch.timer", "fleet-filter-dispatch.service"),
+    # Every other unit writes into tmp/; this one empties it. The dispatcher prunes its own state while it
+    # holds the checkout lease, and bin/prune-build-host.py prunes the build host's images, but the
+    # repository's scratch directory had no owner until friction-131.
+    ("fleet-filter-scratch-prune.timer", "fleet-filter-scratch-prune.service"),
 )
 
 

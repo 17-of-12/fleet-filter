@@ -59,9 +59,9 @@ NVD / KEV / EPSS feed
   published tree ───────► public repository → site
 ```
 
-Ten systemd timers exist for the loop: the nine in the table below (an earlier draft said six; the
+Eleven systemd timers exist for the loop: the ten in the table below (an earlier draft said six; the
 `bin/digest.py` health check then tracked eight of them) and `fleet-filter-dispatch.timer`, the one that
-now runs them. Six of the ten are the per-lane timers the dispatcher owns and
+now runs them. Six of the eleven are the per-lane timers the dispatcher owns and
 `bin/install-runtime.sh` retires: five of those six are in the table - `cve-triage`, `candidate-intake`,
 `cve-worker`, `pr-review`, `publish-drift` - and `fleet-filter-friction.timer` is retired without
 carrying a row of its own. Nothing enables those six any more: `fleet-filter-dispatch.timer` runs their
@@ -80,6 +80,7 @@ corrupting the pipeline.
 | `ops-watch` | 6 h | records timer, queue, PR and disk state; repairs only an inactive unit it manages |
 | `digest` | daily 07:12 | one page: what needs a person, what changed, what is waiting, loop health |
 | `github-audit` | weekly | eight repository security settings, read from the API fields that carry them |
+| `scratch-prune` | daily 04:37 | reaps `tmp/`: the scratch every tool writes and none of them reaped - 48 h for tool scratch, 30 days for packets and captures (friction-131) |
 
 ## One work item
 
@@ -412,7 +413,8 @@ to replace.
 
 ```bash
 sudo systemctl enable --now fleet-filter-dispatch.timer fleet-filter-policy-publish.timer \
-    fleet-filter-ops-watch.timer fleet-filter-digest.timer fleet-filter-github-audit.timer
+    fleet-filter-ops-watch.timer fleet-filter-digest.timer fleet-filter-github-audit.timer \
+    fleet-filter-scratch-prune.timer
 ```
 
 Deployment order matters: the gateway binary that validates rendered policy must be built from the same

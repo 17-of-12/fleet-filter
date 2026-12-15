@@ -1,0 +1,24 @@
+# Reaps `tmp/` in the checkout: the directory every tool writes scratch into and that nothing used to
+# empty (friction-131 - 11,214 unreaped entries, one review packet buried at the end of a listing too
+# large to read). See bin/prune-scratch.py for what may be removed and what may not.
+[Unit]
+Description=fleet-filter: reap the repository's tmp/ scratch directory
+
+[Service]
+Type=oneshot
+User=operator
+Group=operator
+Environment=HOME=/home/operator
+Environment=PATH=/home/operator/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:/bin
+Environment=FLEET_FILTER_REPO=<repository>
+Environment=FLEET_FILTER_STATE=/var/lib/fleet-filter
+# The tool is a dry run unless told otherwise, so a manual start changes nothing; the timer is what
+# opts in to removal, the same way fleet-filter-build-prune.timer passes --apply to its reaper.
+ExecStart=/usr/local/sbin/fleet-filter-prune-scratch --apply
+# Listing and unlinking ~5k entries is seconds of work, but the unit must outlast a sweep of a
+# 100 MB protected clone's neighbours rather than be killed at systemd's 90s default mid-sweep.
+TimeoutStartSec=600
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,18 @@
+# Reaps `tmp/` in the checkout once a day; see bin/prune-scratch.py for the retention rules and
+# friction-131 for what the un-reaped directory cost.
+[Unit]
+Description=fleet-filter: daily reap of the repository's tmp/ scratch directory
+
+[Timer]
+# Daily, not hourly: the tool's own floors (48 h for tool scratch, 30 days for records) mean an hourly
+# pass would find nothing to do 23 times out of 24, and the job's value is a bounded directory, not a
+# fresh timestamp. Chosen outside the hours the other units take - the 6-hourly watch at :05, the
+# weekly audit at Mon 06:10, the digest at 07:12 - so the journal for this run is its own, and
+# Persistent lets a host that was down at that hour catch up on boot instead of waiting a day.
+OnCalendar=*-*-* 04:37:00
+RandomizedDelaySec=300
+Persistent=true
+Unit=fleet-filter-scratch-prune.service
+
+[Install]
+WantedBy=timers.target
