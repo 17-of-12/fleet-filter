@@ -539,7 +539,14 @@ def main(argv=None):
         if problems:
             print_rules()
         return 1 if problems else 0
-    args.range = args.range or baseline_range()
+    # An explicit range in the environment, for a caller that knows which commits are its own: the
+    # export gate in bin/publish-public.sh runs in the public clone, whose history is the whole
+    # published tree, and .commit-lint-baseline names a commit that exists in *both* histories - so
+    # the baseline range is the last 174 published commits, subjects written before the rule existed,
+    # and the gate refuses a tree CI passes (CI's depth-1 clone cannot resolve the sha and falls back
+    # to origin/main..HEAD, which is the branch's own commits). Same answer here, stated rather than
+    # inherited from a shallow clone.
+    args.range = args.range or os.environ.get("FLEET_FILTER_COMMIT_RANGE") or baseline_range()
 
     commits = log(range_spec(args))
     if not commits:

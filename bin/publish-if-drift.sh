@@ -179,19 +179,28 @@ try:
     pulls = json.load(sys.stdin)
 except Exception:
     pulls = []
-print(" ".join(str(p["number"]) for p in pulls
+print(" ".join("%s|%s" % (p["number"], (p.get("head") or {}).get("ref", "")) for p in pulls
                 if isinstance(p, dict) and (p.get("head") or {}).get("ref", "").startswith("release/drift-")))' 2>/dev/null)
     for stale in $STALE_DRIFT; do
+        number=${stale%%|*}
+        branch=${stale#*|}
         CLOSED=$(curl -sS -o /dev/null -w '%{http_code}' -X PATCH -H "Authorization: Bearer $TOKEN" \
             -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/17-of-12/fleet-filter/pulls/${stale}" \
+            "https://api.github.com/repos/17-of-12/fleet-filter/pulls/${number}" \
             -d '{"state":"closed"}' 2>/dev/null || true)
         [ "${CLOSED:0:1}" = "2" ] || continue
         curl -sS -X POST -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/17-of-12/fleet-filter/issues/${stale}/comments" \
+            "https://api.github.com/repos/17-of-12/fleet-filter/issues/${number}/comments" \
             -d '{"body":"Closed automatically: the published tree already contains this content, so the pull request describes a revert rather than a publish."}' \
             >/dev/null 2>&1 || true
-        echo "publish-if-drift: closed stale drift pull request #${stale}"
+        # The branch is the export this pull request was opened from, and nothing reviews it again
+        # once the pull request is closed: deleted, so the branch list stays the list of things
+        # somebody is still working on. A release branch from a stale CVE pull request is kept on
+        # purpose (the work to re-cut is on it); this one is not that.
+        DELETED=$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE -H "Authorization: Bearer $TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/17-of-12/fleet-filter/git/refs/heads/${branch}" 2>/dev/null || true)
+        echo "publish-if-drift: closed stale drift pull request #${number} (branch ${branch}: ${DELETED})"
     done
     exit 0
 fi

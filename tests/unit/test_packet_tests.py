@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for `bin/packet-tests.py` - which tests a change is required to run, answered from the tree.
+"""Tests for `bin/packet-tests.py` - which tests a change must run, and what running them printed.
 
 Why this suite exists
 ---------------------
@@ -26,6 +26,14 @@ What is pinned
 * `render()` - every changed path gets a section, a path with no test says so in words instead of going
   missing, the header states the rule and fills the command's blanks, and the summary counts are the
   sections' own counts;
+* the results friction item 140 asked for - `observed()` reads the summary line a run printed (`Ran 10
+  tests / OK` from unittest, `10 passed, 18 subtests passed` from pytest, coloured or not, and the last
+  line of a file that printed neither), and `measure()` puts one on every row and names the commit and
+  the interpreter they were measured at in the header. A measurement is reused from
+  `<repo>/var/cache/packet-tests.json` while the commit and the file's own bytes match, and a run that
+  was itself started by a run (`FLEET_FILTER_PACKET_TESTS`) never starts a second run inside the first -
+  together those two rules are why asking the same packet twice gives the same bytes, which is the
+  property `tests/unit/test_review_packet.py:2394` depends on;
 * the command line - every invocation the module documents is actually run: `--packet` (the
   `<packet>/tests.txt` default), `--packet ... --out -`, and `--paths-file ... --tests-dir ... --out ...`,
   plus the `--paths-file` form with no `--out` to derive one from; the three exit codes (0 every code
@@ -36,6 +44,7 @@ What is pinned
   documented behaviour and an unimplemented one are two different things).
 """
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -50,6 +59,13 @@ SCRIPT = os.path.join(ROOT, "bin", "packet-tests.py")
 SPEC = importlib.util.spec_from_file_location("packet_tests", SCRIPT)
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
+
+# The marker `bin/packet-tests.py` leaves in the environment of every test it runs (friction item 140)
+# is taken out for the whole suite. `os.environ` is process-global and one command can run this file two
+# ways - straight from `bin/check.sh`, or from a packet build whose lookup named this script - and the
+# second way would otherwise turn every measurement here into `(not run: inside a test run)`. A case that
+# wants to answer as a nested run passes `env=` instead of inheriting the answer.
+os.environ.pop(MODULE.RUNNER_ENV, None)
 
 
 def scratch():
@@ -81,10 +97,27 @@ def fake_checkout(root, tests, paths):
     return root, packet
 
 
-def run(*args):
-    """Run the script with `args` on this interpreter; return (exit status, stdout, stderr)."""
-    done = subprocess.run([sys.executable, SCRIPT] + list(args), capture_output=True, text=True)
+def run(*args, env=None):
+    """Run the script with `args` on this interpreter; return (exit status, stdout, stderr).
+
+    `env=` is passed through so a case can run the script the way a test run would - with
+    `FLEET_FILTER_PACKET_TESTS` set - without touching this process's own environment.
+    """
+    done = subprocess.run([sys.executable, SCRIPT] + list(args), capture_output=True, text=True, env=env)
     return done.returncode, done.stdout, done.stderr
+
+
+def runnable(marker, tests=2, body="pass"):
+    """A unittest module the module under test can actually run: `tests` tests with `body`, `marker` inside.
+
+    `fake_checkout` fixtures are bare assignments, which `observed` records as `(no output; exit 0)` - the
+    honest answer for a file that runs nothing, and useless for asserting what a *passing* or *failing*
+    run prints. This writes a file that really has tests in it, so the recorded line is real.
+    """
+    methods = "\n".join("    def test_%d(self):\n        %s" % (number, body)
+                        for number in range(1, tests + 1))
+    return ('"""%s"""\nimport unittest\n\n\nclass Fixture(unittest.TestCase):\n%s\n\n\n'
+            'if __name__ == "__main__":\n    unittest.main()\n' % (marker, methods))
 
 
 def read(path):
@@ -94,15 +127,38 @@ def read(path):
 
 
 def sections(text):
-    """tests.txt as {changed path: [test paths]}, the way the file spells them (`== path`, then rows)."""
+    """tests.txt as {changed path: [test paths]}, the way the file spells them (`== path`, then rows).
+
+    A row is `  <test path>  <what its run printed>`; this takes the path half, so the assertions about
+    which files a change obliges stay separate from the assertions about what running them printed
+    (`results_of`). The separator is the two spaces `render` writes rather than a whitespace split, so a
+    path containing a space stays one field.
+    """
     found, current = {}, None
     for line in text.splitlines():
         if line.startswith("== "):
             current = line[3:].strip()
-            found[current] = []
+            found.setdefault(current, [])
         elif current is not None and line.startswith("  ") and not line.startswith("  ("):
-            found[current].append(line.strip())
+            found[current].append(line.strip().partition("  ")[0])
     return found
+
+
+def results_of(text):
+    """tests.txt as {test path: result line} - friction item 140's half of every row.
+
+    Before friction item 140 there was nothing here to parse: a row was a file name and the file said no
+    more about it. One entry per listed test file is the point, so a missing entry is a failing test
+    here rather than a line somebody has to notice by eye.
+    """
+    results, current = {}, None
+    for line in text.splitlines():
+        if line.startswith("== "):
+            current = line[3:].strip()
+        elif current is not None and line.startswith("  ") and not line.startswith("  ("):
+            test, _, result = line.strip().partition("  ")
+            results[test] = result
+    return results
 
 
 class TheLookupIsByNameNotByPath(unittest.TestCase):
@@ -200,7 +256,7 @@ class TheReportSaysWhatItFound(unittest.TestCase):
             scratch(),
             {"unit/test_a.py": 'X = "one.py"\n', "unit/test_b.py": 'Y = "one.py"\n'},
             ["bin/one.py", "bin/two.py", "docs/notes.md"])
-        self.text = MODULE.build(self.packet, self.root)[0]
+        self.text, self.counts, self.results = MODULE.build(self.packet, self.root)
 
     def test_every_changed_path_gets_a_section(self):
         """A path missing from the file is the defect this whole friction item is about."""
@@ -231,6 +287,133 @@ class TheReportSaysWhatItFound(unittest.TestCase):
         self.assertIn("# summary: %d test file(s) to run, %d of %d code path(s) with no test naming them"
                       % (counts["test_files"], counts["code_without_test"], counts["code_paths"]),
                       self.text)
+
+
+    def test_the_results_tally_is_the_rows_the_file_actually_carries(self):
+        """friction item 140: the tally is counted from the rows, so a result cannot go missing quietly."""
+        rendered = [line for line in self.text.splitlines() if line.startswith("# results:")]
+        self.assertEqual(1, len(rendered), "tests.txt states its results tally more than once")
+        self.assertEqual({"ok": 0, "failed": 0, "unmeasured": 2}, MODULE.result_counts(self.results))
+        self.assertEqual({name: entry["result"] for name, entry in self.results.items()},
+                         results_of(self.text), "a listed test file has no result on its row")
+
+
+class TheResultsAreRecorded(unittest.TestCase):
+    """friction item 140: the file named test files and never said what running them printed.
+
+    `tmp/review-141/commits.txt:38` reports `tests/unit/test_topologies.py` at "8 passed / 9 subtests"
+    while the same tree runs "10 passed / 18 subtests"; with no result in the packet to measure against,
+    the reviewer spent the cycle on that arithmetic instead of on the diff. Every rule here is a piece of
+    the answer it now gives: the line a run printed, the commit and interpreter it was printed at, the
+    reuse that keeps one answer per file per commit, and the silence that stops a run started by a run
+    from starting another run.
+    """
+
+    def test_the_line_a_run_prints_is_the_result_that_gets_recorded(self):
+        """`observed()` in one table: every shape a test file's answer arrives in."""
+        cases = [
+            ("Ran 3 tests in 0.05s\n\nOK\n", 0, "ok", "Ran 3 tests / OK"),
+            (".....\nRan 1 test in 0.00s\n\nFAILED (failures=1)\n", 1, "failed",
+             "Ran 1 test / FAILED (failures=1)"),
+            ("Ran 2 tests in 0.01s\n", 1, "failed", "Ran 2 tests / exit 1"),
+            ("\n10 passed, 18 subtests passed in 0.99s\n", 0, "ok", "10 passed, 18 subtests passed"),
+            ("========== 1 failed, 4 passed in 0.05s ==========\n", 1, "failed",
+             "1 failed, 4 passed"),
+            ("\x1b[32m10 passed\x1b[0m in 0.99s\n", 0, "ok", "10 passed"),
+            ("", 0, "unmeasured", "(no output; exit 0)"),
+            ("Traceback (most recent call last):\nSyntaxError: invalid syntax\n", 1, "failed",
+             "(no result line; exit 1) SyntaxError: invalid syntax"),
+        ]
+        for output, code, status, result in cases:
+            self.assertEqual({"status": status, "result": result}, MODULE.observed(output, code),
+                             "wrong reading of a run that printed %r and exited %d" % (output, code))
+
+    def test_a_passing_file_is_recorded_on_the_row_that_names_it(self):
+        """The row is `file  result`, and the result is that file's own run, not a guess about it."""
+        root, packet = fake_checkout(scratch(), {"unit/test_a.py": runnable("one.py", tests=3)},
+                                     ["bin/one.py"])
+        text, _counts, results = MODULE.build(packet, root)
+        self.assertEqual({"status": "ok", "result": "Ran 3 tests / OK"},
+                         results["tests/unit/test_a.py"])
+        self.assertEqual("Ran 3 tests / OK", results_of(text)["tests/unit/test_a.py"])
+
+    def test_a_failing_file_is_recorded_without_changing_the_exit_status(self):
+        """The call this fix makes: report red, and leave the deciding to `bin/check.sh` (see `module`)."""
+        root, packet = fake_checkout(scratch(),
+                                     {"unit/test_a.py": runnable("one.py", tests=1, body="self.fail()")},
+                                     ["bin/one.py"])
+        status, stdout, _stderr = run("--packet", packet, "--repo", root, "--out", "-")
+        self.assertEqual(0, status, "a red test is not what this tool's status has ever reported")
+        self.assertIn("tests/unit/test_a.py  Ran 1 test / FAILED (failures=1)", stdout)
+
+    def test_a_file_that_runs_nothing_is_recorded_as_unmeasured_not_ok(self):
+        """friction item 46's shape: a file that runs nothing must not read as a pass."""
+        root, packet = fake_checkout(scratch(), {"unit/test_a.py": 'X = "one.py"\n'}, ["bin/one.py"])
+        text, _counts, results = MODULE.build(packet, root)
+        self.assertEqual("unmeasured", results["tests/unit/test_a.py"]["status"])
+        self.assertIn("# results: 0 ok, 0 failed, 1 unmeasured", text)
+
+    def test_the_run_is_reused_for_the_commit_it_was_measured_at_instead_of_running_again(self):
+        """The cost rule: one run per file per commit, however many packets ask for it.
+
+        The cache is doctored after the first build, because the only proof that an answer came from the
+        record and not from a second run is a result no run could have printed.
+        """
+        content = runnable("one.py", tests=2)
+        root, packet = fake_checkout(scratch(), {"unit/test_a.py": content}, ["bin/one.py"])
+        self.assertEqual("Ran 2 tests / OK",
+                         results_of(MODULE.build(packet, root)[0])["tests/unit/test_a.py"])
+        with open(MODULE.cache_path(root)) as handle:
+            document = json.load(handle)
+        self.assertEqual(hashlib.sha256(content.encode("utf-8")).hexdigest(),
+                         document["results"]["tests/unit/test_a.py"]["sha256"],
+                         "the cache is not keyed on the file's own bytes")
+        document["results"]["tests/unit/test_a.py"]["result"] = "Ran 99 tests / OK (measured earlier)"
+        with open(MODULE.cache_path(root), "w") as handle:
+            json.dump(document, handle)
+        self.assertIn("Ran 99 tests / OK (measured earlier)",
+                      results_of(MODULE.build(packet, root)[0])["tests/unit/test_a.py"],
+                      "the second answer was re-measured instead of reused")
+
+    def test_a_run_this_suite_started_does_not_start_another_run(self):
+        """The recursion guard, which is also why a packet's file and a fresh ask are the same bytes."""
+        root, packet = fake_checkout(scratch(), {"unit/test_a.py": runnable("one.py", tests=1)},
+                                     ["bin/one.py"])
+        measured = run("--packet", packet, "--repo", root, "--out", "-")[1]
+        nested = run("--packet", packet, "--repo", root, "--out", "-",
+                     env=dict(os.environ, **{MODULE.RUNNER_ENV: "1"}))[1]
+        self.assertEqual(measured, nested, "asking as a nested run answers differently than asking fresh")
+        self.assertEqual("Ran 1 test / OK", results_of(nested)["tests/unit/test_a.py"],
+                         "a nested run re-ran the test instead of reusing its result")
+
+    def test_a_nested_run_with_nothing_to_reuse_says_so_instead_of_running(self):
+        """`(not run: inside a test run)` stops the recursion without inventing a result."""
+        root, packet = fake_checkout(scratch(), {"unit/test_a.py": runnable("one.py", tests=4)},
+                                     ["bin/one.py"])
+        status, stdout, _stderr = run("--packet", packet, "--repo", root, "--out", "-",
+                                      env=dict(os.environ, **{MODULE.RUNNER_ENV: "1"}))
+        self.assertEqual(0, status)
+        self.assertEqual("(not run: inside a test run)", results_of(stdout)["tests/unit/test_a.py"])
+        self.assertIn("# results: 0 ok, 0 failed, 1 unmeasured", stdout)
+        self.assertFalse(os.path.isfile(MODULE.cache_path(root)),
+                         "a run that did not measure wrote a measurement down")
+
+    def test_a_run_that_outlives_the_timeout_is_recorded_as_failing(self):
+        """A hang is an answer: the row says it timed out and the run costs `--timeout`, not forever."""
+        path = write(os.path.join(scratch(), "test_hangs.py"),
+                     runnable("hangs", tests=1, body='__import__("time").sleep(30)'))
+        self.assertEqual({"status": "failed", "result": "(timed out after 1s)"},
+                         MODULE.run_one(sys.executable, path, timeout=1))
+
+    def test_a_repository_git_cannot_read_says_unknown_and_still_answers(self):
+        """The header names the commit or admits it cannot, and without one nothing is cached (item 33)."""
+        missing = os.path.join(scratch(), "not-a-checkout")
+        self.assertEqual("", MODULE.head_of(missing))
+        text, _counts = MODULE.render([], [], missing, os.path.join(missing, "tests"),
+                                      "paths.txt", {}, "", sys.executable, MODULE.DEFAULT_TIMEOUT)
+        self.assertIn("# head: unknown (git could not read %s)" % missing, text)
+        self.assertIn("results not cached (no commit to key a measurement on)", text)
+        self.assertIn("# results: 0 ok, 0 failed, 0 unmeasured", text)
 
 
 class TheExitStatusIsTheAnswer(unittest.TestCase):

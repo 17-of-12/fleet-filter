@@ -14,6 +14,7 @@ Three things are checked, and each has already been the failure mode somewhere i
 """
 
 import importlib.util
+import inspect
 import re
 import subprocess
 import tempfile
@@ -252,6 +253,107 @@ class CLIOutTest(unittest.TestCase):
             )
             self.assertEqual(rc, 0)
             self.assertIn("[detection]", out.read_text())
+
+
+class CLIDefaultsTest(unittest.TestCase):
+    """The values the CLI supplies when an operator omits a flag.
+
+    TopologyTest renders by calling `render_policy()` directly, so it exercises that function's
+    defaults; the command deploy/topologies/README.md documents goes through the argument parser, and
+    for a while the two sets of defaults were unrelated literals. Friction-139: `--spool-dir` defaulted
+    to `/var/lib/fleet-filter/spool` while `render_policy()` - and the three shipped policies,
+    `gateway/policies/lab-web01.toml` and `systemd/fleet-filter-gateway.service`'s
+    `ReadWritePaths=/var/lib/fleet-filter-gateway` - all said
+    `/var/lib/fleet-filter-gateway/spool`. The documented command therefore rendered a policy that
+    spooled somewhere the unit cannot write, and the friction-136 re-render (8928d24) only matched the
+    shipped files because it passed `--spool-dir` by hand.
+
+    Two checks, because the defect had two halves: the value (the parser must default to what the
+    function it calls defaults to) and the path (a render performed through `main()` must reproduce
+    the shipped file, not only one performed through `render_policy()`).
+    """
+
+    # Flags whose value is passed straight through to render_policy(), so a default exists on both
+    # sides and the two must agree. `--trusted-proxy` is excluded on purpose: the CLI accumulates a
+    # list from a repeatable flag and the function takes a tuple, so comparing them would assert what
+    # argparse's `append` does rather than anything this repo decided. `--host` and `--backend` have
+    # no counterpart either, because the function requires them positionally.
+    SHARED_DEFAULTS = (
+        ("cert", "cert"),
+        ("key", "key"),
+        ("spool_dir", "spool_dir"),
+        ("map_path", "map_path"),
+        ("source_commit", "source_commit"),
+        ("bind", "bind"),
+    )
+
+    def setUp(self):
+        """Load the renderer and read the shipped examples once for both checks."""
+        self.renderer = load_renderer()
+        self.shipped = {
+            name: (TOPOLOGIES_DIR / name / "policy.toml").read_text()
+            for name in EXAMPLE_INPUTS
+        }
+
+    def test_every_default_the_cli_shares_with_render_policy_is_the_same_value(self):
+        """Every default the parser ships must be the value render_policy() itself defaults to.
+
+        A flag whose default disagrees with the function it feeds renders a policy that says something
+        the CLI never asked for, which is what friction-139 was.
+        """
+        defaults = vars(self.renderer.build_parser().parse_args([]))
+        signature = inspect.signature(self.renderer.render_policy).parameters
+        for flag, param in self.SHARED_DEFAULTS:
+            with self.subTest(flag="--%s" % flag.replace("_", "-")):
+                self.assertIn(param, signature, "render_policy() no longer takes %s" % param)
+                self.assertEqual(
+                    defaults[flag],
+                    signature[param].default,
+                    "the CLI's --%s default is %r but render_policy() defaults it to %r"
+                    % (flag.replace("_", "-"), defaults[flag], signature[param].default),
+                )
+        # The value itself, named, so a rename of the constant cannot move it unnoticed: the gateway
+        # may only write under the unit's ReadWritePaths (see test_..._unit_may_write above).
+        self.assertEqual(
+            defaults["spool_dir"],
+            "/var/lib/fleet-filter-gateway/spool",
+            "the renderer's default spool must be the directory fleet-filter-gateway.service grants",
+        )
+
+    def test_the_documented_render_command_reproduces_the_shipped_file(self):
+        """Render each example the way the README says to, with no flag the README does not show.
+
+        Passing only the arguments the documented command carries is the point: the friction-136
+        re-render passed --spool-dir explicitly, so nothing but this call exercises the defaults an
+        operator actually gets.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in EXAMPLE_INPUTS:
+                inputs = EXAMPLE_INPUTS[name]
+                argv = [
+                    "--topology", name,
+                    "--host", inputs["host"],
+                    "--backend", "http://127.0.0.1:8080",
+                    "--source-commit", "test",
+                ]
+                for flag in ("cert", "key"):
+                    if inputs[flag]:
+                        argv += ["--%s" % flag, inputs[flag]]
+                for proxy in inputs["trusted_proxies"]:
+                    argv += ["--trusted-proxy", proxy]
+                out = Path(tmp) / name / "policy.toml"
+                argv += ["--out", str(out)]
+                with self.subTest(topology=name):
+                    self.assertEqual(
+                        self.renderer.main(argv), 0,
+                        "the documented command exited non-zero for %s" % name,
+                    )
+                    self.assertEqual(
+                        without_volatile_fields(out.read_text()),
+                        without_volatile_fields(self.shipped[name]),
+                        "rendering %s with the CLI defaults produced a policy other than the "
+                        "shipped one" % name,
+                    )
 
 
 if __name__ == "__main__":

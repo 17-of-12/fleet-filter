@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Every test file that names a changed path - the friction-35 lookup, turned into a packet product.
+"""Every test file that names a changed path, and what running each of them printed (friction 35/125/140).
 
 Why this is a script and not a line of prose (friction item 125)
 ----------------------------------------------------------------
@@ -54,12 +54,55 @@ shipped document or rendered config has a test naming it - which `bin/export-pub
 to for `docs/*.md` through `bin/check-doc-links.py`, and would be settled by counting how many
 non-code paths in recent pull requests actually had one, not by guessing here.
 
+The results the file used to leave out (friction item 140)
+----------------------------------------------------------
+The first version answered "which tests does this change oblige you to run" and never said what running
+them printed, so nothing a commit body claimed about its own tests could be checked from the packet.
+PR 141's `commits.txt:38` reports `tests/unit/test_topologies.py` at "8 passed / 9 subtests" while the
+same tree runs "10 passed / 18 subtests", and the reviewer spent a cycle on the arithmetic instead of
+the diff. Both numbers were right - the first was measured at 8928d24, the commit the export was cut
+from, the second at a70c685, which added two tests - and only the missing record made them read as a
+contradiction. So every listed test file now carries the line its run printed, next to the commit the
+run was made at:
+
+    == .published-tree
+      tests/unit/test_export_policy.py  Ran 47 tests / OK  <- at head 3555cb3..., .venv/bin/python
+
+Four rules come with that, each because the alternative was worse:
+
+  * the run is `bin/check.sh`'s own invocation - `<repo>/.venv/bin/python <file>`, falling back to this
+    script's interpreter when the checkout has no venv - because a packet measured with a runner the
+    gate does not use prints numbers nobody agrees with (friction item 118's rule that a number names
+    the tool that produced it). `--python` overrides it, and `observed()` reads a pytest summary line
+    as well as a unittest one, so `--python <repo>/.venv/bin/pytest` is a supported measurement;
+  * the recorded line is the runner's summary with the wall clock taken out (`Ran 10 tests / OK`, not
+    `Ran 10 tests in 0.984s / OK`): a duration differs on every run, and
+    `tests/unit/test_review_packet.py:2394` re-runs this lookup on a packet it built and compares the
+    whole file, so a duration would make every answer disagree with the file it is checked against;
+  * a file is run once per commit. The measurement is kept in `<repo>/var/cache/packet-tests.json`
+    (`var/` is gitignored, `.gitignore:23`) and reused while the commit and the file's own bytes match,
+    because the alternative is not one run per packet but one per packet times every caller: a gate run
+    builds six packets through `tests/unit/test_review_packet.py`, PR 141's own set measures 96s
+    (`tests/unit/test_export_policy.py` alone is 80s of it), and the seven minutes `bin/check.sh
+    --python` takes would become seventeen with nothing new being checked;
+  * a run marks its children with `FLEET_FILTER_PACKET_TESTS=1` and a lookup that finds the mark set
+    does not start a second run inside the first. Without the mark, `bin/packet-tests.py` runs
+    `tests/unit/test_review_packet.py`, which runs `bin/review-packet.sh`, which runs
+    `bin/packet-tests.py`, without end; with it the nested answer is the parent's measurement, so the
+    file a test compares against and the answer it asks for cannot disagree.
+
+The exit status still answers the question it always answered - does a test exist for every code path -
+and says nothing about what the tests printed, because `bin/check.sh` is the gate that decides whether a
+red test may ship and this file is the packet's record of what was measured. `exit_status` says why.
+
 Usage
 -----
     bin/packet-tests.py --packet tmp/review-132                  # writes tmp/review-132/tests.txt
     bin/packet-tests.py --packet tmp/review-132 --out -           # the same report on stdout
     bin/packet-tests.py --paths-file paths.txt --out tests.txt    # a path list, no packet
     bin/packet-tests.py --packet tmp/review-132 --repo /repo --tests-dir /repo/tests
+    bin/packet-tests.py --packet tmp/review-132 --python /repo/.venv/bin/pytest --timeout 60
+                                                      # run them with something else, on another ceiling
 
 `--packet` reads the pull request's path list out of the packet's own `files.json` (or `files.txt`,
 the same two shapes `bin/private-commits.py:255` accepts); `--paths-file` names that list directly,
@@ -75,10 +118,13 @@ Exit status is the answer, so a caller reports it instead of guessing it:
 """
 
 import argparse
+import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
+import time
 
 # The file name a test is recognised by. `bin/check.sh` runs `tests/unit/test_*.py` and
 # `tests/security/test_*.py`, and the documented lookup is `--include='test_*.py'`; a test named
@@ -94,6 +140,41 @@ EXIT_OK, EXIT_UNTESTED, EXIT_CANNOT_ANSWER = 0, 1, 2
 # The command a reviewer can run to reproduce one line of this file, spelled the way
 # tests/unit/test_review_budget.py spells it. `--repo`/`--tests-dir` fill the two blanks.
 LOOKUP_COMMAND = 'grep -rl --include=\'test_*.py\' -- "{name}" "{tests_dir}"'
+
+# The marker a run leaves in its children's environment, and the reason it exists: a lookup that is
+# itself running inside a test run must not start a second run (see the docstring's fourth rule), and
+# `bin/packet-tests.py` -> `tests/unit/test_review_packet.py` -> `bin/review-packet.sh` ->
+# `bin/packet-tests.py` is otherwise a recursion with no bottom.
+RUNNER_ENV = "FLEET_FILTER_PACKET_TESTS"
+
+# What one test file is allowed to take, in seconds. `bin/check.sh` gives every step TIMEOUT=900; a
+# packet build is not a gate, and the slowest suite in this tree measures 80s
+# (`tests/unit/test_export_policy.py`, timed), so 300 is above every real suite here and still ends a
+# hung one inside five minutes instead of fifteen.
+DEFAULT_TIMEOUT = 300
+
+# Where a repository's measured results are kept, under the gitignored `var/` (`"var/"`,
+# `.gitignore:23`). One document per checkout, keyed on the commit it was measured at.
+CACHE_RELATIVE = ("var", "cache", "packet-tests.json")
+
+# How much of a run's output is quoted when it printed no result line at all - enough to tell
+# `SyntaxError: invalid syntax` from `ImportError: No module named yaml`, not the whole log.
+QUOTED_OUTPUT = 160
+
+# The two shapes a test file's own answer arrives in, and the only two this file claims to read.
+# `Ran 10 tests in 0.984s` plus the verdict under it is what `python <file>` prints; the seconds are
+# split out because they change on every run and the report has to be reproducible.
+UNITTEST_RAN = re.compile(r"^(Ran \d+ tests?)(?: in ([0-9.]+)s)?[ \t]*$")
+UNITTEST_VERDICT = re.compile(r"^(OK(?: \([^)]*\))?|FAILED \([^)]*\))[ \t]*$")
+# `10 passed, 18 subtests passed in 0.99s`, with or without the `====` bars pytest prints around it
+# (`-q` leaves the bars off). pytest is pinned in requirements-dev.txt and the CI venv is built from
+# that file alone, so a pytest-shaped answer is a real answer here, not an exotic one.
+PYTEST_SUMMARY = re.compile(r"^(?:=+\s*)?(?P<counts>[0-9]+ [a-z][a-z ]*?(?:, [0-9]+ [a-z][a-z ]*?)*)"
+                            r"\s+in\s+[0-9]+(?:\.[0-9]+)?[smh](?:\s*=+)?\s*$")
+# pytest colours the summary; the escape sequences are stripped before anything is matched.
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+# Which words in a pytest summary mean the run was not clean.
+PYTEST_FAILED = re.compile(r"\b(?:failed|error|errors)\b")
 
 
 def repo_default():
@@ -202,15 +283,259 @@ def counts_of(rows):
             "test_files": len(tests)}
 
 
-def render(rows, files, repo, tests_dir, source):
+def result_for(results, test):
+    """The recorded outcome for one test file, or an explicit `(no result recorded)` over a KeyError.
+
+    A missing entry used to be impossible - every row was a file name with nothing to say - and now it is
+    the one way this report could go quietly short again, so it is answered in words instead of raising.
+    """
+    return results.get(test) or {"status": "unmeasured", "result": "(no result recorded)"}
+
+
+def result_counts(results):
+    """{'ok': n, 'failed': n, 'unmeasured': n} - the tally behind the `# results:` header line.
+
+    Every test the lookup named has exactly one entry in `results`, so the three numbers always add up
+    to `counts_of(rows)["test_files"]`; `tests/unit/test_packet_tests.py` pins that sum, because the
+    day a listed file has no entry is the day the report is quietly shorter than the lookup (friction
+    item 46's "green by running nothing" shape).
+    """
+    counts = {"ok": 0, "failed": 0, "unmeasured": 0}
+    for entry in results.values():
+        status = entry.get("status", "unmeasured")
+        counts[status] = counts.get(status, 0) + 1
+    return counts
+
+
+def runner_for(repo, override=""):
+    """The interpreter every listed test file is run with.
+
+    `bin/check.sh:63` sets `VENV="${VENV:-${REPO_ROOT}/.venv}"` and runs every suite through it (rule
+    15), so the packet's numbers come from the interpreter the gate's numbers come from - a second
+    interpreter is a second measurement nobody agrees with (friction item 118). A worktree's `.venv` is
+    a symlink to the shared venv and `os.path.isfile` follows it, so a lane's checkout resolves to the
+    same interpreter as the main one without this file knowing about worktrees. With no venv to use - a
+    fresh clone, a fixture - the script's own interpreter answers, and `--python` overrides both.
+    """
+    if override:
+        return override
+    venv_python = os.path.join(repo, ".venv", "bin", "python")
+    if os.path.isfile(venv_python) and os.access(venv_python, os.X_OK):
+        return venv_python
+    return sys.executable
+
+
+def head_of(repo):
+    """The full commit `repo` is checked out at, or "" when git cannot say.
+
+    Asked of `repo`, so git's own resolution rules apply: a checkout answers with its own commit, a
+    `git worktree` answers with the branch it has checked out, and a plain directory inside a checkout
+    answers with the enclosing one (which is why a fixture under `tmp/` reports a head instead of
+    nothing). An empty answer is not an error here - the lookup still has an answer to write - but it
+    does cost the cache, because a measurement with no commit to key it to is a measurement that can be
+    stale forever (`measure`), and friction item 140 exists precisely because a number without its
+    commit can be contradicted and confirmed in the same breath: PR 141's `commits.txt:38` reports
+    `tests/unit/test_topologies.py` at "8 passed / 9 subtests" while the same tree now runs
+    "10 passed / 18 subtests", and both are true of different commits.
+    """
+    try:
+        done = subprocess.run(["git", "-C", repo, "rev-parse", "HEAD"], capture_output=True, text=True)
+    except OSError:
+        return ""
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
+def cache_path(repo):
+    """Where `repo`'s measured results live: `<repo>/var/cache/packet-tests.json` (gitignored)."""
+    return os.path.join(repo, *CACHE_RELATIVE)
+
+
+def utc_now():
+    """The current UTC moment as `%Y-%m-%dT%H:%M:%SZ`, the stamp every other artefact here writes."""
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def read_cache(path):
+    """The cache document at `path`, or `{}` - which covers absent, unreadable and corrupt alike.
+
+    A cache is not the product, the report is, so nothing about the cache may stop an answer: an absent
+    file is every fresh checkout, an unreadable one is a permissions problem elsewhere in the tree, and
+    a half-written one used to be possible before writes went through `os.replace`. All three are a
+    reason to measure again, not a reason to exit 2 (friction item 33 asks that "I could not look" be
+    distinguishable from "it is fine", and here it is only "I could not reuse").
+    """
+    try:
+        with open(path) as handle:
+            document = json.load(handle)
+    except (OSError, ValueError):
+        return {}
+    return document if isinstance(document, dict) else {}
+
+
+def write_cache(path, document):
+    """Write `document` through a temporary file and report whether it landed; never raise.
+
+    `os.replace` is what makes a reader see either the old document or the new one, and the returned
+    boolean exists because a caller that could not write still has a report to give: losing the cache
+    costs the next run its time, and reporting that is cheaper than dying over it.
+    """
+    temporary = path + ".tmp"
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(temporary, "w") as handle:
+            json.dump(document, handle, indent=1, sort_keys=True)
+            handle.write("\n")
+        os.replace(temporary, path)
+    except OSError:
+        return False
+    return True
+
+
+def observed(output, code):
+    """{'status', 'result'} - what a run of one test file produced, in that run's own words.
+
+    `result` is the summary line the runner printed and `status` is the one word the report tallies:
+
+      * `Ran 10 tests / OK` - the unittest form, `bin/check.sh`'s own invocation, with the seconds
+        removed (`ok`); with no verdict under it the exit code stands in, so `Ran 10 tests / exit 1`
+        cannot be read as a pass;
+      * `10 passed, 18 subtests passed` - the pytest form, again without its elapsed time, and `failed`
+        whenever the counts mention a failure or an error even if the run still exited 0;
+      * anything else that ran - `(no result line; exit 1) SyntaxError: invalid syntax` - quotes the
+        last line of output instead of inventing a summary, because a file that produced no answer has
+        to say that rather than look green (friction items 33 and 46).
+
+    An empty output with exit 0 is `unmeasured`, not `ok`: a test file that runs nothing has not
+    measured anything, whatever it exits with.
+    """
+    text = ANSI.sub("", output or "")
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    for index, line in enumerate(lines):
+        ran = UNITTEST_RAN.match(line)
+        if not ran:
+            continue
+        following = lines[index + 1:index + 2]
+        verdict = UNITTEST_VERDICT.match(following[0]).group(1) if following \
+            and UNITTEST_VERDICT.match(following[0]) else ""
+        verdict = verdict or "exit %d" % code
+        return {"status": "ok" if verdict.startswith("OK") else "failed",
+                "result": "%s / %s" % (ran.group(1), verdict)}
+    for line in lines:
+        summary = PYTEST_SUMMARY.match(line)
+        if summary:
+            counts = summary.group("counts")
+            return {"status": "failed" if PYTEST_FAILED.search(counts) else "ok", "result": counts}
+    if not lines:
+        return {"status": "unmeasured" if code == 0 else "failed", "result": "(no output; exit %d)" % code}
+    return {"status": "unmeasured" if code == 0 else "failed",
+            "result": "(no result line; exit %d) %s" % (code, lines[-1][:QUOTED_OUTPUT])}
+
+
+def run_one(runner, path, timeout=DEFAULT_TIMEOUT, cwd=""):
+    """Run one test file with `runner` and return `observed(...)`; a run that cannot happen is a result.
+
+    The child is marked with `RUNNER_ENV` so a test that builds a packet does not start a second test
+    run inside this one, and it runs with `cwd` set to the checkout the tests came from - the same
+    directory `bin/check.sh` runs every suite from - so the packet's measurement and the gate's are the
+    same command, not a similar one. A timeout and an unrunnable interpreter both answer in words
+    instead of raising: the report is written either way.
+    """
+    environment = dict(os.environ)
+    environment[RUNNER_ENV] = "1"
+    try:
+        done = subprocess.run([runner, path], capture_output=True, text=True, timeout=timeout,
+                              env=environment, cwd=cwd or None)
+    except subprocess.TimeoutExpired:
+        return {"status": "failed", "result": "(timed out after %ds)" % timeout}
+    except OSError as error:
+        return {"status": "unmeasured", "result": "(cannot run %s: %s)" % (runner, error)}
+    return observed("%s\n%s" % (done.stdout or "", done.stderr or ""), done.returncode)
+
+
+def measure(tests, files, repo, tests_dir, runner, timeout=DEFAULT_TIMEOUT, head=None):
+    """{test path: {'status', 'result'}} for every test the lookup named - one run per file per commit.
+
+    Three cases, in this order, and the order is the whole policy (the docstring's third and fourth
+    rules spell out why each one is drawn this way):
+
+      1. the cache holds a result for the same file bytes, the same runner and the same commit -> reuse
+         it, so six packets built from one commit cost one run of the suite, not six;
+      2. this process was itself started by a run (`RUNNER_ENV` is set) and there is nothing to reuse ->
+         answer `(not run: inside a test run)` rather than start a second run inside the first;
+      3. otherwise run it with `runner` and record what it printed.
+
+    Everything measured in this call is written back as one document keyed on the commit, so the next
+    caller in the same second gets the same answer whether or not it can run. Only real measurements are
+    stored (`ok` or `failed`): an answer like `(not run: inside a test run)` or `(no output; exit 0)` is
+    the absence of a measurement, and caching it would hand it back to a later run that could have
+    measured - the report would freeze at whatever the first caller managed to do. Entries the cache
+    already held for this commit are carried along, so a packet that names different files than the last
+    one adds to the record instead of replacing it.
+    """
+    root = relative_root(repo, tests_dir)
+    contents = dict(files)
+    head = head_of(repo) if head is None else head
+    document = read_cache(cache_path(repo)) if head else {}
+    reusable = document.get("results", {}) if (document.get("head") == head
+                                               and document.get("runner") == runner) else {}
+    reusable = reusable if isinstance(reusable, dict) else {}
+    results, digests, to_run = {}, {}, []
+    for test in tests:
+        digest = hashlib.sha256(contents[test].encode("utf-8", "replace")).hexdigest()
+        digests[test] = digest
+        entry = reusable.get(test) or {}
+        if entry.get("sha256") == digest and entry.get("result"):
+            results[test] = {"status": entry.get("status", "unmeasured"), "result": entry["result"]}
+        elif os.environ.get(RUNNER_ENV):
+            results[test] = {"status": "unmeasured", "result": "(not run: inside a test run)"}
+        else:
+            to_run.append(test)
+    for test in to_run:
+        results[test] = run_one(runner, os.path.join(root, test), timeout, root)
+    stored = dict(reusable)
+    for test, entry in results.items():
+        if entry.get("status") in ("ok", "failed"):
+            stored[test] = dict(entry, sha256=digests[test])
+    if head and stored:
+        write_cache(cache_path(repo), {"head": head, "runner": runner, "measured_at": utc_now(),
+                                       "results": dict(sorted(stored.items()))})
+    return results
+
+
+def provenance_lines(repo, head, runner, timeout):
+    """The two header lines that say what was measured and where: `# head:` and `# run:`.
+
+    Friction item 140's other half. A result with no commit is a number anybody can contradict - PR
+    141's reviewer read "8 passed / 9 subtests", measured it at the current head, got "10 passed / 18
+    subtests", and spent the pass on the arithmetic - so the commit is printed even when git cannot
+    name it, spelled `unknown`, because the reason for the number belongs beside it (friction item 33).
+    """
+    if head:
+        return ["# head: %s" % head,
+                "# run: %s, %ds per file, results cached in %s"
+                % (runner, timeout, cache_path(repo))]
+    return ["# head: unknown (git could not read %s)" % repo,
+            "# run: %s, %ds per file, results not cached (no commit to key a measurement on)"
+            % (runner, timeout)]
+
+
+def render(rows, files, repo, tests_dir, source, results, head="", runner="", timeout=DEFAULT_TIMEOUT):
     """tests.txt as (text, counts): the rule at the top, then one section per changed path.
 
     The header repeats the command the prose used to ask a session to run, with the blanks filled in,
     so the file can be checked by running it - the standard `tests/unit/test_review_budget.py` holds
     itself to ("a wrong pattern exits 1 and says nothing"), now applied to the product instead of the
-    prompt.
+    prompt - and it names the commit and the interpreter the results were measured at
+    (`provenance_lines`) before it states either set of numbers.
+
+    Every row is `  <test file>  <what its run printed>`: the file name alone was the old shape and the
+    reason friction item 140 exists, and a reviewer comparing a commit body's claim with the packet has
+    to read both from the same line. The two spaces between them are the separator
+    `tests/unit/test_packet_tests.py` splits on, so a test can assert the file list and the results
+    separately instead of teaching one assertion to understand both.
     """
     counts = counts_of(rows)
+    measured = result_counts(results)
     lines = [
         "# tests to run for the paths this pull request changes (friction item 125)",
         "# the rule (friction item 35): every test file that names a changed path, not the one the",
@@ -219,26 +544,36 @@ def render(rows, files, repo, tests_dir, source):
         "# \"bin/prs-needing-review.py\", so one path's answer is:",
         "#   " + LOOKUP_COMMAND.format(name="<name>", tests_dir=tests_dir),
         "# repo: %s" % repo,
+    ]
+    lines.extend(provenance_lines(repo, head, runner, timeout))
+    lines.extend([
         "# paths looked up: %d (from %s)" % (counts["paths"], source),
         "# test files searched: %d test_*.py file(s) under %s" % (len(files), tests_dir),
         "# summary: %d test file(s) to run, %d of %d code path(s) with no test naming them"
         % (counts["test_files"], counts["code_without_test"], counts["code_paths"]),
+        "# results: %d ok, %d failed, %d unmeasured (friction item 140: what running them printed)"
+        % (measured["ok"], measured["failed"], measured["unmeasured"]),
         "#",
-    ]
+    ])
     for path, found in rows:
         lines.append("== %s" % path)
-        lines.extend("  %s" % test for test in found)
+        for test in found:
+            lines.append("  %s  %s" % (test, result_for(results, test)["result"]))
         if not found:
             lines.append("  (no test file names it)")
     return "\n".join(lines) + "\n", counts
 
 
-def build(packet, repo, paths_file="", tests_dir=""):
-    """(text, counts) for one packet - or one `--paths-file` - answered from `repo`'s tests tree.
+def build(packet, repo, paths_file="", tests_dir="", python="", timeout=DEFAULT_TIMEOUT):
+    """(text, counts, results) for one packet - or one `--paths-file` - answered from `repo`'s tree.
 
     Raises OSError for every case where there is no answer to write: a missing path list, one that names
     no paths, a tests tree that does not exist, an unreadable list. The caller turns those into exit 2,
     which is the difference between "nothing names this file" and "I could not look" (friction item 33).
+
+    Everything the lookup names is then measured (`measure`), which is the part friction item 140 asked
+    for: the report used to name the files and stop, so a commit body's "8 passed / 9 subtests" could be
+    contradicted and confirmed from the same packet in the same breath.
     """
     if paths_file:
         paths, source = read_paths(paths_file), paths_file
@@ -252,13 +587,20 @@ def build(packet, repo, paths_file="", tests_dir=""):
     files = test_files(tests_dir, repo)
     if not files:
         raise IOError("no test_*.py files under %s" % tests_dir)
-    return render(lookup(paths, files), files, repo, tests_dir, source)
+    rows = lookup(paths, files)
+    runner = runner_for(repo, python)
+    head = head_of(repo)
+    results = measure(sorted({test for _, found in rows for test in found}), files, repo, tests_dir,
+                      runner, timeout, head)
+    text, counts = render(rows, files, repo, tests_dir, source, results, head, runner, timeout)
+    return text, counts, results
 
 
 def build_parser():
-    """The command line: a packet (or a path list), a repo, a tests tree, and a destination."""
+    """The command line: a packet (or a path list), a repo, a tests tree, a destination, a runner."""
     parser = argparse.ArgumentParser(
-        description="Every test file that names a path a pull request changes (friction item 125)")
+        description="Every test file that names a path a pull request changes, and what running them "
+                    "printed (friction items 125 and 140)")
     parser.add_argument("--packet", default="", help="the review packet directory to read paths from")
     parser.add_argument("--paths-file", default="",
                         help="a path list to use instead of a packet's (files.json or files.txt shape)")
@@ -267,20 +609,32 @@ def build_parser():
     parser.add_argument("--tests-dir", default="", help="the tests tree to search (default <repo>/tests)")
     parser.add_argument("--out", default="",
                         help="file to write (default <packet>/tests.txt; - is stdout)")
+    parser.add_argument("--python", default="",
+                        help="the interpreter to run the listed tests with (default <repo>/.venv/bin/python,"
+                             " then this script's own - the interpreter bin/check.sh uses)")
+    parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT,
+                        help="seconds one test file may take before it is recorded as timed out")
     return parser
 
 
 def exit_status(counts):
-    """0 when every code path has a test, 1 when one of them does not.
+    """0 when every code path has a test, 1 when one of them does not - and nothing about the results.
 
     Only `.py`, `.sh` and `.bash` paths count here; the docstring's scope section says why, and
     `tests.txt` states the same numbers for every path, counted and uncounted, so nothing is hidden.
+
+    Friction item 140 added results to the file and deliberately not to this function. The status has
+    meant one question since friction item 125 - does a test exist - and `bin/check.sh` is the gate that
+    decides whether a red test may ship; a packet product that also fails on a red test would be a
+    second, weaker copy of that gate with its own exit codes to learn. Change it if the loop starts
+    treating `tests.txt` as a gate rather than as a record, and do it by naming the new meaning (a
+    fourth code, or `--strict`) rather than by quietly widening 1.
     """
     return EXIT_OK if counts["code_without_test"] == 0 else EXIT_UNTESTED
 
 
 def main(argv=None):
-    """CLI: answer the lookup, write it, and exit with the answer (0/1/2)."""
+    """CLI: answer the lookup, run what it names, write both answers, and exit 0/1/2."""
     args = build_parser().parse_args(argv)
     if not args.packet and not args.paths_file:
         sys.stderr.write("packet-tests: needs --packet DIR or --paths-file FILE\n")
@@ -289,7 +643,8 @@ def main(argv=None):
         sys.stderr.write("packet-tests: --out is required when there is no --packet to derive it from\n")
         return EXIT_CANNOT_ANSWER
     try:
-        text, counts = build(args.packet, args.repo, args.paths_file, args.tests_dir)
+        text, counts, results = build(args.packet, args.repo, args.paths_file, args.tests_dir,
+                                      args.python, args.timeout)
     except (OSError, ValueError) as error:
         sys.stderr.write("packet-tests: cannot answer: %s\n" % error)
         return EXIT_CANNOT_ANSWER
@@ -303,8 +658,11 @@ def main(argv=None):
         except OSError as error:
             sys.stderr.write("packet-tests: cannot write %s: %s\n" % (destination, error))
             return EXIT_CANNOT_ANSWER
-        print("packet-tests: wrote %s (%d path(s), %d test file(s), %d code path(s) with no test)"
-              % (destination, counts["paths"], counts["test_files"], counts["code_without_test"]))
+        measured = result_counts(results)
+        print("packet-tests: wrote %s (%d path(s), %d test file(s), %d code path(s) with no test, "
+              "%d test file(s) ok, %d failed, %d unmeasured)"
+              % (destination, counts["paths"], counts["test_files"], counts["code_without_test"],
+                 measured["ok"], measured["failed"], measured["unmeasured"]))
     return exit_status(counts)
 
 

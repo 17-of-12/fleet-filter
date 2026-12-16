@@ -35,6 +35,23 @@ REPO = Path(__file__).resolve().parent.parent
 RENDERER = REPO / "bin" / "render-gateway-detection.py"
 STORE = REPO / "controller" / "signatures" / "signatures.yaml"
 
+# The spool every shipped policy names, stated once.
+#
+# Why this value and not the shorter one: systemd/fleet-filter-gateway.service runs the gateway with
+# ProtectSystem=strict and ReadWritePaths=/var/lib/fleet-filter-gateway, so a spool anywhere else is
+# a spool the running process cannot create - it serves, it detects, it logs `spool=failed` and the
+# claim is gone. Friction-139: this value existed as two separate literals. render_policy()'s default
+# said /var/lib/fleet-filter-gateway/spool, the CLI's --spool-dir default said
+# /var/lib/fleet-filter/spool, and every artefact on the host side (the three shipped topologies,
+# gateway/policies/lab-web01.toml, the unit's ReadWritePaths) agreed with the function. So the
+# render command deploy/topologies/README.md documents produced a policy the drift test rejected and
+# the unit could not spool to, and the friction-136 re-render (8928d24) had to pass --spool-dir
+# explicitly to get the shipped value. The call in that item was to move the minority value rather
+# than re-provision the gateway's writable path: one constant, read by both the function signature
+# and the parser, so there is no second literal left to drift. What would change it: a host that
+# genuinely spools elsewhere - then the site passes --spool-dir, which is what the flag is for.
+DEFAULT_SPOOL_DIR = "/var/lib/fleet-filter-gateway/spool"
+
 # The topologies as data. Each entry states the facts the rest of the file depends on, so the
 # invariants in tests/unit/test_topologies.py are assertions about this table rather than about three
 # files that could each drift in a different direction.
@@ -90,7 +107,7 @@ def load_detection_renderer():
 
 
 def render_policy(topology_name, host, backend, cert=None, key=None, trusted_proxies=(),
-                  version=None, spool_dir="/var/lib/fleet-filter-gateway/spool",
+                  version=None, spool_dir=DEFAULT_SPOOL_DIR,
                   map_path="/etc/fleet-filter/quarantine.map", source_commit="unknown",
                   generated_at=None,
                   bind=None):
@@ -226,8 +243,14 @@ def render_policy(topology_name, host, backend, cert=None, key=None, trusted_pro
     return "\n".join(header + body) + "\n" + detection_section + "\n"
 
 
-def main(argv=None):
-    """Command line entry point: `--list`, or render one topology to stdout or `--out`."""
+def build_parser():
+    """Build the argument parser, apart from parsing, so the shipped defaults are inspectable.
+
+    main() used to construct the parser inline, which meant the defaults it ships could only be read
+    by running a render. Friction-139 is the cost: the CLI's --spool-dir default disagreed with
+    render_policy()'s own default and nothing could say so without rendering twice. tests/unit/
+    test_topologies.py now compares these defaults against render_policy()'s signature.
+    """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--list", action="store_true", help="list the shipped topologies")
     parser.add_argument("--topology", help="which topology to render")
@@ -249,10 +272,16 @@ def main(argv=None):
         "--bind",
         help="address this host actually listens on; defaults to the topology's example bind",
     )
-    parser.add_argument("--spool-dir", default="/var/lib/fleet-filter/spool")
+    parser.add_argument("--spool-dir", default=DEFAULT_SPOOL_DIR)
     parser.add_argument("--map", dest="map_path", default="/etc/fleet-filter/quarantine.map")
     parser.add_argument("--source-commit", default="unknown", help="tree the policy was rendered from")
     parser.add_argument("--out", help="write here instead of stdout")
+    return parser
+
+
+def main(argv=None):
+    """Command line entry point: `--list`, or render one topology to stdout or `--out`."""
+    parser = build_parser()
     args = parser.parse_args(argv)
 
     if args.list:
