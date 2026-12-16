@@ -630,6 +630,41 @@ REWRITE_RULE_PHRASES = (
     "exported commit",
 )
 
+# The same debt, one table later (friction item 141). The review of PR 142 took a path out of a commit
+# message, looked for it in the published tree, found nothing, and spent a full stage-2 pass on a file
+# the export publishes under a different name: `gateway/policies/lab-web01.toml` is published as
+# `gateway/policies/lab-web01.toml`. The file above explained every difference as a *rewrite*, so a
+# renamed path could only be read as a missing one. Pinned the same way - one entry per assertion, each
+# inside a single line of the file - so the wording can change but the four things the entry asks for
+# cannot go missing: the rule itself, the item it came from, the table's name, that the rows are the
+# exporter's rather than a copy, what a reader should conclude, and what to do before filing a finding.
+RENAME_RULE_PHRASES = (
+    "A path is renamed as well as rewritten",
+    "(friction item 141)",
+    "bin/export-public.py keeps a second table, RENAMES",
+    "read out of the exporter rather than",
+    "absent from the public tree under the name a commit uses",
+    "file a missing file as a finding",
+)
+
+
+def exported_renames(path=None):
+    """The `RENAMES` table `bin/export-public.py` holds, or None when this tree has no exporter.
+
+    Loaded rather than re-typed, so the expectation and the packet's rows come from the same place a
+    reviewer reads the mapping from - otherwise the test only proves the test and the script agree,
+    which is the shape friction item 12 filed. Same seam `bin/private-commits.py:export_rules()` and
+    the packet's own `load_bin_module("export-public.py")` use; `PACKET_REPO` is the repository
+    `bin/review-packet.sh` resolves its siblings from, so the two cannot drift apart.
+    """
+    path = path or os.path.join(PACKET_REPO, "bin", "export-public.py")
+    if not os.path.isfile(path):
+        return None
+    spec = importlib.util.spec_from_file_location("export_public_renames_for_packet_shape", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return dict(getattr(module, "RENAMES", {}))
+
 
 def published_block(script=None):
     """The lines `bin/review-packet.sh` writes into published.txt, read out of the script's own source.
@@ -959,6 +994,72 @@ class PublishedHashRule(unittest.TestCase):
         block = "\n".join(lines[entry:entry + 6])
         self.assertTrue("rewrit" in block and "friction item 119" in block,
                         "the header describes published.txt without the rule it now writes: %r" % block)
+
+
+class PublishedRenameRule(unittest.TestCase):
+    """published.txt has to say paths get renamed too, and print the exporter's table (item 141).
+
+    The entry is a review of PR 142. It took `gateway/policies/lab-web01.toml` out of a commit message,
+    looked for that path in the published tree, found nothing, and filed a SUSPECTED finding that cost a
+    full stage-2 pass - the export publishes the file as `gateway/policies/lab-web01.toml`, and
+    published.txt had accounted for every private-vs-published difference as a body *rewrite* plus a
+    policy re-render. With the rename table unmentioned, "the file is missing" was the only reading
+    available to someone holding the packet, which is the same class of cost friction item 119 filed:
+    a measurement the packet could have answered for free.
+
+    The fix is prose plus rows in the generated file, so the test is that prose and those rows. It reads
+    them out of the `published` list the script writes from (`published_block`, friction item 31's rule
+    that a comment can say anything while the value the script writes is evidence) and checks the rows
+    against the exporter's table through the same import the script uses, so neither the wording nor the
+    mapping can quietly be a second copy - and, like `PublishedHashRule`, it needs no pull request, so it
+    runs on every gate instead of skipping exactly when the defect survives (friction item 46).
+    """
+
+    def test_every_part_of_the_rename_rule_is_in_the_file(self):
+        """Each phrase on its own, because "mentions the export" is satisfied by a stray filename."""
+        block = published_block()
+        for phrase in RENAME_RULE_PHRASES:
+            self.assertIn(phrase, block,
+                          "published.txt does not state the rule a published path follows: %r" % phrase)
+
+    def test_the_rows_are_the_exporters_table_and_not_a_second_copy(self):
+        """The rows come from `bin/export-public.py`, which is the only way this list stays true.
+
+        Naming the table without its rows sends the reader to the exporter to ask the question this file
+        exists to answer; typing the rows here makes a second copy, which is friction item 12's shape -
+        the copy is what a reader trusts and the first thing to go stale. So the script is required to
+        import the exporter (`load_bin_module`, the seam it already uses for `bin/packet-freshness.py`),
+        bind the result to `renames`, and splice formatted pairs into the list published.txt is written
+        from. What those pairs actually are is checked on a built packet in `PacketShape`, where the
+        value and the table can be compared directly.
+        """
+        text = script_text()
+        self.assertIn('load_bin_module("export-public.py")', text,
+                      "the packet no longer asks bin/export-public.py what it renames, so the table it "
+                      "prints is a copy written here (friction item 12)")
+        self.assertIn("renames = rename_table()", text,
+                      "published.txt's rename rows are no longer built from the exporter's table")
+        block = published_block()
+        self.assertIn("  %s -> %s", block,
+                      "the rename rows are not `private path -> published path` pairs, so a reader "
+                      "cannot look a path up")
+        self.assertIn("  (none: no bin/export-public.py beside this script, so nothing is claimed about "
+                      "renames)", block,
+                      "with no exporter to read, the file claims a mapping instead of saying it has none")
+
+    def test_the_header_advertises_the_rename_rule(self):
+        """`--help` prints the header, so the header has to promise the rename rule as well.
+
+        The rule friction item 31 filed and `PublishedHashRule.test_the_header_advertises_the_rule_it_writes`
+        applies to the rewrite half: a file that gains content the header does not mention is a document
+        and a tool that disagree, and the reader follows the document.
+        """
+        entry = header_entry("published.txt")
+        self.assertTrue(entry, "--help no longer documents published.txt")
+        self.assertIn("friction item 119", entry,
+                      "the header lost the rewrite rule while gaining the rename rule")
+        self.assertTrue("renam" in entry and "friction item 141" in entry,
+                        "the header describes published.txt without its rename table: %r" % entry)
 
 
 class PrivateCommitRecord(unittest.TestCase):
@@ -1410,10 +1511,11 @@ class ExcludedPathsMarked(unittest.TestCase):
                          "asking about exclusions changed which commits get named")
 
 
-# The two bin/ modules a throwaway root has to *contain* for the script to run as itself: `--check` runs
-# the first, and the builder calls the second. Linked rather than copied, so the test runs the same code a
-# review runs and cannot pass by testing a fixture that only exists in the test.
-LINKED_MODULES = ("packet-freshness.py", "private-commits.py", "diff-index.py")
+# The bin/ modules a throwaway root has to *contain* for the script to run as itself: `--check` runs
+# `packet-freshness.py`, the builder calls `private-commits.py` and `diff-index.py`, and published.txt's
+# rename rows come from `export-public.py` (friction item 141). Linked rather than copied, so the test
+# runs the same code a review runs and cannot pass by testing a fixture that only exists in the test.
+LINKED_MODULES = ("packet-freshness.py", "private-commits.py", "diff-index.py", "export-public.py")
 
 
 def stub_repo_root(root, diff_body="stub diff\n"):
@@ -2316,6 +2418,27 @@ class PacketShape(unittest.TestCase):
             self.assertIn(phrase, text,
                           "the live published.txt does not state the rule it is documented to state: %r"
                           % phrase)
+        for phrase in RENAME_RULE_PHRASES:
+            self.assertIn(phrase, text,
+                          "the live published.txt does not state the rename rule it is now documented to "
+                          "state: %r" % phrase)
+
+    def test_published_txt_prints_the_renames_the_exporter_holds(self):
+        """The rows in the built file are the exporter's table, checked on the packet itself (item 141).
+
+        `PublishedRenameRule` proves the script reads the table; this proves the file it wrote carries
+        those same pairs, so a packet built from a tree that renames four paths cannot print two, or
+        print a pair the table no longer holds. The review that cost the entry spent its pass on exactly
+        one of these pairs, so the pair is the thing worth pinning - not a reworded sentence about it.
+        """
+        table = exported_renames()
+        if table is None:
+            raise unittest.SkipTest("bin/export-public.py is not in this tree, so the packet has no "
+                                    "rename table to print")
+        published = self.read("published.txt")
+        for old, new in sorted(table.items()):
+            self.assertIn("  %s -> %s" % (old, new), published,
+                          "published.txt does not print a rename the exporter holds: %s -> %s" % (old, new))
 
     def test_published_names_the_branch_stage_three_republishes(self):
         """published.txt has to carry the head branch, not only the head sha (friction item 28).

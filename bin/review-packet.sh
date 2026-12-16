@@ -78,8 +78,9 @@
 #   published.txt   the head sha and the head branch, the local clone of the published tree and the
 #                   commands that read or hash a file exactly as published, *and the rule that the
 #                   exporter rewrites every body on the way out*, so a published hash is never the
-#                   private file's hash (friction item 119) - the branch is the value stage 3
-#                   republishes with --branch
+#                   private file's hash (friction item 119), *and the paths it renames on the way out*,
+#                   printed from the exporter's own table (friction item 141) - the branch is the value
+#                   stage 3 republishes with --branch
 #   checksums.txt   the registry checksum for every pin this pull request changes in a changed
 #                   lockfile, so a version-pin bump can be verified without leaving the packet (friction
 #                   item 9); crates.io answers HTTP 403 to a request with no User-Agent, which is why
@@ -381,6 +382,30 @@ def load_bin_module(filename):
 freshness = load_bin_module("packet-freshness.py")
 
 
+def rename_table():
+    """{private path: published path} for every path the export renames; {} with no exporter to ask.
+
+    Friction item 141. A review of PR 142 took a path out of a commit message, looked for it in the
+    published tree, found nothing, and spent a stage-2 pass on it - the export publishes that file
+    under a different name, and published.txt had explained every difference between the two trees as
+    a body rewrite plus a policy re-render, so a *renamed* path read as a *missing* one.
+
+    The table is read out of bin/export-public.py rather than typed into this heredoc, which is the
+    reason `load_bin_module` exists at all (friction item 12): a second copy of an export rule goes
+    stale and the copy is what a reader trusts. `bin/private-commits.py:export_rules()` asks the same
+    question the same way for exclusions. An exporter that is absent or unloadable - the public tree
+    ships no copy of it, and a stub repository may have none - answers with no rows and the sentence
+    beside it says so, instead of asserting a mapping the script never read.
+    """
+    try:
+        return dict(load_bin_module("export-public.py").RENAMES)
+    except Exception:  # noqa - no exporter to ask is an answer, not a reason to lose the packet
+        return {}
+
+
+renames = rename_table()
+
+
 def get(path):
     """One API call, parsed."""
     request = urllib.request.Request(
@@ -663,6 +688,14 @@ structure_header = [
 # tests/unit/test_export_policy.py - requires every `docs/*.md` a shipped file names to resolve in the
 # tree it is standing in, so a shipped line spelling the private path was a dead reference for every
 # reader of the published tree and a red gate for every pull request stacked on the fix.
+#
+# Friction item 141 is the second half of the same rule, and the half this file still owed. The review
+# of PR 142 took a path out of a commit message, looked for it in the public tree, found nothing, and
+# spent a full stage-2 pass on a file the export publishes under another name. `REWRITES` was named
+# here and `RENAMES` was not, so a renamed path could only read as a missing one. The table now goes
+# into the file the way the exporter holds it (`rename_table()` above): naming a table without its rows
+# sends the reader to bin/export-public.py to ask the one question this file exists to answer, and a
+# copy of the rows here is the friction item 12 shape - a packet that goes stale the day the table moves.
 published = [
     "# reading this pull request as published",
     "",
@@ -701,6 +734,15 @@ published = [
     "invariant, the classes of identifier and the dry run that prints the table are written up in",
     "the private repository's PUBLISHING.md (\"What a hash mismatch between private and published",
     "means\") - the export ships no copy of that checklist, so it is named without its private path.",
+    "",
+    "A path is renamed as well as rewritten, and this file left that half out (friction item 141):",
+    "a review of PR 142 looked for a path its own commit message named, found nothing in the public",
+    "tree, and spent a stage-2 pass on it. bin/export-public.py keeps a second table, RENAMES, whose",
+    "rows are printed below as `private path -> published path`, read out of the exporter rather than",
+    "retyped here. A path can be absent from the public tree under the name a commit uses and still be",
+    "published under another, so check these rows before you file a missing file as a finding.",
+    *(["  %s -> %s" % (old, new) for old, new in sorted(renames.items())] if renames else
+      ["  (none: no bin/export-public.py beside this script, so nothing is claimed about renames)"]),
     "",
     "Which means a hash comparison between the two trees needs the *exported* private commit, not",
     "HEAD: the sha on the `# exported commit ...` line at the top of commits.txt (the same one the",
