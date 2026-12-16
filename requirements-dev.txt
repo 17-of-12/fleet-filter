@@ -11,7 +11,7 @@
 # Versions are pinned so a later session reproduces the same parser and linter behaviour instead of
 # discovering that a minor release changed a rendered rule or a lint verdict.
 PyYAML==6.0.4
-ruff==0.17.6
+ruff==0.17.7
 # tests/unit/test_gh_token_broker.py is written in the pytest API. The gate runs each test module
 # under every interpreter in PYTHONS, and the CI venv is built from this file alone - so a test that
 # imports pytest is only collected where pytest is declared. Pinned like the rest, because the set of
