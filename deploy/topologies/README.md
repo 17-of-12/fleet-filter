@@ -23,6 +23,12 @@ bin/render-topology.py --topology behind-lb-plain \
   --out /etc/fleet-filter/policy.toml
 ```
 
+`--spool-dir` defaults to `/var/lib/fleet-filter-gateway/spool`, the directory the gateway's own unit
+grants it (`systemd/fleet-filter-gateway.service`: `ProtectSystem=strict`,
+`ReadWritePaths=/var/lib/fleet-filter-gateway`). Pass it only when this host spools elsewhere - the
+default used to be `/var/lib/fleet-filter/spool`, a path that unit cannot write, which is why the
+rendered example and the installed unit disagreed (friction-139).
+
 The renderer refuses contradictory inputs rather than producing a policy that parses and then
 behaves as something other than its name: a certificate on a profile that terminates nothing, a
 trusted proxy on the edge profile, or a load balancer profile with no proxy to trust.
@@ -49,10 +55,13 @@ fails on any difference outside the timestamps, so the committed files cannot dr
 A rendered policy names paths; it does not create them. On a fresh host:
 
 ```
-install -d -m 0750 -o fleet-filter -g fleet-filter /var/lib/fleet-filter/spool
+install -d -m 0750 -o fleet-filter-gw -g fleet-filter-gw /var/lib/fleet-filter-gateway/spool
 install -d -m 0755 /etc/fleet-filter
 install -m 0644 policy.toml /etc/fleet-filter/policy.toml
 ```
+
+The spool directory is the one the policy names, and the owner is the account the unit runs as
+(`User=fleet-filter-gw`), so the directory is owned by the process that has to write into it.
 
 If the spool directory is missing, the gateway still serves and still detects - it logs
 `spool=failed` on each detection and loses the claim, so the quarantine does not survive a restart.

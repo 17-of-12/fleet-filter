@@ -223,6 +223,35 @@ ${SCOPE}"
 fi
 note "committed $(git log --format=%h -1): $(git log --format=%s -1)"
 
+# 3b. The gate the pull request would run, run here first and against the artefact that will be
+# published - the committed export in the clone, not the private checkout. On 2026-12-15 three gate
+# failures (a callback host the exporter rewrote inside a signature regex, and two tests that read the
+# private checkout's tmp/ and cited files) passed the private gate and turned the release PR red in
+# CI hours after the lane that opened it had moved on. CI runs this command on this tree; so does
+# this, before the push. Committed first so the tree is the commit CI will check out, and so
+# commit-lint sees the release commit; the range is stated because the clone's full history lets the
+# exported baseline resolve, which CI's shallow checkout never does (see bin/commit-lint.py).
+# A failure resets the clone: nothing has been pushed and the next run starts from the remote.
+if [ "${FLEET_FILTER_EXPORT_GATE:-1}" = 1 ]; then
+    note "gate in the export"
+    # Kept in a file as well as on stderr: the drift lane pipes this script through `tail -3`, so a
+    # failed gate arrived as "the publish failed" with every failing line cut off (2026-12-16).
+    EXPORT_GATE_LOG="${FLEET_FILTER_EXPORT_GATE_LOG:-${FLEET_FILTER_STATE:-/var/lib/fleet-filter}/export-gate.log}"
+    # FLEET_FILTER_REPO/STATE point at the private checkout and are unset for the gate: bin/lane-registry
+    # prefers $FLEET_FILTER_REPO/config/lanes.json, so with them set the export's own test_lane_registry
+    # compared the clone's rewritten config against the private one and failed (2026-12-16). CI has
+    # neither variable; the gate in the export must not see the tree it is exporting.
+    if ! ( cd "$WORKTREE" && env -u FLEET_FILTER_REPO -u FLEET_FILTER_STATE \
+            VENV="${VENV:-${REPO_ROOT}/.venv}" \
+            FLEET_FILTER_COMMIT_RANGE="origin/main..HEAD" \
+            TIMEOUT="${FLEET_FILTER_EXPORT_GATE_TIMEOUT:-1200}" bin/check.sh --all ) \
+            >"$EXPORT_GATE_LOG" 2>&1; then
+        grep -E 'FAIL|result:' "$EXPORT_GATE_LOG" | head -12 >&2 || true
+        git reset --hard --quiet HEAD~1 2>/dev/null || true
+        die "the gate failed in the export; refusing to push a tree CI will reject (${EXPORT_GATE_LOG})"
+    fi
+fi
+
 # 4a. Pull-request mode: the release travels as a PR so an agent review can gate it. The merge
 #     itself is done by bin/publish-review.py after the reviewer has read the diff.
 # The branch name is either given or dated. Given, because a release that runs twice - a retry after a

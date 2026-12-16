@@ -1062,11 +1062,16 @@ class ProcessGroup(unittest.TestCase):
                               "sleep 300 &\nprintf '%s\\n' \"$!\" > " + str(pid_file)
                               + "\nsleep 300\n")
         started = time.monotonic()
-        code, detail = DISPATCH.invoke(str(script), repo=str(self.repo), timeout=2,
+        # 6s rather than 2s: under the full gate the lane's own startup (a snapshot copy of its scripts
+        # and a bash) occasionally took longer than two seconds, so the lane was killed before it wrote
+        # its pid file and the case failed on "the lane never started its grandchild" - the export gate
+        # ran the whole suite inside a clone on 2026-12-16 and hit it. The ceiling is the subject, not
+        # the number.
+        code, detail = DISPATCH.invoke(str(script), repo=str(self.repo), timeout=6,
                                        state=str(self.state))
         elapsed = time.monotonic() - started
         self.assertIsNone(code, detail)
-        self.assertIn("timed out after 2s", detail)
+        self.assertIn("timed out after 6s", detail)
         # The lane holds two `sleep 300` processes; if either survived, the pipes stayed open and this
         # call would still be waiting for them. Returning here is half the proof, the pid the other half.
         self.assertLess(elapsed, 30, "the timeout left a process holding the lane's pipes open")

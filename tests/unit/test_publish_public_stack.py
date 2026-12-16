@@ -36,16 +36,22 @@ SCRIPT = os.path.join(ROOT, "bin", "publish-public.sh")
 BRANCH = "release/test-stack"
 SEED_HEAD_FILE = "seed-only.txt"
 
+# The gate the publish runs inside the export before it pushes. A stand-in here: the stacking cases
+# are about the branch, not about the checks (the refusal case below runs a gate that fails).
+GATE_OK = "#!/bin/bash\nexit 0\n"
+
 EXPORT_ONE = {
     "README.md": "# Public\n\nFirst export.\n",
     "docs/note.md": "note v1\n",
     "a/file.txt": "file v1\n",
+    "bin/check.sh": GATE_OK,
 }
 EXPORT_TWO = {
     "README.md": "# Public\n\nFirst export.\n",   # unchanged: the diff must not name it
     "docs/note.md": "note v2 - the second export is longer\n",  # changed
     "a/file.txt": "file v1\n",                    # unchanged
     "b/new.txt": "new file in the second export\n",  # added
+    "bin/check.sh": GATE_OK,
 }
 CHANGED_PATHS = sorted({"docs/note.md", "b/new.txt"})
 
@@ -106,6 +112,8 @@ def build_export(path, files, mtime):
     for rel, content in files.items():
         target = os.path.join(path, rel)
         write(target, content)
+        if rel.endswith(".sh"):
+            os.chmod(target, 0o755)
         os.utime(target, (mtime, mtime))
     return path
 
@@ -238,6 +246,42 @@ class StackedPublish(unittest.TestCase):
         for rel in export_files(self.export_one):
             if rel not in CHANGED_PATHS:
                 self.assertNotIn(rel, stat, "an unchanged path leaks into the diff: %s" % rel)
+
+
+class AFreeExportIsNotPushed(unittest.TestCase):
+    """The gate runs inside the export, before the push, and a red one stops the publish.
+
+    Three gate failures on 2026-12-15 passed the private gate and reddened a release PR in CI: the
+    exporter rewrote a callback host inside a signature regex, and two tests read the private
+    checkout's tmp/ and cited files the export does not carry. CI runs `bin/check.sh --all` on the
+    export; the publish now runs the same command on the same tree first.
+    """
+
+    def setUp(self):
+        """One scratch remote, a clone path, and an export whose gate refuses."""
+        self.tmp = scratch()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.remote, self.seed_head = seed_remote(self.tmp)
+        self.worktree = os.path.join(self.tmp, "clone")
+        self.state = os.path.join(self.tmp, "state")
+        self.token_file = os.path.join(self.tmp, "token")
+        write(self.token_file, "scratch-token\n")
+        red = dict(EXPORT_ONE)
+        red["bin/check.sh"] = "#!/bin/bash\necho 'the gate failed in the export' >&2\nexit 1\n"
+        self.export = build_export(os.path.join(self.tmp, "export-red"), red, 1_600_000_000)
+
+    def test_a_red_gate_in_the_export_refuses_the_push(self):
+        """The remote does not move, and the message says which gate refused."""
+        env = dict(os.environ)
+        env["FLEET_FILTER_STATE"] = self.state
+        code, out = run_cmd(["bash", SCRIPT, "--worktree", self.worktree, "--remote", self.remote,
+                             "--branch", BRANCH, "--message", "publish a tree whose gate is red",
+                             "--export-dir", self.export, "--pr", "--token-file", self.token_file],
+                            env=env)
+        self.assertNotEqual(0, code, out)
+        self.assertIn("the gate failed in the export", out)
+        code, _ = remote_git(self.remote, "rev-parse", "refs/heads/" + BRANCH)
+        self.assertNotEqual(0, code, "the branch was pushed although the gate refused")
 
 
 if __name__ == "__main__":
