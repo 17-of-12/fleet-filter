@@ -635,7 +635,7 @@ REWRITE_RULE_PHRASES = (
 # the export publishes under a different name: `gateway/policies/lab-web01.toml` is published as
 # `gateway/policies/lab-web01.toml`. The file above explained every difference as a *rewrite*, so a
 # renamed path could only be read as a missing one. Pinned the same way - one entry per assertion, each
-# inside a single line of the file - so the wording can change but the four things the entry asks for
+# inside a single line of the file - so the wording can change but the six things the entry asks for
 # cannot go missing: the rule itself, the item it came from, the table's name, that the rows are the
 # exporter's rather than a copy, what a reader should conclude, and what to do before filing a finding.
 RENAME_RULE_PHRASES = (
@@ -1046,6 +1046,10 @@ class PublishedRenameRule(unittest.TestCase):
         self.assertIn("  (none: no bin/export-public.py beside this script, so nothing is claimed about "
                       "renames)", block,
                       "with no exporter to read, the file claims a mapping instead of saying it has none")
+        self.assertIn("  (none: bin/export-public.py is beside this script but yields no renames to "
+                      "claim)", block,
+                      "an exporter that is present but answers nothing now has its own line; without it "
+                      "the file still asserts an absence it never checked (friction item 141)")
 
     def test_the_header_advertises_the_rename_rule(self):
         """`--help` prints the header, so the header has to promise the rename rule as well.
@@ -2436,9 +2440,14 @@ class PacketShape(unittest.TestCase):
             raise unittest.SkipTest("bin/export-public.py is not in this tree, so the packet has no "
                                     "rename table to print")
         published = self.read("published.txt")
-        for old, new in sorted(table.items()):
-            self.assertIn("  %s -> %s" % (old, new), published,
-                          "published.txt does not print a rename the exporter holds: %s -> %s" % (old, new))
+        expected = {"  %s -> %s" % (old, new) for old, new in table.items()}
+        for row in sorted(expected):
+            self.assertIn(row, published,
+                          "published.txt does not print a rename the exporter holds: %s" % row.strip())
+        printed = {line for line in published.splitlines() if line.startswith("  ") and " -> " in line}
+        self.assertEqual(expected, printed,
+                         "published.txt prints rename rows the exporter's table does not hold (friction "
+                         "item 141): %s" % sorted(printed - expected))
 
     def test_published_names_the_branch_stage_three_republishes(self):
         """published.txt has to carry the head branch, not only the head sha (friction item 28).
