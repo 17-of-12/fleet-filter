@@ -383,7 +383,7 @@ freshness = load_bin_module("packet-freshness.py")
 
 
 def rename_table():
-    """{private path: published path} for every path the export renames; {} with no exporter to ask.
+    """{private path: published path} when an exporter is there to be asked; None when it is not.
 
     Friction item 141. A review of PR 142 took a path out of a commit message, looked for it in the
     published tree, found nothing, and spent a stage-2 pass on it - the export publishes that file
@@ -393,13 +393,19 @@ def rename_table():
     The table is read out of bin/export-public.py rather than typed into this heredoc, which is the
     reason `load_bin_module` exists at all (friction item 12): a second copy of an export rule goes
     stale and the copy is what a reader trusts. `bin/private-commits.py:export_rules()` asks the same
-    question the same way for exclusions. An exporter that is absent or unloadable - the public tree
-    ships no copy of it, and a stub repository may have none - answers with no rows and the sentence
-    beside it says so, instead of asserting a mapping the script never read.
+    question the same way for exclusions. Three states, three answers, and the line published.txt
+    prints beside the rows says which one it was: absent (None - the public tree ships no copy of it,
+    and a stub repository may have none), present but unloadable ({}), present with an empty table
+    ({}). The first version answered {} for all three and printed "no bin/export-public.py beside
+    this script" for all three, so a *present* exporter got reported as a missing one - the same
+    mistake friction item 141 filed against PR 142, turned back on its own fix: the file may state
+    only what it measured.
     """
+    if not os.path.isfile(os.path.join(repo, "bin", "export-public.py")):
+        return None  # absent: the one thing the script can say without reading anything else
     try:
         return dict(load_bin_module("export-public.py").RENAMES)
-    except Exception:  # noqa - no exporter to ask is an answer, not a reason to lose the packet
+    except Exception:  # noqa - present but unloadable is an answer, not a reason to lose the packet
         return {}
 
 
@@ -742,7 +748,9 @@ published = [
     "retyped here. A path can be absent from the public tree under the name a commit uses and still be",
     "published under another, so check these rows before you file a missing file as a finding.",
     *(["  %s -> %s" % (old, new) for old, new in sorted(renames.items())] if renames else
-      ["  (none: no bin/export-public.py beside this script, so nothing is claimed about renames)"]),
+      (["  (none: no bin/export-public.py beside this script, so nothing is claimed about renames)"]
+       if renames is None else
+       ["  (none: bin/export-public.py is beside this script but yields no renames to claim)"])),
     "",
     "Which means a hash comparison between the two trees needs the *exported* private commit, not",
     "HEAD: the sha on the `# exported commit ...` line at the top of commits.txt (the same one the",
