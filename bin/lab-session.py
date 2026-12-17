@@ -20,6 +20,11 @@ Design notes
   reports timings measured inside the client rather than around the process.
 * **The victim's log is sliced by byte offset**, recorded at session start, so the session contains
   exactly the requests it made and not a month of background noise from the lab.
+* **`--no-victim-log` is how a target says "I have no log to read".** `--victim` wants the ssh form
+  `user@host:/vhost/dir`; a target whose access log this node cannot reach (a container that serves it
+  on stdout) is recorded with `--no-victim-log`, which skips the fetch so every row reads
+  `no victim log available`. Reading a log that is not there and calling its absence a mismatch is
+  friction-151, and the flag used to be accepted and ignored.
 * **Nothing is inferred after the fact.** The drain is run by the recorder, mid-session, and its output
   and the map before/after are recorded: the session shows the chain happening rather than asserting
   that it would.
@@ -34,7 +39,9 @@ Design notes
 Usage
 -----
     bin/lab-session.py --name front-2.4.49 --url https://127.0.0.1:8443 \\
-        --victim operator@10.20.0.226:/var/lib/lib/ff-httpd/2.4.49 --drain
+        --victim operator@10.20.0.226:/var/lib/ff-httpd/2.4.49 --drain
+    bin/lab-session.py --name front-8806 --url http://127.0.0.1:8806 \\
+        --probes lab/apim-139934/session-probes.json --no-victim-log --drain
     bin/lab-session.py --replay data/lab/sessions/front-2.4.49 --url https://127.0.0.1:9443
 """
 
@@ -129,6 +136,20 @@ def run(argv, **kwargs):
         return 127, b"", str(error).encode()
 
 
+def victim_log_source(args):
+    """Reconcile `--victim` with `--no-victim-log` and return the ssh location to read, or "".
+
+    Friction-151: the flag was parsed at one line and read at none, so the fetch was keyed off
+    `--victim` alone. A run that passed `--victim ff-apache02:8138 --no-victim-log` - the `host:port`
+    form the lab manifest uses, on a target the flag exists for - still ssh'd, and `victim_log_tail`
+    handed back ssh's error text as the log body, which made `wire_check()` mark every proxied row
+    `proxied but absent from the victim log` and the tally print `wire mismatches: [6, 7, 10]` for
+    rows the origin had answered with 200s. Both the recording path and the replay path ask here now,
+    and the flag wins: asking to skip the log means there is no log, whatever `--victim` says.
+    """
+    return "" if args.no_victim_log else args.victim
+
+
 def victim_log_offset(victim):
     """Byte length of the victim's access log right now, so the session can slice its own lines."""
     user_host, _, path = victim.partition(":")
@@ -139,13 +160,24 @@ def victim_log_offset(victim):
 
 
 def victim_log_tail(victim, offset):
-    """Read the victim's access log from `offset` to now."""
+    """Read the victim's access log from `offset` to now, or return "" when the read failed.
+
+    A failed read used to come back as `log read failed: ssh: Could not resolve hostname ff-apache02`,
+    and any non-empty string is a log as far as `wire_check()` is concerned: the error line contains no
+    request, so every proxied row was marked absent from a log that never existed (friction-151). The
+    failure now goes to stderr and the log stays empty, which is the case `wire_check()` already
+    reports honestly - the check did not run, rather than the check failed.
+    """
     user_host, _, path = victim.partition(":")
     log = "%s/log/access_log" % path.rstrip("/")
     code, out, err = run(["ssh", "-i", os.path.expanduser("~/.ssh/fleet_dispatch_key"),
                           "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "LogLevel=ERROR",
                           user_host, "sudo -n tail -c +%d %s" % (offset + 1, log)])
-    return out.decode("utf-8", "replace") if code == 0 else "log read failed: %s" % err.decode()
+    if code != 0:
+        sys.stderr.write("victim log unreadable (ssh exit %d): %s\n"
+                         % (code, err.decode("utf-8", "replace").strip()))
+        return ""
+    return out.decode("utf-8", "replace")
 
 
 def curl_argv(url, probe, body_path, header_path, insecure=True):
@@ -472,7 +504,8 @@ def main(argv=None):
     if args.probes:
         with open(args.probes) as handle:
             probes = json.load(handle)
-    offset = victim_log_offset(args.victim) if args.victim else 0
+    victim = victim_log_source(args)
+    offset = victim_log_offset(victim) if victim else 0
     gateway_offset = os.path.getsize(args.gateway_log) if os.path.exists(args.gateway_log) else 0
     gw_state = {"map": args.map, "spool": args.spool, "db": args.db}
     rows, drains = [], []
@@ -490,7 +523,7 @@ def main(argv=None):
             rows.append(curl_request(args.url, probe, os.path.join(session_dir, "bodies"), seq))
 
     spool = snapshot_spool(session_dir, args.spool)
-    victim_log = victim_log_tail(args.victim, offset) if args.victim else ""
+    victim_log = victim_log_tail(victim, offset) if victim else ""
     rows = wire_check(rows, victim_log)
     with open(os.path.join(session_dir, "requests.jsonl"), "w") as handle:
         for row in rows:
@@ -539,7 +572,8 @@ def replay(args):
     for sub in ("bodies", "raw", "spool", "victim"):
         os.makedirs(os.path.join(session_dir, sub), exist_ok=True)
 
-    offset = victim_log_offset(args.victim)
+    victim = victim_log_source(args)
+    offset = victim_log_offset(victim) if victim else 0
     results = []
     for row in rows:
         probe = {"group": row["group"], "source": row["source"], "method": row["method"],
@@ -552,7 +586,7 @@ def replay(args):
             results.append(curl_request(args.url, probe, os.path.join(session_dir, "bodies"), row["seq"]))
 
     spool = snapshot_spool(session_dir, args.spool)
-    victim_log = victim_log_tail(args.victim, offset) if args.victim else ""
+    victim_log = victim_log_tail(victim, offset) if victim else ""
     results = wire_check(results, victim_log)
     with open(os.path.join(session_dir, "requests.jsonl"), "w") as handle:
         for row in results:
