@@ -1,0 +1,82 @@
+[
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/+CSCOE+/logon.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "ua": "curl/8.12.1",
+    "note": "CVE-2026-131524 vpn_webvpn_long_value (tier 1): the request the advisory describes - the ASA VPN portal page with a `webvpn` value one byte past the 64-byte internal buffer app/asavpn.py models. The value is the shortest overflowing length the victim's own rule produces, so the row proven on the listener is the row the fixture list declares."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/+webvpn+/index.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+    "note": "the /+webvpn+/ spelling of the same injection point, from the same source: the second declared prefix, and the case in which the portal is requested by its modern path instead of /+CSCOE+/."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/+CSCOU+/home%20page.html?webvpn=........................................................................",
+    "ua": "curl/8.12.1",
+    "note": "the percent-encoded document name (`/+CSCOU+/home%20page.html`) with a 72-byte dotted value - the tier-2 spelling whose percent-decoding the gateway's fold leaves intact, so the same rule shape is proven on an encoded target as well as a plain one."
+  },
+  {
+    "group": "negative",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/+CSCOE+/logon.html?webvpn=DefaultWEBVPNGroup",
+    "ua": "curl/8.12.1",
+    "note": "the honest portal value the tier-1 fixture list declares negative (the real group name the ASA portal is asked for): the anchored regex rejects it, but the declared prefix `/+CSCOE+/logon.html?webvpn=` cannot distinguish it, so after the source is claimed it is answered from the claim - the over-match the entry states in its own comment rather than leaving to be discovered."
+  },
+  {
+    "group": "negative",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/+CSCOE+/logon.html",
+    "ua": "curl/8.12.1",
+    "note": "the portal page with no query at all: served by the vhost, matched by no rule, and after the drain answered from the quarantine map - which is how the session separates 'this rule matched it' from 'this source is quarantined'."
+  },
+  {
+    "group": "benign",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/",
+    "ua": "curl/8.12.1",
+    "note": "the bystander's request for the redirect at `/`: proxied to the origin with no deception header, both before and after the drain, which is the benign control - the exploit being deceived did not cost an ordinary visitor the page."
+  },
+  {
+    "group": "benign",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/+webvpn+/index.html",
+    "ua": "curl/8.12.1",
+    "note": "the bystander asking for the same portal document the exploit asked for, with an honest (empty) value: proxied, so the difference in outcome is the value's length and nothing else."
+  },
+  {
+    "group": "after",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/",
+    "ua": "curl/8.12.1",
+    "note": "the claimed address asking for `/` after the drain: answered from the map (the quarantined profile), not from a fresh detection."
+  },
+  {
+    "group": "after",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/+CSCOE+/logon.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "ua": "curl/8.12.1",
+    "note": "the trigger again from the claimed address after the drain: still answered inline, which is the map's doing rather than a second claim - the spool count does not move."
+  },
+  {
+    "group": "after",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/",
+    "ua": "curl/8.12.1",
+    "note": "the bystander again after the drain: still served by the origin, proving the claim was scoped to 127.0.0.3 and not applied to every address behind the listener."
+  }
+]

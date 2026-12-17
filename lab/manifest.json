@@ -534,6 +534,26 @@
       8137
      ],
      "note": "Added 2026-12-14 from the same Containerfile with ARM=patched (digest sha256:59e94638b51ac06a82727e49ad590a8dd6fa53eeaa7ba3f45f3887371d134af7): the same 1.01ALB12 build with api_page quoted before interpolation (the arm spec's one differing field; PR #140 dropped the ^[A-Za-z0-9_.-]{1,64}$ validator and the X-Ncc2-Api-Validation header this note advertised — app/ncc2.py implements neither), so the same 58 routes answer and no command runs (`echo 'x;id' >> ...`, empty stdout, no `uid=` line in the log). The device is End of Support and no fixed firmware exists, so this arm is the mitigation twin rather than a release - the fact the CVE-2026-151073 ledger entry states rather than leaves to be inferred."
+    },
+    {
+     "container": "ff-asaftd-131524-vuln",
+     "image": "localhost/ff-asaftd-131524:9.24.1-vuln",
+     "version": "9.24.1",
+     "cve": "CVE-2026-131524",
+     "ports": [
+      8138
+     ],
+     "note": "Added 2026-12-17 from lab/asaftd-131524/provision.sh. The Cisco ASA/FTD VPN web server for CVE-2026-131524 (the heap overflow of an internal buffer by a long request value, unauthenticated RCE as root): app/asavpn.py, whose page set and answers are generated from the store entry by lab/asaftd-131524/build-vhost.py with ARM=vuln, so a 65-byte `webvpn` value copied into the declared 64-byte buffer runs past its end and the container answers 500 with `x-asa-crash: heap-block-corrupt` and writes /var/log/crashinfo - the effect read out of the file the overflow wrote. Cisco ships no container image (the firmware is an appliance image), so this is a built victim the way ff-dlink-151073, ff-apim-139934 and ff-iis-145705 are; image digest sha256:1989069acb79b440cf48bb1510c512a106a6166c60b49a14d060c550392cc145 (data/lab/poc-runs/CVE-2026-131524-20261217T062110Z/provision.log). 8138 is this CVE's vulnerable port (8136/8137 are CVE-2026-151073, 8134/8135 are CVE-2026-105519); lab/apps/cisco-asa.md records what the emulation does and does not prove, including that BUFFER=64 is the lane's model of a size the advisory never publishes."
+    },
+    {
+     "container": "ff-asaftd-131524-patched",
+     "image": "localhost/ff-asaftd-131524:9.24.1.26-patched",
+     "version": "9.24.1.26",
+     "cve": "CVE-2026-131524",
+     "ports": [
+      8139
+     ],
+     "note": "Added 2026-12-17 from the same Containerfile with ARM=patched (digest sha256:296572dd4fa66073d95356c619554238d24fbdecca0d617f91b1d81b84495b27): ASA 9.24.1.26, the fixing release named in the advisory's Fixed Software table, as app/arms/patched.json - one field different from the vulnerable spec (`buffer_bound_check`), so the same 116 routes answer byte-for-byte and the over-long values get 414 Request-URI Too Long with no `x-asa-crash` header, because a bounded copy cannot corrupt the adjacent block and no crashinfo file is created. Unlike the D-Link pair, this is a real release rather than a mitigation twin, which is why the CVE-2026-131524 ledger entry can say `control_stopped_it: match` against a build Cisco actually shipped."
     }
    ]
   },

@@ -200,6 +200,19 @@ def test_declared_writers_are_real_files():
                   "%s cites an existing file" % prefix, match.group(1))
 
 
+def is_linked_worktree():
+    """Whether this tree is a linked worktree rather than the primary checkout (friction 150).
+
+    A lane's worktree is a checkout of the same tree but gets its own `tmp/`, which holds only what the
+    gate runs inside it write (the `check-lock-*` entries), so the rows taken from the shared checkout
+    are not there and every honesty check fails for a reason no lane can fix - CVE-2026-131524's
+    worktree reported 13 failures while the identical file passed 257/0 in the primary checkout. The
+    primary checkout has `.git` as a directory; a linked worktree has it as a file pointing at the
+    primary's git dir, which is what distinguishes the two without a path convention.
+    """
+    return os.path.isfile(os.path.join(REPO_ROOT, ".git"))
+
+
 def is_private_checkout():
     """Whether this tree is the private checkout rather than the published export.
 
@@ -253,8 +266,11 @@ def test_classifies_the_real_tmp_by_category():
     # creates one while running earlier tests, so `isdir` alone read the export's throwaway
     # directories as a checkout that had lost its protected entries (PR #140's gate, 2026-12-15).
     private_checkout = is_private_checkout()
-    present = set(os.listdir(os.path.join(REPO_ROOT, "tmp"))) if private_checkout and os.path.isdir(
-        os.path.join(REPO_ROOT, "tmp")) else None
+    # A linked worktree's tmp/ is its own, not the one the rows were taken from (friction 150), so the
+    # honesty check is skipped there for the same reason it is skipped in the published export.
+    present = set(os.listdir(os.path.join(REPO_ROOT, "tmp"))) if (
+        private_checkout and not is_linked_worktree()
+        and os.path.isdir(os.path.join(REPO_ROOT, "tmp"))) else None
     for name, is_dir, expected in cases:
         category, reason = ps.classify(name, is_dir)
         check(category == expected, "classify(%s) is %s" % (name, expected),

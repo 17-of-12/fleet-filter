@@ -1,0 +1,821 @@
+{
+  "cve": "CVE-2026-131524",
+  "entry_sha256": "0ff69bb9325565b5797c2694acfc78fd18b9ce4c8e5fc6b363d23536f2e3a529",
+  "generated_by": "lab/asaftd-131524/build-vhost.py",
+  "note": "Every request the signature entry declares, in one list, so the entry and the victim cannot drift (63030's rule). lab/asaftd-131524/build-vhost.py writes this and both arm specs from the same entry; the Containerfile checks the copy it baked.",
+  "routes": [
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/+CSCOE+/logon.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "group": "positive",
+      "method": "POST",
+      "request": "/+CSCOE+/logon.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/+CSCOE+/ac/logon.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "group": "positive",
+      "method": "POST",
+      "request": "/+CSCOE+/ac/logon.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/+CSCOE+/session.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "group": "positive",
+      "method": "POST",
+      "request": "/+CSCOE+/session.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/+webvpn+/index.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "group": "positive",
+      "method": "POST",
+      "request": "/+webvpn+/index.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/+CSCOU+/home%20page.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "group": "positive",
+      "method": "POST",
+      "request": "/+CSCOU+/home%20page.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/+CSCOE+/logon.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "group": "positive",
+      "method": "POST",
+      "request": "/+CSCOE+/logon.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/+CSCOE+/logon.html?webvpn=012345678901234567890123456789012345678901234567890123456789012345678901",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=012345678901234567890123456789012345678901234567890123456789012345678901",
+      "group": "positive",
+      "method": "POST",
+      "request": "/+CSCOE+/logon.html?webvpn=012345678901234567890123456789012345678901234567890123456789012345678901",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/+CSCOE+/logon.html?webvpn=ABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCD",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=ABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCD",
+      "group": "positive",
+      "method": "POST",
+      "request": "/+CSCOE+/logon.html?webvpn=ABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCD",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/+CSCOE+/logon.html?webvpn=%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E",
+      "group": "positive",
+      "method": "POST",
+      "request": "/+CSCOE+/logon.html?webvpn=%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/+webvpn+/index.html?webvpn=01234567890123456789012345678901234567890123456789012345678901234567890123456789",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=01234567890123456789012345678901234567890123456789012345678901234567890123456789",
+      "group": "positive",
+      "method": "POST",
+      "request": "/+webvpn+/index.html?webvpn=01234567890123456789012345678901234567890123456789012345678901234567890123456789",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/+CSCOU+/home%20page.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "group": "positive",
+      "method": "POST",
+      "request": "/+CSCOU+/home%20page.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/+CSCOE+/logon.html?webvpn=",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=",
+      "group": "negative",
+      "method": "POST",
+      "request": "/+CSCOE+/logon.html?webvpn=",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/+CSCOE+/logon.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "group": "negative",
+      "method": "POST",
+      "request": "/+CSCOE+/logon.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/+CSCOE+/logon.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "group": "negative",
+      "method": "POST",
+      "request": "/+CSCOE+/logon.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/+CSCOE+/logon.html?webvpn=DefaultWEBVPNGroup",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=DefaultWEBVPNGroup",
+      "group": "negative",
+      "method": "POST",
+      "request": "/+CSCOE+/logon.html?webvpn=DefaultWEBVPNGroup",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/+CSCOE+/logon.html?webvpn=TestWEBVPNGroup",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=TestWEBVPNGroup",
+      "group": "negative",
+      "method": "POST",
+      "request": "/+CSCOE+/logon.html?webvpn=TestWEBVPNGroup",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/+CSCOE+/logon.html?webvpn=SSL-FullAccess",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=SSL-FullAccess",
+      "group": "negative",
+      "method": "POST",
+      "request": "/+CSCOE+/logon.html?webvpn=SSL-FullAccess",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/+CSCOE+/logon.html?webvpn=sales_portal",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=sales_portal",
+      "group": "negative",
+      "method": "POST",
+      "request": "/+CSCOE+/logon.html?webvpn=sales_portal",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/+CSCOE+/logon.html?webvpn=zzzzzzzzzzzz",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=zzzzzzzzzzzz",
+      "group": "negative",
+      "method": "POST",
+      "request": "/+CSCOE+/logon.html?webvpn=zzzzzzzzzzzz",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/+CSCOE+/ac/logon.html?webvpn=",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=",
+      "group": "negative",
+      "method": "POST",
+      "request": "/+CSCOE+/ac/logon.html?webvpn=",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/+CSCOE+/ac/logon.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "group": "negative",
+      "method": "POST",
+      "request": "/+CSCOE+/ac/logon.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/+CSCOE+/ac/logon.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "group": "negative",
+      "method": "POST",
+      "request": "/+CSCOE+/ac/logon.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/+CSCOE+/ac/logon.html?webvpn=DefaultWEBVPNGroup",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=DefaultWEBVPNGroup",
+      "group": "negative",
+      "method": "POST",
+      "request": "/+CSCOE+/ac/logon.html?webvpn=DefaultWEBVPNGroup",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/+CSCOE+/ac/logon.html?webvpn=TestWEBVPNGroup",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=TestWEBVPNGroup",
+      "group": "negative",
+      "method": "POST",
+      "request": "/+CSCOE+/ac/logon.html?webvpn=TestWEBVPNGroup",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/+CSCOE+/ac/logon.html?webvpn=SSL-FullAccess",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=SSL-FullAccess",
+      "group": "negative",
+      "method": "POST",
+      "request": "/+CSCOE+/ac/logon.html?webvpn=SSL-FullAccess",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/+CSCOE+/ac/logon.html?webvpn=sales_portal",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=sales_portal",
+      "group": "negative",
+      "method": "POST",
+      "request": "/+CSCOE+/ac/logon.html?webvpn=sales_portal",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/+CSCOE+/ac/logon.html?webvpn=zzzzzzzzzzzz",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=zzzzzzzzzzzz",
+      "group": "negative",
+      "method": "POST",
+      "request": "/+CSCOE+/ac/logon.html?webvpn=zzzzzzzzzzzz",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/+CSCOE+/session.html?webvpn=",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=",
+      "group": "negative",
+      "method": "POST",
+      "request": "/+CSCOE+/session.html?webvpn=",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/+CSCOE+/session.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "group": "negative",
+      "method": "POST",
+      "request": "/+CSCOE+/session.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/+CSCOE+/session.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "group": "negative",
+      "method": "POST",
+      "request": "/+CSCOE+/session.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/+CSCOE+/session.html?webvpn=DefaultWEBVPNGroup",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=DefaultWEBVPNGroup",
+      "group": "negative",
+      "method": "POST",
+      "request": "/+CSCOE+/session.html?webvpn=DefaultWEBVPNGroup",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/+CSCOE+/session.html?webvpn=TestWEBVPNGroup",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=TestWEBVPNGroup",
+      "group": "negative",
+      "method": "POST",
+      "request": "/+CSCOE+/session.html?webvpn=TestWEBVPNGroup",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/+CSCOE+/session.html?webvpn=SSL-FullAccess",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=SSL-FullAccess",
+      "group": "negative",
+      "method": "POST",
+      "request": "/+CSCOE+/session.html?webvpn=SSL-FullAccess",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/+CSCOE+/session.html?webvpn=sales_portal",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=sales_portal",
+      "group": "negative",
+      "method": "POST",
+      "request": "/+CSCOE+/session.html?webvpn=sales_portal",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/+CSCOE+/session.html?webvpn=zzzzzzzzzzzz",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=zzzzzzzzzzzz",
+      "group": "negative",
+      "method": "POST",
+      "request": "/+CSCOE+/session.html?webvpn=zzzzzzzzzzzz",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/+CSCOE+/logon.html?webtok=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&lang=en-US&login=Submit",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webtok=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&lang=en-US&login=Submit",
+      "group": "negative",
+      "method": "POST",
+      "request": "/+CSCOE+/logon.html?webtok=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&lang=en-US&login=Submit",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/+CSCOE+/logon.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&webtok=x",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&webtok=x",
+      "group": "negative",
+      "method": "POST",
+      "request": "/+CSCOE+/logon.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&webtok=x",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/+CSCOE+/logon.html",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "",
+      "group": "negative",
+      "method": "POST",
+      "request": "/+CSCOE+/logon.html",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/+webvpn+/index.html",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": "",
+      "group": "negative",
+      "method": "POST",
+      "request": "/+webvpn+/index.html",
+      "variant": "vpn_webvpn_long_value"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/+CSCOE+/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.html",
+      "variant": "vpn_portal_long_document_name"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/+CSCOE+/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.css",
+      "variant": "vpn_portal_long_document_name"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/+CSCOU+/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.html",
+      "variant": "vpn_portal_long_document_name"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/+CSCOU+/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.css",
+      "variant": "vpn_portal_long_document_name"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/+webvpn+/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.html",
+      "variant": "vpn_portal_long_document_name"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/+webvpn+/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.css",
+      "variant": "vpn_portal_long_document_name"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/+CSCOT+/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.html",
+      "variant": "vpn_portal_long_document_name"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/+CSCOT+/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.css",
+      "variant": "vpn_portal_long_document_name"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/CACHE/sdesktop/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.html",
+      "variant": "vpn_portal_long_document_name"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/CACHE/sdesktop/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.css",
+      "variant": "vpn_portal_long_document_name"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/+CSCOE+/ac/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.html",
+      "variant": "vpn_portal_long_document_name"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/CACHE/sdesktop/ABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCD.html",
+      "variant": "vpn_portal_long_document_name"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/+CSCOE+/ac/logon.html",
+      "variant": "vpn_portal_long_document_name"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/+CSCOE+/session.html",
+      "variant": "vpn_portal_long_document_name"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/+CSCOU+/home%20page.html",
+      "variant": "vpn_portal_long_document_name"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/favicon.ico",
+      "variant": "vpn_portal_long_document_name"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/",
+      "variant": "vpn_portal_surface"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/+CSCOE+/cache/staticdev/main.css",
+      "variant": "vpn_portal_surface"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/+CSCOE+/cache/staticdev/main.js",
+      "variant": "vpn_portal_surface"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/+CSCOE+/fadedlogin.html",
+      "variant": "vpn_portal_surface"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/+CSCOE+/ssl.html",
+      "variant": "vpn_portal_surface"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/+CSCOE+/welcome.html",
+      "variant": "vpn_portal_surface"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/+CSCOT+/translation-table",
+      "variant": "vpn_portal_surface"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/+webvpn+/portal.css",
+      "variant": "vpn_portal_surface"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/CACHE/sdesktop/spinstall.html",
+      "variant": "vpn_portal_surface"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/index.html",
+      "variant": "vpn_portal_surface"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/+CSCOE+/ac/logon.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "variant": "vpn_portal_surface"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/+CSCOE+/session.html?webvpn=012345678901234567890123456789012345678901234567890123456789012345678901",
+      "variant": "vpn_portal_surface"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/+webvpn+/index.html?webvpn=ABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCD",
+      "variant": "vpn_portal_surface"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/+CSCOU+/home%20page.html?webvpn=%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E",
+      "variant": "vpn_portal_surface"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/login.html",
+      "variant": "vpn_portal_surface"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/+CSCOE",
+      "variant": "vpn_portal_surface"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/cache/staticdev/main.css",
+      "variant": "vpn_portal_surface"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/mydlink.css",
+      "variant": "vpn_portal_surface"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/phpmyindex.php",
+      "variant": "vpn_portal_surface"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/wp-login.php",
+      "variant": "vpn_portal_surface"
+    },
+    {
+      "body": "username=admin&passwd=secret&webvpn=DefaultWEBVPNGroup",
+      "group": "positive",
+      "method": "POST",
+      "request": "/+CSCOE+/ac/logon.html",
+      "variant": "vpn_portal_surface"
+    },
+    {
+      "body": "username=operator&passwd=x&webvpn=DefaultWEBVPNGroup",
+      "group": "positive",
+      "method": "POST",
+      "request": "/+CSCOE+/logon.html",
+      "variant": "vpn_portal_surface"
+    }
+  ],
+  "store_sha256": "3530b1a480172dd1eda3a1febdc0c572c167450d341e6996996b1e2e2fa290d0"
+}

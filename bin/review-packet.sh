@@ -69,7 +69,13 @@
 #                   read (friction item 129: this entry promised "ahead/behind counts" while the writer
 #                   emitted neither, so PR 137's reviewer could not tell that from the packet, could not
 #                   read why mergeable_state answered "blocked", and measured head^ against base with
-#                   git to settle it). Listing the keys instead of describing them is what makes
+#                   git to settle it). `body` is the pull request's body in full, with no cap (friction
+#                   item 147: it was `[:2000]` with no comment and no cap advertised here, so PR 150's
+#                   body reached the packet ending mid-word at "Report mis" and a reviewer could not
+#                   tell a truncated body from a short one; the cap is removed rather than documented,
+#                   because an honest cap needs a second key saying whether the body was cut, and the
+#                   2000 characters the writer kept were never stated anywhere a reader could find them).
+#                   Listing the keys instead of describing them is what makes
 #                   tests/unit/test_review_packet.py able to check the two agree.
 #   structure.txt   top-level definitions with line numbers for every changed file, so a finding
 #                   about where a definition sits is settled from the packet (friction item 2); the
@@ -797,7 +803,15 @@ summary = {
     "ahead": ahead,
     "behind": behind,
     "compare_error": compare_error,
-    "body": (meta.get("body") or "")[:2000],
+    # The pull request's own description, whole. This line used to read `(meta.get("body") or
+    # "")[:2000]` - a bare slice, no comment, and no cap in the header entry above, so PR 150's body
+    # arrived ending mid-word at "Report mis" and a reviewer could not tell a truncated body from a
+    # short one (friction item 147). The cap is removed rather than documented: a reader of a capped
+    # body still has to count characters to learn whether what they are holding was cut, which needs a
+    # second key to answer. GitHub caps a body at 65536 characters, so the whole field costs at most a
+    # 64 KiB string in a file whose job is to be read. An empty body stays "", not null - a missing body
+    # and an empty one are the same answer here, and `null` would read as "not fetched".
+    "body": meta.get("body") or "",
 }
 (out / "meta.json").write_text(json.dumps(summary, indent=2) + "\n")
 PY
