@@ -23,12 +23,20 @@ What is pinned here
   `--http2-prior-knowledge`, HTTP/1.1 (and any TLS URL) is not, and the record carries
   `request_protocol` next to the negotiated `http_version` - the CVE-2026-145705 case where an h2c
   probe was recorded as `http_version: 1.1`.
+* `victim_log_source()` reads `--no-victim-log`, and both the recording and the replay path take their
+  victim from it - friction-151, a flag that was parsed and never read, so a session of a target with no
+  readable log stored ssh's error text as the log and reported every proxied row as a mismatch. The
+  same class pins `wire_check()`'s three answers (served, answered inline, absent) and the empty-log
+  answer, and pins the docstring's `--victim` example against the path the repo actually uses.
 
 Runs under Python 3.6+ with no third-party modules; the module is loaded by path because its file name
 carries a hyphen.
 """
 
+import argparse
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -261,6 +269,135 @@ class CurlArgv(unittest.TestCase):
 
         self.assertEqual(record["request_protocol"], "h2c")
         self.assertNotEqual(record["http_version"], "2", "nothing answered, so curl negotiated nothing")
+
+
+class VictimLog(unittest.TestCase):
+    """Which log a session reads, and what an unreadable read is allowed to become.
+
+    Friction-151, from the first CVE-2026-131524 session. It was recorded with
+    `--victim ff-apache02:8138 --no-victim-log` - the `host:port` form `lab/manifest.json` uses, on a
+    victim whose access log lives in a container - and the flag changed nothing: the fetch was keyed off
+    `--victim` alone. ssh failed to resolve `ff-apache02`, `victim_log_tail` returned
+    `log read failed: ssh: Could not resolve hostname ff-apache02`, and any non-empty string is a log as
+    far as `wire_check()` is concerned. That string holds no request, so every proxied row was marked
+    `proxied but absent from the victim log` and the session shipped `wire mismatches: [6, 7, 10]` for
+    three rows the origin had answered with 200s.
+    """
+
+    VICTIM = "operator@10.20.0.226:/var/lib/ff-httpd/2.4.49"
+
+    def setUp(self):
+        """Save the module's `run` so each case can replace it and the class can put it back."""
+        self.real_run = LAB.run
+        self.argvs = []
+        self.addCleanup(setattr, LAB, "run", self.real_run)
+
+    def fake_run(self, code, out=b"", err=b""):
+        """Install a `run` that records every argv it is handed and returns the scripted result."""
+        def runner(argv, **kwargs):
+            """Record the command line that was run and answer with the scripted result."""
+            self.argvs.append(list(argv))
+            return code, out, err
+
+        LAB.run = runner
+
+    def body(self, definition):
+        """The source of one top-level function, so a call site can be asserted without running it."""
+        with open(os.path.join(ROOT, "bin", "lab-session.py")) as handle:
+            text = handle.read()
+        return text.split(definition, 1)[1].split("\ndef ", 1)[0]
+
+    def test_the_flag_decides_whether_there_is_a_log_to_read(self):
+        """The flag used to be parsed and ignored; now it wins over `--victim`, which is its whole use."""
+        cases = (
+            ({"victim": self.VICTIM, "no_victim_log": False}, self.VICTIM, "a victim and no flag"),
+            ({"victim": self.VICTIM, "no_victim_log": True}, "", "a victim plus --no-victim-log"),
+            ({"victim": "ff-apache02:8138", "no_victim_log": True}, "", "the manifest's host:port form"),
+            ({"victim": "", "no_victim_log": False}, "", "neither one given"),
+        )
+        for namespace, expected, what in cases:
+            self.assertEqual(LAB.victim_log_source(argparse.Namespace(**namespace)), expected, what)
+
+    def test_a_failed_ssh_leaves_the_log_empty_instead_of_becoming_the_log(self):
+        """Replay the exact ssh failure the CVE-2026-131524 session hit: the log must end up empty."""
+        self.fake_run(255, b"", b"ssh: Could not resolve hostname ff-apache02")
+        reported = io.StringIO()
+
+        with contextlib.redirect_stderr(reported):
+            log = LAB.victim_log_tail("ff-apache02:8138", 0)
+
+        self.assertEqual(log, "", "an unreadable log is no log, not a one-line log")
+        self.assertIn("Could not resolve hostname ff-apache02", reported.getvalue(),
+                      "the reason still reaches the operator, just not as the log body")
+
+    def test_a_successful_read_returns_the_log_and_asks_for_the_recorded_offset(self):
+        """The path that does work must keep working: same ssh target, same sliced file, same offset."""
+        self.fake_run(0, out=b'10.20.0.226 - - [t] "GET / 200" 4566\n')
+
+        log = LAB.victim_log_tail(self.VICTIM, 4096)
+
+        self.assertEqual(log, '10.20.0.226 - - [t] "GET / 200" 4566\n')
+        self.assertEqual(self.argvs[-1][-2], "operator@10.20.0.226")
+        self.assertEqual(self.argvs[-1][-1], "sudo -n tail -c +4097 /var/lib/ff-httpd/2.4.49/log/access_log")
+
+    def test_an_unparsable_size_is_offset_zero_and_a_failed_stat_is_still_not_a_log(self):
+        """`stat` answering with nothing yields offset 0 (whole log); a failing stat must not fake a body."""
+        self.fake_run(0, out=b"")
+        self.assertEqual(LAB.victim_log_offset(self.VICTIM), 0)
+
+        self.fake_run(1, out=b"", err=b"sudo: stat: command not found")
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(LAB.victim_log_offset(self.VICTIM), 0)
+            self.assertEqual(LAB.victim_log_tail(self.VICTIM, 0), "")
+
+    def test_a_session_without_a_victim_log_reports_that_the_check_did_not_run(self):
+        """What the flag exists for: every HTTP row reads `no victim log available`, none is a mismatch."""
+        rows = [row(6, "exploit"), row(7, "exploit"), row(10, "exploit")]
+        rows[2]["method"] = "RAW"
+
+        checked = LAB.wire_check(rows, "")
+
+        for checked_row in checked:
+            if checked_row["method"] != "RAW":
+                self.assertIsNone(checked_row["wire_ok"], checked_row["path"])
+                self.assertEqual(checked_row["wire_note"], "no victim log available", checked_row["path"])
+        self.assertNotIn(False, [r.get("wire_ok") for r in checked],
+                         "the session that shipped [6, 7, 10] must now ship none")
+        self.assertTrue(LAB.tally_line(checked, {"copied": [], "recorded": []}, "", []).
+                        endswith("wire mismatches: none"))
+
+    def test_a_log_that_exists_still_answers_served_inline_or_absent(self):
+        """The empty-log branch must not swallow the three real answers wire_check is built to give."""
+        served = dict(row(1, "baseline"), path="/", deception="")
+        inline = dict(row(2, "baseline", None), path="/index.html", deception="generic")
+        absent = dict(row(3, "exploit"), path="/wp-json/batch/v1", deception="")
+        rows = [served, inline, absent]
+        log = '127.0.0.1 - - [t] "GET / 200" 4566 "-"\n'
+
+        checked = LAB.wire_check(rows, log)
+
+        self.assertIs(checked[0]["wire_ok"], True, "a path the origin logged")
+        self.assertEqual(checked[0]["wire_targets_seen"], ["/"])
+        self.assertIsNone(checked[1]["wire_ok"], "answered inline, so the victim was never contacted")
+        self.assertIs(checked[2]["wire_ok"], False, "a proxy the log really does not mention")
+        self.assertEqual(checked[2]["wire_note"], "proxied but absent from the victim log")
+
+    def test_both_paths_ask_the_helper_instead_of_reading_args_victim(self):
+        """The flag was ignored because both call sites read `--victim` directly; neither may again."""
+        for definition in ("def main(argv=None):", "def replay(args):"):
+            body = self.body(definition)
+            self.assertIn("victim_log_source(args)", body, definition)
+            self.assertNotIn("args.victim", body,
+                             "%s touches args.victim outside the helper" % definition)
+            self.assertNotIn("args.no_victim_log", body, definition)
+
+    def test_the_documented_victim_path_is_the_one_the_repo_actually_uses(self):
+        """The example said `/var/lib/lib/ff-httpd/2.4.49`; every victim lives under /var/lib/ff-httpd."""
+        with open(os.path.join(ROOT, "bin", "lab-session.py")) as handle:
+            source = handle.read()
+
+        self.assertNotIn("/var/lib/lib/", source)
+        self.assertIn("--victim operator@10.20.0.226:/var/lib/ff-httpd/2.4.49", source)
 
 
 if __name__ == "__main__":

@@ -182,16 +182,20 @@ Every one of these cost time in this lane and each is fixed in the lane's own fi
     `?webvpn=`, so `/+CSCOE+/logon.html?webvpn=DefaultWEBVPNGroup` — a tier-1 *negative* to the regex —
     is still enforced inline. The store comment says so instead of leaving it to be discovered, and
     `lab/dlink-151073`'s PR #140 note is the format this copies.
-11. **`bin/lab-session.py --no-victim-log` does nothing** (friction 151). The flag is parsed at
-    `bin/lab-session.py:442` and never read: the victim log is fetched whenever `--victim` is non-empty
-    (`:475`, `:493`), and `--victim` wants the ssh form `user@host:/vhost/dir` (the file's own example,
-    `:37`, is `operator@10.20.0.226:/var/lib/lib/ff-httpd/2.4.49` — note the doubled `lib`), not the
-    `host:port` pair the lab manifest uses. Passing `ff-apache02:8138` made ssh fail, the tool stored
-    `log read failed: ssh: Could not resolve hostname ff-apache02` *as the log*, and `wire_check()` then
-    marked every proxied row `proxied but absent from the victim log` — the first session for this CVE
-    shipped `wire mismatches: [6, 7, 10]` for three rows the origin had answered with 200s. For a victim
-    whose log is container stdout, omit `--victim` entirely: the tool then says `no victim log available`
-    and reports `wire mismatches: none`, which is the honest answer.
+11. **`bin/lab-session.py --no-victim-log` did nothing** (friction 151, since fixed). The flag was
+    parsed at `bin/lab-session.py:442` and read at no call site — the victim log was fetched whenever
+    `--victim` was non-empty. So this session's `--victim ff-apache02:8138`, the `host:port` pair the
+    lab manifest gives where the flag's own form is `user@host:/vhost/dir` (`:37`, and that example path
+    was itself wrong: `/var/lib/lib/ff-httpd/2.4.49`), made ssh fail, and the tool stored
+    `log read failed: ssh: Could not resolve hostname ff-apache02` *as the log body*. `wire_check()` takes
+    any non-empty string for a log, so every proxied row read `proxied but absent from the victim log`
+    and the first session for this CVE shipped `wire mismatches: [6, 7, 10]` for three rows the origin
+    had answered with 200s. Both paths now resolve the victim through `victim_log_source()`, the flag
+    wins over `--victim`, and a failed ssh read leaves the log empty instead of becoming it, so the rows
+    say `no victim log available` and the tally says `wire mismatches: none` — the answer the flag always
+    promised. The general lesson: a manifest names a victim as `host:port` and the recorder wants
+    `user@host:/vhost/dir`, and any tool that records "the check ran" from a string it failed to read is
+    reporting its own plumbing as a finding.
 12. **`lab/manifest.json` has to declare the victims before the gate believes the verdict.**
     `bin/exploit-regress.py` answers `CVE-2026-131524: victim ff-apache02/9.24.1 is not declared in
     lab/manifest.json` and exits 1 while the two containers are missing from ff-apache02's `expected`
