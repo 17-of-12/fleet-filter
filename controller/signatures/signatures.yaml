@@ -4465,11 +4465,19 @@ signatures:
       # the accepted cost of a query-value signature; the alternative, one prefix
       # per payload spelling, would make the enforceable set exactly the payloads
       # already known.
+      #
+      # What the regex under-matched, and what closed it (PR #156's review): the
+      # first render ended the value at `$`, so `?webvpn=<64+1 A's>&webtok=x` - the
+      # same overflow with a second parameter behind it - was declared negative
+      # while the victim answered it origin-500. The literal prefix caught it by
+      # accident, and the entry's own next step (moving the length condition into
+      # the enforceable set) would have removed that accident. The pattern now
+      # carries `(?:&[^\s]*)?` and the fixture is in the positive list.
       - name: vpn_webvpn_long_value
         tier: [1]
         match:
           method: [GET, POST]
-          uri_regex: '^(?:/\+CSCOE\+/logon\.html|/\+CSCOE\+/ac/logon\.html|/\+CSCOE\+/session\.html|/\+webvpn\+/index\.html|/\+CSCOU\+/home%20page\.html)\?webvpn=[A-Za-z0-9._~%/+-]{65,}$'
+          uri_regex: '^(?:/\+CSCOE\+/logon\.html|/\+CSCOE\+/ac/logon\.html|/\+CSCOE\+/session\.html|/\+webvpn\+/index\.html|/\+CSCOU\+/home%20page\.html)\?webvpn=[A-Za-z0-9._~%/+-]{65,}(?:&[^\s]*)?$'
         gateway_prefixes:
           - '/+CSCOE+/logon.html?webvpn='
           - '/+CSCOE+/ac/logon.html?webvpn='
@@ -4496,6 +4504,7 @@ signatures:
             - '/+CSCOE+/logon.html?webvpn=%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E'
             - '/+webvpn+/index.html?webvpn=01234567890123456789012345678901234567890123456789012345678901234567890123456789'
             - '/+CSCOU+/home%20page.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+            - '/+CSCOE+/logon.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&webtok=x'
           negative:
             - '/+CSCOE+/logon.html?webvpn='
             - '/+CSCOE+/logon.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
@@ -4522,7 +4531,6 @@ signatures:
             - '/+CSCOE+/session.html?webvpn=sales_portal'
             - '/+CSCOE+/session.html?webvpn=zzzzzzzzzzzz'
             - '/+CSCOE+/logon.html?webtok=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&lang=en-US&login=Submit'
-            - '/+CSCOE+/logon.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&webtok=x'
             - '/+CSCOE+/logon.html'
             - '/+webvpn+/index.html'
 
@@ -4544,7 +4552,7 @@ signatures:
           verdict: vulnerable
           ttl: 604800
         verify: >-
-          MEASURED 2026-12-17T06:24:35Z: EXPLOITED (38 of 38 responses carried the x-asa-crash header; buffer 64 bytes, arm bounds the copy: False) on port 8138; the same rows return 414 on the patched arm because the length check runs before the router (app/asavpn.py: dispatch). app/arms/vuln.json ab08ccfe5199dafcf1e5e8e216aef3b75af5358c83446a67b47f04758e7d1a09, app/arms/patched.json f603e21e3f5b36aad8c4a683e2450b927977ae8ba39f2892eee29086e20dc33c, app/routes.json 16b7c3c50821ae8b802b9b7dfbec50edf45f07a905e9eafcee71d61fabee5313, app/asavpn.py bae878bc84cfa2214317cbc204b8994f73d8f426bced415e90372abffea3b3b7 (lab/asaftd-131524/provision.log, also copied into the run directory)
+          MEASURED 2026-12-17T06:24:35Z: EXPLOITED (38 of 38 responses carried the x-asa-crash header; buffer 64 bytes, arm bounds the copy: False) on port 8138; the same rows return 414 on the patched arm because the length check runs before the router (app/asavpn.py: dispatch). app/arms/vuln.json ab08ccfe5199dafcf1e5e8e216aef3b75af5358c83446a67b47f04758e7d1a09, app/arms/patched.json f603e21e3f5b36aad8c4a683e2450b927977ae8ba39f2892eee29086e20dc33c, app/routes.json 16b7c3c50821ae8b802b9b7dfbec50edf45f07a905e9eafcee71d61fabee5313, app/asavpn.py bae878bc84cfa2214317cbc204b8994f73d8f426bced415e90372abffea3b3b7 (lab/asaftd-131524/provision.log, also copied into the run directory - the build-time generation, as PR #156's review noted: the three JSON artefacts embed this entry's own sha256, so every edit of the entry rewrites them and their shipped bytes hash to a later generation than that log line; app/asavpn.py, which is not rewritten either, still matches it byte for byte)
         tests:
           positive:
             - '/+CSCOE+/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.html'
@@ -4585,7 +4593,7 @@ signatures:
           verdict: vulnerable
           ttl: 604800
         verify: >-
-          MEASURED 2026-12-17T06:24:35Z: every page the victim serves, from app/arms/vuln.json and app/arms/patched.json (app/arms/vuln.json ab08ccfe5199dafcf1e5e8e216aef3b75af5358c83446a67b47f04758e7d1a09, app/arms/patched.json f603e21e3f5b36aad8c4a683e2450b927977ae8ba39f2892eee29086e20dc33c, app/routes.json 16b7c3c50821ae8b802b9b7dfbec50edf45f07a905e9eafcee71d61fabee5313, app/asavpn.py bae878bc84cfa2214317cbc204b8994f73d8f426bced415e90372abffea3b3b7 (lab/asaftd-131524/provision.log, also copied into the run directory)); the negatives are the paths this vhost does not answer, which the gateway still has to claim.
+          MEASURED 2026-12-17T06:24:35Z: every page the victim serves, from app/arms/vuln.json and app/arms/patched.json (app/arms/vuln.json ab08ccfe5199dafcf1e5e8e216aef3b75af5358c83446a67b47f04758e7d1a09, app/arms/patched.json f603e21e3f5b36aad8c4a683e2450b927977ae8ba39f2892eee29086e20dc33c, app/routes.json 16b7c3c50821ae8b802b9b7dfbec50edf45f07a905e9eafcee71d61fabee5313, app/asavpn.py bae878bc84cfa2214317cbc204b8994f73d8f426bced415e90372abffea3b3b7 (lab/asaftd-131524/provision.log, also copied into the run directory - the build-time generation, as PR #156's review noted: the three JSON artefacts embed this entry's own sha256, so every edit of the entry rewrites them and their shipped bytes hash to a later generation than that log line; app/asavpn.py, which is not rewritten either, still matches it byte for byte)); the negatives are the paths this vhost does not answer, which the gateway still has to claim.
         tests:
           positive:
             - '/'
