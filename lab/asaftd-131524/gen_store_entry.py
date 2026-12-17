@@ -141,11 +141,17 @@ VARIANT_A_POSITIVES = tuple(
     + [_target("/+CSCOE+/logon.html", webvpn=value) for value in LONG_VALUES[1:]]
     + [_target("/+webvpn+/index.html", webvpn=_pad(asavpn.BUFFER + 16, "0123456789"))]
     + [_target("/+CSCOU+/home%20page.html", webvpn=_pad(asavpn.BUFFER + 24))]
+    # PR #156's review moved this here from the negatives. `field_of` reads the `webvpn` value and
+    # ignores every other parameter, so `?webvpn=<BUFFER+1>&webtok=x` overflows exactly like
+    # `?webvpn=<BUFFER+1>`: the run directory answers it origin-500 on the vulnerable arm
+    # (`check-vuln.txt:74-75`, GET and POST) and the ledger counts it as the one origin-500 among the
+    # negatives (`lab/exploits/CVE-2026-131524/manifest.json`). A request the victim crashes on cannot
+    # be declared benign; the regex that could not express it is fixed in `variant_a_regex`.
+    + [_target("/+CSCOE+/logon.html", webvpn=_pad(asavpn.BUFFER + 1), webtok="x")]
 )
 VARIANT_A_NEGATIVES = tuple(
     [_target(path, webvpn=value) for path in A_SURFACED[:3] for value in SHORT_VALUES]
     + [_target("/+CSCOE+/logon.html", **dict([(name, value) for name, value in OTHER_PARAMS]))]
-    + [_target("/+CSCOE+/logon.html", webvpn=_pad(asavpn.BUFFER + 1), webtok="x")]
     + ["/+CSCOE+/logon.html", "/+webvpn+/index.html"]
 )
 
@@ -171,14 +177,21 @@ def escape(value):
 
 
 def variant_a_regex():
-    """The tier-1 pattern: the declared pages, with a `webvpn` value longer than asavpn.BUFFER.
+    r"""The tier-1 pattern: the declared pages, with a `webvpn` value longer than asavpn.BUFFER.
 
     Rendered from A_SURFACED and LONG_VALUES plus the victim's own BUFFER constant, which is what
     keeps the length class honest: `webvpn=[A-Za-z0-9._~%/+-]{65,}` is `{BUFFER+1,}` and if the
     victim's buffer ever changes, this pattern changes with it.
+
+    The `(?:&[^\s]*)?` group is what PR #156's review asked for. The first render anchored the value
+    with a bare `$`, so `?webvpn=<BUFFER+1>&webtok=x` - the same overflow with a second parameter
+    behind it - was rejected while `?webvpn=<BUFFER+1>` was claimed, and the fixture sat among the
+    negatives. A fixture move alone would not fix it (the store's regex-vs-fixture test would refuse
+    the positive), and the request would still go unclaimed by the rule even though the literal
+    prefix happened to catch it.
     """
     pages = "|".join(escape(p) for p in A_SURFACED)
-    return r"^(?:%s)\?webvpn=[A-Za-z0-9._~%%/+-]{%d,}$" % (pages, asavpn.BUFFER + 1)
+    return r"^(?:%s)\?webvpn=[A-Za-z0-9._~%%/+-]{%d,}(?:&[^\s]*)?$" % (pages, asavpn.BUFFER + 1)
 
 
 def variant_b_regex():
@@ -228,7 +241,7 @@ VARIANT_NOTES = {
     # Paragraphs are stored unwrapped and wrapped at render time (textwrap, 76 columns), because a
     # note written with hard breaks in a Python string always ends up ragged in the store - the shape
     # lab/dlink-151073's first generator produced and its readers complained about.
-    "vpn_webvpn_long_value": """
+    "vpn_webvpn_long_value": r"""
         tier 1, the advisory's vulnerability. The victim's own field rule (app/asavpn.py: field_of)
         and its buffer size (app/asavpn.py: BUFFER = %(buffer)d) are what this regex is rendered from,
         so the entry cannot claim a longer value than the victim actually overflowed on. Both arms are
@@ -242,6 +255,13 @@ VARIANT_NOTES = {
         honest portal values in the negatives below, which the anchored regex rejects but a literal
         prefix cannot. That is the accepted cost of a query-value signature; the alternative, one
         prefix per payload spelling, would make the enforceable set exactly the payloads already known.
+
+        What the regex under-matched, and what closed it (PR #156's review): the first render ended the
+        value at `$`, so `?webvpn=<64+1 A's>&webtok=x` - the same overflow with a second parameter
+        behind it - was declared negative while the victim answered it origin-500. The literal prefix
+        caught it by accident, and the entry's own next step (moving the length condition into the
+        enforceable set) would have removed that accident. The pattern now carries `(?:&[^\s]*)?` and
+        the fixture is in the positive list.
         """,
     "vpn_portal_long_document_name": """
         tier 2, reachable surface. The same value the tier-1 variant names, delivered as the document
@@ -299,7 +319,11 @@ MEASURED = {
               "app/arms/patched.json f603e21e3f5b36aad8c4a683e2450b927977ae8ba39f2892eee29086e20dc33c, "
               "app/routes.json 16b7c3c50821ae8b802b9b7dfbec50edf45f07a905e9eafcee71d61fabee5313, "
               "app/asavpn.py bae878bc84cfa2214317cbc204b8994f73d8f426bced415e90372abffea3b3b7 "
-              "(lab/asaftd-131524/provision.log, also copied into the run directory)",
+              "(lab/asaftd-131524/provision.log, also copied into the run directory - the build-time "
+              "generation, as PR #156's review noted: the three JSON artefacts embed this entry's own "
+              "sha256, so every edit of the entry rewrites them and their shipped bytes hash to a later "
+              "generation than that log line; app/asavpn.py, which is not rewritten either, still "
+              "matches it byte for byte)",
     "over_matched": "the with arm answered all 76 probes inline (41 of them classified "
                     "`{\"verdict\": \"confirmed\"}`) and filed 41 spool claims, and 35 of those 76 are "
                     "requests no rule of this entry matches - the `generic` profile of a claimed source, "

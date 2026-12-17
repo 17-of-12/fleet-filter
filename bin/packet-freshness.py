@@ -25,11 +25,37 @@ Three things came out of that, and they have to agree with each other:
     packet, because a rebuild costs a diff fetch and a pull request over 300 files cannot even answer
     that one (friction item 60).
 
+The second half: the base (friction item 148)
+--------------------------------------------
+The answer above only ever compared a packet to its pull request *head*, so PR 151 answered `fresh`
+while the thing that decides its future had already changed: its meta.json reported
+`mergeable_state: "behind"` and a base of `e628941a0d8e` two commits after main moved (a3eb2b8, then
+7f065ae) and before the packet was generated, and the reviewer had to measure that in
+`tmp/public-clone` by hand while this script said `fresh`. A packet that matches its head but sits on a
+base that is no longer the branch tip is not mergeable - `bin/recut-pr.py` exists to re-cut it - and
+"merge or re-cut" is the question a caller actually asks. So `assess()` now answers both halves and
+names the fix for each: a moved **head** is rebuilt, a moved **base** or an unmergeable
+`mergeable_state` is re-cut with `bin/recut-pr.py`.
+
+Where the current base comes from, in order: `--main` (the caller's own measurement, which is what the
+friction report did by hand), then `GET /git/refs/heads/<base.ref>` - the same ref `bin/recut-pr.py`
+asks when it decides a base is current, asked with the one mint the pull request already cost - then the
+payload's own `base.sha`. `base.sha` is last rather than first because it demonstrably lags: PR 151's
+payload still named `e628941a0d8e` after main had moved, which is why the ref is asked by name and not
+assumed from the payload.
+
+The call this costs, and the call it does not: `--pull` still answers offline with no token and one
+read. A live check mints once and asks two endpoints with that token. The local clone of the public
+repository is deliberately *not* consulted - its `HEAD` is wherever the publisher left it (`published.txt`
+prints it, and it was neither main nor the PR head in the report), its path varies between a worktree and
+the shared checkout (friction item 150), and `--main` is the seam for a caller who measured it.
+
 Usage
 -----
     bin/packet-freshness.py --packet tmp/review-80                    # ask GitHub
     bin/packet-freshness.py --packet tmp/review-80 --pr 80            # same, naming the pull request
     bin/packet-freshness.py --packet tmp/review-80 --pull pr.json     # the answer from a saved payload
+    bin/packet-freshness.py --packet tmp/review-80 --main <sha>       # the base tip you measured yourself
     bin/packet-freshness.py --packet tmp/review-80 --json             # machine-readable
 
 The pull request number defaults to the one the packet itself names, so `--pr` is only needed when a
@@ -37,9 +63,18 @@ caller wants that pairing checked rather than assumed.
 
 Exit status is the answer, so a gate can branch on it:
 
-    0  the packet still describes the pull request
-    1  it does not - every difference found is printed, not just the first
+    0  the packet still describes the pull request *and* the pull request still sits on its base
+    1  it does not - every difference found is printed, not just the first, and each one names its fix:
+       a moved head means rebuild the packet, a moved base or a `behind`/`dirty` state means re-cut the
+       pull request with `bin/recut-pr.py`
     2  the question could not be answered: no packet, an unreadable packet, or GitHub gave no answer
+
+One deliberate consequence of merging the two halves into one status: `bin/review-packet.sh --check`
+answers "rebuild" for a pull request that is merely behind main, even though its content is unchanged,
+and a build of it refreshes nothing that the recut would not refresh. That is the cheaper of the two
+available answers - the alternative, a fourth status with its own exit code, changes the contract every
+caller reads - and the printed reason says which of the two fixes is meant, so the caller does not have
+to guess. Widen it to a separate status when a caller needs to branch on rebuild-vs-recut in code.
 """
 
 import argparse
@@ -50,6 +85,7 @@ import re
 import subprocess
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 API = "https://api.github.com"
@@ -70,6 +106,16 @@ SHA_RE = re.compile(r"^[0-9a-f]+$", re.IGNORECASE)
 # "I could not tell" lead to different actions, and a check that conflates them teaches callers to
 # ignore it (friction item 33 is a script whose failure read as a result).
 EXIT_CODES = {"fresh": 0, "stale": 1, "unknown": 2}
+
+# `mergeable_state` values that mean the head can no longer be merged onto the base branch as the packet
+# recorded it, and what each one means - the base half of the answer (friction item 148). Only these two:
+# `blocked` is a missing approval, `unstable` is a failing required check, `draft` is an unpublished pull
+# request, `has_hooks` is a pending hook and `unknown` means GitHub has not computed it yet. Every one of
+# those describes a pull request whose tree is exactly what the packet recorded, so calling them stale
+# would turn a review problem into a fake staleness verdict - `tests/unit/test_packet_freshness.py`
+# pins one case per state so a future edit cannot quietly widen the set.
+MERGEABLE_STALE = {"behind": "the base branch has moved past the commit this pull request is based on",
+                   "dirty": "the pull request conflicts with its base branch"}
 
 
 def now_iso():
@@ -100,6 +146,19 @@ def sha_field(node):
     if isinstance(node, str):
         return node.strip()
     return ""
+
+
+def base_ref(pull):
+    """The branch the pull request targets, or None when the payload spells `base` as a bare sha.
+
+    A packet never names its base branch, only its base sha - the gap friction item 129 recorded ("the
+    packet records the base's sha and never a ref, so it cannot show that the base is main") - so the ref
+    comes from the live payload, and asking it is what lets the answer say `main is now 7f065ae` instead
+    of assuming a branch name.
+    """
+    if not isinstance(pull, dict) or not isinstance(pull.get("base"), dict):
+        return None
+    return (pull["base"].get("ref") or "").strip() or None
 
 
 def is_sha(value):
@@ -156,6 +215,13 @@ def recorded(meta):
         "number": meta.get("number"),
         "title": meta.get("title"),
         "head_sha": (meta.get("head_sha") or "").strip() or sha_field(meta.get("head")),
+        # The base half (friction item 148): the summary writes `base` as 12 characters and the raw
+        # payload as a `{sha, ref}` object, which is the same two-shape problem `head` has, so it is read
+        # the same way. A packet has never recorded a full `base_sha`, and it has never recorded a base
+        # *ref* - that one stays None here and is read off the live payload by `base_ref()`.
+        "base_sha": (meta.get("base_sha") or "").strip() or sha_field(meta.get("base")),
+        "base_ref": None,
+        "mergeable_state": meta.get("mergeable_state"),
         "generated_at": meta.get("generated_at"),
         "pr_updated_at": meta.get("pr_updated_at") or meta.get("updated_at"),
         "changed_files": meta.get("changed_files"),
@@ -170,6 +236,9 @@ def from_pull(pull):
         "number": pull.get("number"),
         "title": pull.get("title"),
         "head_sha": sha_field(pull.get("head")),
+        "base_sha": sha_field(pull.get("base")),
+        "base_ref": base_ref(pull),
+        "mergeable_state": pull.get("mergeable_state"),
         "generated_at": None,
         "pr_updated_at": pull.get("updated_at"),
         "changed_files": pull.get("changed_files"),
@@ -194,15 +263,56 @@ def read_meta(source):
         return {}
 
 
-def assess(packet_meta, live_pull):
+def base_reasons(packet, live, main=None):
+    """Every way the pull request's base has moved out from under the packet, and what to do about it.
+
+    The head half answers "does this packet still describe the pull request"; this answers the question a
+    caller asks next - "can that pull request still be merged" - and its absence was friction item 148:
+    PR 151's packet matched its head exactly and stayed silent about a base two commits behind main, so
+    the answer was `fresh` while the only real action was `bin/recut-pr.py`, and a reviewer measured it in
+    `tmp/public-clone` to find out. Two checks, because the two sources fail differently:
+
+      * the sha the packet recorded against the sha the base branch is at now (`--main`, the ref endpoint,
+        or the payload's `base.sha`, in that order) - so a base that moved is named with its new value;
+      * `mergeable_state`, GitHub's own verdict - because a payload can keep naming the old base sha while
+        already reporting `behind`, which is exactly the contradictory pair the report quoted
+        (`mergeable_state: "behind"` next to `"behind": 0`), and because the packet records that field too
+        and can answer from it when a saved payload leaves it out.
+
+    A base that moved is answered with a re-cut and not a rebuild: rebuilding the packet rewrites the same
+    base, so the reason says which fix it means.
+    """
+    reasons = []
+    tip = (main or "").strip() or live.get("base_sha") or ""
+    if is_sha(tip) and is_sha(packet["base_sha"]) and not same_sha(packet["base_sha"], tip):
+        reasons.append("base moved: the packet was built on %s, %s is now %s; the pull request needs "
+                       "bin/recut-pr.py, not a rebuilt packet"
+                       % (short(packet["base_sha"]), live.get("base_ref") or "its base branch",
+                          short(tip)))
+    state = (live.get("mergeable_state") if live.get("mergeable_state") is not None else
+             packet.get("mergeable_state")) or ""
+    state = state.strip().lower() if isinstance(state, str) else state
+    if state in MERGEABLE_STALE:
+        reasons.append("mergeable_state %s: %s; the pull request cannot be merged as the packet recorded "
+                       "it (bin/recut-pr.py re-cuts it on current main)" % (state, MERGEABLE_STALE[state]))
+    return reasons
+
+
+def assess(packet_meta, live_pull, main=None):
     """Compare what a packet recorded with what the pull request says now, and say every way they differ.
 
-    The head commit decides. The title, the file count and the commit count are reported alongside it
-    because a republish moves all three at once - the friction item quoted `a40125c3`/3 paths against
-    `a854f963`/13 paths *and* a new title - and a reviewer told only "stale" cannot tell a republish
-    from a title edit. A packet that records no `generated_at` is stale on its own: a packet whose age
-    cannot be established is exactly the defect this file was written for, and the answer tells the
-    reader to rebuild it rather than guessing.
+    Two halves, one status; `main` supplies the base half's answer (see `base_reasons`).
+
+    The head commit decides whether the packet still describes the pull request. The title, the file count
+    and the commit count are reported alongside it because a republish moves all three at once - the
+    friction item quoted `a40125c3`/3 paths against `a854f963`/13 paths *and* a new title - and a reviewer
+    told only "stale" cannot tell a republish from a title edit. A packet that records no `generated_at`
+    is stale on its own: a packet whose age cannot be established is exactly the defect this file was
+    written for, and the answer tells the reader to rebuild it rather than guessing.
+
+    The base half (`base_reasons`, friction item 148) decides whether that pull request can still be
+    merged onto its branch. Both halves feed one `reasons` list and one status, and every reason names the
+    fix it means - rebuild the packet, or re-cut the pull request with `bin/recut-pr.py`.
     """
     packet, live = recorded(read_meta(packet_meta)), from_pull(live_pull)
     unknown = {"status": "unknown", "packet": packet, "live": live}
@@ -229,6 +339,7 @@ def assess(packet_meta, live_pull):
         if packet[field] is not None and live[field] is not None and packet[field] != live[field]:
             reasons.append("%s: the packet says %s, the pull request now says %s"
                            % (label, packet[field], live[field]))
+    reasons.extend(base_reasons(packet, live, main))
     if not reasons:
         stamped, moved = instant(packet["generated_at"]), instant(live["pr_updated_at"])
         if stamped and moved and moved > stamped:
@@ -288,43 +399,93 @@ def load_pull(path):
     return data, None
 
 
-def fetch_pull(number, token=None, repo_root=REPO_ROOT):
-    """The live pull request payload, or (None, why it could not be had); a failed read never raises.
+def mint(token=None, repo_root=REPO_ROOT):
+    """One GitHub token, as (value, why_not): `token` when a caller already has one, else the mint.
 
-    The token comes from `--token` when given and otherwise from `bin/github-token.py` in `repo_root`,
-    which is the mint `bin/review-packet.sh` uses too, so the check costs one mint and one call. An
-    unreachable API or a refused mint answers as "could not tell" (exit 2) instead of a traceback - the
-    rule friction item 33 recorded for every reader in this project: a failed look must not read as a
-    result.
+    Every read this script makes asks through here, which is how one check still costs one mint now that
+    friction item 148 gave it a second endpoint: `main()` mints once and hands the value to both reads.
+    The mint is `bin/github-token.py` in `repo_root`, the same one `bin/review-packet.sh` uses, and a
+    refused mint is an answer ("could not tell", exit 2) rather than a traceback - the rule friction
+    item 33 recorded for every reader in this project: a failed look must not read as a result.
     """
     try:
-        token_value = (token or subprocess.run([os.path.join(repo_root, "bin", "github-token.py")],
-                                               capture_output=True, text=True, timeout=90).stdout).strip()
+        value = (token or subprocess.run([os.path.join(repo_root, "bin", "github-token.py")],
+                                         capture_output=True, text=True, timeout=90).stdout).strip()
     except (OSError, subprocess.SubprocessError) as error:
         return None, "could not mint a GitHub token: %s" % error
-    if not token_value:
+    if not value:
         return None, "bin/github-token.py produced no token"
+    return value, None
+
+
+def fetch(path, token=None, repo_root=REPO_ROOT):
+    """One GET against the API as parsed JSON, or (the answer, why it could not be had); never raises."""
+    token_value, error = mint(token, repo_root)
+    if token_value is None:
+        return None, error
     request = urllib.request.Request(
-        "%s/repos/%s/%s/pulls/%s" % (API, OWNER, REPO, number),
+        "%s%s" % (API, path),
         headers={"Authorization": "Bearer " + token_value,
                  "Accept": "application/vnd.github+json", "User-Agent": "packet-freshness"})
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
             return json.load(response), None
     except urllib.error.HTTPError as error:
-        return None, "GitHub answered %s for pull request %s" % (error.code, number)
+        return None, "GitHub answered %s for %s" % (error.code, path)
     except (ValueError, OSError) as error:
-        return None, "pull request %s could not be read: %s" % (number, error)
+        return None, "%s could not be read: %s" % (path, error)
+
+
+def fetch_pull(number, token=None, repo_root=REPO_ROOT):
+    """The live pull request payload, or (None, why it could not be had).
+
+    The signature is unchanged for the callers that pass `--token` and `--repo` through
+    (`bin/review-packet.sh --check`); the read itself lives in `fetch()`, so the pull request and the base
+    ref are read the same way and with the same token.
+    """
+    return fetch("/repos/%s/%s/pulls/%s" % (OWNER, REPO, number), token, repo_root)
+
+
+def fetch_base_tip(pull, token=None, repo_root=REPO_ROOT):
+    """Where the pull request's base branch actually is now, as (sha, why_not).
+
+    `bin/recut-pr.py:96-105` decides whether a pull request needs re-cutting by comparing the payload's
+    `base.sha` with `GET /git/refs/heads/main`, and that endpoint - not the payload field - is the
+    project's existing answer for "where is this branch". Asking it is what catches PR 151's case, where
+    the payload went on naming `e628941a0d8e` for two commits after main moved (friction item 148). The
+    branch is named from the payload's own `base.ref` so a pull request opened against a base other than
+    `main` is not measured against the wrong branch; the `main` fallback is what `bin/recut-pr.py`
+    hard-codes.
+    """
+    ref = base_ref(pull) or "main"
+    data, error = fetch("/repos/%s/%s/git/refs/heads/%s"
+                        % (OWNER, REPO, urllib.parse.quote(ref, safe="")), token, repo_root)
+    if data is None:
+        return None, error
+    # The ref endpoint answers one ref as an object and a prefixed query as a list; both hold the sha as
+    # `object.sha`, so read the first entry of either shape rather than assuming one.
+    body = data if isinstance(data, dict) else (data[0] if isinstance(data, list) and data else {})
+    sha = (body.get("object") or {}).get("sha") if isinstance(body, dict) else None
+    if not sha:
+        return None, "GitHub answered no sha for %s" % ref
+    return sha, None
 
 
 def main(argv=None):
     """CLI entry point: read a packet, obtain the pull request, print the answer, exit with its code."""
     parser = argparse.ArgumentParser(
-        description="Report whether a review packet still describes its pull request (friction item 41)")
+        description="Report whether a review packet still describes its pull request, and whether that "
+                    "pull request still matches its base (friction items 41 and 148)")
     parser.add_argument("--packet", required=True,
                         help="the packet directory to check, or its meta.json")
     parser.add_argument("--pr", help="the pull request the packet is for; defaults to the number in it")
     parser.add_argument("--pull", help="a saved pull request payload to answer from instead of the API")
+    # The base half (friction item 148): where the pull request's base branch is now. Given, it is used as
+    # the answer - the value a reviewer used to have to measure in tmp/public-clone by hand. Omitted with
+    # --pull, the payload's own `base.sha` answers; omitted with a live check, the ref endpoint answers.
+    parser.add_argument("--main", metavar="SHA",
+                        help="the current tip of the pull request's base branch; defaults to the API's "
+                             "answer for that ref, or to the --pull payload's own base.sha")
     parser.add_argument("--token", help="a GitHub token to ask with; defaults to bin/github-token.py")
     parser.add_argument("--repo", default=REPO_ROOT,
                         help="the checkout that holds bin/github-token.py")
@@ -337,6 +498,7 @@ def main(argv=None):
         return EXIT_CODES["unknown"]
 
     number = args.pr if args.pr is not None else packet.get("number")
+    main_sha = (args.main or "").strip()
     if args.pull:
         live, error = load_pull(args.pull)
     elif number is None:
@@ -344,12 +506,22 @@ def main(argv=None):
                          % args.packet)
         return EXIT_CODES["unknown"]
     else:
-        live, error = fetch_pull(number, args.token, args.repo)
+        # One mint for both reads (friction item 148): the pull request, then - unless the caller named
+        # `--main` - the tip of the base branch that pull request targets.
+        token_value, error = mint(args.token, args.repo)
+        if token_value is None:
+            sys.stderr.write("packet-freshness: %s\n" % error)
+            return EXIT_CODES["unknown"]
+        live, error = fetch_pull(number, token_value, args.repo)
+        if live is not None and not main_sha:
+            # A base ref that cannot be read is not a failed check: the payload's own `base.sha` answers
+            # for it inside assess(), and a second error line would only bury the pull request's answer.
+            main_sha = fetch_base_tip(live, token_value, args.repo)[0] or ""
     if live is None:
         sys.stderr.write("packet-freshness: %s\n" % error)
         return EXIT_CODES["unknown"]
 
-    assessment = assess(packet, live)
+    assessment = assess(packet, live, main_sha or None)
     print(json.dumps(assessment, indent=2, sort_keys=True) if args.json else render(assessment))
     return EXIT_CODES[assessment["status"]]
 
