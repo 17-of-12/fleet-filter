@@ -40,7 +40,21 @@ The rule, stated here because every caller depends on it being one rule
   * the repository asked is the private checkout (`--repo`, default `$FLEET_FILTER_REPO`, then this
     script's own repository - the same resolution `bin/review-packet.sh:96` uses). The packet
     describes the published tree; the gate runs the private tests, and the contract that went red in
-    friction-35 lives in the private tree, so the private tree is the one worth answering from.
+    friction-35 lives in the private tree, so the private tree is the one worth answering from;
+  * the report names the object it reports on, not only the commit it measured: `# head:` is the commit
+    the tests ran at, `# subject:` is the published head the packet was built for (`meta.json`'s
+    `head_sha`, or `--subject-head`), and `# coverage:` answers yes, no or unknown to the question those
+    two lines raise together - do the results above measure the change under review (friction item 146).
+    PR #150's `tests.txt` reported five files, all `Ran n tests / OK`, at `# head: 59acba6e...`, a
+    private tree whose `requirements-dev.txt` still said `ruff==0.17.6`, for a pull request whose whole
+    content was `ruff==0.17.7` at published head `96d5ed18...`. Every one of those five results was true
+    of a tree that does not contain the change, and nothing in the file could tell its reader that; the
+    measurement stays on the private tree (see the bullet above and `Scope`), but it is now labelled with
+    what it is. Which private commit a published tree was built from is asked of `bin/private-commits.py`
+    - the script that already answers it for `commits.txt` (friction item 102) - and never restated here,
+    because a second copy of an answer is how friction item 12 shipped two values that disagreed. With no
+    `meta.json` and no `--subject-head` the answer is `unknown`, printed rather than left out (friction
+    item 33).
 
 Scope, and what would widen it
 ------------------------------
@@ -103,11 +117,17 @@ Usage
     bin/packet-tests.py --packet tmp/review-132 --repo /repo --tests-dir /repo/tests
     bin/packet-tests.py --packet tmp/review-132 --python /repo/.venv/bin/pytest --timeout 60
                                                       # run them with something else, on another ceiling
+    bin/packet-tests.py --paths-file paths.txt --out tests.txt \
+        --subject-head 96d5ed18d91c32783fb7fdf00472d371e5538e89
+                                                      # name the published head there is no meta.json for
 
 `--packet` reads the pull request's path list out of the packet's own `files.json` (or `files.txt`,
 the same two shapes `bin/private-commits.py:255` accepts); `--paths-file` names that list directly,
 for a caller holding one without a packet. One of the two is required, and `--out` is required when
-there is no packet to derive a destination from.
+there is no packet to derive a destination from. `--subject-head` names the published commit the
+results are about, for a `--paths-file` caller whose `meta.json` lives elsewhere; otherwise the
+subject comes from `<packet>/meta.json`, and with neither the report says it cannot tell instead of
+saying nothing (friction item 146).
 
 Exit status is the answer, so a caller reports it instead of guessing it:
 
@@ -119,6 +139,7 @@ Exit status is the answer, so a caller reports it instead of guessing it:
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -157,6 +178,13 @@ DEFAULT_TIMEOUT = 300
 # `.gitignore:23`). One document per checkout, keyed on the commit it was measured at.
 CACHE_RELATIVE = ("var", "cache", "packet-tests.json")
 
+# The script that answers "which private commit is this published tree" (friction item 102). It is
+# loaded rather than paraphrased for the reason `bin/friction.py:54` gives for `bin/journal.py`: an
+# installed copy lives in /usr/local/sbin, where the sibling has to be resolved from the repository,
+# and a second copy of an answer is friction item 12's defect - a printed value and a computed value
+# that disagree.
+PRIVATE_COMMITS_SCRIPT = "private-commits.py"
+
 # How much of a run's output is quoted when it printed no result line at all - enough to tell
 # `SyntaxError: invalid syntax` from `ImportError: No module named yaml`, not the whole log.
 QUOTED_OUTPUT = 160
@@ -171,6 +199,14 @@ UNITTEST_VERDICT = re.compile(r"^(OK(?: \([^)]*\))?|FAILED \([^)]*\))[ \t]*$")
 # that file alone, so a pytest-shaped answer is a real answer here, not an exotic one.
 PYTEST_SUMMARY = re.compile(r"^(?:=+\s*)?(?P<counts>[0-9]+ [a-z][a-z ]*?(?:, [0-9]+ [a-z][a-z ]*?)*)"
                             r"\s+in\s+[0-9]+(?:\.[0-9]+)?[smh](?:\s*=+)?\s*$")
+# The 24 test files that carry their own runner end with `test_x.py: N passed, M failed` and print it
+# to stdout. Without this pattern they read as "no result line" and the row quoted the *last* line of
+# stdout and stderr - which for test_prune_scratch was its own warning about a random
+# /tmp/prune-scratch-fixture-XXXX directory, so tests.txt differed between any two runs of the same
+# packet and test_review_packet failed on the comparison (2026-12-17). A result line is a result line,
+# whatever runner printed it.
+HARNESS_SUMMARY = re.compile(r"^(?P<name>[A-Za-z0-9_.-]+\.py): (?P<passed>[0-9]+) passed, "
+                             r"(?P<failed>[0-9]+) failed[ \t]*$")
 # pytest colours the summary; the escape sequences are stripped before anything is matched.
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 # Which words in a pytest summary mean the run was not clean.
@@ -345,6 +381,136 @@ def head_of(repo):
     return done.stdout.strip() if done.returncode == 0 else ""
 
 
+def sibling_script(repo, name=PRIVATE_COMMITS_SCRIPT):
+    """The copy of a sibling script to ask, preferring `repo`'s own bin/ over this file's directory.
+
+    `bin/friction.py:54` resolves `bin/journal.py` from the repository rather than from `__file__`, for
+    the reason given there: installed copies live in /usr/local/sbin, where a sibling import fails. The
+    same reasoning applies to a `--repo` naming another checkout - the answer belongs to the repository
+    the report is about - and this file's own directory is the fallback for a checkout that ships no bin/.
+    """
+    for candidate in (os.path.join(repo, "bin", name),
+                      os.path.join(os.path.dirname(os.path.abspath(__file__)), name)):
+        if os.path.isfile(candidate):
+            return candidate
+    return ""
+
+
+_LOADED = {}
+
+
+def load_script(path):
+    """Import the module at `path` once per process; None when there is nothing to import.
+
+    An import that cannot happen is answered with, not raised through: a report that already has an
+    answer to give (friction item 33) should not die because a sibling script is missing, and the caller
+    turns the None into `unknown`.
+    """
+    if path not in _LOADED:
+        module = None
+        if path:
+            try:
+                spec = importlib.util.spec_from_file_location(
+                    "fleet_" + re.sub(r"[^A-Za-z0-9_]", "_", os.path.splitext(os.path.basename(path))[0]),
+                    path)
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+            except Exception:  # any failure to import is "no answer", never a crash of the report
+                module = None
+        _LOADED[path] = module
+    return _LOADED[path]
+
+
+def published_export(repo, public_clone, published_head=""):
+    """The private commit a published tree was built from, asked of `bin/private-commits.py`.
+
+    Read out of the published tree's own `.published-tree` stamp, which is the only record this host
+    holds of what an export was cut from (friction item 102, PR 122's packet naming a commit made 51
+    minutes after the pull request was cut). Asking the script keeps one answer to the question - the
+    friction item 12 rule - and answers "" when the clone, the commit or the stamp is missing.
+    """
+    module = load_script(sibling_script(repo))
+    if module is None:
+        return ""
+    try:
+        return module.published_stamp(public_clone, published_head)
+    except OSError:
+        return ""
+
+
+def subject_of(packet, override=""):
+    """The object the packet is a review of, read out of the packet itself (friction item 146).
+
+    `bin/review-packet.sh` writes `meta.json` with the full published `head_sha`, the pull request
+    number, the private head the packet was cut from and the clone holding the published tree - the four
+    values `published.txt` and `commits.txt` already read out of it. `tests.txt` read none of them: it
+    printed the commit it had measured and stopped there. `head_sha` wins over the twelve-character
+    `head` display value (friction item 41), and `--subject-head` wins over both because a caller that
+    says a commit out loud may know something the file does not.
+
+    Returns the empty-headed shape when the caller names neither a packet with a meta.json nor a
+    `--subject-head`: there is no object to report on, and `subject_lines` says so rather than leaving
+    the question unasked (friction item 33).
+    """
+    override = (override or "").strip()
+    meta, meta_path = {}, ""
+    if packet:
+        candidate = os.path.join(packet, "meta.json")
+        if os.path.isfile(candidate):
+            try:
+                with open(candidate) as handle:
+                    loaded = json.load(handle)
+            except (OSError, ValueError):
+                loaded = None
+            if isinstance(loaded, dict):
+                meta, meta_path = loaded, candidate
+    subject = {"head": override or str(meta.get("head_sha") or meta.get("head") or ""),
+               "pull": str(meta.get("number") or ""),
+               "private_head": str(meta.get("private_head") or ""),
+               # the clone the published head lives in; the same $FLEET_FILTER_CLONE
+               # bin/private-commits.py falls back to, so a --paths-file caller with no meta.json still
+               # gets a real answer instead of a shrug.
+               "public_clone": str(meta.get("public_clone") or os.environ.get("FLEET_FILTER_CLONE", "")),
+               # where the head came from: the flag wins over the file, so the file is only named when
+               # the flag did not answer.
+               "source": "--subject-head" if override else meta_path}
+    return subject
+
+
+def same_commit(one, other):
+    """True when two spellings name one commit, allowing an abbreviation on either side."""
+    one, other = (one or "").lower(), (other or "").lower()
+    return bool(one) and bool(other) and (one == other or one.startswith(other) or other.startswith(one))
+
+
+def coverage_of(subject, measured, repo):
+    """('yes' | 'no' | 'unknown', one sentence saying why) - do these results cover the change (146)?
+
+    A published head and a private head never share a sha - an export is `git archive` re-committed, not
+    the commit it archived - so the two trees are compared through the export's own stamp instead of by
+    string equality. Three answers, and the rule for each:
+
+      * `yes` - the tree under review is the export of the very commit these tests ran at, so the code
+        that ran is the code being reviewed;
+      * `no` - it is the export of a different commit: the results describe a tree that is not the one
+        under review. This is the reading PR #150's five `Ran n tests / OK` rows could not give, all of
+        them measured at a private commit without the `ruff==0.17.7` the pull request was about;
+      * `unknown` - no published head is named, or the named tree names no private commit. Both are
+        "I could not tell", printed as such rather than left out (friction item 33).
+    """
+    if not subject or not subject.get("head"):
+        return "unknown", "no published head is named, so the results cannot be placed on a change"
+    exported = published_export(repo, subject.get("public_clone", ""), subject["head"])
+    if not exported:
+        return "unknown", "the published tree %s names no private commit (%s)" \
+                          % (subject["head"], subject.get("public_clone") or "no clone")
+    if same_commit(exported, measured):
+        return "yes", "the tree under review is the export of the commit above, so these results are " \
+                      "measurements of the change under review"
+    return "no", "the tree under review is the export of %s, not the commit above; these results do " \
+                 "not measure the change under review" % exported
+
+
 def cache_path(repo):
     """Where `repo`'s measured results live: `<repo>/var/cache/packet-tests.json` (gitignored)."""
     return os.path.join(repo, *CACHE_RELATIVE)
@@ -425,6 +591,11 @@ def observed(output, code):
         if summary:
             counts = summary.group("counts")
             return {"status": "failed" if PYTEST_FAILED.search(counts) else "ok", "result": counts}
+        harness = HARNESS_SUMMARY.match(line)
+        if harness:
+            failed = int(harness.group("failed"))
+            return {"status": "failed" if failed else "ok",
+                    "result": "%s passed, %s failed" % (harness.group("passed"), harness.group("failed"))}
     if not lines:
         return {"status": "unmeasured" if code == 0 else "failed", "result": "(no output; exit %d)" % code}
     return {"status": "unmeasured" if code == 0 else "failed",
@@ -502,31 +673,65 @@ def measure(tests, files, repo, tests_dir, runner, timeout=DEFAULT_TIMEOUT, head
     return results
 
 
-def provenance_lines(repo, head, runner, timeout):
-    """The two header lines that say what was measured and where: `# head:` and `# run:`.
+def subject_lines(subject):
+    """The `# subject:` and `# coverage:` header lines - the report naming what it is a report on.
+
+    Two lines, both taken from the dict `build()` assembles out of `subject_of` and `coverage_of`. A
+    report without them says "5 tests OK" and leaves the reader to work out which tree those tests ran
+    in - the half of friction item 146 this fix closes. `render(..., subject=None)` prints neither, so
+    the call `tests/unit/test_packet_tests.py` still makes without a subject keeps its old bytes.
+    """
+    if subject is None:
+        return []
+    head = subject.get("head", "")
+    notes = [note for note in (("pull request #%s" % subject["pull"]) if subject.get("pull") else "",
+                               ("read from %s" % subject["source"]) if subject.get("source") else "")
+             if note]
+    if not head and not notes:
+        notes.append("no meta.json and no --subject-head")
+    subject_line = "# subject: %s%s" % (head or "unknown",
+                                        " (%s)" % ", ".join(notes) if notes else "")
+    word = subject.get("coverage", "unknown")
+    why = subject.get("why") or "nothing here can say whether these results are the change under review"
+    return [subject_line, "# coverage: %s (friction item 146): %s" % (word, why)]
+
+
+def provenance_lines(repo, head, runner, timeout, subject=None):
+    """The header lines that say what was measured, what it was measured *for*, and where.
 
     Friction item 140's other half. A result with no commit is a number anybody can contradict - PR
     141's reviewer read "8 passed / 9 subtests", measured it at the current head, got "10 passed / 18
     subtests", and spent the pass on the arithmetic - so the commit is printed even when git cannot
     name it, spelled `unknown`, because the reason for the number belongs beside it (friction item 33).
+
+    Friction item 146 is the same defect one step on: PR #150's `tests.txt:6` printed `# head:
+    59acba6e...` - the private checkout, `requirements-dev.txt` and all - for a pull request published
+    at `96d5ed18...`, and a reader had nothing in the file to compare it against. The commit line is
+    now followed by the subject line and the coverage verdict (`subject_lines`) before the runner line,
+    so the two commits a packet can name are both in front of the reader who has to decide whether the
+    results mean anything. `subject=None` is the older call and prints neither extra line.
     """
     if head:
-        return ["# head: %s" % head,
-                "# run: %s, %ds per file, results cached in %s"
-                % (runner, timeout, cache_path(repo))]
-    return ["# head: unknown (git could not read %s)" % repo,
-            "# run: %s, %ds per file, results not cached (no commit to key a measurement on)"
-            % (runner, timeout)]
+        return (["# head: %s" % head]
+                + subject_lines(subject)
+                + ["# run: %s, %ds per file, results cached in %s"
+                   % (runner, timeout, cache_path(repo))])
+    return (["# head: unknown (git could not read %s)" % repo]
+            + subject_lines(subject)
+            + ["# run: %s, %ds per file, results not cached (no commit to key a measurement on)"
+               % (runner, timeout)])
 
 
-def render(rows, files, repo, tests_dir, source, results, head="", runner="", timeout=DEFAULT_TIMEOUT):
+def render(rows, files, repo, tests_dir, source, results, head="", runner="", timeout=DEFAULT_TIMEOUT,
+           subject=None):
     """tests.txt as (text, counts): the rule at the top, then one section per changed path.
 
     The header repeats the command the prose used to ask a session to run, with the blanks filled in,
     so the file can be checked by running it - the standard `tests/unit/test_review_budget.py` holds
     itself to ("a wrong pattern exits 1 and says nothing"), now applied to the product instead of the
-    prompt - and it names the commit and the interpreter the results were measured at
-    (`provenance_lines`) before it states either set of numbers.
+    prompt - and it names the commit and the interpreter the results were measured at, and the pull
+    request they are supposed to be about (`provenance_lines`, friction items 140 and 146), before it
+    states either set of numbers.
 
     Every row is `  <test file>  <what its run printed>`: the file name alone was the old shape and the
     reason friction item 140 exists, and a reviewer comparing a commit body's claim with the packet has
@@ -545,7 +750,7 @@ def render(rows, files, repo, tests_dir, source, results, head="", runner="", ti
         "#   " + LOOKUP_COMMAND.format(name="<name>", tests_dir=tests_dir),
         "# repo: %s" % repo,
     ]
-    lines.extend(provenance_lines(repo, head, runner, timeout))
+    lines.extend(provenance_lines(repo, head, runner, timeout, subject))
     lines.extend([
         "# paths looked up: %d (from %s)" % (counts["paths"], source),
         "# test files searched: %d test_*.py file(s) under %s" % (len(files), tests_dir),
@@ -564,7 +769,8 @@ def render(rows, files, repo, tests_dir, source, results, head="", runner="", ti
     return "\n".join(lines) + "\n", counts
 
 
-def build(packet, repo, paths_file="", tests_dir="", python="", timeout=DEFAULT_TIMEOUT):
+def build(packet, repo, paths_file="", tests_dir="", python="", timeout=DEFAULT_TIMEOUT,
+          subject_head=""):
     """(text, counts, results) for one packet - or one `--paths-file` - answered from `repo`'s tree.
 
     Raises OSError for every case where there is no answer to write: a missing path list, one that names
@@ -574,6 +780,10 @@ def build(packet, repo, paths_file="", tests_dir="", python="", timeout=DEFAULT_
     Everything the lookup names is then measured (`measure`), which is the part friction item 140 asked
     for: the report used to name the files and stop, so a commit body's "8 passed / 9 subtests" could be
     contradicted and confirmed from the same packet in the same breath.
+
+    The report is then labelled with the object it is about (`subject_of`, `coverage_of` - friction item
+    146), because measured at a commit and measured *for* a pull request are two different facts and
+    `tests.txt` used to print only the first one.
     """
     if paths_file:
         paths, source = read_paths(paths_file), paths_file
@@ -592,7 +802,9 @@ def build(packet, repo, paths_file="", tests_dir="", python="", timeout=DEFAULT_
     head = head_of(repo)
     results = measure(sorted({test for _, found in rows for test in found}), files, repo, tests_dir,
                       runner, timeout, head)
-    text, counts = render(rows, files, repo, tests_dir, source, results, head, runner, timeout)
+    subject = subject_of(packet, subject_head)
+    subject["coverage"], subject["why"] = coverage_of(subject, head, repo)
+    text, counts = render(rows, files, repo, tests_dir, source, results, head, runner, timeout, subject)
     return text, counts, results
 
 
@@ -607,6 +819,9 @@ def build_parser():
     parser.add_argument("--repo", default=repo_default(),
                         help="the checkout whose tests tree answers the lookup")
     parser.add_argument("--tests-dir", default="", help="the tests tree to search (default <repo>/tests)")
+    parser.add_argument("--subject-head", default="",
+                        help="the published commit these results are about (friction item 146); default "
+                             "<packet>/meta.json's head_sha, then its head")
     parser.add_argument("--out", default="",
                         help="file to write (default <packet>/tests.txt; - is stdout)")
     parser.add_argument("--python", default="",
@@ -644,7 +859,7 @@ def main(argv=None):
         return EXIT_CANNOT_ANSWER
     try:
         text, counts, results = build(args.packet, args.repo, args.paths_file, args.tests_dir,
-                                      args.python, args.timeout)
+                                      args.python, args.timeout, args.subject_head)
     except (OSError, ValueError) as error:
         sys.stderr.write("packet-tests: cannot answer: %s\n" % error)
         return EXIT_CANNOT_ANSWER

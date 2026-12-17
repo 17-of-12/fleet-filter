@@ -34,6 +34,12 @@ What is pinned
   was itself started by a run (`FLEET_FILTER_PACKET_TESTS`) never starts a second run inside the first -
   together those two rules are why asking the same packet twice gives the same bytes, which is the
   property `tests/unit/test_review_packet.py:2394` depends on;
+* the report names the object it is a report on (friction item 146) - `subject_of()` reads the packet's
+  own `meta.json` (`head_sha`, not the twelve-character `head`) or the `--subject-head` flag, and
+  `# coverage:` answers `yes`, `no` or `unknown` to "do these results measure the change under review",
+  with the private commit the published tree names as its source asked of `bin/private-commits.py` and
+  never restated here - so the five green rows PR #150 reported cannot be read as a verdict on a tree
+  that does not contain the change;
 * the command line - every invocation the module documents is actually run: `--packet` (the
   `<packet>/tests.txt` default), `--packet ... --out -`, and `--paths-file ... --tests-dir ... --out ...`,
   plus the `--paths-file` form with no `--out` to derive one from; the three exit codes (0 every code
@@ -75,6 +81,32 @@ def scratch():
     return tempfile.mkdtemp(dir=base)
 
 
+def git_repo(root, files):
+    """A real git repository holding `files` in one commit; returns its full head sha.
+
+    `fake_checkout` is a plain directory, which is enough until a question needs git's own answer (here,
+    "what commit is this checkout at?"). The shape is `tests/unit/test_diff_index.py:60`'s: `git init`
+    with a branch name, and a user identity set before the commit, because a fresh repo inherits none of
+    the caller's config and a bare `git commit` on a host with no `user.name` exits 128 (friction-126).
+    """
+    os.makedirs(root, exist_ok=True)
+    subprocess.run(["git", "init", "-q", "-b", "main", root], capture_output=True, text=True, check=True)
+    for setting, value in (("user.name", "Packet Tester"), ("user.email", "tester@example.invalid")):
+        subprocess.run(["git", "-C", root, "config", setting, value], capture_output=True, text=True,
+                       check=True)
+    return add_commits(root, files)
+
+
+def add_commits(root, files):
+    """Commit `files` ({path: content}) onto the repository `root`; return the new head sha."""
+    for path, content in sorted(files.items()):
+        write(os.path.join(root, path), content)
+        subprocess.run(["git", "-C", root, "add", path], capture_output=True, text=True, check=True)
+    subprocess.run(["git", "-C", root, "commit", "-q", "-m", "the tree"], capture_output=True,
+                   text=True, check=True)
+    return MODULE.head_of(root)
+
+
 def write(path, text):
     """Write `text` to `path`, creating parent directories; return the path."""
     os.makedirs(os.path.dirname(path) or path, exist_ok=True)
@@ -95,6 +127,19 @@ def fake_checkout(root, tests, paths):
     write(os.path.join(packet, "files.json"),
           json.dumps([{"filename": name} for name in sorted(paths)]))
     return root, packet
+
+
+def published_clone(root, exported, files=None):
+    """A git repository at `<root>/public-clone` holding a published tree; returns its path.
+
+    The tree is `.published-tree` naming `exported` - the private commit `bin/export-public.py` archived
+    (`bin/private-commits.py:82` matches that line) - beside whatever else the case wants published
+    (`files`). That stamp is the only record this host holds of what a published head was built from
+    (friction items 102 and 146), and `bin/packet-tests.py` reads it through that script.
+    """
+    clone = os.path.join(root, "public-clone")
+    git_repo(clone, dict(files or {}, **{".published-tree": "Private commit: %s\n" % exported}))
+    return clone
 
 
 def run(*args, env=None):
@@ -124,6 +169,11 @@ def read(path):
     """The content of a file, for assertions about what was written."""
     with open(path) as handle:
         return handle.read()
+
+
+def header(text, prefix):
+    """The header lines of tests.txt starting with `prefix`, so one line can be asserted on its own."""
+    return [line for line in text.splitlines() if line.startswith(prefix)]
 
 
 def sections(text):
@@ -298,6 +348,141 @@ class TheReportSaysWhatItFound(unittest.TestCase):
                          results_of(self.text), "a listed test file has no result on its row")
 
 
+class TheReportNamesTheObjectItMeasures(unittest.TestCase):
+    """friction item 146: five passing tests, measured at a commit that is not the change under review.
+
+    PR #150 published `ruff==0.17.7` at head 96d5ed18... while the private checkout its `tests.txt`
+    measured - and printed as `# head: 59acba6e...` - still said `ruff==0.17.6`. Every one of those five
+    `Ran n tests / OK` rows was true of a tree without the change, and nothing in the file said so: the
+    header named the commit it had measured and never the pull request it was written for. Two lines
+    close that, and both are pinned here - `# subject:`, taken from the packet's own `meta.json` (or from
+    `--subject-head`), and the `# coverage:` verdict beside it (`yes`, `no`, `unknown`), whose reason
+    names the private commit the published tree calls its own source.
+
+    The fixture is two real git repositories because the question needs two real commits: the private
+    checkout the tests were run at, and the published tree whose `.published-tree` names it (friction
+    item 102's record). `tests.txt` never used to read that record; it reads it through
+    `bin/private-commits.py`, the way `commits.txt` does.
+    """
+
+    def setUp(self):
+        """PR #150's shape: a checkout, the published clone exported from it, and the packet between them."""
+        self.root = scratch()
+        self.checkout = os.path.join(self.root, "checkout")
+        self.head = git_repo(self.checkout, {"requirements-dev.txt": "PyYAML==6.0.4\nruff==0.17.6\n",
+                                             "tests/unit/test_export_policy.py":
+                                                 runnable("requirements-dev.txt", tests=2)})
+        self.packet = os.path.join(self.checkout, "packet")
+        write(os.path.join(self.packet, "files.json"),
+              json.dumps([{"filename": "requirements-dev.txt"}]))
+        self.clone = published_clone(self.root, self.head, {"requirements-dev.txt": "ruff==0.17.7\n"})
+        self.published = MODULE.head_of(self.clone)
+
+    def meta(self, **overrides):
+        """Write the packet's `meta.json` the way `bin/review-packet.sh` writes it, and return it."""
+        summary = dict({"number": 150, "head": self.published[:12], "head_sha": self.published,
+                        "private_head": self.head, "public_clone": self.clone}, **overrides)
+        write(os.path.join(self.packet, "meta.json"), json.dumps(summary))
+        return summary
+
+    def report(self, extra=(), env=None):
+        """Run the script on this fixture and hand back its tests.txt, refusing a run that could not answer."""
+        status, stdout, stderr = run("--packet", self.packet, "--repo", self.checkout, "--out", "-",
+                                     *extra, env=env)
+        self.assertEqual(status, 0, "the lookup could not answer: %s" % stderr.strip())
+        return stdout
+
+    def test_the_subject_line_is_the_head_the_packet_records(self):
+        """The printed subject and the packet's own `head_sha` have to be one value (friction item 12).
+
+        `meta.json` carries the sha twice - the twelve-character `head` for display and the whole
+        `head_sha` (friction item 41) - and the twelve-character form is the one a human copies, so the
+        line has to print the long one and agree with the file it was read from.
+        """
+        summary = self.meta()
+        line = header(self.report(), "# subject:")
+        self.assertEqual(1, len(line), "tests.txt states a subject more than once: %s" % line)
+        self.assertEqual(summary["head_sha"], line[0].split()[2],
+                         "the subject line is not the sha the packet records")
+        self.assertIn("pull request #150", line[0])
+        self.assertIn("meta.json", line[0])
+
+    def test_results_at_the_commit_the_tree_was_exported_from_cover_the_change(self):
+        """`yes`: the tests ran at the commit the published tree names as its own source."""
+        self.meta()
+        line = header(self.report(), "# coverage:")
+        self.assertEqual(1, len(line), "tests.txt states a coverage verdict more than once")
+        self.assertTrue(line[0].startswith("# coverage: yes (friction item 146)"), line[0])
+
+    def test_results_from_another_commit_say_they_do_not_cover_the_change(self):
+        """The PR #150 shape, in miniature: the checkout moved, the published tree still names the old commit.
+
+        Before the fix the file printed `# head: <the new sha>` and five green rows and left the reader to
+        discover the two were unrelated; now the row of prose that follows it says the tree under review
+        is the export of the *older* commit, and so these results are not measurements of the change.
+        """
+        self.meta()
+        moved = add_commits(self.checkout, {"requirements-dev.txt": "PyYAML==6.0.4\nruff==0.17.7\n"})
+        line = header(self.report(), "# coverage:")[0]
+        self.assertTrue(line.startswith("# coverage: no (friction item 146)"), line)
+        self.assertIn(self.head, line, "the verdict does not name the commit the tree was exported from")
+        self.assertNotIn(moved, line, "the verdict names the commit under review as the export's source")
+
+    def test_a_packet_that_names_no_head_says_it_cannot_tell(self):
+        """friction item 33 again: an absent subject is printed as `unknown`, not left out.
+
+        `--paths-file` callers have no packet to read, so the answer is "no published head is named" - a
+        different answer from "these results cover the change", and the file has to keep them apart.
+        """
+        environment = dict(os.environ)
+        environment.pop("FLEET_FILTER_CLONE", None)
+        text = self.report(env=environment)
+        self.assertIn("# subject: unknown (no meta.json and no --subject-head)", text)
+        self.assertIn("# coverage: unknown (friction item 146)", text)
+
+    def test_subject_head_names_the_object_when_meta_json_cannot(self):
+        """`--subject-head` plus `$FLEET_FILTER_CLONE` answers for a caller holding a path list only.
+
+        The flag wins over the file and the variable is the same fallback `bin/private-commits.py` uses,
+        so a `--paths-file` run gets a real verdict instead of the unknown one above.
+        """
+        environment = dict(os.environ, FLEET_FILTER_CLONE=self.clone)
+        text = self.report(extra=("--subject-head", self.published), env=environment)
+        self.assertIn("# subject: %s (read from --subject-head)" % self.published, text)
+        self.assertIn("# coverage: yes (friction item 146)", text)
+
+    def test_an_unreadable_published_tree_is_answered_as_unknown_not_assumed(self):
+        """A head the clone cannot read has no stamp, and "no stamp" is not "nothing changed".
+
+        The alternative is what friction item 102 called guessing: PR 122's packet named a commit made 51
+        minutes after the pull request was cut because nothing distinguished "this is the export" from "I
+        could not read the export".
+        """
+        self.meta(head_sha="0" * 40, public_clone=os.path.join(scratch(), "not-a-clone"))
+        line = header(self.report(), "# coverage:")[0]
+        self.assertTrue(line.startswith("# coverage: unknown (friction item 146)"), line)
+        self.assertIn("0" * 40, line)
+
+    def test_one_sha_alone_does_not_prove_the_two_trees_are_one_commit(self):
+        """`same_commit` compares shas the way git abbreviates them, and refuses an empty one."""
+        self.assertTrue(MODULE.same_commit(self.head, self.head[:12]))
+        self.assertFalse(MODULE.same_commit(self.head, "0" * 40))
+        self.assertFalse(MODULE.same_commit("", self.head))
+
+    def test_a_call_without_a_subject_keeps_the_header_it_had(self):
+        """`render(..., subject=None)` - the call the rest of this suite makes - prints neither new line.
+
+        The lines come from `build()` always passing a subject, so a caller that renders without one gets
+        the old header instead of a half answer it has no way to justify.
+        """
+        text, _counts = MODULE.render([], [], self.checkout, os.path.join(self.checkout, "tests"),
+                                      "files.json", {}, self.head, sys.executable,
+                                      MODULE.DEFAULT_TIMEOUT)
+        self.assertEqual(["# head: %s" % self.head], header(text, "# head:"))
+        self.assertEqual([], header(text, "# subject:"))
+        self.assertEqual([], header(text, "# coverage:"))
+
+
 class TheResultsAreRecorded(unittest.TestCase):
     """friction item 140: the file named test files and never said what running them printed.
 
@@ -320,6 +505,9 @@ class TheResultsAreRecorded(unittest.TestCase):
             ("========== 1 failed, 4 passed in 0.05s ==========\n", 1, "failed",
              "1 failed, 4 passed"),
             ("\x1b[32m10 passed\x1b[0m in 0.99s\n", 0, "ok", "10 passed"),
+            ("prune-scratch: /tmp/prune-scratch-fixture-9x/projects refused\n"
+             "test_prune_scratch.py: 257 passed, 0 failed\n", 0, "ok", "257 passed, 0 failed"),
+            ("test_actions.py: 37 passed, 1 failed\n", 1, "failed", "37 passed, 1 failed"),
             ("", 0, "unmeasured", "(no output; exit 0)"),
             ("Traceback (most recent call last):\nSyntaxError: invalid syntax\n", 1, "failed",
              "(no result line; exit 1) SyntaxError: invalid syntax"),

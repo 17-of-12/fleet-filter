@@ -341,6 +341,11 @@ class APublicOnlyChangeIsNotPublishedOver(unittest.TestCase):
         exporter = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(exporter)
         exporter.mark_published(pathlib.Path(directory))
+        # The stamp is written after build_export set the files' mtimes, so two exports stamped in the
+        # same second carry the same mtime and size for .published-tree - and rsync -a then skips the
+        # second one as unchanged, leaving the first export's stamp in the published tree. The test
+        # failed that way about one run in five (2026-12-17). The fixture's mtime goes on the stamp too.
+        os.utime(os.path.join(directory, ".published-tree"), (mtime, mtime))
         return directory
 
     def publish_one_and_move_the_tree(self):

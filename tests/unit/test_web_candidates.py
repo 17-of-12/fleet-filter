@@ -12,7 +12,7 @@ SPEC.loader.exec_module(WEB)
 SURFACE = ({("drupal", "drupal")}, ["http request"])
 
 
-def record(cve_id, criteria=None, description="A vulnerability", vector="NETWORK"):
+def record(cve_id, criteria=None, description="A vulnerability", vector="NETWORK", score=7.5):
     """One NVD record, optionally with a CPE and a CVSS vector."""
     entry = {"id": cve_id, "descriptions": [{"value": description}], "configurations": []}
     if criteria:
@@ -20,7 +20,8 @@ def record(cve_id, criteria=None, description="A vulnerability", vector="NETWORK
                                                               "criteria": criteria}]}]}]
     if vector:
         entry["metrics"] = {"cvssMetricV31": [{"cvssData": {
-            "attackVector": vector, "privilegesRequired": "NONE", "userInteraction": "NONE"}}]}
+            "attackVector": vector, "privilegesRequired": "NONE", "userInteraction": "NONE",
+            "baseScore": score}}]}
     return entry
 
 
@@ -85,6 +86,24 @@ class Candidates(unittest.TestCase):
                                        "*:*:*:*:*:*:*")], set(), {"CVE-8": 0.001},
                               SURFACE[0], SURFACE[1])
         self.assertEqual(rows, [])
+
+    def test_a_critical_cve_on_the_declared_surface_lists_before_any_signal(self):
+        """A CRITICAL bug in software this estate runs is read on publication day.
+
+        EPSS is rebuilt once a day and KEV lags by days: a PHP security release at 14:00Z would be
+        filtered out of an hourly intake until the next morning (php.net's release for 2026-12-17).
+        The declared surface is what keeps this narrow; an undeclared product still needs a signal.
+        """
+        surface = {("php", "php")}
+        rows = WEB.candidates([record("CVE-9", "cpe:2.3:a:php:php:8.4.0:*:*:*:*:*:*:*", score=9.8)],
+                              set(), {"CVE-9": 0.0004}, surface, SURFACE[1])
+        self.assertEqual([r["id"] for r in rows], ["CVE-9"])
+        self.assertEqual(rows[0]["via"], "cpe")
+        self.assertEqual(rows[0]["cvss"], 9.8)
+        undeclared = WEB.candidates([record("CVE-10", "cpe:2.3:a:other:thing:1.0:*:*:*:*:*:*:*",
+                                            score=9.8)], set(), {"CVE-10": 0.0004},
+                                    surface, SURFACE[1])
+        self.assertEqual(undeclared, [])
 
     def test_a_record_without_a_vector_still_lists(self):
         """No CVSS is missing information, not a reason to hide the row."""

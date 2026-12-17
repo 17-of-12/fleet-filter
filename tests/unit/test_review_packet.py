@@ -520,15 +520,13 @@ def documented_meta_fields(text=None):
     return set(FIELD_REF.findall(header_entry(META_ENTRY, text)))
 
 
-def written_meta_keys(text=None):
-    """Every key the script's `summary` dict - the object written to meta.json - carries.
+def summary_literal(text=None):
+    """The `summary = {...}` the python heredoc writes to meta.json, as (heredoc source, ast.Dict).
 
-    Parsed the way `published_block()` parses the list published.txt is written from (friction item 12:
-    a value a script builds and a value it writes are two different things, so the test reads the object
-    being written). A `**module.stamp(x)` spread is resolved by asking that module, so the three
-    friction-41 fields are checked against `bin/packet-freshness.py`, which is where they come from.
-    Anything the test cannot resolve raises rather than being skipped quietly, so a refactor that moves
-    the summary reports itself instead of reading as an empty field set.
+    One parse behind every question a caller can ask about that dict - which keys exist
+    (`written_meta_keys`) and what a key is set to (`written_meta_field`) - so the two cannot read two
+    different objects. Raises rather than returning nothing: a summary that cannot be read is a broken
+    contract, not a green run (friction item 12).
     """
     source = script_text() if text is None else text
     match = PY_HEREDOC.search(source)
@@ -542,8 +540,37 @@ def written_meta_keys(text=None):
         raise AssertionError("the packet's python block no longer assigns a `summary`")
     if not isinstance(assign.value, ast.Dict):
         raise AssertionError("`summary` is no longer a dict literal, so its keys cannot be read")
+    return heredoc, assign.value
+
+
+def written_meta_field(name, text=None):
+    """The source `summary` gives one key, exactly as the script writes it (friction item 147).
+
+    `written_meta_keys` answers which keys exist; it cannot notice a value changed under a key that is
+    still there, and that is the exact shape of friction item 147 - `body` was advertised and written, as
+    `(meta.get("body") or "")[:2000]`. The same rule as `published_block()`: read the value that gets
+    written, not a value that happens to exist next to it.
+    """
+    heredoc, summary = summary_literal(text)
+    for key, value in zip(summary.keys, summary.values):
+        if isinstance(key, ast.Constant) and key.value == name:
+            return ast.get_source_segment(heredoc, value) or ""
+    raise AssertionError("meta.json's summary does not write %r" % name)
+
+
+def written_meta_keys(text=None):
+    """Every key the script's `summary` dict - the object written to meta.json - carries.
+
+    Parsed the way `published_block()` parses the list published.txt is written from (friction item 12:
+    a value a script builds and a value it writes are two different things, so the test reads the object
+    being written). A `**module.stamp(x)` spread is resolved by asking that module, so the three
+    friction-41 fields are checked against `bin/packet-freshness.py`, which is where they come from.
+    Anything the test cannot resolve raises rather than being skipped quietly, so a refactor that moves
+    the summary reports itself instead of reading as an empty field set.
+    """
+    heredoc, summary = summary_literal(text)
     keys = set()
-    for key, value in zip(assign.value.keys, assign.value.values):
+    for key, value in zip(summary.keys, summary.values):
         if key is None:  # a `**spread`
             spread = SUMMARY_SPREAD.match(ast.get_source_segment(heredoc, value) or "")
             if spread is None or spread.group(1) != "freshness":
@@ -881,6 +908,29 @@ class MetaJsonFields(unittest.TestCase):
                           "friction item 129: meta.json advertises %s and the writer emits neither" % field)
         self.assertIn("compare_error", written_meta_keys(),
                       "ahead and behind can be null when GitHub cannot be asked, and nothing would say why")
+
+    def test_body_is_the_whole_pull_request_body_not_a_prefix_of_it(self):
+        """friction item 147: the writer kept `(meta.get("body") or "")[:2000]` and never said so.
+
+        PR 150's body reached its packet as the first 2000 characters, ending mid-word at "Report mis".
+        The header listed `body` with no cap and no test pinned the number, so a reviewer could not tell
+        a truncated body from a short one. The set comparisons above cannot catch that shape - the key
+        existed and was documented, only its value was cut - so this reads the value the dict literal
+        holds, the same way `test_the_advertised_summary_is_the_object_written_to_meta_json` does.
+
+        The call recorded here: drop the cap rather than document it. A documented cap still leaves the
+        reader counting characters to learn whether the text in front of them was cut, and the honest
+        version of that is a second key (`body_truncated`) - a wider interface than the report asks for,
+        for a field GitHub already bounds at 65536 characters. What would change the call: something that
+        reads meta.json and finds 64 KiB expensive. Then bring the cap back *with* the flag, in the header
+        and here, not as a bare slice again.
+        """
+        self.assertEqual('meta.get("body") or ""', written_meta_field("body").strip(),
+                         "friction item 147: meta.json's `body` is not the whole body - any slice, at any "
+                         "length, makes a short body and a truncated one read the same")
+        self.assertIn("in full", header_entry(META_ENTRY),
+                      "the header no longer states that body is the whole body, which is the half of "
+                      "friction item 147 a reader could not check")
 
     def test_the_advertised_summary_is_the_object_written_to_meta_json(self):
         """friction item 12 again: read the dict that is written, not a dict that happens to exist."""
@@ -2512,6 +2562,23 @@ class PacketShape(unittest.TestCase):
         """The new files sit beside the old ones; a packet missing the diff is worse than one missing more."""
         for name in ("diff.patch", "commits.txt", "files.txt", "meta.json"):
             self.assertTrue(os.path.getsize(os.path.join(self.tmp, name)) > 0, name)
+
+    def test_the_packet_carries_the_pull_request_body_in_full(self):
+        """friction item 147 on live data: meta.json's body is the body GitHub holds, byte for byte.
+
+        The report was a packet, not a script - `tmp/review-150/meta.json` held 2000 characters of a
+        longer body and ended at "Report mis". `MetaJsonFields` pins what the writer writes; this pins
+        what a build actually wrote, by asking the same source the build asked. A body edited between the
+        build and this call is the same exposure `test_published_names_the_branch_stage_three_republishes`
+        already accepts for the head branch.
+        """
+        token = mint_token()
+        pull = github_get(token, "/repos/17-of-12/fleet-filter/pulls/%d" % self.number) if token else None
+        if not isinstance(pull, dict) or pull.get("number") != self.number:
+            self.skipTest("the API did not answer for pull request %d" % self.number)
+        self.assertEqual(pull.get("body") or "", json.loads(self.read("meta.json")).get("body"),
+                         "meta.json's body is not pull request %d's body: a cap of any length turns a "
+                         "long body into one that ends mid-word (friction item 147)" % self.number)
 
     def test_the_packet_carries_the_test_lookup_for_its_own_paths(self):
         """friction item 125 on the live packet: tests.txt is there, and it is this packet's answer.

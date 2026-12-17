@@ -1399,6 +1399,28 @@ class StampedContentTest(unittest.TestCase):
         self.assertEqual(output.splitlines()[0], self.verify(directory)[1].splitlines()[0],
                          "two checks of one tree answered differently")
 
+    def test_a_checkout_around_the_export_does_not_change_its_fingerprint(self):
+        """`.git` and the caches a gate run leaves are not part of what an export published.
+
+        The stamp is written in a bare export directory and read back from a git clone of it, which
+        always holds `.git` and, after the export gate has run in it, `__pycache__`. Hashing those made
+        every stamped clone read as `changed` and blocked publishing for ever after the first stamped
+        release (2026-12-17).
+        """
+        directory = self.export_dir(self.LADDER)
+        marker = self.stamp(directory)
+        expected = re.search(r"(?m)^Content sha256: ([0-9a-f]{64})$", marker).group(1)
+        os.makedirs(os.path.join(directory, ".git", "objects"))
+        with open(os.path.join(directory, ".git", "HEAD"), "w", encoding="utf-8") as handle:
+            handle.write("ref: refs/heads/main\n")
+        os.makedirs(os.path.join(directory, "tests", "__pycache__"))
+        with open(os.path.join(directory, "tests", "__pycache__", "x.pyc"), "wb") as handle:
+            handle.write(b"\x00\x01cache")
+        status, output = self.verify(directory)
+        self.assertEqual(0, status, output)
+        self.assertIn(expected, output)
+        self.assertTrue(output.startswith("verified"))
+
     def test_one_byte_changed_after_publication_is_refused(self):
         """The PR #148 failure, in one file: the tree moved and the stamp did not.
 
