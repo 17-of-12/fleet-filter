@@ -554,6 +554,36 @@
       8139
      ],
      "note": "Added 2026-12-17 from the same Containerfile with ARM=patched (digest sha256:296572dd4fa66073d95356c619554238d24fbdecca0d617f91b1d81b84495b27): ASA 9.24.1.26, the fixing release named in the advisory's Fixed Software table, as app/arms/patched.json - one field different from the vulnerable spec (`buffer_bound_check`), so the same 116 routes answer byte-for-byte and the over-long values get 414 Request-URI Too Long with no `x-asa-crash` header, because a bounded copy cannot corrupt the adjacent block and no crashinfo file is created. Unlike the D-Link pair, this is a real release rather than a mitigation twin, which is why the CVE-2026-131524 ledger entry can say `control_stopped_it: match` against a build Cisco actually shipped."
+    },
+    {
+     "container": "ff-php-150185-vuln",
+     "image": "localhost/ff-php-150185-vuln:8.4.26-zts",
+     "version": "8.4.26-zts-vuln",
+     "cve": "CVE-2026-150185",
+     "ports": [
+      8142
+     ],
+     "note": "the ZTS arm of lab/php-150185: the advisory limits the bug to thread-safe builds and docker.io/library/php:8.4.26-zts-apache does not exist, so the victim is the CLI image served by `php -S`"
+    },
+    {
+     "container": "ff-php-150185-patched",
+     "image": "localhost/ff-php-150185-patched:8.4.29-zts",
+     "version": "8.4.29-zts-patched",
+     "cve": "CVE-2026-150185",
+     "ports": [
+      8143
+     ],
+     "note": "the fix at the same SAPI: the only difference from the vuln arm is the patch, which is what makes the 117-value diff attributable to the release rather than to the image"
+    },
+    {
+     "container": "ff-php-150185-nts",
+     "image": "localhost/ff-php-150185-nts:8.4.26-cli",
+     "version": "8.4.26-cli-nts",
+     "cve": "CVE-2026-150185",
+     "ports": [
+      8144
+     ],
+     "note": "same version without thread safety - the image family this fleet ships (php:8.4.26-apache is NTS), and the control that turns the advisory's \"ZTS builds only\" from an inference into a measurement"
     }
    ]
   },
