@@ -72,6 +72,56 @@ The request that proves the victim is vulnerable, and its negative control:
   fresh source is proxied and answered in 2 ms, which is what proves the 404 is a verdict on the
   request and not the victim being down.
 
+## CVE-2026-128988 (legacy-charset `escapeshellcmd`): the victim needs a locale, not only an ini
+
+The build that worked (on `ff-apache02`, from `lab/php-128988/`; `deploy.sh` rsyncs the lane to the
+host, builds both arms and waits for each to answer):
+
+```bash
+bash lab/php-128988/deploy.sh                     # or the three commands it runs, one per arm:
+sudo -n podman build -t localhost/ff-php-128988-vuln:8.4.26 .
+sudo -n podman build --build-arg PHP_VERSION=8.4.29 -t localhost/ff-php-128988-patched:8.4.29 .
+sudo -n podman run -d --name ff-php-128988-vuln    -p 8140:80 localhost/ff-php-128988-vuln:8.4.26
+sudo -n podman run -d --name ff-php-128988-patched -p 8141:80 localhost/ff-php-128988-patched:8.4.29
+```
+
+Precondition the advisory states and no PHP image ships: **the legacy locale has to be both installed
+and selected.** `escapeshellcmd()` decides what one character is from `LC_CTYPE`, and a
+Debian bookworm `php` image ships only `C`, `C.UTF-8` and `POSIX`, so `setlocale(LC_CTYPE,
+'zh_CN.GBK')` returns false on the unmodified base and the escaping runs single-byte - where the
+affected and the fixed release agree on every input (647 measured byte-identical pairs). The image
+therefore runs `apt-get install locales` + `locale-gen zh_CN.GBK zh_CN.GB18030` and the app calls
+`setlocale(LC_CTYPE, getenv('LAB_LOCALE'))` on every request; the app records what it got in
+`X-Lab-Locale`, because a locale the app *asked for* and did not *get* is the difference between a
+victim and a picture of one. Bookworm's `locales` also has no `zh_TW.Big5` and no `ja_JP.Shift_JIS`
+(glibc's Japanese set is `ja_JP.UTF-8` and `ja_JP.EUC-JP`; the space-separated `zh_TW BIG5` is what
+generates), so the advisory's Shift_JIS is exercised through the GBK/GB18030 paths and the gap is
+recorded rather than claimed.
+
+The app must call the function the CVE is in. `escapeshellarg()` wraps the value in single quotes, so
+a trail byte cannot break out of it and the two arms produce identical output
+(`X-Lab-Arg-Esc: 27c15c27` on both, measured); only `escapeshellcmd()`-processed input differs. A
+victim whose app uses only the arg form cannot demonstrate this CVE at all - the table in
+`lab/php-128988/gen_store_entry.py`'s `MEASURED` is the record of which rows differ and which do not,
+and the signature's fixtures are limited to exactly the differing rows.
+
+The requests that prove it, and their negative controls:
+
+- proof: `GET /index.php?cmd=%c1%7cid` on :8140 answers `X-Lab-Cmd-Esc: c17c6964` and
+  `exec_out uid=33(www-data) gid=33(www-data) groups=33(www-data)` - the value's own `id` executed;
+  the same URL on :8141 answers `c127275c7c6964` and no `id`.
+- the full table: `lab/php-128988/arms/{vuln,patched}.json`, 19 rows each, replayed with
+  `python3 lab/php-128988/poc.py --url http://10.20.0.226:8140 check` ->
+  `OK: 19 of 19 recorded answers match on the vuln arm`.
+- the request the *body* variant matches (`POST /index.php` with body `cmd=%c1%5c`) is in
+  `data/lab/poc-runs/CVE-2026-128988-20261217T180003Z/post-body-arms.txt`: `c15c` on the affected
+  arm, `c127275c5c` on the fixed arm, and the arg-mode header equal on both - the half the entry
+  declines to claim, measured instead of argued.
+- the gateway side: `python3 lab/php-128988/gw-ab.py --direct` renders the store with and without
+  this entry onto two ports and drives the same probes through both
+  (`data/lab/poc-runs/CVE-2026-128988-20261217T180003Z/`), and `bin/lab-session.py` records the
+  deployed listener's answers in `data/lab/sessions/cve-2026-128988-deploy`.
+
 ## Verification
 
 - The request that proves it: run the PoC and show it working (`uid=33` is the apache user).
@@ -163,3 +213,32 @@ The request that proves the victim is vulnerable, and its negative control:
 - **A gateway started by `systemd-run` needs `WorkingDirectory`** or the relative `var/deploy/spool`
   path resolves against `/` and every claim fails to write while every request still answers
   correctly - the worst kind of evidence, a session full of correct answers and an empty spool.
+- **`header()` after any `echo` loses the header and the failure is silent.** A front controller that
+  prints the banner before setting `X-Lab-Cmd-Esc` gets `Cannot modify header information - headers
+  already sent` and the header simply is not in the response, so a `check` that reads the body still
+  passes while the evidence a signature is built from is missing. Set every `X-Lab-*` header first,
+  then write the body (this bit `lab/php-128988/src/index.php` and cost an image rebuild).
+- **`deploy.sh` that splits a container spec on `:` cannot parse a qualified image name.**
+  `localhost/ff-php-128988-vuln:8.4.26` becomes `localhost/ff-php-128988-vuln` and podman then asks a
+  registry for an image that does not exist there; the loop starts the *wrong* container or none, and
+  the loop's own exit status is still 0. Use `|` as the field separator for `name|image|port` triples.
+- **Read the container's own `X-Powered-By` before quoting a port on `ff-apache02`.** One probe of
+  :8141 in this lane answered `PHP/8.4.28 / Apache/2.4.69` while the current
+  `ff-php-128988-patched` container reports `PHP/8.4.29 / Apache/2.4.72` - the port, not the image,
+  was the moving part, and the answer looked entirely plausible. `sudo -n podman ps --format
+  '{{.Names}}|{{.Image}}|{{.Ports}}'` plus the response's own `X-Lab-PHP` is two commands and is what
+  makes a version claim in a manifest yours.
+- **A `gateway-reload.sh` run whose output is `kill: '' ... could not signal the process` did not
+  reload anything** (this is the "exits having done nothing" class). On this host the listener is a
+  transient `systemd-run` unit, so the only handle is `var/deploy/gateway.pid`; get the number from
+  `systemctl show fleet-filter-gateway.service -p MainPID`, write it into that file, and then require
+  both output lines - `sent SIGHUP` and `confirmed: policy reload: ... sha256=<the sha256sum of the
+  policy you rendered>`. A `confirmed` whose sha is not the file you just rendered is a reload of
+  something else.
+- **`bin/lab-session.py` takes `--probes`, `--victim`, `--policy`, `--spool`, `--map`** - there is no
+  `--probe-file`, no `--victims` and no `--containers`. The defaults point at `var/lab-gw/`, so
+  recording against the deployed listener needs `--policy var/deploy/policy.toml --spool
+  var/deploy/spool --map var/deploy/quarantine.map` explicitly; the probe list file is the
+  lane's `session-probes.json` (a JSON *list* of `{group, source, method, path, ua, note}`), and an
+  unlisted group name is not rejected - it is filed under a default group, which is how a session can
+  look full and say nothing about the variants it was supposed to exercise.
