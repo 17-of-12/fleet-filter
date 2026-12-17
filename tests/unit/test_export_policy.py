@@ -1327,6 +1327,162 @@ class ManifestAndCheckTest(unittest.TestCase):
 
 
 @unittest.skipUnless(exporter_present(), "the exporter is not published; this test covers it only")
+class StampedContentTest(unittest.TestCase):
+    """The stamp records what the tree contains, and `--verify-stamp` checks the claim (friction-143).
+
+    `--check` compares path names against a revision and stops there, so it accepted a published file
+    whose bytes came from somewhere else: PR #148's head was a dependabot commit merged on the public
+    repository, the `.published-tree` it inherited still named the private commit before it, and no
+    export of that commit could reproduce the head it stamped - the change reached the private tree only
+    when a review reconstructed it from `diff.patch`, after the release had gone out. The stamp now
+    carries a `Content sha256:` line and `--verify-stamp` recomputes it, which is the difference between
+    a provenance that can be checked and one that is merely asserted.
+
+    Every answer the check gives is a case here, including the soft one: a tree whose stamp predates
+    content lines is reported and accepted rather than refused, because refusing a publication for the
+    age of its stamp would be a new failure invented by this fix instead of one it closes.
+    """
+
+    LADDER = {"README.md": "# fleet-filter\n", "bin/check.sh": "#!/bin/sh\nexit 0\n"}
+
+    def export_dir(self, files):
+        """A scratch directory holding `files`, keyed by relative path, under the repository's tmp/."""
+        scratch = os.path.join(ROOT, "tmp") if os.path.isdir(os.path.join(ROOT, "tmp")) else None
+        directory = tempfile.mkdtemp(prefix="ff-stamp-", dir=scratch)
+        self.addCleanup(shutil.rmtree, directory, True)
+        for rel, body in files.items():
+            path = os.path.join(directory, rel)
+            os.makedirs(os.path.dirname(path) or directory, exist_ok=True)
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(body)
+        return directory
+
+    def stamp(self, directory):
+        """Write the export's stamp into `directory` the way the exporter itself does."""
+        load_exporter().mark_published(pathlib.Path(directory))
+        return self.marker(directory)
+
+    @staticmethod
+    def marker(directory):
+        """The text of `directory`'s `.published-tree`, or an empty string when it has none."""
+        path = os.path.join(directory, ".published-tree")
+        if not os.path.isfile(path):
+            return ""
+        with open(path, encoding="utf-8") as handle:
+            return handle.read()
+
+    @staticmethod
+    def verify(directory):
+        """Run the exporter's CLI with `--verify-stamp DIR`; return (exit status, stdout+stderr)."""
+        done = subprocess.run([sys.executable, os.path.join(ROOT, "bin", "export-public.py"),
+                               "--verify-stamp", directory], capture_output=True, text=True)
+        return done.returncode, done.stdout + done.stderr
+
+    def test_the_stamp_names_the_commit_and_the_bytes_and_the_check_accepts_them(self):
+        """A stamped tree verifies, and the value the check prints is the value the stamp carries.
+
+        The two have to be one value: `mark_published()` writes the fingerprint and `--verify-stamp`
+        reads it back, so a test that only ran one of them could not see the writer and the reader
+        disagree - which is friction-12's shape, a second answer to one question. The fingerprint is
+        recomputed here by re-running the check, and two runs of it print the same hash, which is what
+        proves the stamp does not hash itself into its own value.
+        """
+        directory = self.export_dir(self.LADDER)
+        marker = self.stamp(directory)
+        self.assertRegex(marker, r"(?m)^Private commit: [0-9a-f]{7,40}$")
+        stamped = re.search(r"(?m)^Content sha256: ([0-9a-f]{64})$", marker)
+        self.assertIsNotNone(stamped, "the stamp names a commit but records no content:\n%s" % marker)
+
+        status, output = self.verify(directory)
+        self.assertEqual(0, status, output)
+        self.assertIn(stamped.group(1), output, "the check did not answer with the stamped hash")
+        self.assertEqual(output.splitlines()[0], self.verify(directory)[1].splitlines()[0],
+                         "two checks of one tree answered differently")
+
+    def test_a_checkout_around_the_export_does_not_change_its_fingerprint(self):
+        """`.git` and the caches a gate run leaves are not part of what an export published.
+
+        The stamp is written in a bare export directory and read back from a git clone of it, which
+        always holds `.git` and, after the export gate has run in it, `__pycache__`. Hashing those made
+        every stamped clone read as `changed` and blocked publishing for ever after the first stamped
+        release (2026-12-17).
+        """
+        directory = self.export_dir(self.LADDER)
+        marker = self.stamp(directory)
+        expected = re.search(r"(?m)^Content sha256: ([0-9a-f]{64})$", marker).group(1)
+        os.makedirs(os.path.join(directory, ".git", "objects"))
+        with open(os.path.join(directory, ".git", "HEAD"), "w", encoding="utf-8") as handle:
+            handle.write("ref: refs/heads/main\n")
+        os.makedirs(os.path.join(directory, "tests", "__pycache__"))
+        with open(os.path.join(directory, "tests", "__pycache__", "x.pyc"), "wb") as handle:
+            handle.write(b"\x00\x01cache")
+        status, output = self.verify(directory)
+        self.assertEqual(0, status, output)
+        self.assertIn(expected, output)
+        self.assertTrue(output.startswith("verified"))
+
+    def test_one_byte_changed_after_publication_is_refused(self):
+        """The PR #148 failure, in one file: the tree moved and the stamp did not.
+
+        A dependabot edit landed on the public copy of a published file while the stamp still described
+        the tree from before it. `--check` could not see it (the path was there, under the right name);
+        the content hash can, and the publish that was about to rsync over it now stops.
+        """
+        directory = self.export_dir(self.LADDER)
+        self.stamp(directory)
+        with open(os.path.join(directory, "README.md"), "a", encoding="utf-8") as handle:
+            handle.write("# bumped by something that did not run the exporter\n")
+        status, output = self.verify(directory)
+        self.assertEqual(1, status, output)
+        self.assertIn("changed", output)
+        self.assertIn("the tree hashes to", output)
+
+    def test_a_file_moved_without_changing_its_bytes_is_still_a_changed_tree(self):
+        """Content alone is not the tree. `RENAMES` publishes files under other names, so a move without
+        an edit has to change the fingerprint too, or a renamed publication reads as an unchanged one."""
+        directory = self.export_dir(self.LADDER)
+        self.stamp(directory)
+        os.rename(os.path.join(directory, "README.md"), os.path.join(directory, "README.rst"))
+        status, output = self.verify(directory)
+        self.assertEqual(1, status, output)
+        self.assertIn("changed", output)
+
+    def test_a_tree_with_no_stamp_is_reported_and_accepted(self):
+        """A directory the exporter never stamped makes no claim about its bytes, so nothing is refused.
+
+        This is the answer that keeps the check out of the way of the case it cannot judge; a directory
+        published before the stamp existed is not a defect, and the publish continues.
+        """
+        directory = self.export_dir(self.LADDER)
+        status, output = self.verify(directory)
+        self.assertEqual(0, status, output)
+        self.assertIn("unstamped", output)
+        self.assertIn("no .published-tree", output)
+
+    def test_a_stamp_without_a_content_line_is_unverified_rather_than_wrong(self):
+        """An export stamped before content hashes were written names its commit and nothing else.
+
+        The old three-line stamp is still the provenance of every tree published so far, and refusing
+        those would stop a release for the date of a file rather than for a change - so the commit is
+        quoted back, the check says it cannot verify, and it exits 0.
+        """
+        directory = self.export_dir(self.LADDER)
+        with open(os.path.join(directory, ".published-tree"), "w", encoding="utf-8") as handle:
+            handle.write("This tree is the published export of 17-of-12/fleet-filter.\n"
+                         "Private commit: %s\n" % ("c" * 40))
+        status, output = self.verify(directory)
+        self.assertEqual(0, status, output)
+        self.assertIn("unstamped", output)
+        self.assertIn("c" * 40, output, "the answer did not say which stamp it could not verify")
+
+    def test_a_directory_that_does_not_exist_is_refused_not_answered(self):
+        """"I cannot read that" is an error, not a verdict - the rule every other read-only flag follows."""
+        status, output = self.verify(os.path.join(ROOT, "tmp", "no-such-export-dir"))
+        self.assertNotEqual(0, status, output)
+        self.assertIn("no such directory", output)
+
+
+@unittest.skipUnless(exporter_present(), "the exporter is not published; this test covers it only")
 @unittest.skipUnless(cargo_present(), "cargo is not reachable, so no export can be built here")
 class ExportedTreeChecksItsOwnLinksTest(unittest.TestCase):
     """Check the artifact that ships, not only the tree it is built from.

@@ -52,6 +52,17 @@ def load_epss(path):
     return {row["cve"]: float(row["epss"]) for row in rows}
 
 
+def base_score(cve):
+    """The CVSS base score from the newest vector the record carries, or None when it has none."""
+    metrics = cve.get("metrics") or {}
+    for key in ("cvssMetricV40", "cvssMetricV31", "cvssMetricV30"):
+        for metric in metrics.get(key) or []:
+            score = (metric.get("cvssData") or {}).get("baseScore")
+            if score is not None:
+                return float(score)
+    return None
+
+
 def vector_row(cve):
     """(AV, PR, UI) from the newest CVSS vector the record carries, or (None, None, None)."""
     metrics = cve.get("metrics") or {}
@@ -116,11 +127,19 @@ def candidates(cves, kev_ids, epss, surface, keywords, require_surface=False,
         # complete to work; "in KEV or scoring high" works for a product nobody has classified yet.
         if not require_surface:
             score = epss.get(cve["id"], 0.0)
-            if cve["id"] not in kev_ids and score < threshold:
+            # A CRITICAL CVE in a product this estate declares is read on the day it is published,
+            # before any exploitation signal exists to rank it by: EPSS is rebuilt once a day and KEV
+            # lags by days, so a PHP security release at 14:00Z would otherwise be filtered out until
+            # the next morning at the earliest (php.net announced one for 2026-12-17 that way). The
+            # declared surface is what makes this narrow - a product nobody blessed still needs KEV or
+            # EPSS to appear.
+            critical_surface = bool(named) and (base_score(cve) or 0.0) >= 9.0
+            if cve["id"] not in kev_ids and score < threshold and not critical_surface:
                 continue
         rows.append({
             "id": cve["id"], "via": via, "product": detail,
             "av": av or "-", "pr": pr or "-", "ui": ui or "-",
+            "cvss": base_score(cve),
             "kev": cve["id"] in kev_ids, "epss": round(epss.get(cve["id"], 0.0), 4),
             "description": " ".join(description.split())[:110],
         })

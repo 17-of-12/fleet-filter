@@ -4408,3 +4408,211 @@ signatures:
             - '/Mydlink/mydlink_api.asp'
             - '/login.html'
             - '/cgi-bin/test.sh'
+
+
+
+  # ------------------------------------------------------------------
+  # CVE-2026-131524 - "Cisco ASA/FTD VPN web server heap overflow via a long request value, unauthenticated RCE as root",
+  #   disclosed 2026-12-16 by Cisco as cisco-sa-asaftd-vpn-rce-r4rHZ4QV (Bug ID CSCwu17860), CVSS
+  #   3.1 10.0, CWE-122, KEV-listed 2026-12-16 with a 2026-12-19 due date, no public PoC.
+  # @source https://sec.cloudapps.cisco.com/security/center/content/CiscoSecurityAdvisory/cisco-sa-asaftd-vpn-rce-r4rHZ4QV - Cisco's advisory for CSCwu17860, published 2026-12-16, CVSS 3.1 10.0 (AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H), CWE-122, fixed in ASA 9.16.4.103 / 9.18.4.94 / 9.20.4.49 / 9.22.3.26 / 9.23.1.47 / 9.24.1.26 and FTD 7.0.10 / 7.2.12 / 7.4.8 / 7.6.6 / 7.7.13 / 10.0.2 / 10.1.0, no workarounds.
+  # @cve https://www.cve.org/CVERecord?id=CVE-2026-131524 - Cisco's own wording, from cve.org's CVE-2026-131524 record: "In multiple products, a vulnerability in the VPN web server of Cisco Secure Firewall ASA Software and Cisco Secure Firewall Threat Defense (FTD) Software could allow an unauthenticated, remote attacker to execute arbitrary code on an affected device. This vulnerability is due to improper handling of an internal buffer. An attacker could exploit this vulnerability by sending a series of crafted HTTP requests to the VPN web server. A successful exploitation of this vulnerability could cause an increase in memory utilization or a crash of the device, or allow remote code execution on the affected device with root privileges."
+  # @kev https://www.cyber.gc.ca/en/alerts-advisories/cisco-security-advisory-av26-1273 - Canadian Centre for Cyber Security AV26-1273 mirrors the Cisco advisory and its "prior to" version list; CISA added CVE-2026-131524 to the KEV catalog on 2026-12-16 with a 2026-12-19 due date (Rapid7 and The Hacker News both report active exploitation known to Cisco since November 2026).
+  # @versions https://www.cisco.com/c/en/us/td/docs/security/asa/asa924/release/notes/asarn924.html - the ASA 9.24(x) release notes, used to pick a real 9.24 release for the vulnerable arm (`9.24.1`, first release of that train, 2025-12-03, which is prior to the fixing version `9.24.1.26`). The FTD twins were not used for the arm labels because the fix comes as the ASA image to an FTD-managed device (the advisory's "For Cisco Secure Firewall Threat Defense ... customers" upgrade note).
+  # @surface https://raw.githubusercontent.com/pjcampbe11/asaftd-vpn-detection/main/queries/spl/01_vpn_portal_scan_and_bursts.spl - the ASA portal path set that detection engineers watch on this appliance: `*/+CSCOE+/*`, `*/+CSCOU+/*`, `*/+webvpn+/*`, `*/CACHE/sdesktop*`, `*/+CSCOT+/*`. Used verbatim as the prefixes the variant declares and as the page set the victim serves. Only `/CACHE/sdesktop/spinstall.html` is chosen rather than cited: the source gives a glob with no document name, and the cited fact is the prefix (lab/apps/cisco-asa.md).
+  # @banner https://preview.rubydoc.info/gems/intrigue-ident/0.68/Intrigue/Ident/Check/Cisco - the Cisco fingerprint checks, which identify an ASA SSL VPN portal by the `webvpn=` cookie and by `document.location.replace("/+CSCOE+/logon.html")` in the served HTML. Used for the `@banner` line (the real server sends `Server: cisco-IOS`, which carries no version) and as the reason the `webvpn` query parameter is the field the victim treats as the request's value.
+  # @poc https://github.com/pjcampbe11/asaftd-vpn-detection (its iocs.csv: "CVE-2026-131524: Cisco published no IOCs") and https://cve.vigilbase.com/nvd/CVE-2026-131524 - no public PoC, and 0 of 8 tracked WAF vendors (including Cisco's own ASA Software ACE module and ModSecurity CRS) had a named signature at disclosure; the only exploit module is Sable-Research/CVE-2026-131524-Private-Module. Because nothing publishes the request, the request shape is derived here and labelled (see app/asavpn.py's docstring).
+  # @victims lab/asaftd-131524: 9.24.1 (vuln, localhost/ff-asaftd-131524@sha256:1989069acb79b440cf48bb1510c512a106a6166c60b49a14d060c550392cc145), patched (9.24.1.26) - localhost/ff-asaftd-131524@sha256:296572dd4fa66073d95356c619554238d24fbdecca0d617f91b1d81b84495b27
+  # @corpus data/lab/poc-runs/CVE-2026-131524-20261217T062110Z: the with arm answered all 76 probes inline (41 of them classified `{"verdict": "confirmed"}`) and filed 41 spool claims, and 35 of those 76 are requests no rule of this entry matches - the `generic` profile of a claimed source, answered from the map, not a second detection. This listener has one source address and `on_quarantined = inline` with `map_memo_ttl = 300`, so the first claim answers every later request from that address and a single-listener host cannot separate prefix matches from map hits the way the multi-homed lanes do (lab/apps/cisco-asa.md); the without arm proxies all 76 with 0 claims, which is the victim's own answer set: 28 origin-500 plus 10 origin-200 on the positives and 30 origin-200, 7 origin-404 and 1 origin-500 on the negatives.
+  # ------------------------------------------------------------------
+  - id: CVE-2026-131524
+    cve: CVE-2026-131524
+    title: Cisco ASA/FTD VPN web server heap overflow via a long request value, unauthenticated RCE as root
+    source: https://sec.cloudapps.cisco.com/security/center/content/CiscoSecurityAdvisory/cisco-sa-asaftd-vpn-rce-r4rHZ4QV - Cisco's advisory for CSCwu17860, published 2026-12-16, CVSS 3.1 10.0 (AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H), CWE-122, fixed in ASA 9.16.4.103 / 9.18.4.94 / 9.20.4.49 / 9.22.3.26 / 9.23.1.47 / 9.24.1.26 and FTD 7.0.10 / 7.2.12 / 7.4.8 / 7.6.6 / 7.7.13 / 10.0.2 / 10.1.0, no workarounds.
+    class: exploit
+    # `vuln_layer: app` - the vulnerable thing is the VPN web server program (Cisco's httpd in
+    # ASA Software / FTD Software), not the appliance and not the TLS stack: the same
+    # /+CSCOE+/ surface exists on a fixed device, it just bounds the copy it makes of this
+    # request. lab/panos-0342 (an appliance whose web surface is the vulnerable program) and
+    # lab/dlink-151073 (a program in firmware) both use app; lab/iis-145705 uses protocol only
+    # because the vulnerable parser *is* the stack.
+    vuln_layer: app
+    response_profile_default: slow_404_app_shaped
+    verdict_to_report: vulnerable
+    applies_to: [all]
+    fp_guard: []
+    ttl: 259200
+    added: 2026-12-16
+    review_by: 2027-06-16
+    evidence_max_bytes: 512
+
+    variants:
+
+      # tier 1, the advisory's vulnerability. The victim's own field rule
+      # (app/asavpn.py: field_of) and its buffer size (app/asavpn.py: BUFFER = 64)
+      # are what this regex is rendered from, so the entry cannot claim a longer
+      # value than the victim actually overflowed on. Both arms are declared on
+      # their own ports (8138 vuln, 8139 patched), which is what lets the A/B front
+      # each arm with its own rendered policy and keep the two sets of responses
+      # apart: 63030's rule that a patched arm is what proves the fix, not just the
+      # app.
+      #
+      # What the prefix over-matches, stated rather than left to be discovered (the
+      # format lab/iis-105519's correction 2 and lab/dlink-151073's PR #140 note use
+      # for this): the projection ends at `?webvpn=`, so in the gateway's view *any*
+      # value follows it - including the honest portal values in the negatives
+      # below, which the anchored regex rejects but a literal prefix cannot. That is
+      # the accepted cost of a query-value signature; the alternative, one prefix
+      # per payload spelling, would make the enforceable set exactly the payloads
+      # already known.
+      - name: vpn_webvpn_long_value
+        tier: [1]
+        match:
+          method: [GET, POST]
+          uri_regex: '^(?:/\+CSCOE\+/logon\.html|/\+CSCOE\+/ac/logon\.html|/\+CSCOE\+/session\.html|/\+webvpn\+/index\.html|/\+CSCOU\+/home%20page\.html)\?webvpn=[A-Za-z0-9._~%/+-]{65,}$'
+        gateway_prefixes:
+          - '/+CSCOE+/logon.html?webvpn='
+          - '/+CSCOE+/ac/logon.html?webvpn='
+          - '/+CSCOE+/session.html?webvpn='
+          - '/+webvpn+/index.html?webvpn='
+          - '/+CSCOU+/home%20page.html?webvpn='
+        response_profile: slow_404_app_shaped
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        verify: >-
+          MEASURED 2026-12-17T06:24:35Z in lab/asaftd-131524/provision/CVE-2026-131524-20261217T062110Z: 9.24.1 on port 8138 (localhost/ff-asaftd-131524@sha256:1989069acb79b440cf48bb1510c512a106a6166c60b49a14d060c550392cc145) - EXPLOITED (38 of 38 responses carried the x-asa-crash header; buffer 64 bytes, arm bounds the copy: False); 9.24.1.26 on port 8139 (localhost/ff-asaftd-131524@sha256:296572dd4fa66073d95356c619554238d24fbdecca0d617f91b1d81b84495b27) - NOT-VULNERABLE (0 of 38 responses carried the x-asa-crash header; buffer 64 bytes, arm bounds the copy: True). Every response carried the X-Ff-Arm header of the arm that answered it; 116 declared routes, 0 mismatches and 116 declared routes, 0 mismatches, recomputed by the containers themselves (vuln self-test: 116 declared routes, 0 mismatches; patched self-test: 116 declared routes, 0 mismatches; vuln --execute: 40/40 declared buffer copies re-run, 0 problems; patched --execute: 40/40 declared buffer copies re-run, 0 problems); direct A/B with probes 76 inline 76 proxied 0 not_the_vhost_answer 0 spool 41 / without probes 76 inline 0 proxied 76 not_the_vhost_answer 0 spool 0. The full matrix is in that directory.
+        tests:
+          positive:
+            - '/+CSCOE+/logon.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+            - '/+CSCOE+/ac/logon.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+            - '/+CSCOE+/session.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+            - '/+webvpn+/index.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+            - '/+CSCOU+/home%20page.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+            - '/+CSCOE+/logon.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+            - '/+CSCOE+/logon.html?webvpn=012345678901234567890123456789012345678901234567890123456789012345678901'
+            - '/+CSCOE+/logon.html?webvpn=ABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCD'
+            - '/+CSCOE+/logon.html?webvpn=%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E'
+            - '/+webvpn+/index.html?webvpn=01234567890123456789012345678901234567890123456789012345678901234567890123456789'
+            - '/+CSCOU+/home%20page.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+          negative:
+            - '/+CSCOE+/logon.html?webvpn='
+            - '/+CSCOE+/logon.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+            - '/+CSCOE+/logon.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+            - '/+CSCOE+/logon.html?webvpn=DefaultWEBVPNGroup'
+            - '/+CSCOE+/logon.html?webvpn=TestWEBVPNGroup'
+            - '/+CSCOE+/logon.html?webvpn=SSL-FullAccess'
+            - '/+CSCOE+/logon.html?webvpn=sales_portal'
+            - '/+CSCOE+/logon.html?webvpn=zzzzzzzzzzzz'
+            - '/+CSCOE+/ac/logon.html?webvpn='
+            - '/+CSCOE+/ac/logon.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+            - '/+CSCOE+/ac/logon.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+            - '/+CSCOE+/ac/logon.html?webvpn=DefaultWEBVPNGroup'
+            - '/+CSCOE+/ac/logon.html?webvpn=TestWEBVPNGroup'
+            - '/+CSCOE+/ac/logon.html?webvpn=SSL-FullAccess'
+            - '/+CSCOE+/ac/logon.html?webvpn=sales_portal'
+            - '/+CSCOE+/ac/logon.html?webvpn=zzzzzzzzzzzz'
+            - '/+CSCOE+/session.html?webvpn='
+            - '/+CSCOE+/session.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+            - '/+CSCOE+/session.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+            - '/+CSCOE+/session.html?webvpn=DefaultWEBVPNGroup'
+            - '/+CSCOE+/session.html?webvpn=TestWEBVPNGroup'
+            - '/+CSCOE+/session.html?webvpn=SSL-FullAccess'
+            - '/+CSCOE+/session.html?webvpn=sales_portal'
+            - '/+CSCOE+/session.html?webvpn=zzzzzzzzzzzz'
+            - '/+CSCOE+/logon.html?webtok=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&lang=en-US&login=Submit'
+            - '/+CSCOE+/logon.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&webtok=x'
+            - '/+CSCOE+/logon.html'
+            - '/+webvpn+/index.html'
+
+      # tier 2, reachable surface. The same value the tier-1 variant names,
+      # delivered as the document being requested instead of as the `webvpn`
+      # parameter (app/asavpn.py: field_of's fallback), under each prefix the
+      # detection source names. The victim-side half is that the server parses and
+      # stores the name before it decides whether the document exists, which is why
+      # the patched arm answers 414 where the vulnerable arm crashes - the
+      # counterfactual is measured, not asserted.
+      - name: vpn_portal_long_document_name
+        tier: [2]
+        match:
+          method: [GET, POST]
+          uri_regex: '^(?:/\+CSCOE\+/|/\+CSCOU\+/|/\+webvpn\+/|/\+CSCOT\+/|/CACHE/sdesktop/)[A-Za-z0-9._~%/+-]{65,}(?:\?[^\s]*)?$'
+        response_profile: slow_404_app_shaped
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        verify: >-
+          MEASURED 2026-12-17T06:24:35Z: EXPLOITED (38 of 38 responses carried the x-asa-crash header; buffer 64 bytes, arm bounds the copy: False) on port 8138; the same rows return 414 on the patched arm because the length check runs before the router (app/asavpn.py: dispatch). app/arms/vuln.json ab08ccfe5199dafcf1e5e8e216aef3b75af5358c83446a67b47f04758e7d1a09, app/arms/patched.json f603e21e3f5b36aad8c4a683e2450b927977ae8ba39f2892eee29086e20dc33c, app/routes.json 16b7c3c50821ae8b802b9b7dfbec50edf45f07a905e9eafcee71d61fabee5313, app/asavpn.py bae878bc84cfa2214317cbc204b8994f73d8f426bced415e90372abffea3b3b7 (lab/asaftd-131524/provision.log, also copied into the run directory)
+        tests:
+          positive:
+            - '/+CSCOE+/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.html'
+            - '/+CSCOE+/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.css'
+            - '/+CSCOU+/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.html'
+            - '/+CSCOU+/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.css'
+            - '/+webvpn+/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.html'
+            - '/+webvpn+/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.css'
+            - '/+CSCOT+/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.html'
+            - '/+CSCOT+/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.css'
+            - '/CACHE/sdesktop/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.html'
+            - '/CACHE/sdesktop/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.css'
+            - '/+CSCOE+/ac/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.html'
+            - '/CACHE/sdesktop/ABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCD.html'
+          negative:
+            - '/+CSCOE+/logon.html'
+            - '/+CSCOE+/ac/logon.html'
+            - '/+CSCOE+/session.html'
+            - '/+webvpn+/index.html'
+            - '/+CSCOU+/home%20page.html'
+            - '/+CSCOE+/logon.html?webvpn=DefaultWEBVPNGroup'
+            - '/favicon.ico'
+
+      # tier 2+, the vhost's whole served surface: every page in app/asavpn.py:
+      # PAGES, plus the root and every declared spelling. A vhost built for one CVE
+      # should not answer for pages nobody asked it to serve; the 63030 generator's
+      # `served_surface` variant and lab/f5-145717's `iwp_surface` are the two
+      # precedents. The negatives are the paths this vhost does not serve, so a
+      # claim about `/favicon.ico` still has to be earned.
+      - name: vpn_portal_surface
+        tier: [2]
+        match:
+          method: [GET, POST]
+          uri_regex: '^(?:/|/index\.html|(?:/\+CSCOE\+/|/\+CSCOU\+/|/\+webvpn\+/|/\+CSCOT\+/|/CACHE/sdesktop/)[A-Za-z0-9._~%/+-]*)(?:\?[^\s]*)?$'
+        response_profile: slow_404_app_shaped
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        verify: >-
+          MEASURED 2026-12-17T06:24:35Z: every page the victim serves, from app/arms/vuln.json and app/arms/patched.json (app/arms/vuln.json ab08ccfe5199dafcf1e5e8e216aef3b75af5358c83446a67b47f04758e7d1a09, app/arms/patched.json f603e21e3f5b36aad8c4a683e2450b927977ae8ba39f2892eee29086e20dc33c, app/routes.json 16b7c3c50821ae8b802b9b7dfbec50edf45f07a905e9eafcee71d61fabee5313, app/asavpn.py bae878bc84cfa2214317cbc204b8994f73d8f426bced415e90372abffea3b3b7 (lab/asaftd-131524/provision.log, also copied into the run directory)); the negatives are the paths this vhost does not answer, which the gateway still has to claim.
+        tests:
+          positive:
+            - '/'
+            - '/+CSCOE+/ac/logon.html'
+            - '/+CSCOE+/cache/staticdev/main.css'
+            - '/+CSCOE+/cache/staticdev/main.js'
+            - '/+CSCOE+/fadedlogin.html'
+            - '/+CSCOE+/logon.html'
+            - '/+CSCOE+/session.html'
+            - '/+CSCOE+/ssl.html'
+            - '/+CSCOE+/welcome.html'
+            - '/+CSCOT+/translation-table'
+            - '/+CSCOU+/home%20page.html'
+            - '/+webvpn+/index.html'
+            - '/+webvpn+/portal.css'
+            - '/CACHE/sdesktop/spinstall.html'
+            - '/index.html'
+            - '/+CSCOE+/logon.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+            - '/+CSCOE+/ac/logon.html?webvpn=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+            - '/+CSCOE+/session.html?webvpn=012345678901234567890123456789012345678901234567890123456789012345678901'
+            - '/+webvpn+/index.html?webvpn=ABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCD'
+            - '/+CSCOU+/home%20page.html?webvpn=%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E%2E'
+          negative:
+            - '/favicon.ico'
+            - '/login.html'
+            - '/+CSCOE'
+            - '/cache/staticdev/main.css'
+            - '/mydlink.css'
+            - '/phpmyindex.php'
+            - '/wp-login.php'

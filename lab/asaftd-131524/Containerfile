@@ -1,0 +1,83 @@
+# CVE-2026-131524 (Cisco ASA 9.16.4.x before 9.16.4.103 ... 9.24.1.x before 9.24.1.26 / FTD, VPN web
+# server heap overflow via a long request value) victim.
+#
+# The vulnerable program is Cisco's VPN web server (the `httpd`/`vpn_webtype` service in ASA Software
+# and FTD Software). There is no Linux image that contains it: ASA is a closed appliance whose
+# software ships as a signed image for hardware and for ASA-on-ESXi/KVM, and FTD ships the same way, so
+# neither is runnable as a container next to the gateway. The lane therefore ships the half of the
+# victim that can be built - the HTTP surface the advisory names (`/+CSCOE+/`, `/+CSCOU+/`,
+# `/+webvpn+/`, `/+CSCOT+/`, `/CACHE/sdesktop/`) and, more importantly, the behaviour the CVE is
+# about: a value copied into an internal buffer without checking its length. The program is one file,
+# `app/asavpn.py`, generated from the store entry like everything else in this lane, and `--execute`
+# performs the copy for real, so the corruption is measured rather than asserted (lab/dlink-151073's
+# Containerfile carries the same argument for a router whose firmware cannot be containerised).
+#
+# What differs between the two images is one build arg, exactly as lab/iis-145705 and lab/dlink-151073
+# do it:
+#
+#   arms/vuln.json     ASA 9.24.1, buffer_bound_check false - the copy runs whatever the length is, so a
+#                      65-byte value leaves bytes in the block that follows and the answer is the 500
+#                      crash document carrying `X-Asa-Crash: heap-block-corrupt`.
+#   arms/patched.json  9.24.1.26, buffer_bound_check true - the release the advisory names as fixing
+#                      the 9.24 train: same routes, same banner, the same request answered 414 before
+#                      the copy, and no crash header. The counterfactual is a real release, not a
+#                      invented mitigation, which is what makes this pair stronger than dlink's.
+#
+# Both specs, the page set and every route come from controller/signatures/signatures.yaml through
+# lab/asaftd-131524/build-vhost.py, so the image's route set cannot disagree with the entry under test.
+#
+# Build context: lab/asaftd-131524/tmp (assembled by provision.sh; `tmp/` is gitignored), which holds
+# this file plus app/{asavpn.py,routes.json,arms/}.
+
+ARG BASE_IMAGE=docker.io/library/python:3.12-alpine
+FROM ${BASE_IMAGE}
+
+ARG ARM=vuln
+LABEL org.opencontainers.image.title="ff-asaftd-131524-${ARM}" \
+      org.opencontainers.image.description="Cisco ASA/FTD VPN web server ${ARM} for CVE-2026-131524 lab victim" \
+      ff.victim="ff-asaftd-131524-${ARM}" \
+      ff.product="cisco-asaftd-vpn-webserver-lab" \
+      ff.cve="CVE-2026-131524" \
+      ff.arm="${ARM}"
+# The base image's digest on the host that runs this build is recorded in
+# lab/exploits/CVE-2026-131524/manifest.json (measured with `podman inspect --format
+# {{index .RepoDigests 0}}`), not here: a moving tag in a build arg is worth pinning in the record
+# rather than in the file (lab/dlink-151073's Containerfile, same rule).
+
+COPY app /app
+
+# The checks baked into the image, the way lab/dotnet-142748's `nginx -t` line is - except that what
+# runs here is the victim's own code:
+#
+#   1. `--self-test` answers every row the arm spec declares and re-checks each answer against the row
+#      (status, headers, body sha256, overflow record), so an image cannot ship a spec its own code
+#      contradicts - lab/apim-139934's "a --check that compared nothing", fixed the way lab/dlink-151073
+#      and lab/asaftd-131524's own build-vhost.py --check fix it;
+#   2. `--execute` performs every buffer copy the spec declares and compares the bytes with the recorded
+#      ones: on the vuln arm that is the overflow *happening* at build time (a 65-byte value leaves
+#      `AAAA` where `session-struct` was), on the patched arm the same call refuses first and both
+#      blocks are byte-identical to before. The counterfactual is executed, not argued;
+#   3. the greps keep each arm honest about its own file: a vuln.json that grew a bound check, or a
+#      patched.json without one, is a hand-edited file that got past the generator.
+RUN set -eu; \
+    grep -q '"generated_by": "lab/asaftd-131524/build-vhost.py"' /app/routes.json; \
+    python3 -c "import json,sys; d=json.load(open('/app/routes.json')); sys.exit(0 if d['cve']=='CVE-2026-131524' else 1)"; \
+    case "${ARM}" in \
+      vuln)   grep -q '"buffer_bound_check": false' /app/arms/vuln.json; \
+              ! grep -q '"buffer_bound_check": true' /app/arms/vuln.json; \
+              python3 /app/asavpn.py --arm vuln --self-test > /dev/null; \
+              python3 /app/asavpn.py --arm vuln --execute > /dev/null ;; \
+      patched) grep -q '"buffer_bound_check": true' /app/arms/patched.json; \
+              ! grep -q '"buffer_bound_check": false' /app/arms/patched.json; \
+              python3 /app/asavpn.py --arm patched --self-test > /dev/null; \
+              python3 /app/asavpn.py --arm patched --execute > /dev/null ;; \
+      *) exit 1 ;; \
+    esac
+
+# The arm is a build arg, so the command line has to read it back from the environment: an exec-form
+# CMD would freeze `--arm vuln` into both images and the patched container would serve the vulnerable
+# spec while its own label claimed otherwise (lab/apim-139934 records that shape of bug).
+ENV FF_ARM=${ARM}
+WORKDIR /app
+EXPOSE 8080
+CMD sh -c 'exec python3 /app/asavpn.py --arm "$FF_ARM" --serve 8080'

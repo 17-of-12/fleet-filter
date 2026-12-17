@@ -160,6 +160,7 @@ SCRATCH_PREFIXES = (
     ("ff-source", "tests/unit/test_export_policy.py"),
     ("ff-manifest", "tests/unit/test_export_policy.py"),
     ("ff-istext", "tests/unit/test_export_policy.py"),
+    ("ff-stamp", "tests/unit/test_export_policy.py"),
     ("ff-store-comments", "tests/unit/test_exploit_upstream.py"),
     ("fleet-filter-preflight", "tests/unit/test_pi_preflight.py"),
     ("gh-token", "bin/gh-token, tests/unit/test_gh_token_broker.py"),

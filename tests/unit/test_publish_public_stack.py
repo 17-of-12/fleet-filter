@@ -19,13 +19,20 @@ keep that from happening and the first-time case that must not change:
 * a first-time branch is still cut from origin/main, so nothing about a branch nobody has reviewed
   changes.
 
+The suite also pins the check that runs before an export replaces a published tree (friction item 143):
+the tree has to be the one its own `.published-tree` says it is, or the publish stops. That case lives in
+`APublicOnlyChangeIsNotPublishedOver` and its fixture is the dependabot merge on the public repository -
+the change that PR #148's head carried and no private commit had.
+
 The real script is driven end to end: the remote is a bare repository on disk (a stand-in for the
 public remote), the export is a scratch directory handed over through `--export-dir` (the script's
 own seam for that), and the token file is fresh by construction so the token-minting path is never
 reached. Everything lives under the repository's tmp/.
 """
 
+import importlib.util
 import os
+import pathlib
 import shutil
 import subprocess
 import tempfile
@@ -282,6 +289,142 @@ class AFreeExportIsNotPushed(unittest.TestCase):
         self.assertIn("the gate failed in the export", out)
         code, _ = remote_git(self.remote, "rev-parse", "refs/heads/" + BRANCH)
         self.assertNotEqual(0, code, "the branch was pushed although the gate refused")
+
+
+@unittest.skipUnless(os.path.exists(os.path.join(ROOT, "bin", "export-public.py")),
+                     "the exporter is not published; the stamp format it writes is private")
+class APublicOnlyChangeIsNotPublishedOver(unittest.TestCase):
+    """A published tree that is not the tree its own stamp says it is stops the publish (friction-143).
+
+    PR #148's head was a commit dependabot had made on the public repository. The `.published-tree` it
+    inherited named a private commit whose export could not produce that head, and the change only
+    reached the private tree when a review reconstructed it from `diff.patch`, after the release had
+    gone out. `bin/publish-public.sh` now asks the tree it is about to replace for its own hash before
+    rsyncing over it, so public-side content is named at publish time instead of being quietly reverted
+    by `rsync --delete` and lost a second time by nobody remembering to port it back.
+
+    Three cases: the stamp the publish writes, the refusal when the tree has moved without it, and the
+    acknowledgement that lets the ported change through - because a gate that stops every later release
+    after one dependabot merge is a worse defect than the one it closes.
+    """
+
+    def setUp(self):
+        """A scratch remote, a scratch token file, and the export seam every case publishes through."""
+        self.tmp = scratch()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.remote, self.seed_head = seed_remote(self.tmp)
+        self.worktree = os.path.join(self.tmp, "clone")
+        self.state = os.path.join(self.tmp, "state")
+        self.token_file = os.path.join(self.tmp, "token")
+        write(self.token_file, "scratch-token\n")
+
+    def publish(self, export_dir, message, env_extra=None):
+        """Run the real script once against the scratch remote; return (exit code, output)."""
+        env = dict(os.environ)
+        env["FLEET_FILTER_STATE"] = self.state
+        env.update(env_extra or {})
+        return run_cmd(["bash", SCRIPT, "--worktree", self.worktree, "--remote", self.remote,
+                        "--branch", BRANCH, "--message", message, "--export-dir", export_dir,
+                        "--pr", "--token-file", self.token_file], env=env)
+
+    def stamped_export(self, name, files, mtime=1_600_000_000):
+        """An export directory as `bin/export-public.py` leaves one: the files, plus the stamp.
+
+        `--export-dir` hands the script a directory it did not build, so the stamp inside it is the
+        fixture's job. It is written with the exporter's own `mark_published()` rather than typed out
+        here, which is the difference between a fixture that tests the script and a second copy of the
+        stamp format (friction-12) that goes stale the day the exporter's changes.
+        """
+        directory = build_export(os.path.join(self.tmp, name), files, mtime)
+        spec = importlib.util.spec_from_file_location("ff_export_public",
+                                                      os.path.join(ROOT, "bin", "export-public.py"))
+        exporter = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(exporter)
+        exporter.mark_published(pathlib.Path(directory))
+        # The stamp is written after build_export set the files' mtimes, so two exports stamped in the
+        # same second carry the same mtime and size for .published-tree - and rsync -a then skips the
+        # second one as unchanged, leaving the first export's stamp in the published tree. The test
+        # failed that way about one run in five (2026-12-17). The fixture's mtime goes on the stamp too.
+        os.utime(os.path.join(directory, ".published-tree"), (mtime, mtime))
+        return directory
+
+    def publish_one_and_move_the_tree(self):
+        """Publish the first stamped export, then let something off-pipeline edit the published tree.
+
+        The extra commit is the dependabot case made real: it is authored on the public repository, so
+        the branch's tree moves while the `.published-tree` inside it still describes the export it came
+        from. That is exactly the state PR #148 left behind, and the state the check exists to name.
+        """
+        first = self.stamped_export("export-one", EXPORT_ONE)
+        code, out = self.publish(first, "publish the first stamped export")
+        self.assertEqual(0, code, out)
+        clone = os.path.join(self.tmp, "elsewhere")
+        code, out = run_cmd(["git", "clone", "--quiet", "--branch", BRANCH, self.remote, clone])
+        self.assertEqual(0, code, out)
+        write(os.path.join(clone, "README.md"), EXPORT_ONE["README.md"] + "bumped on the public side\n")
+        run_cmd(["git", "-C", clone, "add", "-A"])
+        run_cmd(["git", "-C", clone, "-c", "user.name=dependabot",
+                 "-c", "user.email=dependabot@example.invalid", "commit", "--quiet",
+                 "-m", "chore(ci): bump a pin on the public repository"])
+        code, out = run_cmd(["git", "-C", clone, "push", "--quiet", "origin", BRANCH])
+        self.assertEqual(0, code, out)
+        return first
+
+    def test_the_publish_ships_the_stamp_the_exporter_wrote(self):
+        """The committed tree carries a stamp naming both its commit and its bytes.
+
+        Without the content line the stamp is a claim nothing can check - which is how PR #148's head
+        kept quoting a private commit that had never contained its own workflow file.
+        """
+        first = self.stamped_export("export-one", EXPORT_ONE)
+        code, out = self.publish(first, "publish the first stamped export")
+        self.assertEqual(0, code, out)
+        with open(os.path.join(first, ".published-tree"), encoding="utf-8") as handle:
+            expected = handle.read()
+        self.assertRegex(expected, r"(?m)^Content sha256: [0-9a-f]{64}$")
+        _, published = remote_git(self.remote, "show",
+                                  "%s:.published-tree" % self.remote_tip())
+        self.assertEqual(expected, published,
+                         "the published stamp is not the one the export was given")
+
+    def test_a_public_side_edit_is_refused_before_the_next_export_reverts_it(self):
+        """The tree moved and its stamp did not, so the publish stops instead of overwriting it.
+
+        `rsync --delete` would have put the public file back to the private bytes and the log would have
+        said nothing about the change being dropped - the second loss friction-143 is about.
+        """
+        self.publish_one_and_move_the_tree()
+        second = self.stamped_export("export-two", dict(EXPORT_ONE, **{
+            "README.md": EXPORT_ONE["README.md"] + "bumped on the public side\n"}), 1_700_000_000)
+        code, out = self.publish(second, "publish over a tree that moved without its stamp")
+        self.assertNotEqual(0, code, out)
+        self.assertIn("the published tree is not the tree its .published-tree claims", out)
+        self.assertIn("changed", out)
+
+    def test_the_refusal_is_cleared_by_the_acknowledgement_the_message_names(self):
+        """The documented opt-out ships the ported change and re-stamps the tree, so it fires once.
+
+        A refusal that never clears would stop every release after one dependabot merge, which is a worse
+        defect than the one it closes; the same rule as step 3b's gate (FLEET_FILTER_EXPORT_GATE) and the
+        reason both are on by default with a named override rather than off by default.
+        """
+        self.publish_one_and_move_the_tree()
+        second = self.stamped_export("export-two", dict(EXPORT_ONE, **{
+            "README.md": EXPORT_ONE["README.md"] + "bumped on the public side\n"}), 1_700_000_000)
+        code, out = self.publish(second, "publish the ported change",
+                                 env_extra={"FLEET_FILTER_VERIFY_STAMP": "0"})
+        self.assertEqual(0, code, out)
+        self.assertIn("stamp:", out, "the run did not report what it checked")
+        with open(os.path.join(second, ".published-tree"), encoding="utf-8") as handle:
+            expected = handle.read()
+        _, published = remote_git(self.remote, "show",
+                                  "%s:.published-tree" % self.remote_tip())
+        self.assertEqual(expected, published,
+                         "the publish that cleared the refusal did not carry the new stamp")
+
+    def remote_tip(self):
+        """The head of the release branch on the scratch remote."""
+        return remote_git_out(self.remote, "rev-parse", "refs/heads/" + BRANCH)
 
 
 if __name__ == "__main__":
