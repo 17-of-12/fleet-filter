@@ -1,0 +1,290 @@
+[
+  {
+    "id": "class-81-end",
+    "raw": "81",
+    "encoded": "%81",
+    "serves": [
+      "/index.php?arg=%81",
+      "/shell.php?arg=%81",
+      "/assets/app.css?arg=%81"
+    ],
+    "answers": {
+      "vuln": {
+        "arg": "2727",
+        "cmd": "81"
+      },
+      "patched": {
+        "arg": "2727",
+        "cmd": ""
+      },
+      "nts": {
+        "arg": "2727",
+        "cmd": ""
+      }
+    }
+  },
+  {
+    "id": "class-9a",
+    "raw": "9a",
+    "encoded": "%9a",
+    "serves": [
+      "/index.php?arg=%9a",
+      "/shell.php?arg=%9a",
+      "/assets/app.css?arg=%9a"
+    ],
+    "answers": {
+      "vuln": {
+        "arg": "2727",
+        "cmd": "9a"
+      },
+      "patched": {
+        "arg": "2727",
+        "cmd": ""
+      },
+      "nts": {
+        "arg": "2727",
+        "cmd": ""
+      }
+    }
+  },
+  {
+    "id": "class-a1",
+    "raw": "a1",
+    "encoded": "%a1",
+    "serves": [
+      "/index.php?arg=%a1",
+      "/shell.php?arg=%a1",
+      "/assets/app.css?arg=%a1"
+    ],
+    "answers": {
+      "vuln": {
+        "arg": "2727",
+        "cmd": "a1"
+      },
+      "patched": {
+        "arg": "2727",
+        "cmd": ""
+      },
+      "nts": {
+        "arg": "2727",
+        "cmd": ""
+      }
+    }
+  },
+  {
+    "id": "class-b5",
+    "raw": "b5",
+    "encoded": "%b5",
+    "serves": [
+      "/index.php?arg=%b5",
+      "/shell.php?arg=%b5",
+      "/assets/app.css?arg=%b5"
+    ],
+    "answers": {
+      "vuln": {
+        "arg": "2727",
+        "cmd": "b5"
+      },
+      "patched": {
+        "arg": "2727",
+        "cmd": ""
+      },
+      "nts": {
+        "arg": "2727",
+        "cmd": ""
+      }
+    }
+  },
+  {
+    "id": "gbk-lead-c0",
+    "raw": "c0",
+    "encoded": "%c0",
+    "serves": [
+      "/index.php?arg=%c0",
+      "/shell.php?arg=%c0",
+      "/assets/app.css?arg=%c0"
+    ],
+    "answers": {
+      "vuln": {
+        "arg": "2727",
+        "cmd": "c0"
+      },
+      "patched": {
+        "arg": "2727",
+        "cmd": ""
+      },
+      "nts": {
+        "arg": "2727",
+        "cmd": ""
+      }
+    }
+  },
+  {
+    "id": "gbk-lead-c1",
+    "raw": "c1",
+    "encoded": "%c1",
+    "serves": [
+      "/index.php?arg=%c1",
+      "/shell.php?arg=%c1",
+      "/assets/app.css?arg=%c1"
+    ],
+    "answers": {
+      "vuln": {
+        "arg": "2727",
+        "cmd": "c1"
+      },
+      "patched": {
+        "arg": "2727",
+        "cmd": ""
+      },
+      "nts": {
+        "arg": "2727",
+        "cmd": ""
+      }
+    }
+  },
+  {
+    "id": "class-d5",
+    "raw": "d5",
+    "encoded": "%d5",
+    "serves": [
+      "/index.php?arg=%d5",
+      "/shell.php?arg=%d5",
+      "/assets/app.css?arg=%d5"
+    ],
+    "answers": {
+      "vuln": {
+        "arg": "2727",
+        "cmd": "d5"
+      },
+      "patched": {
+        "arg": "2727",
+        "cmd": ""
+      },
+      "nts": {
+        "arg": "2727",
+        "cmd": ""
+      }
+    }
+  },
+  {
+    "id": "class-e3",
+    "raw": "e3",
+    "encoded": "%e3",
+    "serves": [
+      "/index.php?arg=%e3",
+      "/shell.php?arg=%e3",
+      "/assets/app.css?arg=%e3"
+    ],
+    "answers": {
+      "vuln": {
+        "arg": "2727",
+        "cmd": "e3"
+      },
+      "patched": {
+        "arg": "2727",
+        "cmd": ""
+      },
+      "nts": {
+        "arg": "2727",
+        "cmd": ""
+      }
+    }
+  },
+  {
+    "id": "class-f0",
+    "raw": "f0",
+    "encoded": "%f0",
+    "serves": [
+      "/index.php?arg=%f0",
+      "/shell.php?arg=%f0",
+      "/assets/app.css?arg=%f0"
+    ],
+    "answers": {
+      "vuln": {
+        "arg": "2727",
+        "cmd": "f0"
+      },
+      "patched": {
+        "arg": "2727",
+        "cmd": ""
+      },
+      "nts": {
+        "arg": "2727",
+        "cmd": ""
+      }
+    }
+  },
+  {
+    "id": "class-f7-end",
+    "raw": "f7",
+    "encoded": "%f7",
+    "serves": [
+      "/index.php?arg=%f7",
+      "/shell.php?arg=%f7",
+      "/assets/app.css?arg=%f7"
+    ],
+    "answers": {
+      "vuln": {
+        "arg": "2727",
+        "cmd": "f7"
+      },
+      "patched": {
+        "arg": "2727",
+        "cmd": ""
+      },
+      "nts": {
+        "arg": "2727",
+        "cmd": ""
+      }
+    }
+  },
+  {
+    "id": "dash-then-lead-byte",
+    "raw": "2dc1",
+    "encoded": "%2d%c1",
+    "serves": [
+      "/index.php?arg=%2d%c1",
+      "/shell.php?arg=%2d%c1",
+      "/assets/app.css?arg=%2d%c1"
+    ],
+    "answers": {
+      "vuln": {
+        "arg": "272d27",
+        "cmd": "c1"
+      },
+      "patched": {
+        "arg": "272d27",
+        "cmd": "2d"
+      },
+      "nts": {
+        "arg": "272d27",
+        "cmd": "2d"
+      }
+    }
+  },
+  {
+    "id": "utf8-4byte-truncated",
+    "raw": "f09f99",
+    "encoded": "%f0%9f%99",
+    "serves": [
+      "/index.php?arg=%f0%9f%99",
+      "/shell.php?arg=%f0%9f%99",
+      "/assets/app.css?arg=%f0%9f%99"
+    ],
+    "answers": {
+      "vuln": {
+        "arg": "27f09f27",
+        "cmd": "f09f99"
+      },
+      "patched": {
+        "arg": "27f09f27",
+        "cmd": "f09f"
+      },
+      "nts": {
+        "arg": "27f09f27",
+        "cmd": "f09f"
+      }
+    }
+  }
+]

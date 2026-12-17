@@ -1,0 +1,234 @@
+[
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php?arg=%81",
+    "ua": "curl/8.12.1",
+    "note": "CVE-2026-150185 arg_value_dangling_lead_byte (tier 1), a declared positive fixture: /index.php?arg=%81. Measured answer on the vulnerable arm is in lab/php-150185/probes/; through the gateway the same request is answered from the signature instead of reaching the origin."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/shell.php?arg=%81",
+    "ua": "curl/8.12.1",
+    "note": "CVE-2026-150185 arg_value_dangling_lead_byte (tier 1), a declared positive fixture: /shell.php?arg=%81. Measured answer on the vulnerable arm is in lab/php-150185/probes/; through the gateway the same request is answered from the signature instead of reaching the origin."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php?arg=%9a",
+    "ua": "curl/8.12.1",
+    "note": "CVE-2026-150185 arg_value_dangling_lead_byte (tier 1), a declared positive fixture: /index.php?arg=%9a. Measured answer on the vulnerable arm is in lab/php-150185/probes/; through the gateway the same request is answered from the signature instead of reaching the origin."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/shell.php?arg=%9a",
+    "ua": "curl/8.12.1",
+    "note": "CVE-2026-150185 arg_value_dangling_lead_byte (tier 1), a declared positive fixture: /shell.php?arg=%9a. Measured answer on the vulnerable arm is in lab/php-150185/probes/; through the gateway the same request is answered from the signature instead of reaching the origin."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php?arg=%a1",
+    "ua": "curl/8.12.1",
+    "note": "CVE-2026-150185 arg_value_dangling_lead_byte (tier 1), a declared positive fixture: /index.php?arg=%a1. Measured answer on the vulnerable arm is in lab/php-150185/probes/; through the gateway the same request is answered from the signature instead of reaching the origin."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/shell.php?arg=%a1",
+    "ua": "curl/8.12.1",
+    "note": "CVE-2026-150185 arg_value_dangling_lead_byte (tier 1), a declared positive fixture: /shell.php?arg=%a1. Measured answer on the vulnerable arm is in lab/php-150185/probes/; through the gateway the same request is answered from the signature instead of reaching the origin."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php?arg=%b5",
+    "ua": "curl/8.12.1",
+    "note": "CVE-2026-150185 arg_value_dangling_lead_byte (tier 1), a declared positive fixture: /index.php?arg=%b5. Measured answer on the vulnerable arm is in lab/php-150185/probes/; through the gateway the same request is answered from the signature instead of reaching the origin."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/shell.php?arg=%b5",
+    "ua": "curl/8.12.1",
+    "note": "CVE-2026-150185 arg_value_dangling_lead_byte (tier 1), a declared positive fixture: /shell.php?arg=%b5. Measured answer on the vulnerable arm is in lab/php-150185/probes/; through the gateway the same request is answered from the signature instead of reaching the origin."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php?arg=%c0",
+    "ua": "curl/8.12.1",
+    "note": "CVE-2026-150185 arg_value_dangling_lead_byte (tier 1), a declared positive fixture: /index.php?arg=%c0. Measured answer on the vulnerable arm is in lab/php-150185/probes/; through the gateway the same request is answered from the signature instead of reaching the origin."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/shell.php?arg=%c0",
+    "ua": "curl/8.12.1",
+    "note": "CVE-2026-150185 arg_value_dangling_lead_byte (tier 1), a declared positive fixture: /shell.php?arg=%c0. Measured answer on the vulnerable arm is in lab/php-150185/probes/; through the gateway the same request is answered from the signature instead of reaching the origin."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php?arg=%c1",
+    "ua": "curl/8.12.1",
+    "note": "CVE-2026-150185 arg_value_dangling_lead_byte (tier 1), a declared positive fixture: /index.php?arg=%c1. Measured answer on the vulnerable arm is in lab/php-150185/probes/; through the gateway the same request is answered from the signature instead of reaching the origin."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/shell.php?arg=%c1",
+    "ua": "curl/8.12.1",
+    "note": "CVE-2026-150185 arg_value_dangling_lead_byte (tier 1), a declared positive fixture: /shell.php?arg=%c1. Measured answer on the vulnerable arm is in lab/php-150185/probes/; through the gateway the same request is answered from the signature instead of reaching the origin."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php?arg=%d5",
+    "ua": "curl/8.12.1",
+    "note": "CVE-2026-150185 arg_value_dangling_lead_byte (tier 1), a declared positive fixture: /index.php?arg=%d5. Measured answer on the vulnerable arm is in lab/php-150185/probes/; through the gateway the same request is answered from the signature instead of reaching the origin."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/shell.php?arg=%d5",
+    "ua": "curl/8.12.1",
+    "note": "CVE-2026-150185 arg_value_dangling_lead_byte (tier 1), a declared positive fixture: /shell.php?arg=%d5. Measured answer on the vulnerable arm is in lab/php-150185/probes/; through the gateway the same request is answered from the signature instead of reaching the origin."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php?arg=%e3",
+    "ua": "curl/8.12.1",
+    "note": "CVE-2026-150185 arg_value_dangling_lead_byte (tier 1), a declared positive fixture: /index.php?arg=%e3. Measured answer on the vulnerable arm is in lab/php-150185/probes/; through the gateway the same request is answered from the signature instead of reaching the origin."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/shell.php?arg=%e3",
+    "ua": "curl/8.12.1",
+    "note": "CVE-2026-150185 arg_value_dangling_lead_byte (tier 1), a declared positive fixture: /shell.php?arg=%e3. Measured answer on the vulnerable arm is in lab/php-150185/probes/; through the gateway the same request is answered from the signature instead of reaching the origin."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php?arg=%f0",
+    "ua": "curl/8.12.1",
+    "note": "CVE-2026-150185 arg_value_dangling_lead_byte (tier 1), a declared positive fixture: /index.php?arg=%f0. Measured answer on the vulnerable arm is in lab/php-150185/probes/; through the gateway the same request is answered from the signature instead of reaching the origin."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/shell.php?arg=%f0",
+    "ua": "curl/8.12.1",
+    "note": "CVE-2026-150185 arg_value_dangling_lead_byte (tier 1), a declared positive fixture: /shell.php?arg=%f0. Measured answer on the vulnerable arm is in lab/php-150185/probes/; through the gateway the same request is answered from the signature instead of reaching the origin."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php?arg=%f7",
+    "ua": "curl/8.12.1",
+    "note": "CVE-2026-150185 arg_value_dangling_lead_byte (tier 1), a declared positive fixture: /index.php?arg=%f7. Measured answer on the vulnerable arm is in lab/php-150185/probes/; through the gateway the same request is answered from the signature instead of reaching the origin."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/shell.php?arg=%f7",
+    "ua": "curl/8.12.1",
+    "note": "CVE-2026-150185 arg_value_dangling_lead_byte (tier 1), a declared positive fixture: /shell.php?arg=%f7. Measured answer on the vulnerable arm is in lab/php-150185/probes/; through the gateway the same request is answered from the signature instead of reaching the origin."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php?arg=%2d%c1",
+    "ua": "curl/8.12.1",
+    "note": "CVE-2026-150185 arg_value_dangling_lead_byte (tier 1), a declared positive fixture: /index.php?arg=%2d%c1. Measured answer on the vulnerable arm is in lab/php-150185/probes/; through the gateway the same request is answered from the signature instead of reaching the origin."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/shell.php?arg=%2d%c1",
+    "ua": "curl/8.12.1",
+    "note": "CVE-2026-150185 arg_value_dangling_lead_byte (tier 1), a declared positive fixture: /shell.php?arg=%2d%c1. Measured answer on the vulnerable arm is in lab/php-150185/probes/; through the gateway the same request is answered from the signature instead of reaching the origin."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php?arg=%f0%9f%99",
+    "ua": "curl/8.12.1",
+    "note": "CVE-2026-150185 arg_value_dangling_lead_byte (tier 1), a declared positive fixture: /index.php?arg=%f0%9f%99. Measured answer on the vulnerable arm is in lab/php-150185/probes/; through the gateway the same request is answered from the signature instead of reaching the origin."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/shell.php?arg=%f0%9f%99",
+    "ua": "curl/8.12.1",
+    "note": "CVE-2026-150185 arg_value_dangling_lead_byte (tier 1), a declared positive fixture: /shell.php?arg=%f0%9f%99. Measured answer on the vulnerable arm is in lab/php-150185/probes/; through the gateway the same request is answered from the signature instead of reaching the origin."
+  },
+  {
+    "group": "negative",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php?arg=%41",
+    "ua": "curl/8.12.1",
+    "note": "a request the entry declares it does not match (variant tests.negative): the same pages and the same byte with a spelling the regex does not claim, so a rule that answered everything inline would still be caught by this row."
+  },
+  {
+    "group": "negative",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php?x=%c1",
+    "ua": "curl/8.12.1",
+    "note": "a request the entry declares it does not match (variant tests.negative): the same pages and the same byte with a spelling the regex does not claim, so a rule that answered everything inline would still be caught by this row."
+  },
+  {
+    "group": "negative",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/SHELL.PHP?arg=%c1",
+    "ua": "curl/8.12.1",
+    "note": "a request the entry declares it does not match (variant tests.negative): the same pages and the same byte with a spelling the regex does not claim, so a rule that answered everything inline would still be caught by this row."
+  },
+  {
+    "group": "benign",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/index.php",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+    "note": "the benign control from the bystander address: a plain request to a page this victim serves, proxied and answered by the origin with no deception header, which is what separates the signature rows above from an outage."
+  },
+  {
+    "group": "benign",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/assets/app.css",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+    "note": "the benign control from the bystander address: a plain request to a page this victim serves, proxied and answered by the origin with no deception header, which is what separates the signature rows above from an outage."
+  }
+]

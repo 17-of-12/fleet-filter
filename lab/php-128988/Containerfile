@@ -1,0 +1,62 @@
+# CVE-2026-128988 victim image - see README.md in this directory.
+#
+# Base is docker.io/library/php:8.4.26-apache: the PHP the fleet runs (config/estate.yaml
+# declares engines 8.4.26, and ff-php / ff-php-129496 / ff-php-126714 are that same image), and
+# the version the advisory puts first in its affected set (`8.4.* < 8.4.29`, GHSA-8w5p-3fr7-83xp).
+# The patched twin is php:8.4.29-apache - the release the fix shipped in - built from this file
+# with one build arg changed, the way lab/php-129496/Containerfile and lab/php-129474/Containerfile
+# give a lane its vulnerable and its fixed arm from one definition.
+#
+# THE LINE THE ADVISORY ASSUMES AND THE BASE IMAGE DOES NOT SHIP:
+#
+#   RUN apt-get install locales ... && locale-gen
+#
+# escapeshellcmd()/escapeshellarg() decide what counts as one character from LC_CTYPE. A
+# Debian bookworm php image ships only C, C.UTF-8 and POSIX, so on the unmodified image
+# `setlocale(LC_CTYPE, 'zh_CN.GBK')` returns false and the escaping runs in single-byte mode -
+# where 8.4.26 and 8.4.29 escape identically (measured: 647 inputs, byte-identical output,
+# including the legacy trail-byte pairs). The CVE is only reproducible once the legacy locale is
+# BOTH installed and selected, which no Dockerfile line in the base image provides.
+#
+# What Debian's `locales` package can actually generate, from this Containerfile, measured with
+# `locale -a` inside the built image:
+#
+#   zh_CN.GBK       yes   zh_CN.GB18030 yes   zh_CN GB2312 yes   ja_JP.EUC-JP yes
+#   zh_TW BIG5      yes   (glibc's Big5 locale is named `zh_TW`, not `zh_TW.Big5` - the
+#                          sed below uses the name /etc/locale.gen carries)
+#   Shift_JIS       no    glibc's Japanese set on Debian is ja_JP.UTF-8 and ja_JP.EUC-JP only
+#                         (/usr/share/i18n/SUPPORTED has no Shift_JIS entry), so of the four
+#                         charsets the advisory names, the image can provide three plus EUC-JP.
+#                         The lab exercises the Shift_JIS *byte pattern* (0x81 0x5F etc.) through
+#                         the GBK/GB18030 paths and records the gap rather than pretending it.
+#
+# The base image's own /var/www/html is replaced by src/ (the image ships a 10706-byte
+# index.html that would otherwise answer every `/` request and hide the front controller).
+
+ARG PHP_VERSION=8.4.26
+FROM docker.io/library/php:${PHP_VERSION}-apache
+
+ARG LAB_INI=conf/99-vuln.ini
+COPY ${LAB_INI} /usr/local/etc/php/conf.d/99-lab.ini
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends locales \
+ && sed -i -e 's/^#[[:space:]]*\(zh_CN\.GBK[[:space:]]\|zh_CN\.GB18030[[:space:]]\|zh_CN[[:space:]]\|zh_TW[[:space:]]\|ja_JP\.EUC-JP[[:space:]]\|ja_JP\.UTF-8[[:space:]]\)/\1/' /etc/locale.gen \
+ && locale-gen \
+ && rm -rf /var/lib/apt/lists/*
+
+# The locale the application selects at runtime. Kept an ENV so the two arms are configured by the
+# same mechanism and `docker exec` can read what the container was told, instead of the value
+# living only inside the PHP source.
+ARG LAB_LOCALE=zh_CN.GBK
+ENV LAB_LOCALE=${LAB_LOCALE}
+
+# Apache side: the docroot mapping (conf/apache-lab.conf). The base image installs Debian system
+# Apache with `AllowOverride None` for /var/www, so a .htaccess cannot add a DirectoryIndex or a
+# FallbackResource - the same wall lab/php-129496 records - and the rules go in as a conf-enabled
+# drop-in. FallbackResource makes every non-file path run the front controller, which is what
+# makes the entry's declared paths real requests instead of Apache 404s that never reach PHP.
+COPY conf/apache-lab.conf /etc/apache2/conf-enabled/zz-lab.conf
+
+COPY src/ /var/www/html/
+RUN rm -f /var/www/html/index.html
