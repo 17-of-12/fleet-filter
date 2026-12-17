@@ -131,8 +131,16 @@ def classify(pull, state):
         gate = (state.get("gate") or (None, None))[0]
         if gate != "success":
             return False, "gate is %s" % (gate or "missing")
-        if (state.get("agent-review") or (None, None))[0] == "success":
+        verdict = (state.get("agent-review") or (None, None))[0]
+        if verdict == "success":
             return True, "merge"
+        if verdict == "failure":
+            # The machine check has already answered this head: it is a deterministic rule over a
+            # pin-only diff, and running it again on the same head says the same thing. #146 was
+            # re-selected every 30 minutes for hours on 2026-12-16 - and being the lowest number in
+            # the queue it starved the release pull request behind it (151) all evening. A person, or
+            # dependabot pushing a new head, brings it back: a new head has no verdict yet.
+            return False, "the machine check refused this bump; a person or a new head is needed"
         return True, "machine"
     if not (branch.startswith("release/") or title.startswith("signatures:")):
         return False, "not named like release tooling"
