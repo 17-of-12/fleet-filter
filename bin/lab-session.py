@@ -22,9 +22,10 @@ Design notes
   exactly the requests it made and not a month of background noise from the lab.
 * **`--no-victim-log` is how a target says "I have no log to read".** `--victim` wants the ssh form
   `user@host:/vhost/dir`; a target whose access log this node cannot reach (a container that serves it
-  on stdout) is recorded with `--no-victim-log`, which skips the fetch so every row reads
-  `no victim log available`. Reading a log that is not there and calling its absence a mismatch is
-  friction-151, and the flag used to be accepted and ignored.
+  on stdout) is recorded with `--no-victim-log`, which skips the fetch so every HTTP row reads
+  `no victim log available` - a `RAW` row records no wire note in that or any other case, because
+  `wire_check()` only judges rows it can match to a logged request line. Reading a log that is not
+  there and calling its absence a mismatch is friction-151, and the flag used to be ignored.
 * **Nothing is inferred after the fact.** The drain is run by the recorder, mid-session, and its output
   and the map before/after are recorded: the session shows the chain happening rather than asserting
   that it would.
@@ -41,7 +42,7 @@ Usage
     bin/lab-session.py --name front-2.4.49 --url https://127.0.0.1:8443 \\
         --victim operator@10.20.0.226:/var/lib/ff-httpd/2.4.49 --drain
     bin/lab-session.py --name front-8806 --url http://127.0.0.1:8806 \\
-        --probes lab/apim-139934/session-probes.json --no-victim-log --drain
+        --probes lab/asaftd-131524/session-probes.json --no-victim-log --drain
     bin/lab-session.py --replay data/lab/sessions/front-2.4.49 --url https://127.0.0.1:9443
 """
 

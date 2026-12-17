@@ -399,6 +399,18 @@ class VictimLog(unittest.TestCase):
         self.assertNotIn("/var/lib/lib/", source)
         self.assertIn("--victim operator@10.20.0.226:/var/lib/ff-httpd/2.4.49", source)
 
+    def test_every_probes_file_the_usage_block_documents_exists(self):
+        """Every path the usage block documents must ship; a stale one is a command nobody can run
+        (friction-141). The block pointed at `lab/apim-139934/session-probes.json`."""
+        with open(os.path.join(ROOT, "bin", "lab-session.py")) as handle:
+            source = handle.read()
+
+        documented = re.findall(r"--probes (\S+\.json)", source)
+        self.assertTrue(documented, "the usage block documents no --probes file at all")
+        for path in documented:
+            self.assertTrue(os.path.isfile(os.path.join(ROOT, path)),
+                            "the usage block documents --probes %s, the repo has no such file" % path)
+
 
 if __name__ == "__main__":
     unittest.main()
