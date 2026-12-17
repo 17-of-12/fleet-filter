@@ -1378,6 +1378,25 @@ class StampedContentTest(unittest.TestCase):
                                "--verify-stamp", directory], capture_output=True, text=True)
         return done.returncode, done.stdout + done.stderr
 
+    @staticmethod
+    def git(directory, *args):
+        """Run git in `directory` with its own identity, so the host's config is never a dependency."""
+        done = subprocess.run(["git", "-C", directory,
+                               "-c", "user.name=test", "-c", "user.email=test@example.com", *args],
+                              capture_output=True, text=True)
+        if done.returncode != 0:
+            raise AssertionError("git %s failed: %s" % (" ".join(args), done.stderr.strip()))
+        return done.stdout
+
+    def checkout(self, files):
+        """A stamped export committed into a real git repository - the shape of a public clone."""
+        directory = self.export_dir(files)
+        expected = re.search(r"(?m)^Content sha256: ([0-9a-f]{64})$", self.stamp(directory)).group(1)
+        self.git(directory, "init", "-q", "-b", "main")
+        self.git(directory, "add", "-A")
+        self.git(directory, "commit", "-q", "-m", "chore(release): the stamped export")
+        return directory, expected
+
     def test_the_stamp_names_the_commit_and_the_bytes_and_the_check_accepts_them(self):
         """A stamped tree verifies, and the value the check prints is the value the stamp carries.
 
@@ -1420,6 +1439,65 @@ class StampedContentTest(unittest.TestCase):
         self.assertEqual(0, status, output)
         self.assertIn(expected, output)
         self.assertTrue(output.startswith("verified"))
+
+    def test_the_ignored_scratch_a_clone_holds_alongside_the_export_still_verifies(self):
+        """Friction item 149: a clone git calls clean is not the file list the stamp was written over.
+
+        The published clone PR #155 was republished from holds 426 files beyond the export it was
+        stamped from - the `tmp/run/*.sh` worker scripts and the `tmp/tmpXXXX/` packet directories other
+        scripts write - and `.gitignore` hides all of them, so `git status` reports a clean tree while a
+        walk of the disk finds them and the step-0b gate of `bin/publish-public.sh` answered `changed`
+        for a tree that had not moved. The gate refused the publish outright.
+
+        The test above pins the first answer to this, which named `.git` and the python caches; this one
+        pins the general rule the fix replaced the list with: in a checkout, ask git which files the tree
+        contains, because that is the set the next commit publishes and the set the stamp is a claim
+        about. A fixture repository is used rather than a fifth name on the list, so the next directory
+        some script invents cannot cost another session.
+        """
+        directory, expected = self.checkout(dict(self.LADDER, **{".gitignore": "tmp/\n"}))
+        os.makedirs(os.path.join(directory, "tmp", "run"))
+        with open(os.path.join(directory, "tmp", "run", "cve-worker-1.sh"), "w",
+                  encoding="utf-8") as handle:
+            handle.write("#!/bin/sh\n")
+        self.assertEqual("", self.git(directory, "status", "--porcelain").strip(),
+                         "the scratch has to be the kind git hides, which is what makes it invisible")
+
+        status, output = self.verify(directory)
+        self.assertEqual(0, status, output)
+        self.assertTrue(output.startswith("verified"), output)
+        self.assertIn(expected, output)
+
+    def test_a_stray_file_a_clone_would_commit_is_still_a_changed_tree(self):
+        """The half of the rule that keeps the check strong: git's answer includes untracked files.
+
+        `--cached --others --exclude-standard` is what `git add -A` would publish, so a file dropped into
+        a clone without being ignored is content the next release ships and must move the fingerprint -
+        the shape friction-96 recorded when a stray `tmp-b.json` at the root was committed and shipped in
+        PR #96. An implementation that hashed only the commits would pass the test above and miss this
+        one, which is why both are here.
+        """
+        directory, expected = self.checkout(dict(self.LADDER, **{".gitignore": "tmp/\n"}))
+        with open(os.path.join(directory, "notes.txt"), "w", encoding="utf-8") as handle:
+            handle.write("a file nothing committed\n")
+        status, output = self.verify(directory)
+        self.assertEqual(1, status, output)
+        self.assertIn("changed", output)
+        self.assertIn("the tree hashes to", output)
+
+    def test_a_tracked_file_missing_from_the_working_tree_is_refused_not_crashed(self):
+        """A file the index holds and the disk does not is the answer, not an exception.
+
+        A deleted-but-not-committed tracked file is the tree moving, which is what the check reports; it
+        has to be reported rather than raised, because a FileNotFoundError on the one path the caller is
+        asking about would turn a `changed` into no answer at all.
+        """
+        directory, expected = self.checkout(dict(self.LADDER, **{".gitignore": "tmp/\n"}))
+        os.remove(os.path.join(directory, "bin", "check.sh"))
+        status, output = self.verify(directory)
+        self.assertEqual(1, status, output)
+        self.assertIn("changed", output)
+        self.assertIn("the stamp records %s" % expected, output)
 
     def test_one_byte_changed_after_publication_is_refused(self):
         """The PR #148 failure, in one file: the tree moved and the stamp did not.
