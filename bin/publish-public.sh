@@ -154,6 +154,34 @@ else
     note "clone at origin/main $(git rev-parse --short HEAD)"
 fi
 
+# 0b. The tree already in the clone, measured against the stamp it carries, before anything replaces it.
+#     A published tree can gain content that no private commit authored: dependabot opens and merges
+#     pull requests on the public repository, and a fix pushed onto a release branch moves that tree
+#     while the export that produced it stays where it was. Friction item 143 is what that costs - PR
+#     #148's head was a dependabot commit, the `.published-tree` it inherited still named private
+#     807703e, and the change only reached the private tree when the review reconstructed it by hand
+#     after the release had gone out, because nothing had ever compared the two. `--verify-stamp` asks
+#     the tree itself: it rehashes the worktree against its own stamp and answers `changed` when the two
+#     disagree.
+#
+#     Refusing is the conservative half of the fix. Without it, rsync below quietly reverts the
+#     public-only file and the log never records that a change was lost - the second copy of the loss is
+#     the one that costs a session. It is escape-hatched the way step 3b's gate is:
+#     FLEET_FILTER_VERIFY_STAMP=0 publishes anyway, so a tree this script cannot check cannot stop every
+#     future release, and a tree with no stamp - or a stamp from before exports recorded a content hash -
+#     answers `unstamped` and is accepted. The line below is printed either way, so the log always says
+#     what was checked and what it found.
+STAMP="not checked (FLEET_FILTER_VERIFY_STAMP=0)"
+if [ "${FLEET_FILTER_VERIFY_STAMP:-1}" = 1 ] && [ ! -x "${REPO_ROOT}/bin/export-public.py" ]; then
+    # The exporter is not published, so a run from the exported tree (its tests drive this script)
+    # has nothing to ask. In the private checkout the check is always on.
+    STAMP="not checked (no bin/export-public.py in this tree)"
+elif [ "${FLEET_FILTER_VERIFY_STAMP:-1}" = 1 ]; then
+    STAMP=$("${REPO_ROOT}/bin/export-public.py" --verify-stamp "$WORKTREE" 2>&1) ||
+        die "the published tree is not the tree its .published-tree claims: ${STAMP}"
+fi
+note "stamp: ${STAMP}"
+
 # 1. Fresh export. Built every time, so the published tree cannot drift from the private one.
 if [ -z "$EXPORT_DIR" ]; then
     mkdir -p "$SCRATCH"

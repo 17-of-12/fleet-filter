@@ -90,6 +90,19 @@ class DependabotBumps(unittest.TestCase):
                     title="chore(deps): bump pyjwt from 2.10.1 to 2.15.0")
         self.assertEqual(QUEUE.classify(bump, state(verdict="success")), (True, "merge"))
 
+    def test_a_refused_dependabot_bump_is_not_re_selected_for_ever(self):
+        """A FAIL from the machine check is an answer about this head, not a reason to loop.
+
+        PR #146, refused for a non-pin diff, was re-selected every 30 minutes through the backoff and
+        - lowest number in the queue - kept the release pull request behind it (#151) waiting all
+        evening on 2026-12-16. A new head from dependabot has no verdict and is checked again.
+        """
+        bump = pull(author="dependabot[bot]", branch="dependabot/cargo/gateway/rust-minor",
+                    title="chore(deps): bump the rust-minor group")
+        eligible, why = QUEUE.classify(bump, state(verdict="failure", finished=minutes_ago(90)))
+        self.assertFalse(eligible)
+        self.assertIn("refused this bump", why)
+
     def test_a_dependabot_bump_needs_a_green_gate_too(self):
         """A red tree is not merged by a green pin check either."""
         bump = pull(author="dependabot[bot]", branch="dependabot/pip/pyjwt-2.15.0",
