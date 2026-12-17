@@ -9,6 +9,13 @@ new title) and the packet - which recorded a head but no date - still read as cu
 ended up querying GitHub by hand to learn what the packet should have said, and the verdict it posted
 was earned on a commit the pull request had replaced.
 
+Friction item 148 is the same defect on the other half of the git record: PR 151's packet matched its
+head exactly, and its own meta.json said `mergeable_state: "behind"` with a base two commits behind main
+- so the pull request could not be merged as it stood and had to be re-cut with `bin/recut-pr.py` - while
+`bin/packet-freshness.py` answered `fresh`, because it had never been given a base half. The reviewer
+measured the base in `tmp/public-clone` while the script's answer said otherwise. The `BaseFreshness`
+class and the `--main` cases in `CommandLine` are the tests that were missing then.
+
 `tests/unit/test_review_packet.py` asserts on packets, but it can only do that when a packet can be
 built, and building one needs the diff endpoint (friction item 60: a pull request over 300 files answers
 HTTP 406, which is why that suite skips on most releases). Friction item 46 named the result: a suite
@@ -23,7 +30,11 @@ What is pinned
 * `same_sha()` - a 12-character `head` counts as the commit it abbreviates, and a 6-character string
   does not count as a sha at all;
 * `assess()` - fresh, stale (with every difference named), and unknown, which the exit codes separate;
-* the command line - the exit status for each answer, and the refusal to call an unreadable packet fresh.
+* `base_reasons()` and both of its sources - the base sha a packet recorded against the base tip named by
+  `--main` or by the payload, and `mergeable_state`, with one case per state so that only `behind` and
+  `dirty` can ever call a pull request unmergeable (friction item 148);
+* the command line - the exit status for each answer, the refusal to call an unreadable packet fresh, and
+  `--main` reaching the answer (friction items 41 and 148).
 """
 
 import contextlib
@@ -53,6 +64,25 @@ PULL = {
     "commits": 1,
 }
 
+# PR 151 exactly as friction item 148 recorded it: the packet's head matched the pull request and its base
+# sat two commits behind main (`mergeable_state: "behind"` next to `"behind": 0`), so the answer was
+# `fresh` while the only real action was `bin/recut-pr.py`. The fixture is the real packet's payload, not
+# a made-up one, because a made-up one can dodge the shape the bug lived in.
+PR151 = {
+    "number": 151,
+    "title": "Publish drift: 1 path(s) behind the private tree",
+    "head": {"ref": "release/drift-20261216", "sha": "c730c253e9f78009e9f03a152067a4f4c24037e4"},
+    "base": {"ref": "main", "sha": "e628941a0d8e5a5e2f0f546481a1fb89fca38e43"},
+    "updated_at": "2026-12-16T20:11:21Z",
+    "changed_files": 1,
+    "commits": 1,
+    "mergeable_state": "behind",
+}
+
+# main, two commits later (a3eb2b8 pyjwt 2.15.1, then 7f065ae ruff 0.17.7): the value the reviewer had to
+# measure in tmp/public-clone to learn what the packet should have printed.
+MAIN_AFTER_151 = "7f065aec6dfb" + "4" * 28
+
 
 def scratch():
     """A throwaway directory on the repository's disk; /tmp here is a quota-limited tmpfs."""
@@ -67,6 +97,24 @@ def packet_dir(root, meta):
     with open(os.path.join(root, "meta.json"), "w") as handle:
         json.dump(meta, handle, indent=1)
     return root
+
+
+def summary_packet(root, pull, generated_at="2026-12-04T12:21:04Z", **overrides):
+    """A summary meta.json exactly as `bin/review-packet.sh` writes it, from a pull request payload.
+
+    Built with `stamp()`, so the fixture is the product: a field the script writes and this fixture omits
+    cannot pass here and fail there, which is the second copy of a rule friction item 12 recorded. Shared
+    by `Assess` and `BaseFreshness` so the head half and the base half are tested against one fixture.
+    """
+    summary = {"number": pull["number"], "title": pull["title"],
+               "base": pull["base"]["sha"][:12], "head": pull["head"]["sha"][:12],
+               "head_ref": pull["head"]["ref"], "public_clone": "/nonexistent/clone",
+               "public_clone_has_head": False, "commits": pull["commits"],
+               "changed_files": pull["changed_files"], "mergeable_state": "blocked",
+               "body": "Automated publish."}
+    summary.update(FRESHNESS.stamp(pull, generated_at) if generated_at else {})
+    summary.update(overrides)
+    return packet_dir(root, summary)
 
 
 def run_cli(*argv):
@@ -148,19 +196,10 @@ class Assess(unittest.TestCase):
     def packet_for(self, pull=PULL, generated_at="2026-12-04T12:21:04Z", **overrides):
         """A summary meta.json exactly as `bin/review-packet.sh` writes it, from a pull request payload.
 
-        Built with `stamp()`, so the fixture is the product: a field the script writes and this fixture
-        omits cannot pass here and fail there, which is the second copy of a rule friction item 12
-        recorded.
+        Built with `stamp()` (see `summary_packet`), so the fixture is the product: a field the script
+        writes and this fixture omits cannot pass here and fail there.
         """
-        summary = {"number": pull["number"], "title": pull["title"],
-                   "base": pull["base"]["sha"][:12], "head": pull["head"]["sha"][:12],
-                   "head_ref": pull["head"]["ref"], "public_clone": "/nonexistent/clone",
-                   "public_clone_has_head": False, "commits": pull["commits"],
-                   "changed_files": pull["changed_files"], "mergeable_state": "blocked",
-                   "body": "Automated publish."}
-        summary.update(FRESHNESS.stamp(pull, generated_at) if generated_at else {})
-        summary.update(overrides)
-        return packet_dir(os.path.join(self.tmp, "packet"), summary)
+        return summary_packet(os.path.join(self.tmp, "packet"), pull, generated_at, **overrides)
 
     def test_a_packet_built_from_the_current_head_is_fresh(self):
         """The normal case, and the one the old packet could not answer: same head, same everything."""
@@ -228,6 +267,132 @@ class Assess(unittest.TestCase):
                 self.assertEqual("unknown", FRESHNESS.assess(packet, pull)["status"])
 
 
+class BaseFreshness(unittest.TestCase):
+    """The base half of the answer (friction item 148): the packet matched its head and its base was gone.
+
+    PR 151's packet was built at 23:54:07 against head `c730c253e9f7` and base `e628941a0d8e`, and its
+    meta.json carried `mergeable_state: "behind"`; main had moved to `7f065aec6dfb` two commits earlier,
+    so the pull request needed `bin/recut-pr.py`. `assess()` had no base half, so it answered `fresh` and
+    the reviewer measured the base in the clone to find out what the packet already knew.
+    """
+
+    def setUp(self):
+        """A throwaway directory shared by the cases in this test."""
+        self.tmp = scratch()
+
+    def tearDown(self):
+        """Remove the throwaway files written by this case."""
+        import shutil
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def packet(self, pull=PR151, generated_at="2026-12-16T23:54:07Z", **overrides):
+        """PR 151's packet, written the way the builder writes one, with whatever this case needs changed."""
+        return summary_packet(os.path.join(self.tmp, "packet-%s" % self.id()), pull, generated_at, **overrides)
+
+    def test_a_packet_whose_base_the_branch_has_moved_off_is_stale_and_sends_the_caller_to_recut(self):
+        """The report in one assertion: the head still matches, the base is not the branch tip, and the
+        only fix is `bin/recut-pr.py` - so a caller can tell a re-cut from a rebuild without git.
+        """
+        assessment = FRESHNESS.assess(self.packet(), PR151, main=MAIN_AFTER_151)
+        self.assertEqual("stale", assessment["status"], json.dumps(assessment.get("reasons")))
+        joined = " ".join(assessment["reasons"])
+        self.assertIn("base moved", joined)
+        self.assertIn("e628941a0d8e", joined, "the reason does not name the base the packet recorded")
+        self.assertIn("main", joined, "the reason does not name which branch the base is")
+        self.assertIn("7f065aec6dfb", joined, "the reason does not name where the base is now")
+        self.assertIn("bin/recut-pr.py", joined,
+                      "the reason does not name the fix, so a caller cannot tell a re-cut from a rebuild")
+
+    def test_a_behind_state_is_stale_even_when_every_sha_the_packet_knows_still_matches(self):
+        """The exact contradiction the report quoted: `mergeable_state: "behind"` answered as `fresh`.
+
+        A payload can keep naming the old base sha while already reporting `behind` - GitHub refreshes
+        `base.sha` late - so the state has to be read as well as the sha, and the packet records it too.
+        """
+        assessment = FRESHNESS.assess(self.packet(), PR151)
+        self.assertEqual("stale", assessment["status"], json.dumps(assessment.get("reasons")))
+        joined = " ".join(assessment["reasons"])
+        self.assertIn("mergeable_state behind", joined)
+        self.assertIn("bin/recut-pr.py", joined)
+
+    def test_only_behind_and_dirty_are_staleness_and_every_other_state_is_proved_otherwise(self):
+        """One case per `mergeable_state`, because widening the set would call review problems stale.
+
+        `blocked` is a missing approval and `unstable` is a failing check - the tree is exactly what the
+        packet recorded - so pinning each state is what stops a future edit turning "needs approval" into
+        "needs a rebuild", which is the friction-33 mistake of answering a different question than asked.
+        """
+        for state, expected in (("behind", "stale"), ("dirty", "stale"), ("clean", "fresh"),
+                                ("blocked", "fresh"), ("unstable", "fresh"), ("draft", "fresh"),
+                                ("has_hooks", "fresh"), ("unknown", "fresh")):
+            with self.subTest(state=state):
+                assessment = FRESHNESS.assess(self.packet(mergeable_state=state),
+                                              dict(PR151, mergeable_state=state))
+                self.assertEqual(expected, assessment["status"], json.dumps(assessment.get("reasons")))
+
+    def test_the_live_state_wins_and_a_recorded_one_never_holds_a_current_pull_request_hostage(self):
+        """Precedence, in both directions, plus the fallback for a payload that leaves the field out.
+
+        The live answer is the current fact and the packet's is a snapshot, so a re-cut pull request must
+        not stay stale because of the state it recorded before the re-cut.
+        """
+        cases = (("live behind, packet clean", "clean", "behind", "stale"),
+                 ("live clean, packet behind", "behind", "clean", "fresh"),
+                 ("live dirty, packet clean", "clean", "dirty", "stale"),
+                 ("live clean, packet dirty", "dirty", "clean", "fresh"))
+        for label, recorded_state, live_state, expected in cases:
+            with self.subTest(case=label):
+                assessment = FRESHNESS.assess(self.packet(mergeable_state=recorded_state),
+                                              dict(PR151, mergeable_state=live_state))
+                self.assertEqual(expected, assessment["status"], json.dumps(assessment.get("reasons")))
+        with self.subTest(case="live omits the field, packet recorded behind"):
+            pull = {k: v for k, v in PR151.items() if k != "mergeable_state"}
+            assessment = FRESHNESS.assess(self.packet(mergeable_state="behind"), pull)
+            self.assertEqual("stale", assessment["status"], json.dumps(assessment.get("reasons")))
+
+    def test_a_base_no_side_can_name_is_never_reported_as_moved(self):
+        """"I cannot tell" must not become "it moved": a missing base adds no reason and no exit status.
+
+        Two shapes have no comparable base - a packet whose `base` is too short to be a sha, and a payload
+        with no base at all - and both have to leave the head half's answer standing on its own.
+        """
+        clean_pr151 = dict(PR151, mergeable_state="clean")
+        no_base_answer = {k: v for k, v in PR151.items() if k != "base"}
+        no_base_answer["mergeable_state"] = "clean"  # the only open question left is the base sha
+        cases = (("base too short to be a sha",
+                  packet_dir(os.path.join(self.tmp, "short"),
+                             {"number": 151, "title": PR151["title"], "base": "abc123",
+                              "head": PR151["head"]["sha"][:12], "head_sha": PR151["head"]["sha"],
+                              "generated_at": "2026-12-16T23:54:07Z", "commits": 1,
+                              "changed_files": 1}),
+                  clean_pr151),
+                 ("no base in the answer", self.packet(mergeable_state="clean"), no_base_answer))
+        for label, packet, pull in cases:
+            with self.subTest(case=label):
+                assessment = FRESHNESS.assess(packet, pull)
+                self.assertEqual("fresh", assessment["status"], json.dumps(assessment.get("reasons")))
+                self.assertEqual([], FRESHNESS.base_reasons(FRESHNESS.recorded(packet),
+                                                            FRESHNESS.from_pull(pull)),
+                                 "an unanswerable base still produced a reason")
+                self.assertIn("base_sha", assessment["packet"], "the packet side lost the base field")
+                self.assertIn("base_ref", assessment["live"], "the live side lost the base ref field")
+
+    def test_both_packet_shapes_and_the_payload_answer_for_the_base_the_same_way(self):
+        """`base` arrives as a 12-character string or as a `{sha, ref}` object; both have to read.
+
+        The same two-shape problem `head` has (friction item 41), now on the field friction item 148 needs.
+        """
+        raw = FRESHNESS.recorded(dict(PR151, head_sha=PR151["head"]["sha"]))
+        self.assertEqual(PR151["base"]["sha"], raw["base_sha"],
+                         "the raw payload shape does not give up its base sha")
+        summary = FRESHNESS.recorded({"number": 151, "base": PR151["base"]["sha"][:12]})
+        self.assertTrue(FRESHNESS.same_sha(PR151["base"]["sha"], summary["base_sha"]),
+                        "the 12-character `base` is not read as the commit it abbreviates")
+        live = FRESHNESS.from_pull(PR151)
+        self.assertEqual((PR151["base"]["sha"], "main", "behind"),
+                         (live["base_sha"], live["base_ref"], live["mergeable_state"]))
+
+
 class CommandLine(unittest.TestCase):
     """The command line, because an exit code is the interface a gate consumes."""
 
@@ -261,6 +426,29 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(1, code, printed)
         self.assertIn("STALE", printed)
         self.assertIn("head moved", printed)
+
+    def test_the_main_flag_is_the_seam_for_a_base_the_caller_measured_themself(self):
+        """friction item 148's own workflow: the reviewer measured main, and `--main` makes that the answer.
+
+        The payload here agrees with the packet on every sha and reports `clean`, so the only thing that can
+        make it stale is the base tip the caller passes - which is the number the report had to go and get
+        from tmp/public-clone by hand.
+        """
+        packet = packet_dir(os.path.join(self.tmp, "packet"),
+                            {"number": 151, "title": PR151["title"], "base": PR151["base"]["sha"][:12],
+                             "head": PR151["head"]["sha"][:12], "head_sha": PR151["head"]["sha"],
+                             "generated_at": "2026-12-16T23:54:07Z", "changed_files": 1, "commits": 1,
+                             "mergeable_state": "clean"})
+        pull = os.path.join(self.tmp, "pr.json")
+        with open(pull, "w") as handle:
+            json.dump(dict(PR151, mergeable_state="clean"), handle)
+        self.assertEqual(0, run_cli("--packet", packet, "--pull", pull)[0],
+                         "a packet that matches its pull request must still answer fresh with no --main")
+        code, printed, _ = run_cli("--packet", packet, "--pull", pull, "--main", MAIN_AFTER_151)
+        self.assertEqual(1, code, printed)
+        self.assertIn("STALE", printed)
+        self.assertIn("base moved", printed)
+        self.assertIn("7f065aec6dfb", printed)
 
     def test_the_number_is_read_from_the_packet_when_it_is_not_named(self):
         """`--pr` is optional: the packet says which pull request it is, and that is what gets checked."""
