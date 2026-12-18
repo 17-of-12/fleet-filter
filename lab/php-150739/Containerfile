@@ -1,0 +1,62 @@
+# CVE-2026-150739 victim images - one file, three arms, one build arg.
+#
+#   8.4.26  the version the fleet runs (config/estate.yaml `running: ["8.4.26"]`) and inside the
+#           advisory's range ("8.4.* before 8.4.29") - the primary victim.
+#   8.4.28  the last release before the fix, and the first 8.4 release that carries the *hard* memory
+#           limit the advisory blames for terminating the process ("Termination by the hard memory
+#           limit applies from PHP ... 8.4.27 and 8.5.12, where that limit was added"). lab/apps/php.md
+#           requires the affected range be measured and not quoted, so an in-range middle version is
+#           built when the base image is already on the host - which it is.
+#   8.4.29  the release the advisory names as the fix, same Containerfile, same ini, same app: the fix
+#           side of the pair.
+#
+# A tag is a claim, the binary's own version string is the measurement (friction-158: lab/php-150185
+# shipped an image tagged 8.0.32 whose `php -v` said 8.0.31, and every number that lane produced
+# described a different build). The `test "$(php -r 'echo PHP_VERSION;')"` line below is what catches
+# it at build time instead of at review time, and the `php -i | grep 99-lab.ini` line is the same
+# argument about the ini (lab/php-126714: "configured is not the same as works").
+
+ARG PHP_VERSION=8.4.26
+FROM docker.io/library/php:${PHP_VERSION}-apache
+
+ARG PHP_VERSION
+COPY conf/99-lab.ini /usr/local/etc/php/conf.d/99-lab.ini
+COPY conf/apache-lab.conf /etc/apache2/conf-enabled/lab-includes.conf
+COPY conf/000-default.conf /etc/apache2/sites-enabled/000-default.conf
+
+RUN set -eux; \
+    test "$(php -r 'echo PHP_VERSION;')" = "${PHP_VERSION}"; \
+    test "$(php -r 'echo ini_get("memory_limit");')" = "128M"; \
+    test "$(php -r 'echo ini_get("date.timezone");')" = "Europe/Berlin"; \
+    test "$(php -r 'echo ini_get("display_errors");')" = "1"; \
+    php -i 2>/dev/null | grep -E '99-lab\.ini'; \
+    apache2ctl -M 2>/dev/null | grep -E 'php_module'; \
+    test -f /etc/apache2/conf-enabled/lab-includes.conf; \
+    grep -q 'CustomLog ${APACHE_LOG_DIR}/access.log fleetlab' /etc/apache2/sites-enabled/000-default.conf
+
+# The application (src/index.php plus the route files that require it - see src/index.php's header for
+# why the routes are separate files) and nothing else in the docroot: the image's own index.html is
+# removed so `/` is answered by the app the signature was written against.
+COPY src/ /var/www/html/
+RUN rm -f /var/www/html/index.html
+
+# `php -l` on every route file, not only on index.php. A route that does not parse answers 500, and a
+# 500 from the victim is indistinguishable in the A/B from "the request was passed through" - the class
+# of false negative lab/php-126714 records as "a status code alone cannot tell blocked from the app
+# ignored it", arriving from the other side. The build fails instead.
+RUN set -eu; \
+    for f in $(find /var/www/html -name '*.php' -type f); do php -l "$f" > /dev/null; done; \
+    test "$(find /var/www/html -name '*.php' -type f | wc -l)" = "7"
+
+# /var/log/lab is where conf/99-lab.ini points error_log and where src/index.php appends its JSONL
+# request log. www-data must be able to write it; the file the manifest quotes is missing otherwise,
+# and a missing artefact reads like "the request never happened" (lab/php-126714's /tmp-is-0700 wall,
+# same class). Built with 0777 so a bind mount over it cannot change the answer.
+RUN mkdir -p /var/log/lab \
+ && chown www-data:www-data /var/log/lab \
+ && chmod 777 /var/log/lab \
+ && touch /var/log/lab/php-error.log \
+ && chown www-data:www-data /var/log/lab/php-error.log \
+ && chmod 666 /var/log/lab/php-error.log
+
+# Keep the base image's CMD (apache2-foreground).

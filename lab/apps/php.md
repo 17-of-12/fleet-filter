@@ -239,6 +239,132 @@ Two preconditions, both invisible in the advisory and both decisive:
 - **`Options +Includes` for the document root**, if you intend to test the SSI half (see
   `lab/php-150630/conf/apache-lab.conf` and the friction-161 entry below).
 
+## CVE-2026-150728 (`ext/session` files handler stats the path before validating the id): the ini *is* the vulnerability
+
+The build that worked (on `ff-apache02`, from `lab/php-150728/` - one Containerfile, `ARG PHP_VERSION` +
+`ARG LAB_INI`, four tags, and a `deploy.sh` that syncs with a tar pipe, builds each row of `arms.tsv`, and
+starts a container per arm after `podman rm -f`):
+
+```bash
+./deploy.sh                        # four arms: vuln 8.4.26, patched 8.4.29, fleet 8.4.26, probe-28 8.4.28
+podman build -t ff-php-150728:8.4.26-vuln --build-arg PHP_VERSION=8.4.26 --build-arg LAB_INI=99-vuln.ini .
+lab/php-150728/poc.py capture      # 4 arms x 14 requests + the fix's three .phpt bodies per arm
+lab/php-150728/poc.py check        # re-send and diff: `in sync: 4 arms, 56 requests reproduce the recorded answers`
+lab/php-150728/gw-ab.py --run data/lab/poc-runs/CVE-2026-150728-<ts>   # the store rendered --only / --exclude
+bin/lab-session.py --name cve-2026-150728-deploy --probes lab/php-150728/session-probes.json \
+  --url http://127.0.0.1:8806 --no-victim-log --policy var/deploy/policy.toml --drain   # the listener's own session
+```
+
+Two preconditions, and the second one is the difference between four arms and one number:
+
+- **`session.use_strict_mode=1`.** The advisory says so and the image disagrees: `php:8.4.x-apache` ships
+  `use_strict_mode=0`, and with 0 the handler rejects `x/../../index.php` as "Session ID is too long or
+  contains illegal characters" *without ever consulting the filesystem*. The vuln, patched and probe-28
+  arms set it to 1 in `conf/99-vuln.ini`; the `fleet` arm keeps the image's own value, which is why that
+  arm is a control for the **precondition** and not a second measurement of the bug. Reading its row as
+  "the vulnerability on the fleet's PHP" is the mistake this section exists to prevent: the fleet is in
+  range by version and outside it by configuration, and `affected.scope` in the manifest says so.
+- **a `sess_x` directory under `session.save_path`, and a `save_path` one level below the docroot.** The
+  handler builds `save_path/<id>` and stats it, so to observe "exists" the id has to name something that
+  exists: `save_path=/var/www/html/sessions`, the app plants `sessions/sess_x`, and the attack cookie
+  `PHPSESSID=x/../../index.php` resolves to `/var/www/html/index.php`. That is the upstream `.phpt`'s own
+  shape (`save_path` is `__DIR__.'/...-cookie'`, the target is `__FILE__`), reproduced with HTTP instead of
+  CLI; `src/cli-probe.php` carries the three `.phpt` FILE bodies verbatim so the CLI matrix can be compared
+  with the upstream `--EXPECT--` byte for byte (the 8.4.29 arm matches all three; 8.4.26 and 8.4.28 differ
+  on exactly the lines the fix changes).
+
+## CVE-2026-150739 (`DateTimeZone::getTransitions()` walks to the end year with no limit): the version is the vulnerability and a number is the payload
+
+The build that worked (on `ff-apache02`, from `lab/php-150739/` - one Containerfile, `ARG PHP_VERSION`,
+three tags, and a `deploy.sh` that syncs with a tar pipe, builds every row of `arms.tsv`, and starts a
+container per arm):
+
+```bash
+./deploy.sh                        # vuln 8.4.26 :8156, patched 8.4.29 :8157, probe-28 8.4.28 :8158
+podman build --build-arg PHP_VERSION=8.4.26 -t localhost/ff-php-150739:8.4.26-vuln .
+lab/php-150739/poc.py capture      # 31 requests per arm -> probes/<role>.json + measured.json
+lab/php-150739/gw-ab.py            # the store rendered --only / --exclude this CVE, ports 8866/8867
+```
+
+Preconditions the advisory reasons from and the image does not ship:
+
+- **`date.timezone` has to name a zone with a DST rule.** The advisory excludes zones without
+  transitions (UTC, `Asia/Tokyo`), and `php:8.4.x-apache` ships `date.timezone = UTC`, so an
+  application that omits the zone can never reach the bug: every no-`tz` request would be a control.
+  `conf/99-lab.ini` sets `date.timezone = Europe/Berlin` and the app also accepts `?tz=`, reporting the
+  effective value in `X-Lab-Tz` - the same "asked for" versus "got" distinction as the 128988 locale.
+  `Europe/Tokyo` is not a zone name at all: it raises `DateInvalidTimeZoneException`, so non-DST
+  control rows use `UTC` or `Asia/Tokyo` (measured: `Asia/Tokyo` with a huge range returns 1 transition
+  on every arm).
+- **`memory_limit` and `display_errors` are part of the measurement, not decoration.** The ini states
+  `128M` explicitly so that a `134217728` in a response is the lane's own number and not the image's
+  default, and `display_errors = On` so the fatal text lands in the *body*: without it a memory-fatal
+  request answers 200 with an empty body and the capture cannot tell which engine died. Extract it by
+  deleting tags (`re.sub(r'<[^>]+>', '', body)`) and then matching `Fatal error:` - substituting tags
+  with a space yields `Fatal error :` and never matches, and the naive
+  `r'Fatal error</b>:\s*(.*?)</b>'` captures a stray `<b>/var/www/html/index.php` that the message
+  itself contains.
+- **an application that passes the timestamp.** The fleet image has no caller, so
+  `src/index.php` *is* the application (the six route files are one-line `require`s of it), and it
+  spells every argument back in `X-Lab-*` headers *before* calling, so a request that fatals still
+  reports the arguments that killed it. A missing `since`/`until` is filled with `0`/`2147483647`
+  rather than passed as `null` - passing null is deprecated on 8.1+ and the notice pollutes the body -
+  and a non-integer value is refused with 400 before the call, so a typo cannot be recorded as the
+  vulnerability's answer.
+
+Which value discriminates the two engines, measured (not copied from the advisory):
+
+- the **CPU shape**, `since == until` far in the future, is the one that separates the versions:
+  `since=until=100000000000000` answers `n=1` in 125.5 ms on 8.4.26 and 0.0 ms on 8.4.29 - the same
+  one-entry answer at a 10\*\*5 cost ratio, because the unfixed loop starts at the last stored
+  transition year (2037) and walks to the requested year while the fix starts at the year of the start
+  timestamp. `until=9999999999999999` costs 12 445 ms on 8.4.26 for `n=1`.
+- the **memory shape** (`until >= 5e12`) does **not** discriminate: 8.4.26 and 8.4.29 both die with
+  `Fatal error: Allowed memory size of 134217728 bytes exhausted`, differing only in the allocation
+  size - 4096 bytes on 8.4.26 versus 2097152 on 8.4.29 - which is the allocator chunk, and the
+  fingerprint of which engine answered. A lane that proves this CVE with the memory shape alone cannot
+  tell "fixed" from "failed", which is the same lesson as 150630's empty-body-versus-dead-worker pair.
+- **8.4.28 is the arm that separates "the request failed" from "the worker died"**: it is the last
+  pre-fix 8.4 release *and* the first 8.4 release carrying the hard memory limit (added in 8.4.27), so
+  it reproduces the CPU cost of 8.4.26 (128.7 ms and 12 499 ms against 125.5 ms and 12 445 ms) while
+  producing the newer `Hard memory limit of 268435456 bytes exhausted` sentence. The fleet's own
+  version is 8.4.26, so the entry says `vulnerable`, not `blocked-by-configuration`, and the fleet is
+  an NTS build: a memory fatal ends one request, not every request the process serves (the NVD text
+  says the latter for thread-safe builds), and the manifest limits its claim to the NTS blast radius.
+- **the caller's ceiling and the engine's cost are different numbers.** `until=9223372036854775807`
+  costs hours on an unfixed engine, so that row carries a 3 s curl ceiling and poc.py marks the
+  response `capped: true` instead of hashing a partial body; and the web-SAPI cost of a shape is not
+  the CLI cost of the same call (0.0738 s over HTTP versus 12 445 ms in the standalone sweep for
+  `since=until=1e14` on 8.4.26), so a number has to name the context it was measured in - the rule is
+  recorded as correction 2 on the ledger entry.
+
+The gateway side:
+
+- the trigger is a *value*, and the gateway matches literal prefixes against the folded request target,
+  so the entry enumerates the six date routes with `?until=` / `?since=` as the two variants - the
+  approach CVE-2026-129474 used for its route set - and the value predicate `\d{12,}` lives in
+  `uri_regex` only. Prefixes are written ASCII-lowercase because the renderer folds before comparing
+  (the skill's table says it; CVE-2026-142748 shipped 77 of 98 prefixes in upper case and only the 18
+  lower-case ones ever answered).
+- the variant's `uri_regex` must **fullmatch** its own fixtures
+  (`tests/unit/test_signatures.py:145`), so a prefix-style regex (`^...\?until=(\d{12,})`) fails its
+  own positives the moment the real URL continues with `&tz=...&fn=...`; and the same harness compares
+  `apache_inline`'s RewriteCond regex with `uri_regex`, so the two must be one string - written twice,
+  they differed by the `$`. Both are recorded as correction 1 on the entry.
+- the fix to that - `(?:&.*)?$` - then failed a *different* harness. `tests/unit/test_render_rules.py`
+  runs every shipped regex through `bin/render-signature-rules.py:redos_assessment`, whose
+  `NESTED_QUANTIFIER_RE` (`\([^()]*(?:[+*]|\{[0-9]+,?[0-9]*\})\)[+*?]`) refuses a quantified group
+  whose body is itself a quantified atom - `(?:&.*)?` is exactly that shape - next to `.*.*` and
+  patterns over 256 characters, because Apache evaluates the pattern with PCRE on every request the
+  vhost serves. The shipped form is now `&.*$`: every positive of both variants carries a `&`, checked
+  against the rendered entry rather than assumed, so nothing is given up. Why only `check.sh` caught it:
+  the *other* harness reads the value with `uri_regex:\s*\"?([^\"'\n]+)\"?`, so a single-quoted value
+  is invisible to it and most older PHP entries are quoted - `lab/php-150630/gen_store_entry.py`
+  documents that escape for its own regex, which is why 150739 became the entry where it bit.
+- the A/B is `lab/php-150739/gw-ab.py` (ports 8866/8867, `--only` and `--exclude` this CVE) and the
+  listener's own session is `bin/lab-session.py` against `var/deploy/policy.toml`, recorded in
+  `data/lab/sessions/cve-2026-150739-deploy`.
+
 ## Verification
 
 - The request that proves it: run the PoC and show it working (`uid=33` is the apache user).
@@ -250,6 +376,19 @@ Two preconditions, both invisible in the advisory and both decisive:
 
 ## Walls
 
+- **`/var/log/apache2/access.log` in the `php:*-apache` image is a symlink to `/dev/stdout`** (and
+  `error.log` to `/dev/stderr`, `other_vhosts_access.log` to `/dev/stdout`), so
+  `podman exec <container> tail -n 40 /var/log/apache2/access.log` never returns - it is reading the
+  live stream - and a capture that reads the arm's access log that way hangs while the arm itself
+  answers in 0.13 s. Read it with `sudo -n podman logs --tail 60 <container> 2>&1`, which is where the
+  vhost's `fleetlab` lines actually land; a regular file the app writes itself (`/var/log/lab/app.jsonl`)
+  is fine to `tail -c`. Cost one 20-minute hang and one rebuild to learn (CVE-2026-150739).
+- **one ssh per request is the slow part, not the requests.** An arm's 31 probes plus its facts and logs
+  took minutes per arm over ssh; `poc.py` now makes exactly three ssh calls per arm (facts, the whole
+  request batch behind one remote shell loop that prints a `@@ff@@<probe-id>` marker before each
+  response, logs) and parses the stream on that marker. A capture that buffered all three arms and wrote
+  nothing until the end also left nothing on disk when it was interrupted, while `check` and
+  `--check-sync` kept reading the stale `measured.json` - write per arm, not per run.
 - **`a2enmod include` loads the module; it does not make a `.shtml` server-parsed.** The php:*-apache
   images set `Options +Indexes +FollowSymLinks +MultiViews` for `/var/www/html`, without `Includes`, so
   mod_include refuses the file - `AH01374: Options +Includes (or IncludesNoExec) wasn't set, INCLUDES
@@ -382,3 +521,28 @@ Two preconditions, both invisible in the advisory and both decisive:
   `pid=` - then `kill <pid>`. A run that was killed mid-flight leaves a partial `arms.json` that looks
   complete, which is how CVE-2026-150185 shipped a first `arms.json` whose numbers came from a gateway
   that had already died; the re-run is what the store quotes.
+- **A second capture invalidates every sentence rendered from the first, and `git commit -a` will not
+  tell you.** The store's `verify:` line and the manifest's `verification` block are generated from
+  `measured.json`, so re-running `poc.py capture` and committing leaves the *store* describing the older
+  run - `git commit -a` stages tracked files only, so a commit can carry the new `measured.json` and the
+  old rendering of it and still exit 0. CVE-2026-150728's first commit shipped a store that said "Gateway:
+  no gateway A/B recorded yet" next to a manifest pointing at an A/B, and an evidence path of
+  `data/lab/poc-runs/` with the run directory missing. The order that works is `poc.py capture` ->
+  `gen_store_entry.py --write` -> `git add -A` -> commit, and `--check-sync` is the gate that catches it.
+- **The `missing` half of the reference matrix looks like the patched answer.** On 8.4.26 a probe of
+  `PHPSESSID=x/../../missing` returns `session_start() = true` with a minted id - the same pair the *fixed*
+  build produces for that row - so one request cannot tell a vulnerable arm from a fixed one. The `.phpt`
+  prints two bools per probe for exactly this reason: `existing -> false`, `missing -> true` is the
+  vulnerability, `true/true` on both rows is the fix. A lane that samples one cookie can conclude "not
+  vulnerable" on the arm that is.
+- **On a shared listener, an inline answer is not attribution.** `/index.php` is claimed by
+  CVE-2026-150630's entry, so a request to it with this CVE's cookie being answered inline proves nothing
+  about this rule. Attribute it two ways: the A/B rendered `--only <CVE>` (where nothing else can match),
+  and one request to a path no entry claims (`/lab-check.txt`), whose spool file names the rule -
+  `claim_key: shape:CVE-2026-150728:sid_x_traversal`. For a header-signature lane, record both.
+- **`var/` is gitignored and a systemd-started gateway writes where its cwd says.** The rendered
+  `var/deploy/policy.toml`, the `gateway.log` and the `spool/` never reach the commit (as in every lane -
+  the manifest's `deployment` block is the record), and a transient unit started without
+  `--property=WorkingDirectory=$PWD` resolves the policy's relative spool to `/var/deploy/spool`, not the
+  worktree's (friction-163). Set the property, or read the claims from `/var/deploy/spool` and copy them
+  into the session, but do not let `lab-session.py --spool` point at a directory the gateway never wrote.

@@ -9,6 +9,7 @@ were read from the source on 2026-11-25, not remembered.
 | source | license | notes |
 |---|---|---|
 | NVD (CVE 2.0 API) | US Government work, public domain | rate limited without an API key (5 requests / 30s) |
+| CVE List (`CVEProject/cvelistV5` hourly delta releases) | MITRE CVE Terms of Use: a perpetual, royalty-free copyright licence (SPDX: `cve-tou`) | the day-zero source; NVD enrichment lags a CNA's publication by hours to days (2026-12-17: the PHP security release was published at 14:00Z and NVD had none of its fourteen CVEs at 15:02Z). One delta archive per day of the window; a record NVD already has stays NVD's |
 | CISA KEV | US Government work, public domain | small JSON, daily |
 | EPSS (FIRST) | freely and openly accessible; attribution expected | daily CSV or API |
 

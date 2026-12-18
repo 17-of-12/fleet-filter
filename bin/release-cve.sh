@@ -184,8 +184,13 @@ BRANCH=$(worktree_lock "release-cve ${CVE}: publish" -- \
 
 PR=$(bin/publish-open-pr.py --branch "$BRANCH" --title "signatures: ${CVE}" \
     --body "Automated release for ${CVE}; checklist and gate passed in the worktree.") || die "could not open the PR"
-"$(repo_python)" bin/loop-state.py record "$CVE" --to reviewing --force \
-    --because "release pull request #${PR} open" --owner release >/dev/null 2>&1 || true
+# The transition could fail silently before: CVE-2026-128988's PR #161 opened at 19:45:48Z, the record
+# stayed in `working`, and when the session hit its ceiling the queue entry was retired so the
+# dispatcher skipped the record as unreadable. Say so when it fails instead of swallowing it.
+if ! RECORD_ERR=$("$(repo_python)" bin/loop-state.py record "$CVE" --to reviewing --force \
+        --because "release pull request #${PR} open" --owner release 2>&1 >/dev/null); then
+    note "warning: the lifecycle record did not move to reviewing: ${RECORD_ERR}"
+fi
 note "pull request #${PR} (an existing one for this CVE is reused, not duplicated)"
 note "pull request #${PR}"
 
