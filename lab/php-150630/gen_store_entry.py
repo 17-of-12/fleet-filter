@@ -159,8 +159,10 @@ REQUESTS = [
      "kind": "negative", "why": "a trailing slash, the shape 129496 also declares negative - matching "
                                 "it would mean claiming directory-listing requests"},
     {"id": "root_get", "method": "GET", "path": "/", "body": None, "kind": "negative",
-     "why": "`/` belongs to the gateway's own root rule (0.1.44 `^$` -> generic_fast); claiming it "
-            "here would double-own a target the store already answers"},
+     "why": "`/` is the origin's own document root, not a path this app's exploit touches; the "
+            "lane's A/B shows it answered by the origin on both arms (with/spool and "
+            "without/spool carry no `/` claim), so a variant that matched it would be claiming "
+            "the host's root rather than this bug"},
     {"id": "wp_login_get", "method": "GET", "path": "/wp-login.php", "body": None,
      "kind": "negative",
      "why": "a PHP path this app does not serve and this entry does not claim (150185's third "
@@ -282,7 +284,7 @@ REFERENCE_CODE = [
     "lab/php-150630/ref/, ref/SOURCE records the commit)" % REFERENCE_URL,
     "lab/php-150630/ref/exploit.py - the exploit: three POSTs to one url, and the offset arithmetic "
     "that turns the answer into a libphp base",
-    "lab/php-150630/ref/app/index.php, ref/app/fatal.php, ref/src/index.php, ref/src/fatal.php - the "
+    "lab/php-150630/ref/app/index.php, ref/app/fatal.php - the "
     "application; lab/php-150630/src/index.php and src/fatal.php are byte-identical to them (sha256 "
     "in src/index.php's header), so the victim is the app the exploit was written against",
     "lab/php-150630/ref/modphp.Dockerfile, ref/modphp.ini - the reference's PHP 8.4.28 mod_php build "
@@ -339,7 +341,7 @@ def controller_entry(data: dict) -> dict:
                    "(lab/php-150630/gw-ab.py; %s). %s"
                    % (data.get("captured_at", "?"),
                       " and ".join("%s@%s" % (r["role"], r["url"]) for r in read_arms()),
-                      data.get("ab_summary", "no A/B recorded"),
+                      data.get("ab_summary") or "no A/B recorded in measured.json",
                       "With the entry the declared targets are answered inline; without it they are "
                       "proxied to the victim, which on the vulnerable arm answers by dying."))
     return {
@@ -411,9 +413,10 @@ def manifest(data: dict) -> dict:
                      "(lab/php-150630/probes/sapi.json)"),
         "affected_range": ">=8.2.0 <8.2.37, >=8.3.0 <8.3.38, >=8.4.0 <8.4.29, >=8.5.0 <8.5.14, "
                           ">=8.6.0 <8.6.1",
-        "cvss": "5.3 MEDIUM (CVSS:4.0, source security@php.net, published via %s; NVD lists the same "
-                "vector, so the range and severity here come from the advisory rather than from a "
-                "CPE set)" % GHSA,
+        "cvss": "5.3 MEDIUM (CVSS:4.0, source security@php.net, published via %s - the work-queue "
+                "record carries no cvss field, so the score here comes from the advisory itself; "
+                "the reference's own report scores the same bug Critical 9.2 (ref/REPORT.md) and "
+                "that disagreement is unresolved and recorded rather than smoothed over)" % GHSA,
         "cwes": ["CWE-416", "CWE-664"],
         "control": ("Variant %s:%s (response_profile generic_slow) answers the application's own "
                     "paths, so the request never reaches an engine that would run the aborted "
@@ -526,9 +529,12 @@ def _proof(data: dict, runs: dict) -> dict:
 
 def _session_shows(key: str, data: dict) -> str:
     if key == "poc_runs":
-        return ("the run lab/php-150630/poc.py and lab/php-150630/gw-ab.py produced: the per-arm "
-                "probe tables (check-*.txt / probes/*.json), the exploit transcript, and arms.json "
-                "with both rendered policies and both gateway logs.")
+        return ("the run lab/php-150630/poc.py and lab/php-150630/gw-ab.py produced: arms.json with "
+                "both rendered policies and both gateway logs, and the with/ and without/ trees "
+                "(bodies/, spool/, detection.toml, gateway.log per arm). The per-arm probe tables "
+                "themselves are lab/php-150630/probes/<role>.json, which is what arms.json and "
+                "measured.json are built from; this lane has no check-*.txt - the sibling PHP "
+                "lanes ship those files in the run directory, this one keeps them as JSON.")
     return ("the deployed listener's session recorded from this entry: %s"
             % (data.get("session_summary") or "the requests the gateway answered and the claims it "
                                               "wrote"))

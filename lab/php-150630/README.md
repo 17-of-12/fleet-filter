@@ -1,6 +1,9 @@
 # CVE-2026-150630 - PHP apache2handler: the calling script keeps running after an included script aborts
 
-    advisory   GHSA-q3c8-9r63-7m6r, CVSS (per the work-queue entry), affected: PHP < 8.2.37,
+    advisory   GHSA-q3c8-9r63-7m6r (the work-queue record carries no cvss field; the score the
+               ledger uses, 5.3 MEDIUM CVSS:4.0 from security@php.net, is quoted in
+               lab/exploits/CVE-2026-150630/manifest.json - the reference's own report says
+               Critical 9.2, see ref/REPORT.md), affected: PHP < 8.2.37,
                8.3.x < 8.3.38, 8.4.x < 8.4.29, 8.5.x < 8.5.14, 8.6.x < 8.6.1 - apache2handler only,
                not PHP-FPM, not PHP-CGI
     our entry  controller/signatures/signatures.yaml -> CVE-2026-150630 (status: blocked)
