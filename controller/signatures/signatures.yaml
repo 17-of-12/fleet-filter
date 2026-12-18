@@ -5349,8 +5349,12 @@ signatures:
         - /index.html
         - /index.php/
         - /wp-login.php
-      verify: Measured 2026-12-18T08:50:00Z against vuln@http://10.20.0.226:8147 and patched@http://10.20.0.226:8148
+      verify: 'Measured 2026-12-18T08:50:00Z against vuln@http://10.20.0.226:8147 and patched@http://10.20.0.226:8148
         and fleet@http://10.20.0.226:8151 and probe-27@http://10.20.0.226:8149 and probe-28@http://10.20.0.226:8150
-        and against both gateway arms rendered from this store (lab/php-150630/gw-ab.py; no A/B recorded).
-        With the entry the declared targets are answered inline; without it they are proxied to the victim,
-        which on the vulnerable arm answers by dying.
+        and against both gateway arms rendered from this store (lab/php-150630/gw-ab.py; A/B recorded at
+        data/lab/poc-runs/CVE-2026-150630-20261218T085755Z: with the entry the three declared paths are
+        answered inline by the gateway, without it /index.php is answered by four entries (129496/128988/150185
+        - see related.overlap_note) while /index.shtml and /fatal.php flip from the origin''s answer to
+        this entry''s decoy; the arms.json in that directory carries both rendered policies and both gateway
+        logs.). With the entry the declared targets are answered inline; without it they are proxied to
+        the victim, which on the vulnerable arm answers by dying.'

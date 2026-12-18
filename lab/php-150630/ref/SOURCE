@@ -35,3 +35,5 @@ application the exploit was written against instead of trusting a description of
 One caveat carried with the vendoring: that repository covers two CVEs. bug2_jit (GHSA-72xx, "stale
 func_info" in the JIT) is a different defect with a different exploit; only the bug1_q3c8 files above
 belong to CVE-2026-150630, and nothing from bug2_jit was taken.
+  docs/results/bug1.txt <- exp/bug1_q3c8/docs/results/bug1.txt (vendored 2026-12-18 after
+                    review of PR #164; sha256 8dc3419e2075dbc9d53a596f9436f11b51bcfe3c6d17354d2702c3c195246fc6) - the author's own run transcript.
