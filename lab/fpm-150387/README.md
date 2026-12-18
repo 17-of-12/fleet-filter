@@ -157,7 +157,7 @@ Four directories, and the manifest says which claim each one carries:
 | --- | --- |
 | `data/lab/poc-runs/CVE-2026-150387-20261218T042620Z` | **the current run** - both `check` transcripts, both `exploit` transcripts with the Chromium DOM captures, both `status-while-planted` reads, and `arms.json` (47 probes: 25 inline / 13 proxied / 26 spool with this entry, 17 / 21 / 17 without) |
 | `data/lab/poc-runs/CVE-2026-150387-20261218T013205Z` | the run recorded before the store entry was rebuilt; kept because its `arms.json` (planted `%3cimg`) against its `check-*.txt` (declared `details`) is what exposed the drift |
-| `data/lab/sessions/cve-2026-150387-deploy-20261218T044746Z` | **the live listener now** - 44 requests, 16 claims, policy sha256 `38bcaf5f68cb...`, store sha256 `f7d626ff3175...` |
+| `data/lab/sessions/cve-2026-150387-deploy-20261218T044746Z` | **the live listener now** - 44 requests, policy sha256 `38bcaf5f68cb...`, store sha256 `f7d626ff3175...`; its spool holds 16 claims but only 7 are from this recording - `--spool` copies the live spool, which still carried 9 claims from the `655055c5` policy (correction 3), and 42 of the 44 responses are the gateway's own, not the pool's |
 | `data/lab/sessions/cve-2026-150387-deploy` | the same listener on the previous policy (`655055c578ba...`, store `7c21cd282c9a...`): 39 requests, 9 claims |
 
 ## Re-running this lane from a clean checkout
