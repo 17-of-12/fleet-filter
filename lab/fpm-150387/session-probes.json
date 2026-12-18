@@ -1,0 +1,354 @@
+[
+  {
+    "group": "signature",
+    "method": "GET",
+    "note": "CVE-2026-150387 fpm_status_surface (tier 1), a declared positive fixture; through the gateway the same request is answered from the signature instead of reaching the pool (the pool's own answer for this string is in lab/fpm-150387/probes/)",
+    "path": "/status",
+    "source": "127.0.0.4",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "signature",
+    "method": "GET",
+    "note": "CVE-2026-150387 fpm_status_surface (tier 1), a declared positive fixture; through the gateway the same request is answered from the signature instead of reaching the pool (the pool's own answer for this string is in lab/fpm-150387/probes/)",
+    "path": "/status?json",
+    "source": "127.0.0.4",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "signature",
+    "method": "GET",
+    "note": "CVE-2026-150387 fpm_status_surface (tier 1), a declared positive fixture; through the gateway the same request is answered from the signature instead of reaching the pool (the pool's own answer for this string is in lab/fpm-150387/probes/)",
+    "path": "/status?full",
+    "source": "127.0.0.4",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "signature",
+    "method": "GET",
+    "note": "CVE-2026-150387 fpm_status_surface (tier 1), a declared positive fixture; through the gateway the same request is answered from the signature instead of reaching the pool (the pool's own answer for this string is in lab/fpm-150387/probes/)",
+    "path": "/status?json&full",
+    "source": "127.0.0.4",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "signature",
+    "method": "GET",
+    "note": "CVE-2026-150387 fpm_status_surface (tier 1), a declared positive fixture; through the gateway the same request is answered from the signature instead of reaching the pool (the pool's own answer for this string is in lab/fpm-150387/probes/)",
+    "path": "/status.html",
+    "source": "127.0.0.4",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "signature",
+    "method": "GET",
+    "note": "CVE-2026-150387 fpm_status_surface (tier 1), a declared positive fixture; through the gateway the same request is answered from the signature instead of reaching the pool (the pool's own answer for this string is in lab/fpm-150387/probes/)",
+    "path": "/status.html?x=1",
+    "source": "127.0.0.4",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "signature",
+    "method": "GET",
+    "note": "CVE-2026-150387 pool_script_markup_in_query (tier 1), a declared positive fixture; through the gateway the same request is answered from the signature instead of reaching the pool (the pool's own answer for this string is in lab/fpm-150387/probes/)",
+    "path": "/index.php?q=<details/open/ontoggle=document.title=1>",
+    "source": "127.0.0.4",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "signature",
+    "method": "GET",
+    "note": "CVE-2026-150387 pool_script_markup_in_query (tier 1), a declared positive fixture; through the gateway the same request is answered from the signature instead of reaching the pool (the pool's own answer for this string is in lab/fpm-150387/probes/)",
+    "path": "/index.php?q=%3cdetails/open/ontoggle=document.title=1%3e",
+    "source": "127.0.0.4",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "signature",
+    "method": "GET",
+    "note": "CVE-2026-150387 pool_script_markup_in_query (tier 1), a declared positive fixture; through the gateway the same request is answered from the signature instead of reaching the pool (the pool's own answer for this string is in lab/fpm-150387/probes/)",
+    "path": "/index.php?q=<video><source/onerror=document.title=1>",
+    "source": "127.0.0.4",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "signature",
+    "method": "GET",
+    "note": "CVE-2026-150387 pool_script_markup_in_query (tier 1), a declared positive fixture; through the gateway the same request is answered from the signature instead of reaching the pool (the pool's own answer for this string is in lab/fpm-150387/probes/)",
+    "path": "/index.php?q=%3cvideo%3e%3csource/onerror=document.title=1%3e",
+    "source": "127.0.0.4",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "signature",
+    "method": "GET",
+    "note": "CVE-2026-150387 pool_script_markup_in_query (tier 1), a declared positive fixture; through the gateway the same request is answered from the signature instead of reaching the pool (the pool's own answer for this string is in lab/fpm-150387/probes/)",
+    "path": "/index.php?q=<script>alert(1)</script>",
+    "source": "127.0.0.4",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "signature",
+    "method": "GET",
+    "note": "CVE-2026-150387 pool_script_markup_in_query (tier 1), a declared positive fixture; through the gateway the same request is answered from the signature instead of reaching the pool (the pool's own answer for this string is in lab/fpm-150387/probes/)",
+    "path": "/index.php?q=%3cscript%3ealert(1)%3c%2fscript%3e",
+    "source": "127.0.0.4",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "signature",
+    "method": "GET",
+    "note": "CVE-2026-150387 pool_script_markup_in_query (tier 1), a declared positive fixture; through the gateway the same request is answered from the signature instead of reaching the pool (the pool's own answer for this string is in lab/fpm-150387/probes/)",
+    "path": "/index.php?x=<details/open/ontoggle=document.title=1>",
+    "source": "127.0.0.4",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "signature",
+    "method": "GET",
+    "note": "CVE-2026-150387 pool_script_markup_in_query (tier 1), a declared positive fixture; through the gateway the same request is answered from the signature instead of reaching the pool (the pool's own answer for this string is in lab/fpm-150387/probes/)",
+    "path": "/index.php?x=%3cdetails/open/ontoggle=document.title=1%3e",
+    "source": "127.0.0.4",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "signature",
+    "method": "GET",
+    "note": "CVE-2026-150387 pool_script_markup_in_query (tier 1), a declared positive fixture; through the gateway the same request is answered from the signature instead of reaching the pool (the pool's own answer for this string is in lab/fpm-150387/probes/)",
+    "path": "/index.php?x=<video><source/onerror=document.title=1>",
+    "source": "127.0.0.4",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "signature",
+    "method": "GET",
+    "note": "CVE-2026-150387 pool_script_markup_in_query (tier 1), a declared positive fixture; through the gateway the same request is answered from the signature instead of reaching the pool (the pool's own answer for this string is in lab/fpm-150387/probes/)",
+    "path": "/index.php?x=%3cvideo%3e%3csource/onerror=document.title=1%3e",
+    "source": "127.0.0.4",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "signature",
+    "method": "GET",
+    "note": "CVE-2026-150387 pool_script_markup_in_query (tier 1), a declared positive fixture; through the gateway the same request is answered from the signature instead of reaching the pool (the pool's own answer for this string is in lab/fpm-150387/probes/)",
+    "path": "/index.php?x=<script>alert(1)</script>",
+    "source": "127.0.0.4",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "signature",
+    "method": "GET",
+    "note": "CVE-2026-150387 pool_script_markup_in_query (tier 1), a declared positive fixture; through the gateway the same request is answered from the signature instead of reaching the pool (the pool's own answer for this string is in lab/fpm-150387/probes/)",
+    "path": "/index.php?x=%3cscript%3ealert(1)%3c%2fscript%3e",
+    "source": "127.0.0.4",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "signature",
+    "method": "GET",
+    "note": "CVE-2026-150387 pool_script_markup_in_query (tier 1), a declared positive fixture; through the gateway the same request is answered from the signature instead of reaching the pool (the pool's own answer for this string is in lab/fpm-150387/probes/)",
+    "path": "/search.php?q=<details/open/ontoggle=document.title=1>",
+    "source": "127.0.0.4",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "signature",
+    "method": "GET",
+    "note": "CVE-2026-150387 pool_script_markup_in_query (tier 1), a declared positive fixture; through the gateway the same request is answered from the signature instead of reaching the pool (the pool's own answer for this string is in lab/fpm-150387/probes/)",
+    "path": "/search.php?q=%3cdetails/open/ontoggle=document.title=1%3e",
+    "source": "127.0.0.4",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "signature",
+    "method": "GET",
+    "note": "CVE-2026-150387 pool_script_markup_in_query (tier 1), a declared positive fixture; through the gateway the same request is answered from the signature instead of reaching the pool (the pool's own answer for this string is in lab/fpm-150387/probes/)",
+    "path": "/search.php?q=<video><source/onerror=document.title=1>",
+    "source": "127.0.0.4",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "signature",
+    "method": "GET",
+    "note": "CVE-2026-150387 pool_script_markup_in_query (tier 1), a declared positive fixture; through the gateway the same request is answered from the signature instead of reaching the pool (the pool's own answer for this string is in lab/fpm-150387/probes/)",
+    "path": "/search.php?q=%3cvideo%3e%3csource/onerror=document.title=1%3e",
+    "source": "127.0.0.4",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "signature",
+    "method": "GET",
+    "note": "CVE-2026-150387 pool_script_markup_in_query (tier 1), a declared positive fixture; through the gateway the same request is answered from the signature instead of reaching the pool (the pool's own answer for this string is in lab/fpm-150387/probes/)",
+    "path": "/search.php?q=<script>alert(1)</script>",
+    "source": "127.0.0.4",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "signature",
+    "method": "GET",
+    "note": "CVE-2026-150387 pool_script_markup_in_query (tier 1), a declared positive fixture; through the gateway the same request is answered from the signature instead of reaching the pool (the pool's own answer for this string is in lab/fpm-150387/probes/)",
+    "path": "/search.php?q=%3cscript%3ealert(1)%3c%2fscript%3e",
+    "source": "127.0.0.4",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "signature",
+    "method": "GET",
+    "note": "CVE-2026-150387 pool_script_markup_in_query (tier 1), a declared positive fixture; through the gateway the same request is answered from the signature instead of reaching the pool (the pool's own answer for this string is in lab/fpm-150387/probes/)",
+    "path": "/index.php?q=%3Cdetails/open/ontoggle=document.title=1%3E",
+    "source": "127.0.0.4",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "signature",
+    "method": "GET",
+    "note": "CVE-2026-150387 pool_script_markup_in_query (tier 1), a declared positive fixture; through the gateway the same request is answered from the signature instead of reaching the pool (the pool's own answer for this string is in lab/fpm-150387/probes/)",
+    "path": "/index.php?q=%3CVIDEO%3E%3CSOURCE/onerror=document.title=1%3E",
+    "source": "127.0.0.4",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "signature",
+    "method": "GET",
+    "note": "CVE-2026-150387 pool_script_markup_in_query (tier 1), a declared positive fixture; through the gateway the same request is answered from the signature instead of reaching the pool (the pool's own answer for this string is in lab/fpm-150387/probes/)",
+    "path": "/index.php?q=%3Cscript%3Ealert(1)%3C%2Fscript%3E",
+    "source": "127.0.0.4",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "negative",
+    "method": "GET",
+    "note": "CVE-2026-150387 fpm_status_surface tests.negative: the entry declares this shape and does not match it, so this is what the pool still serves",
+    "path": "/index.php",
+    "source": "127.0.0.5",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "negative",
+    "method": "GET",
+    "note": "CVE-2026-150387 fpm_status_surface tests.negative: the entry declares this shape and does not match it, so this is what the pool still serves",
+    "path": "/search.php",
+    "source": "127.0.0.5",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "negative",
+    "method": "GET",
+    "note": "CVE-2026-150387 fpm_status_surface tests.negative: the entry declares this shape and does not match it, so this is what the pool still serves",
+    "path": "/status.php",
+    "source": "127.0.0.5",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "negative",
+    "method": "GET",
+    "note": "CVE-2026-150387 fpm_status_surface tests.negative: the entry declares this shape and does not match it, so this is what the pool still serves",
+    "path": "/status.json",
+    "source": "127.0.0.5",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "negative",
+    "method": "GET",
+    "note": "CVE-2026-150387 fpm_status_surface tests.negative: the entry declares this shape and does not match it, so this is what the pool still serves",
+    "path": "/status.htm",
+    "source": "127.0.0.5",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "negative",
+    "method": "GET",
+    "note": "CVE-2026-150387 fpm_status_surface tests.negative: the entry declares this shape and does not match it, so this is what the pool still serves",
+    "path": "/statusbar.html",
+    "source": "127.0.0.5",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "negative",
+    "method": "GET",
+    "note": "CVE-2026-150387 fpm_status_surface tests.negative: the entry declares this shape and does not match it, so this is what the pool still serves",
+    "path": "/assets/app.css",
+    "source": "127.0.0.5",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "negative",
+    "method": "GET",
+    "note": "CVE-2026-150387 fpm_status_surface tests.negative: the entry declares this shape and does not match it, so this is what the pool still serves",
+    "path": "/monitoring/status",
+    "source": "127.0.0.5",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "negative",
+    "method": "GET",
+    "note": "CVE-2026-150387 pool_script_markup_in_query tests.negative: the entry declares this shape and does not match it, so this is what the pool still serves",
+    "path": "/index.php?p=%3cdetails/open/ontoggle=document.title=1%3e",
+    "source": "127.0.0.5",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "negative",
+    "method": "GET",
+    "note": "CVE-2026-150387 pool_script_markup_in_query tests.negative: the entry declares this shape and does not match it, so this is what the pool still serves",
+    "path": "/search.php?x=%3cvideo%3e%3csource/onerror=document.title=1%3e",
+    "source": "127.0.0.5",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "negative",
+    "method": "GET",
+    "note": "CVE-2026-150387 pool_script_markup_in_query tests.negative: the entry declares this shape and does not match it, so this is what the pool still serves",
+    "path": "/index.php?q=a%3cdetails/open/ontoggle=document.title=1%3e",
+    "source": "127.0.0.5",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "negative",
+    "method": "GET",
+    "note": "CVE-2026-150387 pool_script_markup_in_query tests.negative: the entry declares this shape and does not match it, so this is what the pool still serves",
+    "path": "/index.php?q=100%%3cdetails/open/ontoggle=document.title=1%3e",
+    "source": "127.0.0.5",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "negative",
+    "method": "GET",
+    "note": "CVE-2026-150387 pool_script_markup_in_query tests.negative: the entry declares this shape and does not match it, so this is what the pool still serves",
+    "path": "/index.php?q=%3c",
+    "source": "127.0.0.5",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "negative",
+    "method": "GET",
+    "note": "CVE-2026-150387 pool_script_markup_in_query tests.negative: the entry declares this shape and does not match it, so this is what the pool still serves",
+    "path": "/index.php?q=",
+    "source": "127.0.0.5",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "negative",
+    "method": "GET",
+    "note": "CVE-2026-150387 pool_script_markup_in_query tests.negative: the entry declares this shape and does not match it, so this is what the pool still serves",
+    "path": "/index.php?q=hello",
+    "source": "127.0.0.5",
+    "ua": "curl/8.18.0"
+  },
+  {
+    "group": "benign",
+    "method": "GET",
+    "note": "a normal path on the lab front end: no signature in the store claims it, so the origin answers and the response carries X-Lab-App/X-Lab-PHP - the control that shows the entry is not answering everything",
+    "path": "/favicon.ico",
+    "source": "127.0.0.6",
+    "ua": "Mozilla/5.0 (X11; Linux x86_64)"
+  },
+  {
+    "group": "benign",
+    "method": "GET",
+    "note": "a normal path on the lab front end: no signature in the store claims it, so the origin answers and the response carries X-Lab-App/X-Lab-PHP - the control that shows the entry is not answering everything",
+    "path": "/robots.txt",
+    "source": "127.0.0.6",
+    "ua": "Mozilla/5.0 (X11; Linux x86_64)"
+  }
+]

@@ -1,0 +1,79 @@
+# CVE-2026-150387 - the PHP-FPM victim, built twice from one file.
+#
+#   podman build --build-arg PHP_VERSION=8.4.26 -t localhost/ff-fpm-150387:8.4.26-vuln     .
+#   podman build --build-arg PHP_VERSION=8.4.29 -t localhost/ff-fpm-150387:8.4.29-patched  .
+#
+# One Containerfile for two arms because the two arms differ in exactly one upstream version and
+# everything else has to be provably identical. lab/php-150185 ships one Containerfile per arm and
+# ended up with three near-identical files to keep in step; the CVE here is a *file* inside the
+# image (sapi/fpm/www/status_scripts_src/status.html), so the only variable allowed is the version,
+# and a single parameterised file is what proves nothing else moved.
+#
+# Why the fpm SAPI and not the apache one. The CVE names modules: [sapi-fpm]: the status endpoint
+# and its sample page only exist in an fpm installation. The fleet's own PHP (ff-php,
+# docker.io/library/php:8.4.26-apache) is mod_php and cannot show this bug at all, so the victim is
+# built from the fpm image the fleet also runs for CVE-2026-129289 (ff-fpm, php:8.4.26-fpm) plus the
+# patched release from the advisory's range.
+#
+# The precondition the advisory assumes and the image does not ship (measured, and the same class of
+# wall CVE-2026-129289 hit with `fastcgi_keep_conn on`):
+#
+#   $ docker run --rm php:8.4.26-fam php-fpm -ttm | grep status_path      # what this file first said
+#   $ docker run --rm php:8.4.26-fpm php-fpm -tt  | grep status_path       # what actually works
+#     [18-Dec-2026 00:44:55] NOTICE:       pm.status_path = undefined
+#
+# `-tt` is fpm's config dump; `-t` alone only says whether the config parses and `-m` lists
+# extensions, so the first version of this file (typo included) was grepping a module list - a check
+# that could not fail for the right reason. The command and the exact string it prints are both kept
+# here because "verified the config" only means something if someone can re-run the verification.
+#
+# so conf/zz-lab-status.conf sets `pm.status_path = /status` and the build verifies it landed.
+#
+# `expose_php` is left on (off otherwise, lab/apps/php.md) and the build refuses to continue if the
+# two files the CVE is about are not in the image - the wall lab/php-126714 records as "a doc
+# claiming an image's own byte count from a previous draft": this lane quotes those files, so it
+# checks them instead of quoting the advisory.
+
+ARG PHP_VERSION=8.4.26
+FROM docker.io/library/php:${PHP_VERSION}-fpm
+
+ARG PHP_VERSION
+ARG LAB_ARM
+LABEL cve="CVE-2026-150387" arm="${LAB_ARM}" php="${PHP_VERSION}"
+
+# 1. the app the pool serves: the front controller, the search page, the app's own status page and
+#    the shared responder. The docroot is the image's own /var/www/html (the Debian php-fpm image
+#    ships an index.php there; it is replaced, which is what every other PHP lane in lab/ does).
+COPY src/ /var/www/html/
+RUN set -eu; \
+    for f in index.php search.php status.php labapp.php routes.json; do \
+        [ -f "/var/www/html/$f" ] || { echo "build: /var/www/html/$f missing after COPY" >&2; exit 1; }; \
+        php -l "/var/www/html/$f" > /dev/null; \
+    done; \
+    chown -R www-data:www-data /var/www/html
+
+# 2. the pool configuration that turns the status endpoint on. `php-fpm -tt` prints the merged
+#    config, so the build fails if the line did not apply rather than shipping a pool that silently
+#    answers /status with a 404 (the reason the sibling note says an ini line has to be *verified*,
+#    not merely written).
+COPY conf/zz-lab-status.conf /usr/local/etc/php-fpm.d/zz-lab-status.conf
+RUN set -eu; \
+    php-fpm -tt 2>&1 | grep -Eq 'pm\.status_path[[:space:]]+=[[:space:]]+/status$' \
+        || { echo "build: pm.status_path did not become /status" >&2; php-fpm -tt 2>&1 | head -40 >&2; exit 1; }; \
+    php-fpm -tt 2>&1 | grep -Eqi 'php_admin_value\[expose_php\][[:space:]]+=[[:space:]]+(1|on)$' \
+        || { echo "build: expose_php did not become on" >&2; php-fpm -tt 2>&1 | grep -i expose >&2; exit 1; }
+
+# 3. the artifact the CVE is in has to be in the image. `status.html` is what the pool serves and
+#    what the front end also serves statically; the two arms of this lane are the two versions of
+#    that one file, and the build records its sha256 so deploy.sh can prove the file it committed is
+#    the file the image carries.
+RUN set -eu; \
+    [ -f /usr/local/php/php/fpm/status.html ] \
+        || { echo "build: /usr/local/php/php/fpm/status.html missing from php:${PHP_VERSION}-fpm" >&2; exit 1; }; \
+    [ -x /usr/local/sbin/php-fpm ] \
+        || { echo "build: /usr/local/sbin/php-fpm missing from php:${PHP_VERSION}-fpm" >&2; exit 1; }; \
+    sha256sum /usr/local/php/php/fpm/status.html > /var/www/.status.html.sha256; \
+    cat /var/www/.status.html.sha256
+
+EXPOSE 9000
+CMD ["php-fpm", "-F"]

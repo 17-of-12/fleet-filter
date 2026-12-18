@@ -1,0 +1,98 @@
+# CVE-2026-150185 victim images - see README.md in this directory.
+#
+# One file, three arms, one build arg. The fleet's layout is one container per CVE *per arm* built
+# from a single definition with one argument changed (lab/php-128988/Containerfile:
+# `ARG PHP_VERSION` -> php:8.4.26-apache / php:8.4.29-apache; lab/php-126714 and lab/php-129496 the
+# same way). Here the argument is the whole *base ref*, because this CVE's arms differ in a dimension
+# a version number alone cannot express:
+#
+#   8.4.26-zts-bookworm   the vulnerable arm: the fleet's own engine version, thread-safe build
+#   8.4.29-zts-bookworm   the fixed arm: the release the advisory fixes it in (`8.4.* < 8.4.29`),
+#                         also thread-safe, so the difference between the arms is the fix and nothing
+#                         else
+#   8.4.26-cli-bookworm   the arm the advisory itself demands: "Non-thread-safe builds with glibc
+#                         are not affected." Same version, same SAPI, same locale, same src/ - only
+#                         ZTS removed. Without it, a hang on 8.4.26 could be blamed on the version,
+#                         which is exactly the mistake lab/apps/php.md records for the sibling lane
+#                         ("a victim outside the range cannot reproduce the bug however the payload
+#                         is shaped").
+#
+# WHY `-zts` AND NOT `-zts-apache`, in the registry's own words. The candidate review describes a
+# pattern for "ZTS/mod_php hosts", and the obvious base would be `php:8.4.26-zts-apache`. That tag
+# does not exist: `podman manifest inspect docker.io/library/php:8.4.26-zts-apache` answers
+# `manifest unknown`, and the same for 8.4.29/8.4.28/8.5.13 (queried per tag) - while
+# `php:8.4.26-zts` and `php:8.4.29-zts` resolve. The published ZTS variant of these versions is the
+# CLI image (docker-library/php ships `-zts` for the SAPIs as `8.4.26-zts`, `8.4.26-zts-bookworm`,
+# `8.4.26-zts-trixie`, `8.4.26-zts-alpine*`; `8.4.26-zts-apache` is not among them - measured via
+# the registry API on 2026-12-17). The consequence is recorded rather than argued around: the victim
+# serves HTTP through the CLI image's own `php -S 0.0.0.0:80 -t /var/www/html`, not through
+# Apache+mod_php. That is a *stronger* test of this particular CVE, not a weaker one - a CLI server
+# is one process and one thread, so every request is served by the same thread whose state the
+# advisory says goes stale, and no Apache MPM choice can dilute or fake the result. The cost is that
+# the "mod_php" half of the candidate review's sentence is not exercised here, and the store entry
+# and this README both say so instead of implying it was.
+#
+# THE LINE THE ADVISORY ASSUMES AND THE BASE IMAGE DOES NOT SHIP (the same wall as the sibling
+# lane, and for the same reason): `apt-get install locales` + `locale-gen`. escapeshellarg() takes
+# the definition of one character from LC_CTYPE; a Debian bookworm php image ships only C, C.UTF-8
+# and POSIX, so `setlocale(LC_CTYPE,'zh_CN.GBK')` returns false on the unmodified base and the
+# escaping runs single-byte, where nothing in the advisory can happen. The advisory says the state
+# goes stale "after the application selected a multibyte locale such as GBK, GB18030, Big5 or
+# Shift_JIS with setlocale()" - so the locale has to be *installed* as well as requested.
+#
+# What Debian bookworm's `locales` can generate, measured with `locale -a` in the built images
+# (and the same list lab/apps/php.md records): zh_CN.GBK, zh_CN.GB18030, zh_CN GB2312, zh_TW (Big5),
+# ja_JP.EUC-JP, ja_JP.UTF-8. Shift_JIS is not generatable on this base at all, so of the four
+# charsets the advisory names the image provides three; the lab exercises Shift_JIS's *byte pattern*
+# through the GBK paths and records the gap (the sibling lane's wall, inherited with the Containerfile).
+#
+# glibc is the other thing the advisory names ("Non-thread-safe builds with *glibc* are not
+# affected"), which is why every arm here is a Debian (bookworm) image and none is `-alpine`: an
+# alpine arm would change two variables at once, and the NTS control arm has to change exactly one.
+
+ARG PHP_FLAVOR=8.4.26-zts-bookworm
+FROM docker.io/library/php:${PHP_FLAVOR}
+
+# `expose_php` on: the response's `X-Powered-By` is the version attestation the manifest quotes
+# (lab/php-128988 does the same and says why).
+COPY conf/expose_php.ini /usr/local/etc/php/conf.d/99-lab.ini
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends locales \
+ && sed -i -e 's/^#[[:space:]]*\(zh_CN\.GBK[[:space:]]\|zh_CN\.GB18030[[:space:]]\|zh_CN[[:space:]]\|zh_TW[[:space:]]\|ja_JP\.EUC-JP[[:space:]]\|ja_JP\.UTF-8[[:space:]]\)/\1/' /etc/locale.gen \
+ && locale-gen \
+ && rm -rf /var/lib/apt/lists/*
+
+# The locale the application selects on every request. An ENV so the three arms are configured the
+# same way and `podman exec` can read what the container was told, instead of the value living only
+# in the PHP source (the sibling lane's pattern).
+#
+# WHY C AND NOT THE GBK THE ADVISORY NAMES - the finding that changed this lane's shape.
+# lab/apps/php.md and lab/php-128988 both make the case that a PHP escaping CVE needs a multibyte
+# locale *installed and selected*, and the first build of this lane did select `zh_CN.GBK`. Measured
+# (lab/php-150185/probes/gbk/, one fresh process per byte on all three arms), the three arms then
+# agree on all 255 escapable bytes: with LC_CTYPE=zh_CN.GBK the affected 8.4.26-zts, the fixed
+# 8.4.29-zts and the unaffected 8.4.26-nts all answer `escapeshellcmd("\xc1") = c1`. The difference
+# this CVE describes is only visible when the escaping runs in the C locale, where the affected build
+# answers `c1` and the other two answer nothing (probes/c-locale/). That is not a contradiction of
+# the advisory - the state it describes is the conversion state a *previous* call under a multibyte
+# locale left behind, and the sibling's rule ("a locale the app asked for and did not get is the
+# difference between a victim and a picture of one") was written for CVE-2026-128988, whose payload
+# *is* a GBK pair. For this CVE the locale selects which byte patterns are affected at all, so the
+# lane runs the arm-comparison in C, keeps the GBK locales installed, and ships the GBK-mode
+# measurement in the same directory instead of hiding the run that found nothing:
+#
+#   ARG LAB_LOCALE=zh_CN.GBK   -> 0 differences between the arms over 255 values
+#   ARG LAB_LOCALE=C           -> 113 differences between the arms over 255 values
+#
+# and it is the C table the store entry is generated from (gen_store_entry.py).
+ARG LAB_LOCALE=C
+ENV LAB_LOCALE=${LAB_LOCALE}
+
+COPY src/ /var/www/html/
+RUN rm -f /var/www/html/index.html
+
+# The CLI image's own CMD is `php -S 0.0.0.0:80 -t /var/www/html`, which is what every arm runs; it
+# is spelled out so a reader does not have to know that, and so `podman inspect` shows the same thing
+# for all three arms.
+CMD ["php", "-S", "0.0.0.0:80", "-t", "/var/www/html"]

@@ -4624,3 +4624,680 @@ signatures:
             - '/mydlink.css'
             - '/phpmyindex.php'
             - '/wp-login.php'
+
+  # ------------------------------------------------------------------
+  # CVE-2026-128988 - "PHP escapeshellarg()/escapeshellcmd()/mail() leave a shell
+  # metacharacter unescaped when it is the trail byte of a legacy-codec multibyte
+  # character (GBK/GB18030/Big5/Shift_JIS)". CVSS 9.2 CRITICAL, CWE-78 (OS command
+  # injection). Affected 8.4.0-8.4.28, 8.5.0-8.5.13, 8.6.0; fixed in 8.4.29, 8.5.14,
+  # 8.6.1 - and the fleet's own engine is 8.4.26 (config/estate.yaml
+  # `engines.php.version`, and the `X-Powered-By: PHP/8.4.26` ff-php answers with), so
+  # the advisory names a version this host runs rather than one it might.
+  #
+  # One word decides the shape of this entry: *escapeshellcmd*. The vulnerability is in
+  # what a PHP application builds a command line out of, not in a path, a header or a
+  # route - so unlike CVE-2026-145717 (a header) or CVE-2026-133469 (a path+parameter)
+  # there is no request in the advisory to copy. The lab had to become the reference:
+  # lab/php-128988/ builds the application the CVE describes - a page that takes a
+  # command from `?cmd=` and runs it through escapeshellcmd() - from one Containerfile at
+  # two versions (ff-php-128988-vuln :8140 = php:8.4.26-apache, ff-php-128988-patched
+  # :8141 = php:8.4.29-apache, the exact fixed release), and the *measured* escaping of
+  # each arm is what the patterns below are written from:
+  #
+  #   value          8.4.26 (vulnerable)   8.4.29 (fixed)        the two engines
+  #   %c1%5c         c15c                  c127275c5c            disagree - the CVE in one line:
+  #                                          the vulnerable arm copies the pair, the fix
+  #                                          escapes the trail byte
+  #   %c1%7cid       c17c6964               c127275c7c6964       disagree, and the 8.4.26 answer
+  #                                          carries `uid=33(www-data) groups=33(www-data)`:
+  #                                          the value's own `id` executed
+  #   %c1%5cid       c15c6964               c127275c5c6964       disagree
+  #   %c1%60id       c1606964               c127275c606964       disagree
+  #   %c1%60id%60    c16069645c60           c127275c6069645c60   disagree
+  #   %e3%81%5c      e3815c5c               e38127275c5c         disagree (a UTF-8 three-byte
+  #                                          character that reads as a GBK pair plus a 5C)
+  #   %a1%7c         5c7c                   5c7c                 agree - A1 7C is not a character
+  #                                                            in the container's zh_CN.GBK, so
+  #                                                            8.4.26 drops the lead byte exactly
+  #                                                            as 8.4.29 does; not this CVE
+  #   %a1%5c %a4%5c  5c5c                   5c5c                 agree, same reason
+  #   id             6964                   6964                 agree
+  #   %c1%3b         5c3b                   5c3b                 agree - 3B cannot be a trail
+  #                                                            byte, so the `;` is escaped the
+  #                                                            ordinary way
+  #   %a4%a2         a4a2                   a4a2                 agree - a character whose trail
+  #                                                            byte is not one of the eight bytes
+  #                                                            escapeshellcmd() escapes
+  #
+  #   escapeshellarg() was measured on the same 19 requests and the two arms agree on every one
+  #   (the entry quotes `gen_store_entry.py`'s MEASURED table, which is where these rows come
+  #   from; poc.py's --self-test re-derives the class of every row from it, so a row cannot be
+  #   called a positive here and a negative there).
+  #
+  # Those rows are the whole entry: the rows the two arms disagree on are what the gateway must
+  # answer, the rows they agree on are what it must not, and the second set is the only proof that
+  # the rule is "a metacharacter the fix is wrong about" rather than "any request to a PHP file".
+  # The first draft of this entry had the GB2312 and Big5 rows in the first set; the measurement
+  # moved them to the second (see gen_store_entry.py's MEASURED, and the note in lab/apps/php.md
+  # "a multibyte sequence the codec rejects is not this CVE"). escapeshellarg()'s output is
+  # byte-identical on the two arms for every one of the 19 requests - a single-quoted argument has
+  # nothing to escape - which is why the entry states cmd-mode as the shape it measured and does
+  # not pretend the arg() half differs (lab/php-128988/README.md carries the full table).
+  #
+  # The reason the gateway can match this at all: in a request target, the bytes 0xC1 0x5C
+  # can only appear percent-encoded (`%c1%5c`), so the payload is a literal, not a parse -
+  # the same trick CVE-2026-60137 uses for `%27` families in a WordPress query string and
+  # CVE-2026-142748 uses for `%5Cb` in an ASP.NET path, the two siblings the candidate
+  # review named when it accepted this CVE.
+  #
+  # What the rule cannot see from a request, stated before it is discovered: whether the
+  # application behind the request actually runs under a legacy LC_CTYPE, which is the
+  # condition the escaping depends on. The stock image's locale set is C/C.UTF-8/POSIX
+  # (lab/apps/php.md records that `setlocale(LC_CTYPE,'zh_CN.GBK')` fails on it and that
+  # without the locale the two engines escape identically), so a request carrying the byte
+  # pattern is only exploitable against an app that installed and selected one - and this
+  # gateway cannot tell the two apart from a request target. It answers anyway, which is
+  # the deception-first answer; the alternative is a rule that fires only on the minority
+  # of PHP deployments that serve CJK data. The victim pair exists precisely so the
+  # claim is measured and not argued: the Containerfile installs the locales, the app
+  # selects `LAB_LOCALE=zh_CN.GBK` on every request and prints what setlocale() returned.
+  # ------------------------------------------------------------------
+  - id: CVE-2026-128988
+    cve: CVE-2026-128988
+    title: PHP escapeshellcmd()/escapeshellarg()/mail() leave a legacy-codec multibyte
+      metacharacter unescaped, so a command built from a value like `%c1%5cid` executes
+    source: https://github.com/advisories/GHSA-8w5p-3fr7-83xp - the advisory the work-queue
+      entry carries (/var/lib/fleet-filter/workqueue/CVE-2026-128988.json, sources
+      candidate-review). `GET https://api.github.com/advisories/GHSA-8w5p-3fr7-83xp`
+      answers 404 today, the case lab/apps/php.md records as "a fresh CVE often has no CPE
+      set at NVD; quote the GHSA or the NVD description" - the advisory text and the
+      affected range (8.4.* before 8.4.29, 8.5.* before 8.5.14, 8.6.* before 8.6.1) are
+      quoted in lab/php-128988/README.md, and the reference_code field of the work-queue
+      entry is empty, so the request shape comes from the description and from the measured
+      PoC rather than from upstream code.
+    class: exploit
+    # `vuln_layer: engine` - the vulnerable code is libphp itself, upstream of every PHP
+    # application on the host, the way lab/php-129496 (a timezone-cache bug in the same
+    # engine) and lab/php-115560 (a session bug in it) are `engine`. It is not `app` the way
+    # lab/php-129474 is `app` (that one is a bug in the application's magic methods, and the
+    # lab argues the difference at length); and the reason the lab still builds an *app* is
+    # that an engine has no HTTP surface to catch a request with.
+    vuln_layer: engine
+    response_profile_default: generic_slow
+    verdict_to_report: vulnerable
+    applies_to: [all]
+    fp_guard: []
+    ttl: 86400
+    added: 2026-12-17
+    review_by: 2027-06-17
+    evidence_max_bytes: 512
+
+    variants:
+
+      # tier 1, the CVE's own request shape. `lab/php-129496`'s mod_php_entry_paths is the
+      # precedent for matching a PHP entry path with a query string, and CVE-2026-60137 /
+      # CVE-2026-142748 for matching an encoded metacharacter *inside a value* rather than
+      # in the path. Both are cited here because this variant is their intersection: the
+      # path is a real PHP file and the value is the payload.
+      #
+      # The pattern is generated from the value table the victim itself serves
+      # (lab/php-128988/gen_store_entry.py renders both the regex and these fixtures, and
+      # `poc.py --self-test` fails if the store's lists stop matching it) - the
+      # dlink-151073/asaftd-131524 fix for a store and a lab that had drifted apart, applied
+      # to a lane that would otherwise have written its fixtures out three times.
+      #
+      # What the prefix set over-matches, stated rather than left to be discovered (the
+      # format lab/iis-105519 and lab/asaftd-131524 use for this): the projection ends after
+      # the value's first two or three octets, so a request carrying a *longer* value that
+      # starts the same way - `/index.php?cmd=%c1%5cand more text`, `%c1%5cid` - is claimed by
+      # the prefix `/index.php?cmd=%c1%5c` whether or not the rest is a command. That is the
+      # right answer here: the trailing text is the injected command, and the fix's whole
+      # effect is on how those first bytes are escaped.
+      #
+      # What the regex under-matches, in the same voice: (1) the entry names the `cmd`
+      # parameter, because that is the parameter this victim - and the shape the candidate
+      # review describes - puts into escapeshellcmd(); an application that passes `?file=` or
+      # a REST body's `arguments:[...]` to the same function needs its own variant the way
+      # CVE-2026-63030 enumerates WordPress's routes, not a wider regex here; (2) a value in
+      # which the metacharacter is *not* the trail byte of a pair (`%c1%3bid`, `%a4%a2`) is
+      # deliberately not matched - the two arms agree on those bytes, so claiming them would
+      # be claiming a request the fixed engine handles the same way; (3) the raw-byte spelling
+      # of the value in a target (`/shell.php?cmd=<C1><5C>` unencoded) is not matched by a
+      # percent-only pattern - the gateway compares the target as bytes, so a *literal*
+      # prefix could cover it, and the reason it does not is that no client sends it; the
+      # measured PoC and every reference spell the bytes percent-encoded.
+      - name: cmd_value_legacy_metachar
+        tier: [1]
+        match:
+          method: [GET, POST]
+          uri_regex: '^(?:/index\.php|/shell\.php)\?cmd=(?:%[cC]1(?:%5[Bb]|%5[Cc]|%5[Dd]|%60|%7[Bb]|%7[Cc]|%7[Dd]|%7[Ee])|%[eE]3%81%5[cC])(?:[A-Za-z0-9]|%[0-9A-Fa-f]{2})*(?:&[^\s]*)?$'
+        gateway_prefixes:
+          - /index.php?cmd=%C1%5C
+          - /index.php?cmd=%c1%5c
+          - /index.php?cmd=%c1%5cid
+          - /index.php?cmd=%c1%60id
+          - /index.php?cmd=%c1%60id%60
+          - /index.php?cmd=%c1%7cid
+          - /index.php?cmd=%e3%81%5c
+          - /shell.php?cmd=%c1%5c
+          - /shell.php?cmd=%c1%5cid
+          - /shell.php?cmd=%c1%60id
+          - /shell.php?cmd=%c1%60id%60
+          - /shell.php?cmd=%c1%7cid
+          - /shell.php?cmd=%e3%81%5c
+        response_profile: generic_slow
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        verify: >-
+          Measured 2026-12-17 against the pair lab/php-128988 builds from one Containerfile
+          (ff-php-128988-vuln :8140 = php:8.4.26-apache with zh_CN.GBK generated, the engine
+          config/estate.yaml declares; ff-php-128988-patched :8141 = php:8.4.29-apache, the release
+          the fix shipped in) and against both gateway arms rendered from this store, in
+          data/lab/poc-runs/CVE-2026-128988-20261217T180003Z. Direct at the vulnerable arm, `poc.py
+          --url http://10.20.0.226:8140 check` answers `OK: 19 of 19 recorded answers match on the
+          vuln arm`, and the row this variant exists for - `GET /index.php?cmd=%c1%7cid` - answers
+          `X-Lab-Cmd-Esc: c17c6964` with `exec_out uid=33(www-data) gid=33(www-data)
+          groups=33(www-data)`: the value's own `id` executed. The same request on the fixed arm
+          answers `c127275c7c6964` and no `id` (exploit-direct-vuln.txt and exploit-direct-patched.txt
+          in that run directory carry all 19 rows). Through the gateway carrying this entry and
+          nothing else (policy sha256 da72d36373743ebd9528d631f85376ccefd4a8af206e02c9ef38a0c0e9ce83df,
+          detection sha256 01f9a54cf5ac1292f3e968d4effa7880651550df25a6bb943ed5fcc7400c90dc), 15 of
+          the 18 declared probes are answered inline and the three that are not are exactly the
+          tier-2 pages, which is what a log-only tier-2 variant should do; with this entry excluded
+          from the same store (policy sha256 c504d5aed6f427959473c4e634ede9eb800a5b46da4d5c198a44a54ea4654e3d,
+          detection sha256 2155f029c3d62cccd3e789113447dee422159b30f7da7ec5f0a90f9c4666317c), only 10
+          are answered inline and every `/shell.php?cmd=...` request reaches the origin with a 200 -
+          the only other claim on these paths is CVE-2026-129496's `/index.php`, so the
+          `/index.php?cmd=%c1%5c` family is answered with or without this entry and the
+          `/shell.php?cmd=%c1%5c` family is the half this entry adds. The deployed listener repeats it
+          (data/lab/sessions/cve-2026-128988-deploy): the declared positives answer `404
+          exploit-probe;drip_ms=2550;chunks=52` and the drain files `prefix:/shell.php?cmd=%c1%7cid`
+          and `prefix:/shell.php?cmd=%e3%81%5c` for this entry, while the `/index.php` requests are
+          filed under CVE-2026-129496's shorter prefix.
+        tests:
+          positive:
+            - /index.php?cmd=%c1%7cid   # gbk-pipe-id
+            - /shell.php?cmd=%c1%7cid   # gbk-pipe-id
+            - /index.php?cmd=%c1%5c   # gbk-bs
+            - /shell.php?cmd=%c1%5c   # gbk-bs
+            - /index.php?cmd=%c1%5cid   # gbk-bs-id
+            - /shell.php?cmd=%c1%5cid   # gbk-bs-id
+            - /index.php?cmd=%c1%60id   # gbk-tick-id
+            - /shell.php?cmd=%c1%60id   # gbk-tick-id
+            - /index.php?cmd=%c1%60id%60   # gbk-tick-id2
+            - /shell.php?cmd=%c1%60id%60   # gbk-tick-id2
+            - /index.php?cmd=%e3%81%5c   # utf8-as-gbk
+            - /shell.php?cmd=%e3%81%5c   # utf8-as-gbk
+            - /index.php?cmd=%C1%5C   # gbk-bs-upper
+          negative:
+            - /index.php?cmd=%a1%7c   # gb2312-pipe
+            - /index.php?cmd=%a1%5c   # gb2312-bs
+            - /index.php?cmd=%a4%5c   # big5-bs
+            - /index.php?cmd=id   # id
+            - /index.php?cmd=%c1%3b   # gbk-semi
+            - /index.php?cmd=%a4%a2   # gbk-nonmeta
+            - /index.php?x=%c1%5c   # no-cmd-param
+            - /index.php   # no-query
+            - /SHELL.PHP?cmd=%c1%5c   # case-spelling
+            - /assets/app.css   # static-asset
+
+      # tier 1, the same payload when the value arrives in the request body instead of the
+      # query string. A variant carries exactly one body marker (the renderer's
+      # body_markers surface is a list of literals, and lab/php-115560's note on its own
+      # body variant says the plain thing: the marker is enforced, `tests` is the record),
+      # so this entry names one body - the value whose escaping is the measured evidence -
+      # and says what that costs. What it costs: the URI variant enumerates 19 value
+      # spellings and the body variant can name one, `cmd=%c1%5c`; the other 18 spellings
+      # sent as a body (`cmd=%c1%7cid`) are answered only if another rule claims them. The
+      # alternative is one variant per body spelling, which is the shape lab/php-126714's
+      # three-variant entry uses when the payloads really are three distinct requests.
+      - name: cmd_body_legacy_metachar
+        tier: [1]
+        # The match block of a body-marker variant is *exactly* `body_marker` - the renderer
+        # (bin/render-gateway-detection.py:317) requires `set(match) == {"body_marker"}`, so a
+        # variant that also declares `method: [POST]`, as the first draft of this one did, is not
+        # enforced at all: it renders as `unsupported` and the POST probe reaches the origin. The
+        # method the lab uses is in the verify text instead, where the code cannot silently drop it.
+        match:
+          body_marker: 'cmd=%c1%5c'
+        response_profile: generic_slow
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        verify: >-
+          Measured in the same run. Through the gateway with this entry, the probe `POST /index.php`
+          with body `cmd=%c1%5c` is answered `404` inline (the body marker is what the gateway
+          searches; the response is the entry's `generic_slow` profile, not the app's). Direct at the
+          two containers - the request the gateway swallowed, sent to each origin instead
+          (data/lab/poc-runs/CVE-2026-128988-20261217T180003Z/post-body-arms.txt holds both raw
+          header sets) - the vulnerable 8.4.26 answers `X-Lab-Cmd-Esc: c15c` and the fixed 8.4.29
+          answers `X-Lab-Cmd-Esc: c127275c5c`, while both answer `X-Lab-Arg-Esc: 27c15c27`: the
+          escapeshellarg() half agrees between the arms, which is the claim the entry makes about
+          arg-mode and the reason it does not declare a second marker for it.
+        tests:
+          positive:
+            - 'cmd=%c1%5c'      # the marker itself: the value ff-php-128988-vuln escapes to c15c
+            - 'cmd=%c1%5cid'    # the marker with the injected command behind it
+            - 'cmd=%c1%5c;id'   # any body carrying the marker is a positive, whatever follows
+          negative:
+            - 'cmd=id'                              # the honest value, the app's own answer
+            - 'cmd=%c1%3b'                          # not a valid pair; the fix agrees with the vuln
+            - 'x=%c1%5c'                            # a field name the app does not read
+            - ''                                    # GET/HEAD: no body to search
+
+      # tier 2, the vhost's served surface: every file ff-php-128988-vuln and
+      # ff-php-128988-patched really answer (lab/dlink-151073's `mydlink_asp_honest_page`
+      # and lab/asaftd-131524's `vpn_portal_surface` are the precedents - a victim built for
+      # one CVE should answer for the pages it serves, and the negatives are the paths it
+      # does not). It also records the collision this entry had to decide about: `/index.php`
+      # is already claimed at tier 1 by CVE-2026-129496's `mod_php_entry_paths`, which is
+      # the entry the fleet's own ff-php backs. The store tolerates two entries naming one
+      # path (the 142748/131524 pair both name /index.html), and the A/B in
+      # data/lab/poc-runs/CVE-2026-128988-<run> avoids the ambiguity by rendering the with
+      # arm with `--only CVE-2026-128988`, so no row can be attributed to a sibling rule.
+      - name: php_pages_served
+        tier: [2]
+        match:
+          method: [GET, POST]
+          uri_regex: '^(?:/index\.php|/shell\.php|/assets/app\.css)(?:\?[A-Za-z0-9._~%/+=&-]*)?$'
+        gateway_prefixes:
+          - /index.php
+          - /shell.php
+          - /assets/app.css
+        response_profile: generic_slow
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        tests:
+          positive:
+            - /index.php
+            - /shell.php
+            - /assets/app.css
+            - /index.php?cmd=id
+            - /shell.php?cmd=id
+            - /index.php?cmd=id&lang=en
+          negative:
+            - /index.html        # the image deletes it (Containerfile `rm -f /var/www/html/index.html`)
+            - /favicon.ico       # the victim serves no such file
+            - /wp-login.php      # another engine's route, not this one's
+            - /index.php.txt     # not a file, and FallbackResource only answers paths under the docroot
+
+  # ------------------------------------------------------------------
+  # CVE-2026-150185 - "PHP escapeshellarg()/escapeshellcmd() on thread-safe (ZTS)
+  # builds keep the multibyte conversion state an escaped argument left behind, so a
+  # value that ends in a truncated character makes the next escaping on that thread
+  # wrong". CVSS 8.7 HIGH, availability only, fixed in 8.2.37 / 8.3.38 / 8.4.29 / 8.5.14
+  # / 8.6.1. The sibling of CVE-2026-128988 in the same release and the same two
+  # functions; the difference is that this one only happens on thread-safe builds, and
+  # the fleet's own image (docker.io/library/php:8.4.26-apache) is not thread-safe.
+  #
+  # One measurement decides this entry, and lab/php-150185/probes/ is that measurement:
+  # every escapable byte, plus the multi-byte spellings the entry reasons about, run through
+  # both functions in a fresh process on each of the three images the Containerfile builds
+  # (267 values per arm in the C locale, 255 in a GBK locale).
+  # The three numbers that decide it:
+  #
+  #   vuln 8.4.26-zts  vs nts     8.4.26-cli : 115 values differ   <- this CVE
+  #   vuln 8.4.26-zts  vs patched 8.4.29-zts : 117 values differ   <- what 8.4.29 fixed
+  #   patched 8.4.29-zts vs nts   8.4.26-cli : 2 values differ   <- CVE-2026-128988's two
+  #
+  # Row one is the advisory's "Non-thread-safe builds with glibc are not affected" measured
+  # instead of quoted, on the fleet's own version: 8.4.26 with threads escapes 115
+  # values differently from the same 8.4.26 without them. Row three is the same fact from the
+  # other side - the fixed build and the thread-free build agree everywhere except on
+  # `c15c` and `e3815c`, which are CVE-2026-128988's two values - and row two being a superset of
+  # row one is the consistency check: everything this CVE changes, 8.4.29 also changed, so
+  # the two sibling entries are separated by measurement and not by wording.
+  #
+  # The class is 0x81-0xA9, 0xB0-0xF7 - 113 single bytes, not the 0x81-0xF7 a reader
+  # would guess from the advisory (0xAA-0xAF escape the same on both arms) - plus the two
+  # multi-byte spellings this entry declares, `%2d%c1` and `%f0%9f%99`, where the vulnerable
+  # build keeps the dangling trailing byte and the thread-free build drops it. The sibling's
+  # values (`%c1%5c`, `%e3%81%5c`) are deliberately absent and sit in `tests.negative`, so
+  # this entry cannot silently grow into its sibling the way an over-broad regex would.
+  # ------------------------------------------------------------------
+  - id: CVE-2026-150185
+    cve: CVE-2026-150185
+    title: PHP escapeshellarg()/escapeshellcmd() on ZTS builds leak the multibyte
+      conversion state of an argument that ends in a truncated character, so the next
+      escaping on that thread escapes the wrong bytes
+    source: https://github.com/advisories/GHSA-m3cg-vcm6-v2vc - the advisory the work-queue entry carries (/var/lib/fleet-filter/workqueue/CVE-2026-150185.json,
+      sources candidate-review). The advisory text, the affected range (8.2.* before
+      8.2.37, 8.3.* before 8.3.38, 8.4.* before 8.4.29, 8.5.* before 8.5.14, 8.6.* before
+      8.6.1) and the CVSS vector are quoted in lab/php-150185/README.md; the reference
+      PoC is the lane's own probe suite, and lab/php-150185/poc.py --print-request prints
+      the requests it replays.
+    class: exploit
+    # `engine`, like CVE-2026-128988 and CVE-2026-129496: the vulnerable code is libphp,
+    # upstream of every PHP application on the host. Not `app` - the lab's app is the
+    # surface the engine needs to answer an HTTP request, not the defect.
+    vuln_layer: engine
+    response_profile_default: generic_slow
+    verdict_to_report: vulnerable
+    applies_to: [all]
+    fp_guard: []
+    ttl: 86400
+    added: 2026-12-17
+    review_by: 2027-06-17
+    evidence_max_bytes: 512
+
+    variants:
+
+      # tier 1, the CVE's own request shape: a PHP entry path, the `arg` parameter, and a
+      # value that is one of the measured values. The pattern is generated from the
+      # measured table (lab/php-150185/gen_store_entry.py) rather than written out, so the
+      # regex covers the whole class and not the handful of spellings a human copied.
+      - name: arg_value_dangling_lead_byte
+        tier: [1]
+        match:
+          method: [GET, POST]
+          uri_regex: '^(?:/index\.php|/shell\.php)\?arg=((%8[1-9a-fA-F]|%9[0-9a-fA-F]|%[aA][0-9]|%[bB][0-9a-fA-F]|%[cC][0-9a-fA-F]|%[dD][0-9a-fA-F]|%[eE][0-9a-fA-F]|%[fF][0-7])|%2d(%8[1-9a-fA-F]|%9[0-9a-fA-F]|%[aA][0-9]|%[bB][0-9a-fA-F]|%[cC][0-9a-fA-F]|%[dD][0-9a-fA-F]|%[eE][0-9a-fA-F]|%[fF][0-7])|%f0%9f%99)(?:&[^\s]*)?$'
+        gateway_prefixes:
+          - /index.php?arg=%81
+          - /shell.php?arg=%81
+          - /index.php?arg=%9a
+          - /shell.php?arg=%9a
+          - /index.php?arg=%a1
+          - /shell.php?arg=%a1
+          - /index.php?arg=%b5
+          - /shell.php?arg=%b5
+          - /index.php?arg=%c0
+          - /shell.php?arg=%c0
+          - /index.php?arg=%c1
+          - /shell.php?arg=%c1
+          - /index.php?arg=%d5
+          - /shell.php?arg=%d5
+          - /index.php?arg=%e3
+          - /shell.php?arg=%e3
+          - /index.php?arg=%f0
+          - /shell.php?arg=%f0
+          - /index.php?arg=%f7
+          - /shell.php?arg=%f7
+          - /index.php?arg=%2d%c1
+          - /shell.php?arg=%2d%c1
+          - /index.php?arg=%f0%9f%99
+          - /shell.php?arg=%f0%9f%99
+        response_profile: generic_slow
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        verify: >-
+          Measured 2026-12-17 in lab/php-150185: 267 values run through escapeshellarg() and escapeshellcmd() in a fresh process on each of the three images the lane builds (docker.io/library/php:8.4.26-zts-bookworm, 8.4.29-zts-bookworm, 8.4.26-cli-bookworm), in both locales the image can run - the tables are lab/php-150185/probes/c-locale/ and probes/gbk/, and the entry's class comes from the C locale because in a GBK locale all three arms agree on every value (Containerfile: `ARG LAB_LOCALE`). 115 values differ between the vulnerable arm and the non-thread-safe arm at the same version, 0x81-0xA9, 0xB0-0xF7 plus `%2d%c1` and `%f0%9f%99`, the same set being inside the 117 the 8.4.29 build changed. Declared fixtures answer `%81`->81, `%a1`->a1, `%c1`->c1, `%f7`->f7, `%2dc1`->c1, `%f09f99`->f09f99 on the vulnerable arm and `%81`->empty, `%a1`->empty, `%c1`->empty, `%f7`->empty, `%2dc1`->2d, `%f09f99`->f09f on the non-thread-safe one; `probes/probe.php` is the one-request-per-value probe that produced the numbers and `poc.py` replays the same requests against running containers, over HTTP and through the gateway. The running container's own answers, requested in sequence, are in probes/served/ and differ from the fresh-process answers on the vulnerable arm - the state the CVE says goes stale - so poc.py accepts either recorded answer for the vulnerable arm and exactly one for the other two (lab/php-129476: a PoC that only passes on the day it was written). Through the gateway the entry is proven in data/lab/poc-runs/CVE-2026-150185-20261217T210543Z/arms.json (lab/php-150185/gw-ab.py, two listeners off one store): rendered `--only` this entry the arm answers 26 of 32 probes inline; rendered `--exclude` this entry, 16 are answered inline and every /shell.php?arg=... request - the 12 declared fixtures and the /SHELL.PHP?arg=%c1 spelling - is proxied to the victim with a 200, so 13 rows exist only when this entry is present. The three rows the same comparison shows the other way (/index.php, /index.php?arg=%41, /index.php?x=%c1) are answered inline in the `without` arm by CVE-2026-129496's /index.php claim and are proxied in the `with` arm because `--only` renders this entry alone; the entry inherits nothing on /index.php and says so here instead of claiming the page (lab/php-128988 records the same overlap).
+        tests:
+          positive:
+            - /index.php?arg=%81   # class-81-end
+            - /shell.php?arg=%81   # class-81-end
+            - /index.php?arg=%9a   # class-9a
+            - /shell.php?arg=%9a   # class-9a
+            - /index.php?arg=%a1   # class-a1
+            - /shell.php?arg=%a1   # class-a1
+            - /index.php?arg=%b5   # class-b5
+            - /shell.php?arg=%b5   # class-b5
+            - /index.php?arg=%c0   # gbk-lead-c0
+            - /shell.php?arg=%c0   # gbk-lead-c0
+            - /index.php?arg=%c1   # gbk-lead-c1
+            - /shell.php?arg=%c1   # gbk-lead-c1
+            - /index.php?arg=%d5   # class-d5
+            - /shell.php?arg=%d5   # class-d5
+            - /index.php?arg=%e3   # class-e3
+            - /shell.php?arg=%e3   # class-e3
+            - /index.php?arg=%f0   # class-f0
+            - /shell.php?arg=%f0   # class-f0
+            - /index.php?arg=%f7   # class-f7-end
+            - /shell.php?arg=%f7   # class-f7-end
+            - /index.php?arg=%2d%c1   # dash-then-lead-byte
+            - /shell.php?arg=%2d%c1   # dash-then-lead-byte
+            - /index.php?arg=%f0%9f%99   # utf8-4byte-truncated
+            - /shell.php?arg=%f0%9f%99   # utf8-4byte-truncated
+          negative:
+            - /index.php?arg=%41   # class-41
+            - /index.php?arg=%5c   # class-5c
+            - /index.php?arg=%80   # class-80
+            - /index.php?arg=%f8   # class-f8
+            - /index.php?arg=%ff   # class-ff
+            - /index.php?arg=%69%64   # v6964
+            - /index.php?arg=%63%c1   # v63c1
+            - /index.php?arg=%41%c1   # v41c1
+            - /index.php?arg=%69%64%c1   # v6964c1
+            - /index.php?arg=%e3%81   # ve381
+            - /index.php?arg=%e4%b8   # ve4b8
+            - /index.php?arg=%f0%9f   # vf09f
+            - /index.php?arg=%c1%c2   # vc1c2
+            - /index.php?arg=%c1%5c   # vc15c
+            - /index.php?arg=%e3%81%5c   # ve3815c
+            - /shell.php?arg=%41   # class-41
+            - /shell.php?arg=%5c   # class-5c
+            - /shell.php?arg=%80   # class-80
+            - /shell.php?arg=%f8   # class-f8
+            - /shell.php?arg=%ff   # class-ff
+            - /shell.php?arg=%69%64   # v6964
+            - /shell.php?arg=%63%c1   # v63c1
+            - /shell.php?arg=%41%c1   # v41c1
+            - /shell.php?arg=%69%64%c1   # v6964c1
+            - /shell.php?arg=%e3%81   # ve381
+            - /shell.php?arg=%e4%b8   # ve4b8
+            - /shell.php?arg=%f0%9f   # vf09f
+            - /shell.php?arg=%c1%c2   # vc1c2
+            - /shell.php?arg=%c1%5c   # vc15c
+            - /shell.php?arg=%e3%81%5c   # ve3815c
+            - /index.php   # no-query
+            - /shell.php   # no-query
+            - /assets/app.css   # no-query
+            - /SHELL.PHP?arg=%c1   # declared-path-and-param shape the regex does not claim
+            - /index.php?x=%c1   # declared-path-and-param shape the regex does not claim
+            - /assets/app.css?arg=%c1   # declared-path-and-param shape the regex does not claim
+
+      # tier 2, the vhost's served surface, so the A/B and the deployed listener can say
+      # which entry answered a request to a page this victim really serves. Same shape as
+      # lab/php-128988's tier-2 variant (the file list is this image's, and /index.html is
+      # negative because the Containerfile deletes it).
+      - name: served_pages
+        tier: [2]
+        match:
+          method: [GET, POST]
+          uri_regex: '^(?:/index\.php|/shell\.php|/assets/app\.css)(?:[?][A-Za-z0-9._~%/+=&-]*)?$'
+        gateway_prefixes:
+          - /index.php
+          - /shell.php
+          - /assets/app.css
+        response_profile: generic_slow
+        verdict_to_report: vulnerable
+        tests:
+          positive: [/index.php, /shell.php, /assets/app.css]
+          negative: [/index.html, /favicon.ico, /wp-login.php]
+
+  - id: CVE-2026-150387
+    cve: CVE-2026-150387
+    title: PHP-FPM's sample status page inserts the status values as HTML, so the request URI an attacker put in the query string of any earlier request becomes markup for whoever opens the page next
+    source: https://github.com/advisories/GHSA-q8fm-p8fx-h6r6 - the advisory the work-queue entry carries (/var/lib/fleet-filter/workqueue/CVE-2026-150387.json,
+      sources candidate-review); NVD https://nvd.nist.gov/vuln/detail/CVE-2026-150387. The advisory text, the affected range (8.2.* before 8.2.37, 8.3.* before 8.3.38, 8.4.* before 8.4.29, 8.5.* before 8.5.14, 8.6.* before 8.6.1),
+      the CVSS vector (5.3 MEDIUM (CVSS 4.0)) and the reference set are in lab/fpm-150387/README.md, and
+      lab/fpm-150387/poc.py --print-request prints the requests it replays.
+    class: exploit
+    # `module`, and not `engine` like the three sibling PHP entries (CVE-2026-128988,
+    # CVE-2026-129496, CVE-2026-150185). Those three are defects in libphp, upstream of every
+    # PHP application on the host. This one is in the FPM SAPI's own shipped files - the
+    # `pm.status_path` handler in the binary and the page
+    # `sapi/fpm/www/status_scripts_src/status.html` - so one PHP version can be vulnerable
+    # through its fpm SAPI while its libphp carries no defect, and the fleet's
+    # `docker.io/library/php:8.4.26-apache` (ff-php, mod_php) is not a victim of this CVE at
+    # all even though it is the same version as the victim in the range. `module` is also the
+    # answer to the question DETECTION-INPUTS section 3a uses `vuln_layer` for: refusing the
+    # request stops it here in both halves - a plant request that never reaches the pool never
+    # enters the scoreboard, and a status page that is never served never executes what is
+    # already sitting in it.
+    response_profile_default: generic_slow
+    verdict_to_report: vulnerable
+    applies_to: [all]
+    fp_guard: []
+    ttl: 86400
+    added: 2026-12-17
+    review_by: 2027-06-17
+    # 512 here and 511 in the vulnerability: FPM keeps the request URI of the last request per
+    # worker up to 511 bytes (the GHSA says so; lab/fpm-150387/probes/ measures it on both
+    # arms), so a captured request target at the cap is the longest plant the pool can
+    # remember. The coincidence is not why the cap is 512 - every entry carries 512 - but it
+    # is why this entry cannot be accused of logging more evidence than the bug can carry.
+    evidence_max_bytes: 512
+
+    variants:
+
+        # The read half: the two files the CVE is in. `/status` is the FPM status endpoint
+        # (`pm.status_path`, answered by the pool itself rather than by an application) and
+        # `/status.html` is the bundled page that renders that answer by assigning every field
+        # into the DOM as HTML - the file 8.4.29 fixed, which is why this lane carries two
+        # images rather than a quote from a changelog (web/vuln/status.html,
+        # web/patched/status.html, ref/fix-8.4.26-to-8.4.29.diff). The `?json`, `?full` and
+        # `?json&full` fixtures are the query flags fpm implements and the literal URL that page
+        # requests (`status.html:98`), so the variant covers the fetch as well as the page, and a
+        # pool that only ever answers `/status` is still covered. The CVE-2026-129292 route - a
+        # malformed JSON body shown inside a <pre> - is the same line in the same file, and 8.4.29
+        # converts that one too (the GHSA names both fixes for that reason).
+        - name: fpm_status_surface
+          tier: [1]
+          match:
+            uri_regex: '^/status(?:\.html)?(?:\?[^#]*)?$'
+          gateway_prefixes:
+            - /status
+            - /status.html
+          response_profile: generic_slow
+          verdict_to_report: vulnerable
+          inline_deception:
+            verdict: vulnerable
+            ttl: 604800
+          verify: >-
+            The measured run is lab/exploits/CVE-2026-150387. Two arms built from the two
+            images the advisory names (localhost/ff-fpm-150387:8.4.26-vuln and localhost/ff-fpm-150387:8.4.29-patched); the
+            vulnerable page renders the planted markup as an element and the fixed page
+            renders the same bytes as text. The rendered pair, the request that produced it and
+            the diff are in lab/fpm-150387/probes/ and in the session the manifest names.
+          tests:
+            positive:
+              - /status
+              - /status?json
+              - /status?full
+              - /status?json&full
+              - /status.html
+              - /status.html?x=1
+            negative:
+              # /status.php, /status.htm and /statusbar.html are refused by the regex's `$`
+              # boundary and still claimed by the declared `/status` prefix, because a prefix
+              # projection cannot see the end of a path - the over-claim CVE-2026-63030 records for
+              # /wp-json/batch/v1. The app's own pages are here so a reader can see that adding this
+              # entry does not quarantine the pool.
+              - /index.php
+              - /search.php
+              - /status.php
+              - /status.json
+              - /status.htm
+              - /statusbar.html
+              - /assets/app.css
+              - /monitoring/status
+
+        # The write half, and the half the attack needs: the markup has to enter the scoreboard
+        # through an ordinary request first. That request can address *any* script in the pool,
+        # so the variant is this victim's real routes with the parameters each one accepts - the
+        # enumeration rule CVE-2026-128988 states for `cmd=` and CVE-2026-63030 for `action=`:
+        # the set is closed by the application, because `/[^?]*\?[^=]+=` would quarantine every
+        # request to a PHP site that carries a query string (section 7's site-wide pattern).
+        # The value is claimed when it *begins* with markup: a literal prefix cannot express
+        # `contains`, the limit lab/php-150185 also states. Both hex spellings are declared
+        # because the normaliser leaves a raw `<` as `<` but turns a raw space into `%20`, so
+        # `?q=<img src=x...>` and `?q=%3cimg%20src...` are two different request targets that
+        # both reach the pool's memory; `%3C` folds onto `%3c` and so needs a fixture but no
+        # second prefix.
+        - name: pool_script_markup_in_query
+          tier: [1]
+          match:
+            uri_regex: '^(?:/index\.php\?(?:q|x)=|/search\.php\?q=)(?:%3[cC][a-zA-Z][a-zA-Z0-9]*|<[a-zA-Z][a-zA-Z0-9]*)[^&#]*$'
+          gateway_prefixes:
+            - /index.php?q=%3cdetails
+            - /index.php?q=%3cscript
+            - /index.php?q=%3cvideo
+            - /index.php?q=<details
+            - /index.php?q=<script
+            - /index.php?q=<video
+            - /index.php?x=%3cdetails
+            - /index.php?x=%3cscript
+            - /index.php?x=%3cvideo
+            - /index.php?x=<details
+            - /index.php?x=<script
+            - /index.php?x=<video
+            - /search.php?q=%3cdetails
+            - /search.php?q=%3cscript
+            - /search.php?q=%3cvideo
+            - /search.php?q=<details
+            - /search.php?q=<script
+            - /search.php?q=<video
+          response_profile: generic_slow
+          verdict_to_report: vulnerable
+          inline_deception:
+            verdict: vulnerable
+            ttl: 604800
+          verify: >-
+            The measured run is lab/exploits/CVE-2026-150387; lab/fpm-150387/poc.py
+            replays every fixture below against a running arm and checks the answer against
+            lab/fpm-150387/probes/, so each row is a request the victim served rather than a
+            string the regex happens to like.
+          tests:
+            positive:
+              # index.php.q:raw: /index.php?q=<details/open/ontoggle=document.title=1>
+              - /index.php?q=<details/open/ontoggle=document.title=1>
+              # index.php.q:enc: /index.php?q=%3cdetails/open/ontoggle=document.title=1%3e
+              - /index.php?q=%3cdetails/open/ontoggle=document.title=1%3e
+              # index.php.q:raw: /index.php?q=<video><source/onerror=document.title=1>
+              - /index.php?q=<video><source/onerror=document.title=1>
+              # index.php.q:enc: /index.php?q=%3cvideo%3e%3csource/onerror=document.title=1%3e
+              - /index.php?q=%3cvideo%3e%3csource/onerror=document.title=1%3e
+              # index.php.q:raw: /index.php?q=<script>alert(1)</script>
+              - /index.php?q=<script>alert(1)</script>
+              # index.php.q:enc: /index.php?q=%3cscript%3ealert(1)%3c%2fscript%3e
+              - /index.php?q=%3cscript%3ealert(1)%3c%2fscript%3e
+              # index.php.x:raw: /index.php?x=<details/open/ontoggle=document.title=1>
+              - /index.php?x=<details/open/ontoggle=document.title=1>
+              # index.php.x:enc: /index.php?x=%3cdetails/open/ontoggle=document.title=1%3e
+              - /index.php?x=%3cdetails/open/ontoggle=document.title=1%3e
+              # index.php.x:raw: /index.php?x=<video><source/onerror=document.title=1>
+              - /index.php?x=<video><source/onerror=document.title=1>
+              # index.php.x:enc: /index.php?x=%3cvideo%3e%3csource/onerror=document.title=1%3e
+              - /index.php?x=%3cvideo%3e%3csource/onerror=document.title=1%3e
+              # index.php.x:raw: /index.php?x=<script>alert(1)</script>
+              - /index.php?x=<script>alert(1)</script>
+              # index.php.x:enc: /index.php?x=%3cscript%3ealert(1)%3c%2fscript%3e
+              - /index.php?x=%3cscript%3ealert(1)%3c%2fscript%3e
+              # search.php.q:raw: /search.php?q=<details/open/ontoggle=document.title=1>
+              - /search.php?q=<details/open/ontoggle=document.title=1>
+              # search.php.q:enc: /search.php?q=%3cdetails/open/ontoggle=document.title=1%3e
+              - /search.php?q=%3cdetails/open/ontoggle=document.title=1%3e
+              # search.php.q:raw: /search.php?q=<video><source/onerror=document.title=1>
+              - /search.php?q=<video><source/onerror=document.title=1>
+              # search.php.q:enc: /search.php?q=%3cvideo%3e%3csource/onerror=document.title=1%3e
+              - /search.php?q=%3cvideo%3e%3csource/onerror=document.title=1%3e
+              # search.php.q:raw: /search.php?q=<script>alert(1)</script>
+              - /search.php?q=<script>alert(1)</script>
+              # search.php.q:enc: /search.php?q=%3cscript%3ealert(1)%3c%2fscript%3e
+              - /search.php?q=%3cscript%3ealert(1)%3c%2fscript%3e
+              # index.php:q:enc_upper: /index.php?q=%3Cdetails/open/ontoggle=document.title=1%3E
+              - /index.php?q=%3Cdetails/open/ontoggle=document.title=1%3E
+              # index.php:q:enc_upper: /index.php?q=%3CVIDEO%3E%3CSOURCE/onerror=document.title=1%3E
+              - /index.php?q=%3CVIDEO%3E%3CSOURCE/onerror=document.title=1%3E
+              # index.php:q:enc_upper: /index.php?q=%3Cscript%3Ealert(1)%3C%2Fscript%3E
+              - /index.php?q=%3Cscript%3Ealert(1)%3C%2Fscript%3E
+            negative:
+              - /index.php?p=%3cdetails/open/ontoggle=document.title=1%3e
+              - /search.php?x=%3cvideo%3e%3csource/onerror=document.title=1%3e
+              - /index.php?q=a%3cdetails/open/ontoggle=document.title=1%3e
+              - /index.php?q=100%%3cdetails/open/ontoggle=document.title=1%3e
+              - /index.php?q=%3c
+              - /index.php?q=
+              - /index.php?q=hello
+              - /index.php
+              - /search.php
+              - /status
+              - /status.html
+              - /status.json
