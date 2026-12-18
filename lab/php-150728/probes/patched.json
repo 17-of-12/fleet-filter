@@ -1,0 +1,1402 @@
+{
+  "arm": "patched",
+  "captured_at": "2026-12-18T14:12:23Z",
+  "cli": {
+    "cookie": {
+      "command": "ssh 10.20.0.226 sudo -n podman exec ff-php-150728-patched php -d display_errors=0 -d error_reporting=E_ALL /var/www/html/cli-probe.php --section=cookie",
+      "exit": 0,
+      "expect_sha256": "f0654bd7c04555f9c8f5720fbff7656a3de376376b2806f2667c2d2e23455dd5",
+      "matches_upstream_expect": true,
+      "ref": "lab/php-150728/ref/GHSA-8mvj-9vcm-2r68-cookie.phpt",
+      "stderr": null,
+      "stdout": "bool(true)\nbool(false)",
+      "stdout_sha256": "585e6d411b24b99bd79c0fe9ff0050b4ab9e1858d1dddaa7385e3eda87b69ed1"
+    },
+    "destroy": {
+      "command": "ssh 10.20.0.226 sudo -n podman exec ff-php-150728-patched php -d display_errors=0 -d error_reporting=E_ALL /var/www/html/cli-probe.php --section=destroy",
+      "exit": 0,
+      "expect_sha256": "7d5e2c67c301339a59a9ea81619e52f6383dec35d37aa9dabf7414be670760a1",
+      "matches_upstream_expect": true,
+      "ref": "lab/php-150728/ref/GHSA-8mvj-9vcm-2r68-destroy.phpt",
+      "stderr": null,
+      "stdout": "bool(false)\nbool(true)\nbool(true)\nbool(false)",
+      "stdout_sha256": "cd16ab0a9ca69e503b44ba52520566733840e0ee87bdc611161c755f12e14053"
+    },
+    "phpt": {
+      "command": "ssh 10.20.0.226 sudo -n podman exec ff-php-150728-patched php -d display_errors=0 -d error_reporting=E_ALL /var/www/html/cli-probe.php --section=phpt",
+      "exit": 0,
+      "expect_sha256": "0d6fd2ec80fd0d3e5672e4e4f55fd085922f29c952d4634fcb4c22602ce93e00",
+      "matches_upstream_expect": true,
+      "ref": "lab/php-150728/ref/GHSA-8mvj-9vcm-2r68.phpt",
+      "stderr": null,
+      "stdout": "bool(true)\nbool(false)\nbool(true)\nbool(false)\nbool(true)\nbool(true)\nbool(true)\nbool(false)",
+      "stdout_sha256": "4e73ba1e4b64a29a53d8ed739c00c40d8c9571cdd5d79a908ea2c4d0b0047712"
+    }
+  },
+  "container": "ff-php-150728-patched",
+  "image": "ff-php-150728:8.4.29-patched",
+  "ini": "conf/99-strict-on.ini",
+  "php_banner": "8.4.29",
+  "port": "8153",
+  "requests": [
+    {
+      "body": {
+        "headers_sent_by_php": [
+          "X-Powered-By: PHP/8.4.29",
+          "Content-Type: application/json; charset=utf-8",
+          "X-Lab-Cve: CVE-2026-150728",
+          "X-Lab-Php: 8.4.29 apache2handler",
+          "Set-Cookie: PHPSESSID=7498bedca6c491f69182538ba44686d9; path=/",
+          "X-Lab-Session-Start: true",
+          "X-Lab-Session-Id: 7498bedca6c491f69182538ba44686d9",
+          "X-Lab-Id-Equals-Supplied: n/a",
+          "X-Lab-Strict: 1",
+          "X-Lab-Warning-Count: 0"
+        ],
+        "ini": {
+          "session.cache_limiter": "",
+          "session.name": "PHPSESSID",
+          "session.save_handler": "files",
+          "session.save_path": "/var/www/html/sessions",
+          "session.serialize_handler": "php",
+          "session.use_cookies": "1",
+          "session.use_only_cookies": "1",
+          "session.use_strict_mode": "1"
+        },
+        "lab": {
+          "app": "index.php",
+          "cve": "CVE-2026-150728",
+          "ghsa": "GHSA-8mvj-9vcm-2r68",
+          "php": "8.4.29",
+          "sapi": "apache2handler",
+          "zts": false
+        },
+        "oracle": {
+          "exists": null,
+          "is_dir": null,
+          "path_the_handler_builds": "/var/www/html/sessions/sess_",
+          "realpath": null
+        },
+        "post": {
+          "fixtures_after_restore": {
+            "sess_lab": "exists",
+            "sess_present": "exists",
+            "sess_x": "exists"
+          }
+        },
+        "pre": {
+          "sess_lab": "exists",
+          "sess_present": "exists",
+          "sess_x": "exists"
+        },
+        "request": {
+          "cookie_header": "",
+          "cookie_phpsessid": null,
+          "method": "GET",
+          "uri": "/index.php"
+        },
+        "session": {
+          "id_equals_supplied": null,
+          "session_destroy": true,
+          "session_id": "7498bedca6c491f69182538ba44686d9",
+          "session_start": true,
+          "session_status": 2,
+          "session_status_name": "active",
+          "warnings": []
+        }
+      },
+      "body_sha256": "c9d367901aaa82330e5071d5dcf7d2f94c4cde51ca255d3181220b63e0157949",
+      "cookie": null,
+      "curl_error": null,
+      "curl_exit": 0,
+      "headers": {
+        "content-length": "1898",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Fri, 18 Dec 2026 14:12:21 GMT",
+        "server": "Apache/2.4.72 (Debian)",
+        "set-cookie": "PHPSESSID=7498bedca6c491f69182538ba44686d9; path=/",
+        "x-lab-cve": "CVE-2026-150728",
+        "x-lab-id-equals-supplied": "n/a",
+        "x-lab-php": "8.4.29 apache2handler",
+        "x-lab-session-id": "7498bedca6c491f69182538ba44686d9",
+        "x-lab-session-start": "true",
+        "x-lab-strict": "1",
+        "x-lab-warning-count": "0",
+        "x-powered-by": "PHP/8.4.29"
+      },
+      "id": "no-cookie",
+      "kind": "surface",
+      "method": "GET",
+      "path": "/index.php",
+      "reason": "OK",
+      "session": {
+        "id_equals_supplied": null,
+        "session_id": "7498bedca6c491f69182538ba44686d9",
+        "session_start": true,
+        "warning_count": 0
+      },
+      "status": 200,
+      "summary": "GET /index.php -> 200",
+      "variants": []
+    },
+    {
+      "body": {
+        "headers_sent_by_php": [
+          "X-Powered-By: PHP/8.4.29",
+          "Content-Type: application/json; charset=utf-8",
+          "X-Lab-Cve: CVE-2026-150728",
+          "X-Lab-Php: 8.4.29 apache2handler",
+          "X-Lab-Session-Start: true",
+          "X-Lab-Session-Id: present",
+          "X-Lab-Id-Equals-Supplied: true",
+          "X-Lab-Strict: 1",
+          "X-Lab-Warning-Count: 0"
+        ],
+        "ini": {
+          "session.cache_limiter": "",
+          "session.name": "PHPSESSID",
+          "session.save_handler": "files",
+          "session.save_path": "/var/www/html/sessions",
+          "session.serialize_handler": "php",
+          "session.use_cookies": "1",
+          "session.use_only_cookies": "1",
+          "session.use_strict_mode": "1"
+        },
+        "lab": {
+          "app": "index.php",
+          "cve": "CVE-2026-150728",
+          "ghsa": "GHSA-8mvj-9vcm-2r68",
+          "php": "8.4.29",
+          "sapi": "apache2handler",
+          "zts": false
+        },
+        "oracle": {
+          "exists": true,
+          "is_dir": false,
+          "path_the_handler_builds": "/var/www/html/sessions/sess_present",
+          "realpath": "/var/www/html/sessions/sess_present"
+        },
+        "post": {
+          "fixtures_after_restore": {
+            "sess_lab": "exists",
+            "sess_present": "FAILED-to-create",
+            "sess_x": "exists"
+          }
+        },
+        "pre": {
+          "sess_lab": "exists",
+          "sess_present": "exists",
+          "sess_x": "exists"
+        },
+        "request": {
+          "cookie_header": "PHPSESSID=present",
+          "cookie_phpsessid": "present",
+          "method": "GET",
+          "uri": "/index.php"
+        },
+        "session": {
+          "id_equals_supplied": true,
+          "session_destroy": true,
+          "session_id": "present",
+          "session_start": true,
+          "session_status": 2,
+          "session_status_name": "active",
+          "warnings": []
+        }
+      },
+      "body_sha256": "016f081ee82b6acf11b569a7d667ce3b4b270573e65a49fd726a3f89d438236a",
+      "cookie": "PHPSESSID=present",
+      "curl_error": null,
+      "curl_exit": 0,
+      "headers": {
+        "content-length": "1848",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Fri, 18 Dec 2026 14:12:21 GMT",
+        "server": "Apache/2.4.72 (Debian)",
+        "x-lab-cve": "CVE-2026-150728",
+        "x-lab-id-equals-supplied": "true",
+        "x-lab-php": "8.4.29 apache2handler",
+        "x-lab-session-id": "present",
+        "x-lab-session-start": "true",
+        "x-lab-strict": "1",
+        "x-lab-warning-count": "0",
+        "x-powered-by": "PHP/8.4.29"
+      },
+      "id": "sess-present",
+      "kind": "negative",
+      "method": "GET",
+      "path": "/index.php",
+      "reason": "OK",
+      "session": {
+        "id_equals_supplied": true,
+        "session_id": "present",
+        "session_start": true,
+        "warning_count": 0
+      },
+      "status": 200,
+      "summary": "GET /index.php -> 200",
+      "variants": []
+    },
+    {
+      "body": {
+        "headers_sent_by_php": [
+          "X-Powered-By: PHP/8.4.29",
+          "Content-Type: application/json; charset=utf-8",
+          "X-Lab-Cve: CVE-2026-150728",
+          "X-Lab-Php: 8.4.29 apache2handler",
+          "Set-Cookie: PHPSESSID=e3e279ee36f95502648fc33c3a0008d2; path=/",
+          "X-Lab-Session-Start: true",
+          "X-Lab-Session-Id: e3e279ee36f95502648fc33c3a0008d2",
+          "X-Lab-Id-Equals-Supplied: false",
+          "X-Lab-Strict: 1",
+          "X-Lab-Warning-Count: 0"
+        ],
+        "ini": {
+          "session.cache_limiter": "",
+          "session.name": "PHPSESSID",
+          "session.save_handler": "files",
+          "session.save_path": "/var/www/html/sessions",
+          "session.serialize_handler": "php",
+          "session.use_cookies": "1",
+          "session.use_only_cookies": "1",
+          "session.use_strict_mode": "1"
+        },
+        "lab": {
+          "app": "index.php",
+          "cve": "CVE-2026-150728",
+          "ghsa": "GHSA-8mvj-9vcm-2r68",
+          "php": "8.4.29",
+          "sapi": "apache2handler",
+          "zts": false
+        },
+        "oracle": {
+          "exists": false,
+          "is_dir": false,
+          "path_the_handler_builds": "/var/www/html/sessions/sess_missing",
+          "realpath": null
+        },
+        "post": {
+          "fixtures_after_restore": {
+            "sess_lab": "exists",
+            "sess_present": "exists",
+            "sess_x": "exists"
+          }
+        },
+        "pre": {
+          "sess_lab": "exists",
+          "sess_present": "exists",
+          "sess_x": "exists"
+        },
+        "request": {
+          "cookie_header": "PHPSESSID=missing",
+          "cookie_phpsessid": "missing",
+          "method": "GET",
+          "uri": "/index.php"
+        },
+        "session": {
+          "id_equals_supplied": false,
+          "session_destroy": true,
+          "session_id": "e3e279ee36f95502648fc33c3a0008d2",
+          "session_start": true,
+          "session_status": 2,
+          "session_status_name": "active",
+          "warnings": []
+        }
+      },
+      "body_sha256": "4ad9e0957b5f3f3428fd4deade8d1115e918e28b36381beb1516e2334a6e35cb",
+      "cookie": "PHPSESSID=missing",
+      "curl_error": null,
+      "curl_exit": 0,
+      "headers": {
+        "content-length": "1932",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Fri, 18 Dec 2026 14:12:21 GMT",
+        "server": "Apache/2.4.72 (Debian)",
+        "set-cookie": "PHPSESSID=e3e279ee36f95502648fc33c3a0008d2; path=/",
+        "x-lab-cve": "CVE-2026-150728",
+        "x-lab-id-equals-supplied": "false",
+        "x-lab-php": "8.4.29 apache2handler",
+        "x-lab-session-id": "e3e279ee36f95502648fc33c3a0008d2",
+        "x-lab-session-start": "true",
+        "x-lab-strict": "1",
+        "x-lab-warning-count": "0",
+        "x-powered-by": "PHP/8.4.29"
+      },
+      "id": "sess-missing",
+      "kind": "negative",
+      "method": "GET",
+      "path": "/index.php",
+      "reason": "OK",
+      "session": {
+        "id_equals_supplied": false,
+        "session_id": "e3e279ee36f95502648fc33c3a0008d2",
+        "session_start": true,
+        "warning_count": 0
+      },
+      "status": 200,
+      "summary": "GET /index.php -> 200",
+      "variants": []
+    },
+    {
+      "body": {
+        "headers_sent_by_php": [
+          "X-Powered-By: PHP/8.4.29",
+          "Content-Type: application/json; charset=utf-8",
+          "X-Lab-Cve: CVE-2026-150728",
+          "X-Lab-Php: 8.4.29 apache2handler",
+          "Set-Cookie: PHPSESSID=2341c9c3f7c6a569cec55da35c65eccc; path=/",
+          "X-Lab-Session-Start: true",
+          "X-Lab-Session-Id: 2341c9c3f7c6a569cec55da35c65eccc",
+          "X-Lab-Id-Equals-Supplied: n/a",
+          "X-Lab-Strict: 1",
+          "X-Lab-Warning-Count: 0"
+        ],
+        "ini": {
+          "session.cache_limiter": "",
+          "session.name": "PHPSESSID",
+          "session.save_handler": "files",
+          "session.save_path": "/var/www/html/sessions",
+          "session.serialize_handler": "php",
+          "session.use_cookies": "1",
+          "session.use_only_cookies": "1",
+          "session.use_strict_mode": "1"
+        },
+        "lab": {
+          "app": "index.php",
+          "cve": "CVE-2026-150728",
+          "ghsa": "GHSA-8mvj-9vcm-2r68",
+          "php": "8.4.29",
+          "sapi": "apache2handler",
+          "zts": false
+        },
+        "oracle": {
+          "exists": null,
+          "is_dir": null,
+          "path_the_handler_builds": "/var/www/html/sessions/sess_",
+          "realpath": null
+        },
+        "post": {
+          "fixtures_after_restore": {
+            "sess_lab": "exists",
+            "sess_present": "exists",
+            "sess_x": "exists"
+          }
+        },
+        "pre": {
+          "sess_lab": "exists",
+          "sess_present": "exists",
+          "sess_x": "exists"
+        },
+        "request": {
+          "cookie_header": "SESS-ID=x/../../index.php",
+          "cookie_phpsessid": null,
+          "method": "GET",
+          "uri": "/index.php"
+        },
+        "session": {
+          "id_equals_supplied": null,
+          "session_destroy": true,
+          "session_id": "2341c9c3f7c6a569cec55da35c65eccc",
+          "session_start": true,
+          "session_status": 2,
+          "session_status_name": "active",
+          "warnings": []
+        }
+      },
+      "body_sha256": "7778d9215f4b5b5daeb93f250866e4f8657a8bd3eb3cb15ab777edb5242c56e9",
+      "cookie": "SESS-ID=x/../../index.php",
+      "curl_error": null,
+      "curl_exit": 0,
+      "headers": {
+        "content-length": "1923",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Fri, 18 Dec 2026 14:12:21 GMT",
+        "server": "Apache/2.4.72 (Debian)",
+        "set-cookie": "PHPSESSID=2341c9c3f7c6a569cec55da35c65eccc; path=/",
+        "x-lab-cve": "CVE-2026-150728",
+        "x-lab-id-equals-supplied": "n/a",
+        "x-lab-php": "8.4.29 apache2handler",
+        "x-lab-session-id": "2341c9c3f7c6a569cec55da35c65eccc",
+        "x-lab-session-start": "true",
+        "x-lab-strict": "1",
+        "x-lab-warning-count": "0",
+        "x-powered-by": "PHP/8.4.29"
+      },
+      "id": "sess-other-name",
+      "kind": "negative",
+      "method": "GET",
+      "path": "/index.php",
+      "reason": "OK",
+      "session": {
+        "id_equals_supplied": null,
+        "session_id": "2341c9c3f7c6a569cec55da35c65eccc",
+        "session_start": true,
+        "warning_count": 0
+      },
+      "status": 200,
+      "summary": "GET /index.php -> 200",
+      "variants": []
+    },
+    {
+      "body": {
+        "headers_sent_by_php": [
+          "X-Powered-By: PHP/8.4.29",
+          "Content-Type: application/json; charset=utf-8",
+          "X-Lab-Cve: CVE-2026-150728",
+          "X-Lab-Php: 8.4.29 apache2handler",
+          "Set-Cookie: PHPSESSID=65866a88b1eee3b320e15bda17f3a3f5; path=/",
+          "X-Lab-Session-Start: true",
+          "X-Lab-Session-Id: 65866a88b1eee3b320e15bda17f3a3f5",
+          "X-Lab-Id-Equals-Supplied: false",
+          "X-Lab-Strict: 1",
+          "X-Lab-Warning-Count: 0"
+        ],
+        "ini": {
+          "session.cache_limiter": "",
+          "session.name": "PHPSESSID",
+          "session.save_handler": "files",
+          "session.save_path": "/var/www/html/sessions",
+          "session.serialize_handler": "php",
+          "session.use_cookies": "1",
+          "session.use_only_cookies": "1",
+          "session.use_strict_mode": "1"
+        },
+        "lab": {
+          "app": "index.php",
+          "cve": "CVE-2026-150728",
+          "ghsa": "GHSA-8mvj-9vcm-2r68",
+          "php": "8.4.29",
+          "sapi": "apache2handler",
+          "zts": false
+        },
+        "oracle": {
+          "exists": true,
+          "is_dir": true,
+          "path_the_handler_builds": "/var/www/html/sessions/sess_x/..",
+          "realpath": "/var/www/html/sessions"
+        },
+        "post": {
+          "fixtures_after_restore": {
+            "sess_lab": "exists",
+            "sess_present": "exists",
+            "sess_x": "exists"
+          }
+        },
+        "pre": {
+          "sess_lab": "exists",
+          "sess_present": "exists",
+          "sess_x": "exists"
+        },
+        "request": {
+          "cookie_header": "PHPSESSID=x/..",
+          "cookie_phpsessid": "x/..",
+          "method": "GET",
+          "uri": "/index.php"
+        },
+        "session": {
+          "id_equals_supplied": false,
+          "session_destroy": true,
+          "session_id": "65866a88b1eee3b320e15bda17f3a3f5",
+          "session_start": true,
+          "session_status": 2,
+          "session_status_name": "active",
+          "warnings": []
+        }
+      },
+      "body_sha256": "c84f9b0916eca5d9c624a33bd2eee42bb0610fa3d29fe63e19c500d6ffab7f57",
+      "cookie": "PHPSESSID=x/..",
+      "curl_error": null,
+      "curl_exit": 0,
+      "headers": {
+        "content-length": "1941",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Fri, 18 Dec 2026 14:12:21 GMT",
+        "server": "Apache/2.4.72 (Debian)",
+        "set-cookie": "PHPSESSID=65866a88b1eee3b320e15bda17f3a3f5; path=/",
+        "x-lab-cve": "CVE-2026-150728",
+        "x-lab-id-equals-supplied": "false",
+        "x-lab-php": "8.4.29 apache2handler",
+        "x-lab-session-id": "65866a88b1eee3b320e15bda17f3a3f5",
+        "x-lab-session-start": "true",
+        "x-lab-strict": "1",
+        "x-lab-warning-count": "0",
+        "x-powered-by": "PHP/8.4.29"
+      },
+      "id": "x-dotdot",
+      "kind": "positive",
+      "method": "GET",
+      "path": "/index.php",
+      "reason": "OK",
+      "session": {
+        "id_equals_supplied": false,
+        "session_id": "65866a88b1eee3b320e15bda17f3a3f5",
+        "session_start": true,
+        "warning_count": 0
+      },
+      "status": 200,
+      "summary": "GET /index.php -> 200",
+      "variants": [
+        "sid_x_traversal"
+      ]
+    },
+    {
+      "body": {
+        "headers_sent_by_php": [
+          "X-Powered-By: PHP/8.4.29",
+          "Content-Type: application/json; charset=utf-8",
+          "X-Lab-Cve: CVE-2026-150728",
+          "X-Lab-Php: 8.4.29 apache2handler",
+          "Set-Cookie: PHPSESSID=6bf2a3f6fa3b0bc282bf644865e1fd28; path=/",
+          "X-Lab-Session-Start: true",
+          "X-Lab-Session-Id: 6bf2a3f6fa3b0bc282bf644865e1fd28",
+          "X-Lab-Id-Equals-Supplied: false",
+          "X-Lab-Strict: 1",
+          "X-Lab-Warning-Count: 0"
+        ],
+        "ini": {
+          "session.cache_limiter": "",
+          "session.name": "PHPSESSID",
+          "session.save_handler": "files",
+          "session.save_path": "/var/www/html/sessions",
+          "session.serialize_handler": "php",
+          "session.use_cookies": "1",
+          "session.use_only_cookies": "1",
+          "session.use_strict_mode": "1"
+        },
+        "lab": {
+          "app": "index.php",
+          "cve": "CVE-2026-150728",
+          "ghsa": "GHSA-8mvj-9vcm-2r68",
+          "php": "8.4.29",
+          "sapi": "apache2handler",
+          "zts": false
+        },
+        "oracle": {
+          "exists": true,
+          "is_dir": true,
+          "path_the_handler_builds": "/var/www/html/sessions/sess_x/../",
+          "realpath": "/var/www/html/sessions"
+        },
+        "post": {
+          "fixtures_after_restore": {
+            "sess_lab": "exists",
+            "sess_present": "exists",
+            "sess_x": "exists"
+          }
+        },
+        "pre": {
+          "sess_lab": "exists",
+          "sess_present": "exists",
+          "sess_x": "exists"
+        },
+        "request": {
+          "cookie_header": "PHPSESSID=x/../",
+          "cookie_phpsessid": "x/../",
+          "method": "GET",
+          "uri": "/index.php"
+        },
+        "session": {
+          "id_equals_supplied": false,
+          "session_destroy": true,
+          "session_id": "6bf2a3f6fa3b0bc282bf644865e1fd28",
+          "session_start": true,
+          "session_status": 2,
+          "session_status_name": "active",
+          "warnings": []
+        }
+      },
+      "body_sha256": "320df176251426e89a8897229e4f29722e7ad80630bf42cb509045b97ff5b2a5",
+      "cookie": "PHPSESSID=x/../",
+      "curl_error": null,
+      "curl_exit": 0,
+      "headers": {
+        "content-length": "1944",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Fri, 18 Dec 2026 14:12:21 GMT",
+        "server": "Apache/2.4.72 (Debian)",
+        "set-cookie": "PHPSESSID=6bf2a3f6fa3b0bc282bf644865e1fd28; path=/",
+        "x-lab-cve": "CVE-2026-150728",
+        "x-lab-id-equals-supplied": "false",
+        "x-lab-php": "8.4.29 apache2handler",
+        "x-lab-session-id": "6bf2a3f6fa3b0bc282bf644865e1fd28",
+        "x-lab-session-start": "true",
+        "x-lab-strict": "1",
+        "x-lab-warning-count": "0",
+        "x-powered-by": "PHP/8.4.29"
+      },
+      "id": "x-dotdot-slash",
+      "kind": "positive",
+      "method": "GET",
+      "path": "/index.php",
+      "reason": "OK",
+      "session": {
+        "id_equals_supplied": false,
+        "session_id": "6bf2a3f6fa3b0bc282bf644865e1fd28",
+        "session_start": true,
+        "warning_count": 0
+      },
+      "status": 200,
+      "summary": "GET /index.php -> 200",
+      "variants": [
+        "sid_x_traversal"
+      ]
+    },
+    {
+      "body": {
+        "headers_sent_by_php": [
+          "X-Powered-By: PHP/8.4.29",
+          "Content-Type: application/json; charset=utf-8",
+          "X-Lab-Cve: CVE-2026-150728",
+          "X-Lab-Php: 8.4.29 apache2handler",
+          "Set-Cookie: PHPSESSID=d45726812130f8350e432a1f64432cab; path=/",
+          "X-Lab-Session-Start: true",
+          "X-Lab-Session-Id: d45726812130f8350e432a1f64432cab",
+          "X-Lab-Id-Equals-Supplied: false",
+          "X-Lab-Strict: 1",
+          "X-Lab-Warning-Count: 0"
+        ],
+        "ini": {
+          "session.cache_limiter": "",
+          "session.name": "PHPSESSID",
+          "session.save_handler": "files",
+          "session.save_path": "/var/www/html/sessions",
+          "session.serialize_handler": "php",
+          "session.use_cookies": "1",
+          "session.use_only_cookies": "1",
+          "session.use_strict_mode": "1"
+        },
+        "lab": {
+          "app": "index.php",
+          "cve": "CVE-2026-150728",
+          "ghsa": "GHSA-8mvj-9vcm-2r68",
+          "php": "8.4.29",
+          "sapi": "apache2handler",
+          "zts": false
+        },
+        "oracle": {
+          "exists": true,
+          "is_dir": true,
+          "path_the_handler_builds": "/var/www/html/sessions/sess_x/../../",
+          "realpath": "/var/www/html"
+        },
+        "post": {
+          "fixtures_after_restore": {
+            "sess_lab": "exists",
+            "sess_present": "exists",
+            "sess_x": "exists"
+          }
+        },
+        "pre": {
+          "sess_lab": "exists",
+          "sess_present": "exists",
+          "sess_x": "exists"
+        },
+        "request": {
+          "cookie_header": "PHPSESSID=x/../../",
+          "cookie_phpsessid": "x/../../",
+          "method": "GET",
+          "uri": "/index.php"
+        },
+        "session": {
+          "id_equals_supplied": false,
+          "session_destroy": true,
+          "session_id": "d45726812130f8350e432a1f64432cab",
+          "session_start": true,
+          "session_status": 2,
+          "session_status_name": "active",
+          "warnings": []
+        }
+      },
+      "body_sha256": "de1c109f4ab7bff1e4d26b98074db2d4380e5772d14949480a4f2722213aad6d",
+      "cookie": "PHPSESSID=x/../../",
+      "curl_error": null,
+      "curl_exit": 0,
+      "headers": {
+        "content-length": "1944",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Fri, 18 Dec 2026 14:12:22 GMT",
+        "server": "Apache/2.4.72 (Debian)",
+        "set-cookie": "PHPSESSID=d45726812130f8350e432a1f64432cab; path=/",
+        "x-lab-cve": "CVE-2026-150728",
+        "x-lab-id-equals-supplied": "false",
+        "x-lab-php": "8.4.29 apache2handler",
+        "x-lab-session-id": "d45726812130f8350e432a1f64432cab",
+        "x-lab-session-start": "true",
+        "x-lab-strict": "1",
+        "x-lab-warning-count": "0",
+        "x-powered-by": "PHP/8.4.29"
+      },
+      "id": "x-up2",
+      "kind": "positive",
+      "method": "GET",
+      "path": "/index.php",
+      "reason": "OK",
+      "session": {
+        "id_equals_supplied": false,
+        "session_id": "d45726812130f8350e432a1f64432cab",
+        "session_start": true,
+        "warning_count": 0
+      },
+      "status": 200,
+      "summary": "GET /index.php -> 200",
+      "variants": [
+        "sid_x_traversal"
+      ]
+    },
+    {
+      "body": {
+        "headers_sent_by_php": [
+          "X-Powered-By: PHP/8.4.29",
+          "Content-Type: application/json; charset=utf-8",
+          "X-Lab-Cve: CVE-2026-150728",
+          "X-Lab-Php: 8.4.29 apache2handler",
+          "Set-Cookie: PHPSESSID=463405ae10687c41ec8b300e6b46a8fb; path=/",
+          "X-Lab-Session-Start: true",
+          "X-Lab-Session-Id: 463405ae10687c41ec8b300e6b46a8fb",
+          "X-Lab-Id-Equals-Supplied: false",
+          "X-Lab-Strict: 1",
+          "X-Lab-Warning-Count: 0"
+        ],
+        "ini": {
+          "session.cache_limiter": "",
+          "session.name": "PHPSESSID",
+          "session.save_handler": "files",
+          "session.save_path": "/var/www/html/sessions",
+          "session.serialize_handler": "php",
+          "session.use_cookies": "1",
+          "session.use_only_cookies": "1",
+          "session.use_strict_mode": "1"
+        },
+        "lab": {
+          "app": "index.php",
+          "cve": "CVE-2026-150728",
+          "ghsa": "GHSA-8mvj-9vcm-2r68",
+          "php": "8.4.29",
+          "sapi": "apache2handler",
+          "zts": false
+        },
+        "oracle": {
+          "exists": true,
+          "is_dir": false,
+          "path_the_handler_builds": "/var/www/html/sessions/sess_x/../../index.php",
+          "realpath": "/var/www/html/index.php"
+        },
+        "post": {
+          "fixtures_after_restore": {
+            "sess_lab": "exists",
+            "sess_present": "exists",
+            "sess_x": "exists"
+          }
+        },
+        "pre": {
+          "sess_lab": "exists",
+          "sess_present": "exists",
+          "sess_x": "exists"
+        },
+        "request": {
+          "cookie_header": "PHPSESSID=x/../../index.php",
+          "cookie_phpsessid": "x/../../index.php",
+          "method": "GET",
+          "uri": "/index.php"
+        },
+        "session": {
+          "id_equals_supplied": false,
+          "session_destroy": true,
+          "session_id": "463405ae10687c41ec8b300e6b46a8fb",
+          "session_start": true,
+          "session_status": 2,
+          "session_status_name": "active",
+          "warnings": []
+        }
+      },
+      "body_sha256": "363123697cc289bc51ac599f9000a9e4ced8c78ec66ac5c1c3a08b01db143dbc",
+      "cookie": "PHPSESSID=x/../../index.php",
+      "curl_error": null,
+      "curl_exit": 0,
+      "headers": {
+        "content-length": "1982",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Fri, 18 Dec 2026 14:12:22 GMT",
+        "server": "Apache/2.4.72 (Debian)",
+        "set-cookie": "PHPSESSID=463405ae10687c41ec8b300e6b46a8fb; path=/",
+        "x-lab-cve": "CVE-2026-150728",
+        "x-lab-id-equals-supplied": "false",
+        "x-lab-php": "8.4.29 apache2handler",
+        "x-lab-session-id": "463405ae10687c41ec8b300e6b46a8fb",
+        "x-lab-session-start": "true",
+        "x-lab-strict": "1",
+        "x-lab-warning-count": "0",
+        "x-powered-by": "PHP/8.4.29"
+      },
+      "id": "x-up2-index.php",
+      "kind": "positive",
+      "method": "GET",
+      "path": "/index.php",
+      "reason": "OK",
+      "session": {
+        "id_equals_supplied": false,
+        "session_id": "463405ae10687c41ec8b300e6b46a8fb",
+        "session_start": true,
+        "warning_count": 0
+      },
+      "status": 200,
+      "summary": "GET /index.php -> 200",
+      "variants": [
+        "sid_x_traversal"
+      ]
+    },
+    {
+      "body": {
+        "headers_sent_by_php": [
+          "X-Powered-By: PHP/8.4.29",
+          "Content-Type: application/json; charset=utf-8",
+          "X-Lab-Cve: CVE-2026-150728",
+          "X-Lab-Php: 8.4.29 apache2handler",
+          "Set-Cookie: PHPSESSID=31265899e4dd237615157c32b7607024; path=/",
+          "X-Lab-Session-Start: true",
+          "X-Lab-Session-Id: 31265899e4dd237615157c32b7607024",
+          "X-Lab-Id-Equals-Supplied: false",
+          "X-Lab-Strict: 1",
+          "X-Lab-Warning-Count: 0"
+        ],
+        "ini": {
+          "session.cache_limiter": "",
+          "session.name": "PHPSESSID",
+          "session.save_handler": "files",
+          "session.save_path": "/var/www/html/sessions",
+          "session.serialize_handler": "php",
+          "session.use_cookies": "1",
+          "session.use_only_cookies": "1",
+          "session.use_strict_mode": "1"
+        },
+        "lab": {
+          "app": "index.php",
+          "cve": "CVE-2026-150728",
+          "ghsa": "GHSA-8mvj-9vcm-2r68",
+          "php": "8.4.29",
+          "sapi": "apache2handler",
+          "zts": false
+        },
+        "oracle": {
+          "exists": false,
+          "is_dir": false,
+          "path_the_handler_builds": "/var/www/html/sessions/sess_x/../../missing",
+          "realpath": null
+        },
+        "post": {
+          "fixtures_after_restore": {
+            "sess_lab": "exists",
+            "sess_present": "exists",
+            "sess_x": "exists"
+          }
+        },
+        "pre": {
+          "sess_lab": "exists",
+          "sess_present": "exists",
+          "sess_x": "exists"
+        },
+        "request": {
+          "cookie_header": "PHPSESSID=x/../../missing",
+          "cookie_phpsessid": "x/../../missing",
+          "method": "GET",
+          "uri": "/index.php"
+        },
+        "session": {
+          "id_equals_supplied": false,
+          "session_destroy": true,
+          "session_id": "31265899e4dd237615157c32b7607024",
+          "session_start": true,
+          "session_status": 2,
+          "session_status_name": "active",
+          "warnings": []
+        }
+      },
+      "body_sha256": "1650d4b25868652e7fc5729b7380d2f1e1afa4a618fbb7fb518421bd885ba7e6",
+      "cookie": "PHPSESSID=x/../../missing",
+      "curl_error": null,
+      "curl_exit": 0,
+      "headers": {
+        "content-length": "1956",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Fri, 18 Dec 2026 14:12:22 GMT",
+        "server": "Apache/2.4.72 (Debian)",
+        "set-cookie": "PHPSESSID=31265899e4dd237615157c32b7607024; path=/",
+        "x-lab-cve": "CVE-2026-150728",
+        "x-lab-id-equals-supplied": "false",
+        "x-lab-php": "8.4.29 apache2handler",
+        "x-lab-session-id": "31265899e4dd237615157c32b7607024",
+        "x-lab-session-start": "true",
+        "x-lab-strict": "1",
+        "x-lab-warning-count": "0",
+        "x-powered-by": "PHP/8.4.29"
+      },
+      "id": "x-up2-missing",
+      "kind": "positive",
+      "method": "GET",
+      "path": "/index.php",
+      "reason": "OK",
+      "session": {
+        "id_equals_supplied": false,
+        "session_id": "31265899e4dd237615157c32b7607024",
+        "session_start": true,
+        "warning_count": 0
+      },
+      "status": 200,
+      "summary": "GET /index.php -> 200",
+      "variants": [
+        "sid_x_traversal"
+      ]
+    },
+    {
+      "body": {
+        "headers_sent_by_php": [
+          "X-Powered-By: PHP/8.4.29",
+          "Content-Type: application/json; charset=utf-8",
+          "X-Lab-Cve: CVE-2026-150728",
+          "X-Lab-Php: 8.4.29 apache2handler",
+          "Set-Cookie: PHPSESSID=4f9022745acb8663dfb448f55d05b861; path=/",
+          "X-Lab-Session-Start: true",
+          "X-Lab-Session-Id: 4f9022745acb8663dfb448f55d05b861",
+          "X-Lab-Id-Equals-Supplied: false",
+          "X-Lab-Strict: 1",
+          "X-Lab-Warning-Count: 0"
+        ],
+        "ini": {
+          "session.cache_limiter": "",
+          "session.name": "PHPSESSID",
+          "session.save_handler": "files",
+          "session.save_path": "/var/www/html/sessions",
+          "session.serialize_handler": "php",
+          "session.use_cookies": "1",
+          "session.use_only_cookies": "1",
+          "session.use_strict_mode": "1"
+        },
+        "lab": {
+          "app": "index.php",
+          "cve": "CVE-2026-150728",
+          "ghsa": "GHSA-8mvj-9vcm-2r68",
+          "php": "8.4.29",
+          "sapi": "apache2handler",
+          "zts": false
+        },
+        "oracle": {
+          "exists": true,
+          "is_dir": false,
+          "path_the_handler_builds": "/var/www/html/sessions/sess_x/../../index.php",
+          "realpath": "/var/www/html/index.php"
+        },
+        "post": {
+          "fixtures_after_restore": {
+            "sess_lab": "exists",
+            "sess_present": "exists",
+            "sess_x": "exists"
+          }
+        },
+        "pre": {
+          "sess_lab": "exists",
+          "sess_present": "exists",
+          "sess_x": "exists"
+        },
+        "request": {
+          "cookie_header": "sid=1; PHPSESSID=x/../../index.php",
+          "cookie_phpsessid": "x/../../index.php",
+          "method": "GET",
+          "uri": "/index.php"
+        },
+        "session": {
+          "id_equals_supplied": false,
+          "session_destroy": true,
+          "session_id": "4f9022745acb8663dfb448f55d05b861",
+          "session_start": true,
+          "session_status": 2,
+          "session_status_name": "active",
+          "warnings": []
+        }
+      },
+      "body_sha256": "e1609345bb507a280cc3131b3543a5abaaa81290f2cbe2b5d98ed0ed8a58ff48",
+      "cookie": "sid=1; PHPSESSID=x/../../index.php",
+      "curl_error": null,
+      "curl_exit": 0,
+      "headers": {
+        "content-length": "1989",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Fri, 18 Dec 2026 14:12:22 GMT",
+        "server": "Apache/2.4.72 (Debian)",
+        "set-cookie": "PHPSESSID=4f9022745acb8663dfb448f55d05b861; path=/",
+        "x-lab-cve": "CVE-2026-150728",
+        "x-lab-id-equals-supplied": "false",
+        "x-lab-php": "8.4.29 apache2handler",
+        "x-lab-session-id": "4f9022745acb8663dfb448f55d05b861",
+        "x-lab-session-start": "true",
+        "x-lab-strict": "1",
+        "x-lab-warning-count": "0",
+        "x-powered-by": "PHP/8.4.29"
+      },
+      "id": "x-up2-index.php-in-jar",
+      "kind": "positive",
+      "method": "GET",
+      "path": "/index.php",
+      "reason": "OK",
+      "session": {
+        "id_equals_supplied": false,
+        "session_id": "4f9022745acb8663dfb448f55d05b861",
+        "session_start": true,
+        "warning_count": 0
+      },
+      "status": 200,
+      "summary": "GET /index.php -> 200",
+      "variants": [
+        "sid_x_traversal"
+      ]
+    },
+    {
+      "body": {
+        "headers_sent_by_php": [
+          "X-Powered-By: PHP/8.4.29",
+          "Content-Type: application/json; charset=utf-8",
+          "X-Lab-Cve: CVE-2026-150728",
+          "X-Lab-Php: 8.4.29 apache2handler",
+          "Set-Cookie: PHPSESSID=f715841026c9890443822a5899bf61e3; path=/",
+          "X-Lab-Session-Start: true",
+          "X-Lab-Session-Id: f715841026c9890443822a5899bf61e3",
+          "X-Lab-Id-Equals-Supplied: false",
+          "X-Lab-Strict: 1",
+          "X-Lab-Warning-Count: 0"
+        ],
+        "ini": {
+          "session.cache_limiter": "",
+          "session.name": "PHPSESSID",
+          "session.save_handler": "files",
+          "session.save_path": "/var/www/html/sessions",
+          "session.serialize_handler": "php",
+          "session.use_cookies": "1",
+          "session.use_only_cookies": "1",
+          "session.use_strict_mode": "1"
+        },
+        "lab": {
+          "app": "index.php",
+          "cve": "CVE-2026-150728",
+          "ghsa": "GHSA-8mvj-9vcm-2r68",
+          "php": "8.4.29",
+          "sapi": "apache2handler",
+          "zts": false
+        },
+        "oracle": {
+          "exists": true,
+          "is_dir": true,
+          "path_the_handler_builds": "/var/www/html/sessions/sess_lab/..",
+          "realpath": "/var/www/html/sessions"
+        },
+        "post": {
+          "fixtures_after_restore": {
+            "sess_lab": "exists",
+            "sess_present": "exists",
+            "sess_x": "exists"
+          }
+        },
+        "pre": {
+          "sess_lab": "exists",
+          "sess_present": "exists",
+          "sess_x": "exists"
+        },
+        "request": {
+          "cookie_header": "PHPSESSID=lab/..",
+          "cookie_phpsessid": "lab/..",
+          "method": "GET",
+          "uri": "/index.php"
+        },
+        "session": {
+          "id_equals_supplied": false,
+          "session_destroy": true,
+          "session_id": "f715841026c9890443822a5899bf61e3",
+          "session_start": true,
+          "session_status": 2,
+          "session_status_name": "active",
+          "warnings": []
+        }
+      },
+      "body_sha256": "861f4e013f94fc71a76f795d577731d732af795a19f3db7b4a4213544c4f343a",
+      "cookie": "PHPSESSID=lab/..",
+      "curl_error": null,
+      "curl_exit": 0,
+      "headers": {
+        "content-length": "1947",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Fri, 18 Dec 2026 14:12:22 GMT",
+        "server": "Apache/2.4.72 (Debian)",
+        "set-cookie": "PHPSESSID=f715841026c9890443822a5899bf61e3; path=/",
+        "x-lab-cve": "CVE-2026-150728",
+        "x-lab-id-equals-supplied": "false",
+        "x-lab-php": "8.4.29 apache2handler",
+        "x-lab-session-id": "f715841026c9890443822a5899bf61e3",
+        "x-lab-session-start": "true",
+        "x-lab-strict": "1",
+        "x-lab-warning-count": "0",
+        "x-powered-by": "PHP/8.4.29"
+      },
+      "id": "lab-dotdot",
+      "kind": "positive",
+      "method": "GET",
+      "path": "/index.php",
+      "reason": "OK",
+      "session": {
+        "id_equals_supplied": false,
+        "session_id": "f715841026c9890443822a5899bf61e3",
+        "session_start": true,
+        "warning_count": 0
+      },
+      "status": 200,
+      "summary": "GET /index.php -> 200",
+      "variants": [
+        "sid_lab_traversal"
+      ]
+    },
+    {
+      "body": {
+        "headers_sent_by_php": [
+          "X-Powered-By: PHP/8.4.29",
+          "Content-Type: application/json; charset=utf-8",
+          "X-Lab-Cve: CVE-2026-150728",
+          "X-Lab-Php: 8.4.29 apache2handler",
+          "Set-Cookie: PHPSESSID=2526969f7ddebae6e5cfc4d3d914b7c6; path=/",
+          "X-Lab-Session-Start: true",
+          "X-Lab-Session-Id: 2526969f7ddebae6e5cfc4d3d914b7c6",
+          "X-Lab-Id-Equals-Supplied: false",
+          "X-Lab-Strict: 1",
+          "X-Lab-Warning-Count: 0"
+        ],
+        "ini": {
+          "session.cache_limiter": "",
+          "session.name": "PHPSESSID",
+          "session.save_handler": "files",
+          "session.save_path": "/var/www/html/sessions",
+          "session.serialize_handler": "php",
+          "session.use_cookies": "1",
+          "session.use_only_cookies": "1",
+          "session.use_strict_mode": "1"
+        },
+        "lab": {
+          "app": "index.php",
+          "cve": "CVE-2026-150728",
+          "ghsa": "GHSA-8mvj-9vcm-2r68",
+          "php": "8.4.29",
+          "sapi": "apache2handler",
+          "zts": false
+        },
+        "oracle": {
+          "exists": true,
+          "is_dir": false,
+          "path_the_handler_builds": "/var/www/html/sessions/sess_lab/../../index.php",
+          "realpath": "/var/www/html/index.php"
+        },
+        "post": {
+          "fixtures_after_restore": {
+            "sess_lab": "exists",
+            "sess_present": "exists",
+            "sess_x": "exists"
+          }
+        },
+        "pre": {
+          "sess_lab": "exists",
+          "sess_present": "exists",
+          "sess_x": "exists"
+        },
+        "request": {
+          "cookie_header": "PHPSESSID=lab/../../index.php",
+          "cookie_phpsessid": "lab/../../index.php",
+          "method": "GET",
+          "uri": "/index.php"
+        },
+        "session": {
+          "id_equals_supplied": false,
+          "session_destroy": true,
+          "session_id": "2526969f7ddebae6e5cfc4d3d914b7c6",
+          "session_start": true,
+          "session_status": 2,
+          "session_status_name": "active",
+          "warnings": []
+        }
+      },
+      "body_sha256": "c7a7bbe015c4b38431f453c226749acc247775c8b114b9854bf1ce1c29edb999",
+      "cookie": "PHPSESSID=lab/../../index.php",
+      "curl_error": null,
+      "curl_exit": 0,
+      "headers": {
+        "content-length": "1988",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Fri, 18 Dec 2026 14:12:22 GMT",
+        "server": "Apache/2.4.72 (Debian)",
+        "set-cookie": "PHPSESSID=2526969f7ddebae6e5cfc4d3d914b7c6; path=/",
+        "x-lab-cve": "CVE-2026-150728",
+        "x-lab-id-equals-supplied": "false",
+        "x-lab-php": "8.4.29 apache2handler",
+        "x-lab-session-id": "2526969f7ddebae6e5cfc4d3d914b7c6",
+        "x-lab-session-start": "true",
+        "x-lab-strict": "1",
+        "x-lab-warning-count": "0",
+        "x-powered-by": "PHP/8.4.29"
+      },
+      "id": "lab-up2-index.php",
+      "kind": "positive",
+      "method": "GET",
+      "path": "/index.php",
+      "reason": "OK",
+      "session": {
+        "id_equals_supplied": false,
+        "session_id": "2526969f7ddebae6e5cfc4d3d914b7c6",
+        "session_start": true,
+        "warning_count": 0
+      },
+      "status": 200,
+      "summary": "GET /index.php -> 200",
+      "variants": [
+        "sid_lab_traversal"
+      ]
+    },
+    {
+      "body": {
+        "headers_sent_by_php": [
+          "X-Powered-By: PHP/8.4.29",
+          "Content-Type: application/json; charset=utf-8",
+          "X-Lab-Cve: CVE-2026-150728",
+          "X-Lab-Php: 8.4.29 apache2handler",
+          "Set-Cookie: PHPSESSID=a03f1d6b232cdbd275445678af8dbb71; path=/",
+          "X-Lab-Session-Start: true",
+          "X-Lab-Session-Id: a03f1d6b232cdbd275445678af8dbb71",
+          "X-Lab-Id-Equals-Supplied: false",
+          "X-Lab-Strict: 1",
+          "X-Lab-Warning-Count: 0"
+        ],
+        "ini": {
+          "session.cache_limiter": "",
+          "session.name": "PHPSESSID",
+          "session.save_handler": "files",
+          "session.save_path": "/var/www/html/sessions",
+          "session.serialize_handler": "php",
+          "session.use_cookies": "1",
+          "session.use_only_cookies": "1",
+          "session.use_strict_mode": "1"
+        },
+        "lab": {
+          "app": "index.php",
+          "cve": "CVE-2026-150728",
+          "ghsa": "GHSA-8mvj-9vcm-2r68",
+          "php": "8.4.29",
+          "sapi": "apache2handler",
+          "zts": false
+        },
+        "oracle": {
+          "exists": false,
+          "is_dir": false,
+          "path_the_handler_builds": "/var/www/html/sessions/sess_lab/../../missing",
+          "realpath": null
+        },
+        "post": {
+          "fixtures_after_restore": {
+            "sess_lab": "exists",
+            "sess_present": "exists",
+            "sess_x": "exists"
+          }
+        },
+        "pre": {
+          "sess_lab": "exists",
+          "sess_present": "exists",
+          "sess_x": "exists"
+        },
+        "request": {
+          "cookie_header": "PHPSESSID=lab/../../missing",
+          "cookie_phpsessid": "lab/../../missing",
+          "method": "GET",
+          "uri": "/index.php"
+        },
+        "session": {
+          "id_equals_supplied": false,
+          "session_destroy": true,
+          "session_id": "a03f1d6b232cdbd275445678af8dbb71",
+          "session_start": true,
+          "session_status": 2,
+          "session_status_name": "active",
+          "warnings": []
+        }
+      },
+      "body_sha256": "93f9283fd103549f30cfb05caf346b9738bc468f52ff6ad03885a97990f6640f",
+      "cookie": "PHPSESSID=lab/../../missing",
+      "curl_error": null,
+      "curl_exit": 0,
+      "headers": {
+        "content-length": "1962",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Fri, 18 Dec 2026 14:12:23 GMT",
+        "server": "Apache/2.4.72 (Debian)",
+        "set-cookie": "PHPSESSID=a03f1d6b232cdbd275445678af8dbb71; path=/",
+        "x-lab-cve": "CVE-2026-150728",
+        "x-lab-id-equals-supplied": "false",
+        "x-lab-php": "8.4.29 apache2handler",
+        "x-lab-session-id": "a03f1d6b232cdbd275445678af8dbb71",
+        "x-lab-session-start": "true",
+        "x-lab-strict": "1",
+        "x-lab-warning-count": "0",
+        "x-powered-by": "PHP/8.4.29"
+      },
+      "id": "lab-up2-missing",
+      "kind": "positive",
+      "method": "GET",
+      "path": "/index.php",
+      "reason": "OK",
+      "session": {
+        "id_equals_supplied": false,
+        "session_id": "a03f1d6b232cdbd275445678af8dbb71",
+        "session_start": true,
+        "warning_count": 0
+      },
+      "status": 200,
+      "summary": "GET /index.php -> 200",
+      "variants": [
+        "sid_lab_traversal"
+      ]
+    },
+    {
+      "body_raw": "<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 4.01//EN\" \"http://www.w3.org/TR/html4/strict.dtd\">\n<html><head>\n<title>403 Forbidden</title>\n</head><body>\n<h1>Forbidden</h1>\n<p>You don't have permission to access this resource.</p>\n<hr>\n<address>Apache/2.4.72 (Debian) Server at 10.20.0.226 Port 8153</address>\n</body></html>\n",
+      "body_sha256": "67f08523e6dd79d9d6e6ae7b537af0bdc1ef543782d58011014ffeeb9c9b6df9",
+      "cookie": null,
+      "curl_error": null,
+      "curl_exit": 0,
+      "headers": {
+        "content-length": "320",
+        "content-type": "text/html; charset=iso-8859-1",
+        "date": "Fri, 18 Dec 2026 14:12:23 GMT",
+        "server": "Apache/2.4.72 (Debian)"
+      },
+      "id": "sessions-dir-over-http",
+      "kind": "surface",
+      "method": "GET",
+      "path": "/sessions/sess_present",
+      "reason": "Forbidden",
+      "status": 403,
+      "summary": "GET /sessions/sess_present -> 403",
+      "variants": []
+    }
+  ],
+  "sapi": "cli",
+  "strict_mode": "1",
+  "upstream": "docker.io/library/php:8.4.29-apache",
+  "url": "http://10.20.0.226:8153",
+  "version": "8.4.29",
+  "worker_pids_after": [
+    "USER        PID         PPID        %CPU        ELAPSED            TTY         TIME        COMMAND",
+    "root        1           0           0.000       1h9m12.429168439s  ?           0s          apache2 -DFOREGROUND ",
+    "www-data    12          1           0.000       1h9m12.429230074s  ?           0s          apache2 -DFOREGROUND ",
+    "www-data    13          1           0.000       1h9m12.429254926s  ?           0s          apache2 -DFOREGROUND ",
+    "www-data    14          1           0.000       1h9m12.429279058s  ?           0s          apache2 -DFOREGROUND ",
+    "www-data    15          1           0.000       1h9m12.429307829s  ?           0s          apache2 -DFOREGROUND "
+  ],
+  "worker_pids_before": [
+    "USER        PID         PPID        %CPU        ELAPSED           TTY         TIME        COMMAND",
+    "root        1           0           0.000       1h9m9.849961359s  ?           0s          apache2 -DFOREGROUND ",
+    "www-data    12          1           0.000       1h9m9.850021321s  ?           0s          apache2 -DFOREGROUND ",
+    "www-data    13          1           0.000       1h9m9.850050959s  ?           0s          apache2 -DFOREGROUND ",
+    "www-data    14          1           0.000       1h9m9.850075102s  ?           0s          apache2 -DFOREGROUND ",
+    "www-data    15          1           0.000       1h9m9.850098159s  ?           0s          apache2 -DFOREGROUND "
+  ],
+  "x_powered_by": "PHP/8.4.29"
+}
