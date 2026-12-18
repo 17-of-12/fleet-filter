@@ -239,6 +239,40 @@ Two preconditions, both invisible in the advisory and both decisive:
 - **`Options +Includes` for the document root**, if you intend to test the SSI half (see
   `lab/php-150630/conf/apache-lab.conf` and the friction-161 entry below).
 
+## CVE-2026-150728 (`ext/session` files handler stats the path before validating the id): the ini *is* the vulnerability
+
+The build that worked (on `ff-apache02`, from `lab/php-150728/` - one Containerfile, `ARG PHP_VERSION` +
+`ARG LAB_INI`, four tags, and a `deploy.sh` that syncs with a tar pipe, builds each row of `arms.tsv`, and
+starts a container per arm after `podman rm -f`):
+
+```bash
+./deploy.sh                        # four arms: vuln 8.4.26, patched 8.4.29, fleet 8.4.26, probe-28 8.4.28
+podman build -t ff-php-150728:8.4.26-vuln --build-arg PHP_VERSION=8.4.26 --build-arg LAB_INI=99-vuln.ini .
+lab/php-150728/poc.py capture      # 4 arms x 14 requests + the fix's three .phpt bodies per arm
+lab/php-150728/poc.py check        # re-send and diff: `in sync: 4 arms, 56 requests reproduce the recorded answers`
+lab/php-150728/gw-ab.py --run data/lab/poc-runs/CVE-2026-150728-<ts>   # the store rendered --only / --exclude
+bin/lab-session.py --name cve-2026-150728-deploy --probes lab/php-150728/session-probes.json \
+  --url http://127.0.0.1:8806 --no-victim-log --policy var/deploy/policy.toml --drain   # the listener's own session
+```
+
+Two preconditions, and the second one is the difference between four arms and one number:
+
+- **`session.use_strict_mode=1`.** The advisory says so and the image disagrees: `php:8.4.x-apache` ships
+  `use_strict_mode=0`, and with 0 the handler rejects `x/../../index.php` as "Session ID is too long or
+  contains illegal characters" *without ever consulting the filesystem*. The vuln, patched and probe-28
+  arms set it to 1 in `conf/99-vuln.ini`; the `fleet` arm keeps the image's own value, which is why that
+  arm is a control for the **precondition** and not a second measurement of the bug. Reading its row as
+  "the vulnerability on the fleet's PHP" is the mistake this section exists to prevent: the fleet is in
+  range by version and outside it by configuration, and `affected.scope` in the manifest says so.
+- **a `sess_x` directory under `session.save_path`, and a `save_path` one level below the docroot.** The
+  handler builds `save_path/<id>` and stats it, so to observe "exists" the id has to name something that
+  exists: `save_path=/var/www/html/sessions`, the app plants `sessions/sess_x`, and the attack cookie
+  `PHPSESSID=x/../../index.php` resolves to `/var/www/html/index.php`. That is the upstream `.phpt`'s own
+  shape (`save_path` is `__DIR__.'/...-cookie'`, the target is `__FILE__`), reproduced with HTTP instead of
+  CLI; `src/cli-probe.php` carries the three `.phpt` FILE bodies verbatim so the CLI matrix can be compared
+  with the upstream `--EXPECT--` byte for byte (the 8.4.29 arm matches all three; 8.4.26 and 8.4.28 differ
+  on exactly the lines the fix changes).
+
 ## Verification
 
 - The request that proves it: run the PoC and show it working (`uid=33` is the apache user).
@@ -382,3 +416,28 @@ Two preconditions, both invisible in the advisory and both decisive:
   `pid=` - then `kill <pid>`. A run that was killed mid-flight leaves a partial `arms.json` that looks
   complete, which is how CVE-2026-150185 shipped a first `arms.json` whose numbers came from a gateway
   that had already died; the re-run is what the store quotes.
+- **A second capture invalidates every sentence rendered from the first, and `git commit -a` will not
+  tell you.** The store's `verify:` line and the manifest's `verification` block are generated from
+  `measured.json`, so re-running `poc.py capture` and committing leaves the *store* describing the older
+  run - `git commit -a` stages tracked files only, so a commit can carry the new `measured.json` and the
+  old rendering of it and still exit 0. CVE-2026-150728's first commit shipped a store that said "Gateway:
+  no gateway A/B recorded yet" next to a manifest pointing at an A/B, and an evidence path of
+  `data/lab/poc-runs/` with the run directory missing. The order that works is `poc.py capture` ->
+  `gen_store_entry.py --write` -> `git add -A` -> commit, and `--check-sync` is the gate that catches it.
+- **The `missing` half of the reference matrix looks like the patched answer.** On 8.4.26 a probe of
+  `PHPSESSID=x/../../missing` returns `session_start() = true` with a minted id - the same pair the *fixed*
+  build produces for that row - so one request cannot tell a vulnerable arm from a fixed one. The `.phpt`
+  prints two bools per probe for exactly this reason: `existing -> false`, `missing -> true` is the
+  vulnerability, `true/true` on both rows is the fix. A lane that samples one cookie can conclude "not
+  vulnerable" on the arm that is.
+- **On a shared listener, an inline answer is not attribution.** `/index.php` is claimed by
+  CVE-2026-150630's entry, so a request to it with this CVE's cookie being answered inline proves nothing
+  about this rule. Attribute it two ways: the A/B rendered `--only <CVE>` (where nothing else can match),
+  and one request to a path no entry claims (`/lab-check.txt`), whose spool file names the rule -
+  `claim_key: shape:CVE-2026-150728:sid_x_traversal`. For a header-signature lane, record both.
+- **`var/` is gitignored and a systemd-started gateway writes where its cwd says.** The rendered
+  `var/deploy/policy.toml`, the `gateway.log` and the `spool/` never reach the commit (as in every lane -
+  the manifest's `deployment` block is the record), and a transient unit started without
+  `--property=WorkingDirectory=$PWD` resolves the policy's relative spool to `/var/deploy/spool`, not the
+  worktree's (friction-163). Set the property, or read the claims from `/var/deploy/spool` and copy them
+  into the session, but do not let `lab-session.py --spool` point at a directory the gateway never wrote.

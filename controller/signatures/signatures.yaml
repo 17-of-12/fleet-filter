@@ -5358,3 +5358,107 @@ signatures:
         this entry''s decoy; the arms.json in that directory carries both rendered policies and both gateway
         logs.). With the entry the declared targets are answered inline; without it they are proxied to
         the victim, which on the vulnerable arm answers by dying.'
+  - id: CVE-2026-150728
+    cve: CVE-2026-150728
+    title: PHP's session files handler builds - and stats - the file path a supplied session ID names before
+      it validates that ID's characters, so with session.use_strict_mode=1 a Cookie header of `PHPSESSID=x/../../<file>`
+      answers whether that file exists outside the session directory
+    source: https://github.com/advisories/GHSA-8mvj-9vcm-2r68 - the advisory the work-queue entry carries
+      (/var/lib/fleet-filter/workqueue/CVE-2026-150728.json, source candidate-review); the reference code
+      is the upstream fix and its tests, vendored into lab/php-150728/ref/
+    class: exploit
+    vuln_layer: engine
+    response_profile_default: generic_slow
+    verdict_to_report: vulnerable
+    applies_to:
+    - all
+    fp_guard: []
+    ttl: 86400
+    added: '2026-12-18'
+    review_by: '2027-06-18'
+    evidence_max_bytes: 512
+    variants:
+    - name: sid_x_traversal
+      tier:
+      - 1
+      - 2
+      match:
+        header: Cookie
+        header_value: PHPSESSID=x/..
+      response_profile: generic_slow
+      verdict_to_report: vulnerable
+      tests:
+        header_positive:
+        - PHPSESSID=x/..
+        - PHPSESSID=x/../
+        - PHPSESSID=x/../../
+        - PHPSESSID=x/../../index.php
+        - PHPSESSID=x/../../missing
+        - sid=1; PHPSESSID=x/../../index.php
+        header_negative:
+        - PHPSESSID=lab/..
+        - PHPSESSID=lab/../../index.php
+        - PHPSESSID=lab/../../missing
+        - PHPSESSID=missing
+        - PHPSESSID=present
+        - SESS-ID=x/../../index.php
+      verify: 'Measured 2026-12-18T13:59:06Z on ff-apache02 (10.20.0.226) (fleet@http://10.20.0.226:8154,
+        patched@http://10.20.0.226:8153, probe-28@http://10.20.0.226:8155, vuln@http://10.20.0.226:8152).
+        Per-arm answers: fleet(8.4.26) -> x-dotdot: status=200 start=False id=empty warn=2; x-dotdot-slash:
+        status=200 start=False id=empty warn=2; x-up2: status=200 start=False id=empty warn=2; x-up2-index.php:
+        status=200 start=False id=empty warn=2; x-up2-missing: status=200 start=False id=empty warn=2; x-up2-index.php-in-jar:
+        status=200 start=False id=empty warn=2; patched(8.4.29) -> x-dotdot: status=200 start=True id=minted
+        warn=0; x-dotdot-slash: status=200 start=True id=minted warn=0; x-up2: status=200 start=True id=minted
+        warn=0; x-up2-index.php: status=200 start=True id=minted warn=0; x-up2-missing: status=200 start=True
+        id=minted warn=0; x-up2-index.php-in-jar: status=200 start=True id=minted warn=0; probe-28(8.4.28)
+        -> x-dotdot: status=200 start=False id=empty warn=2; x-dotdot-slash: status=200 start=False id=empty
+        warn=2; x-up2: status=200 start=False id=empty warn=2; x-up2-index.php: status=200 start=False id=empty
+        warn=2; x-up2-missing: status=200 start=True id=minted warn=0; x-up2-index.php-in-jar: status=200
+        start=False id=empty warn=2; vuln(8.4.26) -> x-dotdot: status=200 start=False id=empty warn=2; x-dotdot-slash:
+        status=200 start=False id=empty warn=2; x-up2: status=200 start=False id=empty warn=2; x-up2-index.php:
+        status=200 start=False id=empty warn=2; x-up2-missing: status=200 start=True id=minted warn=0; x-up2-index.php-in-jar:
+        status=200 start=False id=empty warn=2. Reference tests (src/cli-probe.php): phpt=differs cookie=differs
+        destroy=differs; phpt=expect-match cookie=expect-match destroy=expect-match; phpt=differs cookie=differs
+        destroy=differs; phpt=differs cookie=differs destroy=differs. Gateway: backend http://10.20.0.226:8152;
+        with: 9 of 14 probes inline (9 declared positives), 5 to the origin, 0 unexpected, port 8854; without:
+        13 of 14 probes inline (9 declared positives), 1 to the origin, 4 unexpected (no-cookie,sess-present,sess-missing,sess-other-name),
+        port 8855'
+    - name: sid_lab_traversal
+      tier:
+      - 1
+      - 2
+      match:
+        header: Cookie
+        header_value: PHPSESSID=lab/..
+      response_profile: generic_slow
+      verdict_to_report: vulnerable
+      tests:
+        header_positive:
+        - PHPSESSID=lab/..
+        - PHPSESSID=lab/../../index.php
+        - PHPSESSID=lab/../../missing
+        header_negative:
+        - PHPSESSID=missing
+        - PHPSESSID=present
+        - PHPSESSID=x/..
+        - PHPSESSID=x/../
+        - PHPSESSID=x/../../
+        - PHPSESSID=x/../../index.php
+        - PHPSESSID=x/../../missing
+        - SESS-ID=x/../../index.php
+        - sid=1; PHPSESSID=x/../../index.php
+      verify: 'Measured 2026-12-18T13:59:06Z on ff-apache02 (10.20.0.226) (fleet@http://10.20.0.226:8154,
+        patched@http://10.20.0.226:8153, probe-28@http://10.20.0.226:8155, vuln@http://10.20.0.226:8152).
+        Per-arm answers: fleet(8.4.26) -> lab-dotdot: status=200 start=False id=empty warn=2; lab-up2-index.php:
+        status=200 start=False id=empty warn=2; lab-up2-missing: status=200 start=False id=empty warn=2;
+        patched(8.4.29) -> lab-dotdot: status=200 start=True id=minted warn=0; lab-up2-index.php: status=200
+        start=True id=minted warn=0; lab-up2-missing: status=200 start=True id=minted warn=0; probe-28(8.4.28)
+        -> lab-dotdot: status=200 start=False id=empty warn=2; lab-up2-index.php: status=200 start=False
+        id=empty warn=2; lab-up2-missing: status=200 start=True id=minted warn=0; vuln(8.4.26) -> lab-dotdot:
+        status=200 start=False id=empty warn=2; lab-up2-index.php: status=200 start=False id=empty warn=2;
+        lab-up2-missing: status=200 start=True id=minted warn=0. Reference tests (src/cli-probe.php): phpt=differs
+        cookie=differs destroy=differs; phpt=expect-match cookie=expect-match destroy=expect-match; phpt=differs
+        cookie=differs destroy=differs; phpt=differs cookie=differs destroy=differs. Gateway: backend http://10.20.0.226:8152;
+        with: 9 of 14 probes inline (9 declared positives), 5 to the origin, 0 unexpected, port 8854; without:
+        13 of 14 probes inline (9 declared positives), 1 to the origin, 4 unexpected (no-cookie,sess-present,sess-missing,sess-other-name),
+        port 8855'

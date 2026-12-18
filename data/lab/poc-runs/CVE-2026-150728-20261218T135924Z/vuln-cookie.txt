@@ -1,0 +1,4 @@
+# command: ssh 10.20.0.226 sudo -n podman exec ff-php-150728-vuln php -d display_errors=0 -d error_reporting=E_ALL /var/www/html/cli-probe.php --section=cookie
+# exit: 0
+bool(false)
+bool(false)
