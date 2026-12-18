@@ -1,0 +1,37 @@
+Repository: https://github.com/Attack-Phantom/php-cve-2026-150630-150691-repro
+Commit:     3a931ceb795800383fd6a6566e05790fc51df631 - "Add PHP GHSA-q3c8 / GHSA-72xx reproduction
+            environment and exploits", 2026-12-18
+Obtained:   2026-12-18, `git clone` into /tmp/poc150630. It is the only entry the fleet PoC index
+            returns for this CVE (`bin/poc-index.py --cves CVE-2026-150630` -> 1 source, pocingithub).
+
+This directory is that reference, vendored, so a reviewer can diff the lab victim against the
+application the exploit was written against instead of trusting a description of it.
+
+  app/index.php   <- exp/bug1_q3c8/app/index.php
+                    sha256 ebcc6cca6d5b171fc8c98693b47154ae34e9a8401ad56b72aed217f4b4b3ed12
+                    lab/php-150630/src/index.php is byte-identical to this file (same sha256).
+  app/fatal.php   <- exp/bug1_q3c8/app/fatal.php
+                    sha256 694eeec0971172e22619f262bde0bf1686f35c619b54ae9e87d807084ee661fd
+                    lab/php-150630/src/fatal.php is byte-identical to this file (same sha256).
+  exploit.py      <- exp/bug1_q3c8/exploit.py
+                    sha256 f8aba1a9d02aaef4d897e1cfc407ee60b48122f7d80a2b33c48a0b610eaa0a07
+                    Reimplemented by lab/php-150630/poc.py. The constants it hardcodes for the
+                    reference's own libphp (D = 0x5c0c8, STD_OBJECT_HANDLERS = 0x5deb08,
+                    GOT_FREE = 0x5e2fb8, LIBC_FREE, LIBC_SYSTEM, SCRATCH_OFF) belong to a libphp
+                    built from source on debian:trixie; the lane derives the one that matters for
+                    the leak check from the image it actually runs (offsets/vuln.json) instead of
+                    copying a number from a different binary.
+  REPORT.md       <- docs/REPORT.md       the write-up (Chinese), section "GHSA-q3c8-9r63-7m6r".
+  repro_bug1.sh   <- scripts/repro_bug1.sh  the reference's own A/B: 8.4.28 vulnerable vs 8.4.29
+                    fixed, and the check the lab copies ("test -e /tmp/pwned29" -> "fixed build: no
+                    execution, request aborted at virtual() as expected").
+  modphp.Dockerfile, modphp.ini
+                  <- docker/modphp.Dockerfile, docker/config/modphp.ini. The reference image
+                    (debian:trixie, apache2, a libphp built from source, `a2enmod mpm_prefork mime
+                    include`) and its php.ini. The lab builds from the published php:<ver>-apache
+                    images, which is what the fleet runs, and copies the ini values - conf/99-lab.ini
+                    lists which and why.
+
+One caveat carried with the vendoring: that repository covers two CVEs. bug2_jit (GHSA-72xx, "stale
+func_info" in the JIT) is a different defect with a different exploit; only the bug1_q3c8 files above
+belong to CVE-2026-150630, and nothing from bug2_jit was taken.

@@ -1,0 +1,21 @@
+[18-Dec-2026 08:49:45 UTC] PHP Deprecated:  Passing E_USER_ERROR to trigger_error() is deprecated since 8.4, throw an exception or call exit with a string message instead in /var/www/html/fatal.php on line 3
+[18-Dec-2026 08:49:45 UTC] PHP Fatal error:  fatal in /var/www/html/fatal.php on line 3
+[18-Dec-2026 08:49:54 UTC] PHP Deprecated:  Passing E_USER_ERROR to trigger_error() is deprecated since 8.4, throw an exception or call exit with a string message instead in /var/www/html/fatal.php on line 3
+[18-Dec-2026 08:49:54 UTC] PHP Fatal error:  fatal in /var/www/html/fatal.php on line 3
+[18-Dec-2026 08:49:54 UTC] PHP Deprecated:  Passing E_USER_ERROR to trigger_error() is deprecated since 8.4, throw an exception or call exit with a string message instead in /var/www/html/fatal.php on line 3
+[18-Dec-2026 08:49:54 UTC] PHP Fatal error:  fatal in /var/www/html/fatal.php on line 3
+[18-Dec-2026 08:49:54 UTC] PHP Deprecated:  Passing E_USER_ERROR to trigger_error() is deprecated since 8.4, throw an exception or call exit with a string message instead in /var/www/html/fatal.php on line 3
+[18-Dec-2026 08:49:54 UTC] PHP Fatal error:  fatal in /var/www/html/fatal.php on line 3
+[18-Dec-2026 08:49:54 UTC] PHP Deprecated:  Passing E_USER_ERROR to trigger_error() is deprecated since 8.4, throw an exception or call exit with a string message instead in /var/www/html/fatal.php on line 3
+[18-Dec-2026 08:49:54 UTC] PHP Fatal error:  fatal in /var/www/html/fatal.php on line 3
+[18-Dec-2026 08:49:54 UTC] PHP Deprecated:  Passing E_USER_ERROR to trigger_error() is deprecated since 8.4, throw an exception or call exit with a string message instead in /var/www/html/fatal.php on line 3
+[18-Dec-2026 08:49:54 UTC] PHP Fatal error:  fatal in /var/www/html/fatal.php on line 3
+[18-Dec-2026 08:49:54 UTC] PHP Deprecated:  Passing E_USER_ERROR to trigger_error() is deprecated since 8.4, throw an exception or call exit with a string message instead in /var/www/html/fatal.php on line 3
+[18-Dec-2026 08:49:54 UTC] PHP Fatal error:  fatal in /var/www/html/fatal.php on line 3
+[18-Dec-2026 08:49:54 UTC] PHP Deprecated:  Passing E_USER_ERROR to trigger_error() is deprecated since 8.4, throw an exception or call exit with a string message instead in /var/www/html/fatal.php on line 3
+[18-Dec-2026 08:49:54 UTC] PHP Fatal error:  fatal in /var/www/html/fatal.php on line 3
+[18-Dec-2026 08:49:54 UTC] PHP Deprecated:  Passing E_USER_ERROR to trigger_error() is deprecated since 8.4, throw an exception or call exit with a string message instead in /var/www/html/fatal.php on line 3
+[18-Dec-2026 08:49:54 UTC] PHP Fatal error:  fatal in /var/www/html/fatal.php on line 3
+[18-Dec-2026 08:49:54 UTC] PHP Deprecated:  Passing E_USER_ERROR to trigger_error() is deprecated since 8.4, throw an exception or call exit with a string message instead in /var/www/html/fatal.php on line 3
+[18-Dec-2026 08:49:54 UTC] PHP Fatal error:  fatal in /var/www/html/fatal.php on line 3
+

@@ -1,0 +1,92 @@
+# CVE-2026-150630 victim images - see README.md in this directory.
+#
+# One file, two arms, one build arg, the fleet's pattern (lab/php-129496/Containerfile,
+# lab/php-150185/Containerfile): the vulnerable build and the patched build differ by nothing but the
+# argument.
+#
+#   8.4.26  the vulnerable arm. The advisory's range is `8.4.* < 8.4.29` (GHSA-q3c8-9r63-7m6r), and
+#           8.4.26 is the version the fleet itself runs (lab/manifest.json: ff-php is
+#           docker.io/library/php:8.4.26-apache), so the victim is the fleet's own engine rather than
+#           an version picked to be conveniently old.
+#   8.4.29  the fixed arm: the release the advisory names as the fix for the 8.4 branch, so the
+#           difference between the arms is the fix and nothing else.
+#
+# WHY THE SAPI IS THE SECOND HALF OF THIS CVE, AND WHY BOTH ARMS ARE `-apache`
+#   The advisory scopes the flaw to `apache2handler` and the affected-product list names the Apache
+#   module only - PHP-FPM and PHP-CGI do not implement the in-process `virtual()`/SSI subrequest this
+#   bug lives in. The same version behind FPM therefore cannot reproduce it however the payload is
+#   shaped, which is lab/apps/php.md's rule ("a victim outside the range cannot reproduce the bug
+#   however the payload is shaped") applied to the SAPI instead of the version. lab/php-150185
+#   handled the same class of problem by building a third arm; here the SAPI is fixed by the tag
+#   suffix on both arms, and `deploy.sh` additionally records
+#
+#     php:8.4.26-apache  ->  php -r 'var_dump(function_exists("virtual"));'   bool(true)
+#     php:8.4.26-fpm     ->  php -r 'var_dump(function_exists("virtual"));'   bool(false)
+#
+#   into probes/sapi.json, so the claim "apache2handler only" is backed by the two images' own answer
+#   rather than by this comment. Cost of the choice: the -apache images are NTS, and the reference
+#   (ref/modphp.Dockerfile) built its libphp from source on debian:trixie. The lab uses the published
+#   Debian images because they are what the fleet runs; the exploit's *hardcoded offsets* are
+#   therefore not the reference's, and poc.py derives its own from the image (see "The offsets" in
+#   README.md) instead of copying numbers that belong to a different libphp.so.
+#
+# THE APACHE CONFIG LINE THE ADVISORY ASSUMES AND THE BASE IMAGE DOES NOT SHIP
+#   `a2enmod include`. The CVE's second trigger is an SSI `<!--#include virtual=... -->`, and
+#   mod_include is not enabled in the base image (verified: `apache2ctl -M` on a fresh
+#   php:8.4.26-apache lists php_module and unixd but no include_module). The reference image enables
+#   it too - ref/modphp.Dockerfile:18 is `a2enmod mpm_prefork mime include`. Enabling it also gives
+#   Debian's default `AddOutputFilter INCLUDES .shtml`, which is what makes src/index.shtml a
+#   server-parsed document at all; without the module the same URL serves the directive as literal
+#   text and a reviewer would read the SSI variant as tested when it was never parsed.
+#   The `apache2ctl -M | grep include_module` in the RUN below is not decoration: the sibling ledger
+#   has twice recorded a documented command that exited 0 having done nothing, and an
+#   `a2enmod ... || true` would have hidden a missing module exactly the way it hid one in the
+#   reference's own `|| true`.
+#
+# The MPM: the base image ships mpm_prefork (Apache >= 2.4 with the php image), which is the only MPM
+# that can run mod_php at all, so no pin is needed here; lab/php-129496 pins 1 worker for a different
+# reason (making "the first request of a fresh worker" forceable) and this CVE does not depend on
+# which worker answers.
+
+ARG PHP_VERSION=8.4.26
+FROM docker.io/library/php:${PHP_VERSION}-apache
+
+# The php.ini, chosen by build arg so the arms share one file (the lab/php-129496 pattern:
+# `ARG LAB_INI` / `COPY ${LAB_INI} /usr/local/etc/php/conf.d/99-lab.ini`).
+#
+#   conf/99-vuln.ini        every arm but one: the reference's own ini values plus
+#                           `opcache.enable = 0`. That line is the lane's finding - with opcache on
+#                           (the official image's default) the 8.4.26 engine answers the request and
+#                           nothing crashes; with it off, the same request on the same version dies
+#                           the Apache worker, which is what the reference's build does. The table of
+#                           four measurements is in the file itself and in README.md.
+#   conf/99-opcache-on.ini  the `fleet` probe arm: the same settings without that line, i.e. how the
+#                           fleet's own ff-php container runs PHP. Same version, same src, one ini
+#                           line different.
+ARG LAB_INI=conf/99-vuln.ini
+COPY ${LAB_INI} /usr/local/etc/php/conf.d/99-lab.ini
+
+COPY conf/apache-lab.conf /etc/apache2/conf-enabled/lab-includes.conf
+RUN set -eux; \
+    a2enmod include; \
+    apache2ctl -M 2>/dev/null | grep -E 'include_module' ; \
+    apache2ctl -M 2>/dev/null | grep -E 'php_module'; \
+    apache2ctl configtest 2>&1 | grep -Ei 'Syntax OK|ServerRoot|server.crt'; \
+    test -f /etc/apache2/conf-enabled/lab-includes.conf
+
+# The application the reference exploit was written against, plus the diagnostics block it needs to
+# make the answer checkable (src/index.php explains the two), the include target (src/fatal.php) and
+# the SSI document (src/index.shtml).
+COPY src/ /var/www/html/
+RUN rm -f /var/www/html/index.html
+
+# The file conf/99-lab.ini points error_log at. www-data has to be able to write it or PHP quietly
+# falls back to the SAPI log and the victim-side artefact the manifest quotes is missing - the
+# lab/php-126714 "configured is not the same as works" wall, so it is created and chowned here rather
+# than trusted to the base image.
+RUN touch /var/log/php-error.log \
+ && chown www-data:www-data /var/log/php-error.log \
+ && chmod 644 /var/log/php-error.log
+
+# Keep the base image's CMD (`apache2-foreground`) - spelling it out would pin a script name the
+# image could move, and 150185 spells it out only because that image's CMD is the thing under test.

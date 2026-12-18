@@ -1,0 +1,28 @@
+AH00558: apache2: Could not reliably determine the server's fully qualified domain name, using 10.88.9.139. Set the 'ServerName' directive globally to suppress this message
+AH00558: apache2: Could not reliably determine the server's fully qualified domain name, using 10.88.9.139. Set the 'ServerName' directive globally to suppress this message
+[Fri Dec 18 08:31:14.839950 2026] [mpm_prefork:notice] [pid 1:tid 1] AH00163: Apache/2.4.69 (Debian) PHP/8.4.27 configured -- resuming normal operations
+[Fri Dec 18 08:31:14.839973 2026] [core:notice] [pid 1:tid 1] AH00094: Command line: 'apache2 -D FOREGROUND'
+[Fri Dec 18 08:31:15.841675 2026] [core:notice] [pid 1:tid 1] AH00052: child pid 12 exit signal Segmentation fault (11)
+[Fri Dec 18 08:43:25.555413 2026] [core:notice] [pid 1:tid 1] AH00052: child pid 13 exit signal Segmentation fault (11)
+[Fri Dec 18 08:43:25.555440 2026] [core:notice] [pid 1:tid 1] AH00052: child pid 14 exit signal Segmentation fault (11)
+[Fri Dec 18 08:43:25.555446 2026] [core:notice] [pid 1:tid 1] AH00052: child pid 15 exit signal Segmentation fault (11)
+[Fri Dec 18 08:43:25.555452 2026] [core:notice] [pid 1:tid 1] AH00052: child pid 16 exit signal Segmentation fault (11)
+[Fri Dec 18 08:43:25.555458 2026] [core:notice] [pid 1:tid 1] AH00052: child pid 17 exit signal Segmentation fault (11)
+[Fri Dec 18 08:43:26.556763 2026] [core:notice] [pid 1:tid 1] AH00052: child pid 40 exit signal Segmentation fault (11)
+[Fri Dec 18 08:43:27.558695 2026] [core:notice] [pid 1:tid 1] AH00052: child pid 41 exit signal Segmentation fault (11)
+[Fri Dec 18 08:43:27.558793 2026] [core:notice] [pid 1:tid 1] AH00052: child pid 42 exit signal Segmentation fault (11)
+[Fri Dec 18 08:43:28.562746 2026] [core:notice] [pid 1:tid 1] AH00052: child pid 43 exit signal Segmentation fault (11)
+[Fri Dec 18 08:43:28.562771 2026] [core:notice] [pid 1:tid 1] AH00052: child pid 44 exit signal Segmentation fault (11)
+[Fri Dec 18 08:43:28.562778 2026] [core:notice] [pid 1:tid 1] AH00052: child pid 45 exit signal Segmentation fault (11)
+[Fri Dec 18 08:43:28.562784 2026] [core:notice] [pid 1:tid 1] AH00052: child pid 46 exit signal Segmentation fault (11)
+[Fri Dec 18 08:43:29.569735 2026] [core:notice] [pid 1:tid 1] AH00052: child pid 68 exit signal Segmentation fault (11)
+[Fri Dec 18 08:43:29.569826 2026] [core:notice] [pid 1:tid 1] AH00052: child pid 69 exit signal Segmentation fault (11)
+[Fri Dec 18 08:43:29.569846 2026] [core:notice] [pid 1:tid 1] AH00052: child pid 70 exit signal Segmentation fault (11)
+[Fri Dec 18 08:43:29.569864 2026] [core:notice] [pid 1:tid 1] AH00052: child pid 71 exit signal Segmentation fault (11)
+[Fri Dec 18 08:43:29.569881 2026] [core:notice] [pid 1:tid 1] AH00052: child pid 72 exit signal Segmentation fault (11)
+[Fri Dec 18 08:43:29.569898 2026] [core:notice] [pid 1:tid 1] AH00052: child pid 73 exit signal Segmentation fault (11)
+[Fri Dec 18 08:43:29.569914 2026] [core:notice] [pid 1:tid 1] AH00052: child pid 74 exit signal Segmentation fault (11)
+[Fri Dec 18 08:43:29.569931 2026] [core:notice] [pid 1:tid 1] AH00052: child pid 75 exit signal Segmentation fault (11)
+[Fri Dec 18 08:43:29.569945 2026] [core:notice] [pid 1:tid 1] AH00052: child pid 107 exit signal Segmentation fault (11)
+[Fri Dec 18 08:43:29.569960 2026] [core:notice] [pid 1:tid 1] AH00052: child pid 111 exit signal Segmentation fault (11)
+[Fri Dec 18 08:43:29.569973 2026] [core:notice] [pid 1:tid 1] AH00052: child pid 112 exit signal Segmentation fault (11)
