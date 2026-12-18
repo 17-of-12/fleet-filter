@@ -284,7 +284,32 @@ container per arm):
 podman build --build-arg PHP_VERSION=8.4.26 -t localhost/ff-php-150739:8.4.26-vuln .
 lab/php-150739/poc.py capture      # 31 requests per arm -> probes/<role>.json + measured.json
 lab/php-150739/gw-ab.py            # the store rendered --only / --exclude this CVE, ports 8866/8867
+lab/php-150739/gen_store_entry.py --write   # one write: store entry + manifest + session-probes.json
+bin/render-topology.py --topology behind-lb-plain --host build01.lab \
+  --backend http://10.20.0.226:8156 --trusted-proxy 127.0.0.1/32 --bind 127.0.0.1:8806 \
+  --spool-dir var/deploy/spool --map var/deploy/quarantine.map \
+  --source-commit <the commit that contains the store> --out var/deploy/policy.toml
+bin/gateway-reload.sh --pid <pid> --log var/deploy/gateway.log   # the unit runs as operator
 ```
+
+Which file owns which record (PR #166 produced four corrections because these were conflated):
+
+- `gen_store_entry.py` generates **both** the store entry and `lab/exploits/<CVE>/manifest.json`
+  (SHAPE/SCOPE/NEXT/RELATED constants and `_proof()`/`_verify()`). Editing the manifest or the store
+  by hand is undone by the next `--write`; a wording fix is an edit to the generator.
+- `measured.json` is owned by `poc.py capture`. It used to rebuild the file from an empty dict on the
+  full-capture path, so `deployment` (which `bin/exploit-status.py --require-deploy` reads out of the
+  manifest) and `gateway_ab` were dropped by any re-run; the `verify` line also read
+  `data.get("cli_sweep", "")` and printed `not recorded` beside the sweep file it summarises, because
+  capture records the HTTP arms and never wrote that key. Both are now derived/carried in `poc.py` and
+  the store says `3 arm sections (...), 24 rows, sha256 c781de7bbfbd`.
+- Corrections go through `bin/correction.py <CVE> --repo <this worktree> --was --what --why` (it
+  refuses a correction with no reason, and `--repo` matters because `$FLEET_FILTER_REPO` points at the
+  main checkout while you are working in a worktree). Pass the text from a Python heredoc, not a
+  double-quoted shell string: backticks inside double quotes are command-substituted, so
+  `` `--only CVE-2026-150739` `` became empty and the record still exited 0.
+- `deploy-verify.txt` is a text file, not a heredoc: the first version carried literal `\'` escapes
+  from the shell that wrote it (check `grep -c "\\\\'" ` before trusting a `.txt` that looks odd).
 
 Preconditions the advisory reasons from and the image does not ship:
 
@@ -363,7 +388,17 @@ The gateway side:
   documents that escape for its own regex, which is why 150739 became the entry where it bit.
 - the A/B is `lab/php-150739/gw-ab.py` (ports 8866/8867, `--only` and `--exclude` this CVE) and the
   listener's own session is `bin/lab-session.py` against `var/deploy/policy.toml`, recorded in
-  `data/lab/sessions/cve-2026-150739-deploy`.
+  `data/lab/sessions/cve-2026-150739-deploy`. Count the spool, don't restate it: that session filed 18
+  claims and the manifest described 13 (10 + 3) - `ls data/lab/sessions/cve-2026-150739-deploy/spool
+  | sed 's/^[0-9]*-//'` gives 15 claims naming this entry's prefixes (10 from 127.0.0.3, both
+  spellings; 5 from 127.0.0.4, `?until=` only) and 3 reading `prefix:/index.php`.
+- a **prefix is not a regex**: it carries no value, so the enforced set is *wider* than the fixture on
+  one axis (the six ten-digit `until` rows the `\d{12,}` refuses are answered anyway - the A/B files
+  them as `prefix_wider_than_regex` and counts them as zero mismatches) and *narrower* on another
+  (the victim reads the two slots under eight parameter names and a prefix only matches a query that
+  begins with the name, so `?end=5000000000000&tz=...` costs the engine the call and matches nothing).
+  The A/B cannot show either gap - it replays the declared fixture table - so both now live in
+  `next`; a claim about coverage has to be derived from the policy, not from the run that used it.
 
 ## Verification
 

@@ -260,15 +260,23 @@ def capture(persist: bool = True, only: str | None = None) -> dict:
     follows the arms that are actually recorded), and `--arm` is how a single slow arm gets recaptured
     without paying for the other two.
     """
-    previous = gen.measured() if only else {}
+    # Read the existing record on every path, not only on `--arm`. `deployment` and `gateway_ab` are
+    # not things a capture measures, and a full capture rebuilt `measured` from an empty dict, so any
+    # re-run erased the listener record that `bin/exploit-status.py --require-deploy` reads out of the
+    # manifest and left the A/B summary out of the store's `verify` line. `cli_sweep` moved here from
+    # the same class of bug (PR #166 finding 6: the store said the sweep was "not recorded" while the
+    # file it summarises was on disk); it is now derived from probes/ rather than typed.
+    previous = gen.measured()
     measured = {"run_at": previous.get("run_at") or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "host": "%s (%s)" % (gen.HOST, gen.HOST_IP), "cve": CVE,
-                "arms": dict(previous.get("arms") or {})}
+                "arms": dict(previous.get("arms") or {}),
+                "deployment": previous.get("deployment") or {},
+                "gateway_ab": previous.get("gateway_ab") or {},
+                "cli_sweep": gen.cli_sweep_from_probes()}
     if only:
         measured["arms"][only] = capture_arm(only)
         measured["run_dir"] = previous.get("run_dir", "")
         measured["effect_observed"] = effect_observed(measured)
-        measured["gateway_ab"] = previous.get("gateway_ab") or {}
         measured["runs"] = record_runs(measured)
         (LANE / "measured.json").write_text(json.dumps(measured, indent=2, sort_keys=True) + "\n")
         return measured

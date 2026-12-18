@@ -53,6 +53,7 @@ VEC_SHORT = "CVSS:4.0/AV:N/AC:H/AT:N/PR:N/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N"
 ARMS_TSV = LANE / "arms.tsv"
 MEASURED = LANE / "measured.json"
 PROBES_DIR = LANE / "probes"
+CLI_SWEEP = PROBES_DIR / "cli-sweep-3arms.txt"
 MANIFEST = REPO / "lab" / "exploits" / CVE / "manifest.json"
 STORE = Path(os.environ.get("FF_STORE") or (REPO / "controller" / "signatures" / "signatures.yaml"))
 REFERENCE_ADVISORY = "https://github.com/php/php-src/security/advisories/%s" % GHSA
@@ -465,8 +466,14 @@ application (lab/php-150739/src/index.php plus the six route files that require 
 fragment (conf/apache-lab.conf), one Containerfile parameterised by `ARG PHP_VERSION` and nothing else,
 and three arms built from it. The two variants are the two argument slots of the two functions the
 advisory names - `?until=<12+ digits>` and `?since=<12+ digits>` on each of the six date routes - and
-nothing else: the entry does not claim "any date parameter", which is the site-wide-pattern rule, and
-`\\d{12,}` is what keeps the application's own dates (n=117 for 2147483647) out of the rule's way."""
+nothing else: the entry does not claim "any date parameter", which is the site-wide-pattern rule.
+`\\d{12,}` is what the *regex* refuses the application's own dates (n=117 for 2147483647) with; the
+surface the gateway enforces is the twelve `gateway_prefixes`, and a prefix carries no value, so the
+listener answers those same dates anyway - the six rows the A/B records as `prefix_wider_than_regex`
+- while the six names the victim reads the two slots under that the entry does not declare (`end`,
+`to`, `ts_end` and `begin`, `start`, `ts_begin`; src/index.php:90-91) are missed entirely. PR #166's
+review found the shape paragraph describing the regex as if it were the enforcement surface;
+corrections 4 and 6 carry the difference, and `next` and `proof.benign_control_note` state it."""
 
 SCOPE = """The claim is an apache2handler PHP in the advisory's version range whose application passes a
 request-controlled timestamp to one of the two named functions - which is the whole difficulty of
@@ -528,6 +535,19 @@ NEXT = [
     "the fleet including the non-PHP ones. The wider claim needs either a per-host `applies_to` (the "
     "shape lab/dotnet-142748 uses) or a second PHP host measured the same way; lab/php-150728's "
     "`next` carries the same open item for the same reason.",
+    "the two ways the shipped enforcement is not the fixture (PR #166, correction 4), both measured "
+    "rather than argued. Wider: a prefix has no value in it, so the six declared negatives carrying a "
+    "ten-digit `until` are answered by this entry even though the variant's `\\d{12,}` refuses them - "
+    "`data/lab/poc-runs/CVE-2026-150739-*/arms.json` lists them as `prefix_wider_than_regex`, which "
+    "is the set lab/php-150739/gw-ab.py's `entry_prefixes` docstring says it stopped counting as "
+    "mismatches, and the same six are why a benign `/calendar.php?until=1765000000` now gets a "
+    "deception response. Narrower: the victim reads the two slots under eight names - "
+    "`until|end|to|ts_end` and `since|begin|start|ts_begin` (lab/php-150739/src/index.php:90-91) - "
+    "and a prefix only matches a query that *starts* with the name, so "
+    "`/index.php?end=5000000000000&tz=Europe/Berlin&fn=method` costs the vulnerable engine the same "
+    "call and matches nothing here, and `?fn=method&until=5000000000000` does too. Closing it is a "
+    "per-route spelling list (the shape lab/php-150728 uses for its Cookie variants), not a wider "
+    "regex, and it belongs to this entry rather than to a new one.",
 ]
 
 RELATED = {
@@ -540,11 +560,17 @@ RELATED = {
         "matches opcache file names - so this entry's eight prefixes (`/index.php?until=`, "
         "`/calendar.php?since=`, and the six others) are new literals in the policy rather than "
         "duplicates. The A/B measures the overlap instead of arguing it "
-        "(data/lab/poc-runs/CVE-2026-150739-*/arms.json): on the `with` arm (`--only CVE-2026-150739`) "
-        "the gateway answers exactly this entry's declared positives and passes the rest, and the "
-        "`without` arm (`--exclude`) shows which of the same requests some sibling already answered. "
-        "`GET /index.php` with no query - the request this entry cannot match - is answered by a "
-        "sibling on this host, which the manifest records as an overlap and not as a silence."),
+        "(data/lab/poc-runs/CVE-2026-150739-*/arms.json): the `with` arm (`--only CVE-2026-150739`) "
+        "answers 29 of the 31 replayed rows - this entry's 23 declared positives plus the six "
+        "`*-plain-now` rows (a ten-digit `until` on each route) that the value-free prefixes cover and "
+        "the variants' regexes refuse, reported as `prefix_wider_than_regex` - and passes the two rows "
+        "no prefix this entry declares can match (`GET /index.php` with no query, "
+        "`GET /api/status.php`); the `without` arm (`--exclude`) answers 9, all of them rows the "
+        "siblings also cover, and names those nine. PR #166's review found this sentence claiming "
+        "`exactly this entry's declared positives`; correction 4 replaced it with the counted "
+        "split. On the shared listener the two `/index.php?...` rows are answered inline but filed "
+        "under a sibling's shorter `/index.php` prefix, which the manifest records as an overlap and "
+        "not as a silence."),
 }
 
 REFERENCE_CODE = [
@@ -607,6 +633,31 @@ def answer_digest(recorded: dict) -> str:
 _answer_digest = answer_digest
 
 
+def cli_sweep_from_probes() -> str:
+    """Summarise probes/cli-sweep-3arms.txt when measured.json carries no `cli_sweep`.
+
+    `poc.py capture` records the HTTP arms and never writes `cli_sweep`, so the first version of
+    `_verify` printed `not recorded` in every rendering - the store said the sweep was unrecorded
+    beside the file that holds it, beside the variant `why` fields that quote its rows, and beside
+    `affected` pointing at the same file (PR #166's finding, correction 6). The header's own shape is
+    the source: a `##### <container> <image>` line per arm and one data line per row, so the counts
+    are read from the file instead of typed.
+    """
+    if not CLI_SWEEP.exists():
+        return "not recorded"
+    arms: list[str] = []
+    rows = 0
+    for line in CLI_SWEEP.read_text().splitlines():
+        stripped = line.strip()
+        if stripped.startswith("#####"):
+            arms.append(stripped.lstrip("#").strip().split()[0])
+        elif stripped and not stripped.startswith("#"):
+            rows += 1
+    return "%d arm sections (%s), %d rows, sha256 %s" % (
+        len(arms), ", ".join(sorted(arms)), rows,
+        hashlib.sha256(CLI_SWEEP.read_bytes()).hexdigest()[:12])
+
+
 def _verify(variant_name: str, data: dict) -> str:
     """The `verify:` sentence for one variant, built out of the recorded run.
 
@@ -631,7 +682,7 @@ def _verify(variant_name: str, data: dict) -> str:
         if cells:
             parts.append("%s(%s) -> %s" % (role, arms[role].get("version"), "; ".join(cells)))
     ab = gateway_ab_summary(data.get("gateway_ab") or {})
-    cli = data.get("cli_sweep", "")
+    cli = data.get("cli_sweep") or cli_sweep_from_probes()
     return ("Measured %s on %s (%s). Per-arm answers: %s. Engine sweep (probes/cli-sweep-3arms.txt): "
             "%s. Gateway: %s" % (data.get("run_at"), data.get("host"), ", ".join(
                 "%s@%s" % (role, url) for role, url in sorted(urls().items())),
@@ -701,12 +752,20 @@ def manifest(data: dict | None = None) -> dict:
                     "boundary rather than a quotation of it",
         "affected_range": ">=8.2.0 <8.2.37, >=8.3.0 <8.3.38, >=8.4.0 <8.4.29, >=8.5.0 <8.5.14, "
                           ">=8.6.0 <8.6.1",
-        "control": "Variant %s (response_profile generic_slow) answers a request whose query names the "
-                   "end slot with 12 or more digits on any of the six date routes; variant %s answers "
-                   "the begin slot. Both answer before the engine can spend time on the request, which "
-                   "is the whole effect of the CVE: the request stops costing the worker anything, "
-                   "whether it would have died in a memory exhaustion or merely burned 125 ms for a "
-                   "one-entry answer." % ("%s:%s" % (CVE, V_END), "%s:%s" % (CVE, V_BEGIN)),
+        # The fixture's 12-digit floor and the enforced prefix are two different surfaces; PR #166's
+        # review found this field describing the first as if it were the second, so it now names both.
+        "control": "Variant %s (response_profile generic_slow) answers a request whose query starts "
+                   "with the end slot (`/index.php?until=` and the five other date routes) and variant "
+                   "%s the `?since=` spelling of the begin slot. What decides which request a variant "
+                   "*claims* is its `uri_regex`, which requires 12 or more digits; what the listener "
+                   "enforces is the value-free prefix, so it also answers the application's ten-digit "
+                   "dates (the six `prefix_wider_than_regex` rows) and misses the victim's other "
+                   "spellings of the two slots (`end`, `to`, `ts_end`, `begin`, `start`, `ts_begin`) "
+                   "and any order that puts another parameter first - both halves are in `next`. What "
+                   "the variants do answer, they answer before the engine can spend time on the "
+                   "request, which is the whole effect of the CVE: the request stops costing the "
+                   "worker anything, whether it would have died in a memory exhaustion or merely burned "
+                   "125 ms for a one-entry answer." % ("%s:%s" % (CVE, V_END), "%s:%s" % (CVE, V_BEGIN)),
         "discovered_by": "GitHub security advisory %s, mined into the work queue by candidate review "
                          "(the queue's reason: an outsized epoch/year value in a query or body parameter "
                          "is the matchable shape, the same app-dependent pattern accepted for "
@@ -890,12 +949,26 @@ def _proof(data: dict) -> dict:
         "effect_observed": bool(data.get("effect_observed")),
         "effect_absent_through_control": bool(data.get("gateway_ab")),
         "benign_control": True,
-        "benign_control_note": "The declared negatives (a ten-digit `until` on each route, "
-                               "`GET /index.php` with no query, `GET /api/status.php` which never calls "
-                               "the vulnerable function, and every payload of the sibling variant) are "
-                               "replayed in every recording and are answered by the origin, not by this "
-                               "entry - the list is in each variant's tests.negative and the per-arm "
-                               "answers are in lab/php-150739/probes/.",
+        # PR #166's review found this note claiming every declared negative is answered by the origin.
+        # Two of them are; six are answered by this entry, and saying otherwise hid the cost of a
+        # value-free prefix. The counts below are the recorded arms.json, not a re-reading of it.
+        "benign_control_note": "The 31 replayed rows split three ways on the `with` arm, and the "
+                               "manifest used to call all of them passed through (correction 4). Two "
+                               "are answered by the origin - `GET /index.php` with no query and "
+                               "`GET /api/status.php`, which never calls the vulnerable function "
+                               "(arms.json `with.origin_ids`) - and those are the rows that prove the "
+                               "entry does not swallow ordinary traffic on routes it does not name. "
+                               "Six are answered *by this entry*: the `*-plain-now` rows, a ten-digit "
+                               "`until` on each of the six routes, which the variants' `\\d{12,}` "
+                               "refuses and the value-free `gateway_prefixes` match, recorded as "
+                               "`prefix_wider_than_regex`; on the shared listener that is why a "
+                               "benign `/calendar.php?until=1765000000` gets a deception response, and "
+                               "`next` carries what closing it costs. The remaining 23 are the two "
+                               "variants' declared positives. Every one of the 31 is replayed in every "
+                               "recording: the per-variant lists are `tests.negative`/"
+                               "`tests.positive` in controller/signatures/signatures.yaml, the answers "
+                               "are lab/php-150739/probes/ and "
+                               "data/lab/poc-runs/CVE-2026-150739-*/arms.json.",
         "caveat": "The effect this entry claims is the cost the engine spends on the request (time on "
                   "the CPU-shape rows, memory to the point of a fatal on the array-shape rows) and the "
                   "fix boundary at 8.4.29, measured on 8.4.26 and 8.4.28 against 8.4.29. It claims no "

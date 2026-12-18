@@ -5578,9 +5578,10 @@ signatures:
         status=200 call_us=5704 n=16041 peak=14680064; index--end-intmax: status=200 fatal="Fatal error:
         Allowed memory size of 134217728 bytes exhausted (tried to allocate 20480 bytes) in"; index--end-utc:
         status=200 call_us=13 n=1 peak=8388608; index--end-tokyo-proc: status=200 call_us=8 n=1 peak=81788928.
-        Engine sweep (probes/cli-sweep-3arms.txt): not recorded. Gateway: backend http://10.20.0.226:8156;
-        with: 29 of 31 probes inline (23 declared positives), 2 to the origin, 0 unexpected, port 8856;
-        without: 9 of 31 probes inline (23 declared positives), 22 to the origin, 9 unexpected (index--end-advisory,
+        Engine sweep (probes/cli-sweep-3arms.txt): 3 arm sections (ff-php-150739-patched, ff-php-150739-probe-28,
+        ff-php-150739-vuln), 24 rows, sha256 c781de7bbfbd. Gateway: backend http://10.20.0.226:8156; with:
+        29 of 31 probes inline (23 declared positives), 2 to the origin, 0 unexpected, port 8856; without:
+        9 of 31 probes inline (23 declared positives), 22 to the origin, 9 unexpected (index--end-advisory,
         index--end-year9999, index--begin-pair, index--plain-now, index--end-intmax, index--end-utc, index--end-tokyo-proc,
         index--begin-to-max, index--noargs), port 8857'
     - name: begin_timestamp_out_of_range
@@ -5656,7 +5657,8 @@ signatures:
         api-time--begin-pair: status=200 call_us=71194 n=1 peak=85983232; api-calendar--begin-pair: status=200
         call_us=71332 n=1 peak=90177536; index--begin-to-max: status=200 fatal="Fatal error: Allowed memory
         size of 134217728 bytes exhausted (tried to allocate 4096 bytes) in "; api-time--begin-end-proc:
-        status=200 call_us=3574 n=1 peak=46137344. Engine sweep (probes/cli-sweep-3arms.txt): not recorded.
+        status=200 call_us=3574 n=1 peak=46137344. Engine sweep (probes/cli-sweep-3arms.txt): 3 arm sections
+        (ff-php-150739-patched, ff-php-150739-probe-28, ff-php-150739-vuln), 24 rows, sha256 c781de7bbfbd.
         Gateway: backend http://10.20.0.226:8156; with: 29 of 31 probes inline (23 declared positives),
         2 to the origin, 0 unexpected, port 8856; without: 9 of 31 probes inline (23 declared positives),
         22 to the origin, 9 unexpected (index--end-advisory, index--end-year9999, index--begin-pair, index--plain-now,
