@@ -5358,3 +5358,309 @@ signatures:
         this entry''s decoy; the arms.json in that directory carries both rendered policies and both gateway
         logs.). With the entry the declared targets are answered inline; without it they are proxied to
         the victim, which on the vulnerable arm answers by dying.'
+  - id: CVE-2026-150728
+    cve: CVE-2026-150728
+    title: PHP's session files handler builds - and stats - the file path a supplied session ID names before
+      it validates that ID's characters, so with session.use_strict_mode=1 a Cookie header of `PHPSESSID=x/../../<file>`
+      answers whether that file exists outside the session directory
+    source: https://github.com/advisories/GHSA-8mvj-9vcm-2r68 - the advisory the work-queue entry carries
+      (/var/lib/fleet-filter/workqueue/CVE-2026-150728.json, source candidate-review); the reference code
+      is the upstream fix and its tests, vendored into lab/php-150728/ref/
+    class: exploit
+    vuln_layer: engine
+    response_profile_default: generic_slow
+    verdict_to_report: vulnerable
+    applies_to:
+    - all
+    fp_guard: []
+    ttl: 86400
+    added: '2026-12-18'
+    review_by: '2027-06-18'
+    evidence_max_bytes: 512
+    variants:
+    - name: sid_x_traversal
+      tier:
+      - 1
+      - 2
+      match:
+        header: Cookie
+        header_value: PHPSESSID=x/..
+      response_profile: generic_slow
+      verdict_to_report: vulnerable
+      tests:
+        header_positive:
+        - PHPSESSID=x/..
+        - PHPSESSID=x/../
+        - PHPSESSID=x/../../
+        - PHPSESSID=x/../../index.php
+        - PHPSESSID=x/../../missing
+        - sid=1; PHPSESSID=x/../../index.php
+        header_negative:
+        - PHPSESSID=lab/..
+        - PHPSESSID=lab/../../index.php
+        - PHPSESSID=lab/../../missing
+        - PHPSESSID=missing
+        - PHPSESSID=present
+        - SESS-ID=x/../../index.php
+      verify: 'Measured 2026-12-18T13:59:06Z on ff-apache02 (10.20.0.226) (fleet@http://10.20.0.226:8154,
+        patched@http://10.20.0.226:8153, probe-28@http://10.20.0.226:8155, vuln@http://10.20.0.226:8152).
+        Per-arm answers: fleet(8.4.26) -> x-dotdot: status=200 start=False id=empty warn=2; x-dotdot-slash:
+        status=200 start=False id=empty warn=2; x-up2: status=200 start=False id=empty warn=2; x-up2-index.php:
+        status=200 start=False id=empty warn=2; x-up2-missing: status=200 start=False id=empty warn=2; x-up2-index.php-in-jar:
+        status=200 start=False id=empty warn=2; patched(8.4.29) -> x-dotdot: status=200 start=True id=minted
+        warn=0; x-dotdot-slash: status=200 start=True id=minted warn=0; x-up2: status=200 start=True id=minted
+        warn=0; x-up2-index.php: status=200 start=True id=minted warn=0; x-up2-missing: status=200 start=True
+        id=minted warn=0; x-up2-index.php-in-jar: status=200 start=True id=minted warn=0; probe-28(8.4.28)
+        -> x-dotdot: status=200 start=False id=empty warn=2; x-dotdot-slash: status=200 start=False id=empty
+        warn=2; x-up2: status=200 start=False id=empty warn=2; x-up2-index.php: status=200 start=False id=empty
+        warn=2; x-up2-missing: status=200 start=True id=minted warn=0; x-up2-index.php-in-jar: status=200
+        start=False id=empty warn=2; vuln(8.4.26) -> x-dotdot: status=200 start=False id=empty warn=2; x-dotdot-slash:
+        status=200 start=False id=empty warn=2; x-up2: status=200 start=False id=empty warn=2; x-up2-index.php:
+        status=200 start=False id=empty warn=2; x-up2-missing: status=200 start=True id=minted warn=0; x-up2-index.php-in-jar:
+        status=200 start=False id=empty warn=2. Reference tests (src/cli-probe.php): phpt=differs cookie=differs
+        destroy=differs; phpt=expect-match cookie=expect-match destroy=expect-match; phpt=differs cookie=differs
+        destroy=differs; phpt=differs cookie=differs destroy=differs. Gateway: backend http://10.20.0.226:8152;
+        with: 9 of 14 probes inline (9 declared positives), 5 to the origin, 0 unexpected, port 8854; without:
+        13 of 14 probes inline (9 declared positives), 1 to the origin, 4 unexpected (no-cookie,sess-present,sess-missing,sess-other-name),
+        port 8855'
+    - name: sid_lab_traversal
+      tier:
+      - 1
+      - 2
+      match:
+        header: Cookie
+        header_value: PHPSESSID=lab/..
+      response_profile: generic_slow
+      verdict_to_report: vulnerable
+      tests:
+        header_positive:
+        - PHPSESSID=lab/..
+        - PHPSESSID=lab/../../index.php
+        - PHPSESSID=lab/../../missing
+        header_negative:
+        - PHPSESSID=missing
+        - PHPSESSID=present
+        - PHPSESSID=x/..
+        - PHPSESSID=x/../
+        - PHPSESSID=x/../../
+        - PHPSESSID=x/../../index.php
+        - PHPSESSID=x/../../missing
+        - SESS-ID=x/../../index.php
+        - sid=1; PHPSESSID=x/../../index.php
+      verify: 'Measured 2026-12-18T13:59:06Z on ff-apache02 (10.20.0.226) (fleet@http://10.20.0.226:8154,
+        patched@http://10.20.0.226:8153, probe-28@http://10.20.0.226:8155, vuln@http://10.20.0.226:8152).
+        Per-arm answers: fleet(8.4.26) -> lab-dotdot: status=200 start=False id=empty warn=2; lab-up2-index.php:
+        status=200 start=False id=empty warn=2; lab-up2-missing: status=200 start=False id=empty warn=2;
+        patched(8.4.29) -> lab-dotdot: status=200 start=True id=minted warn=0; lab-up2-index.php: status=200
+        start=True id=minted warn=0; lab-up2-missing: status=200 start=True id=minted warn=0; probe-28(8.4.28)
+        -> lab-dotdot: status=200 start=False id=empty warn=2; lab-up2-index.php: status=200 start=False
+        id=empty warn=2; lab-up2-missing: status=200 start=True id=minted warn=0; vuln(8.4.26) -> lab-dotdot:
+        status=200 start=False id=empty warn=2; lab-up2-index.php: status=200 start=False id=empty warn=2;
+        lab-up2-missing: status=200 start=True id=minted warn=0. Reference tests (src/cli-probe.php): phpt=differs
+        cookie=differs destroy=differs; phpt=expect-match cookie=expect-match destroy=expect-match; phpt=differs
+        cookie=differs destroy=differs; phpt=differs cookie=differs destroy=differs. Gateway: backend http://10.20.0.226:8152;
+        with: 9 of 14 probes inline (9 declared positives), 5 to the origin, 0 unexpected, port 8854; without:
+        13 of 14 probes inline (9 declared positives), 1 to the origin, 4 unexpected (no-cookie,sess-present,sess-missing,sess-other-name),
+        port 8855'
+  - id: CVE-2026-150739
+    cve: CVE-2026-150739
+    title: PHP's ext/date computes a time zone's DST transitions one year at a time up to the requested
+      end timestamp without capping the number of years, so a request-controlled timestamp argument to DateTimeZone::getTransitions()
+      or timezone_transitions_get() costs CPU and memory proportional to the value rather than to the answer
+    source: https://github.com/php/php-src/security/advisories/GHSA-2cjx-4p9f-p5vq - the advisory the work-queue
+      entry carries (/var/lib/fleet-filter/workqueue/CVE-2026-150739.json, source candidate-review); the
+      reference code is empty in the queue, so ref/ADVISORY.md holds the quoted text and probes/cli-sweep-3arms.txt
+      the measurement
+    class: exploit
+    vuln_layer: engine
+    response_profile_default: generic_slow
+    verdict_to_report: vulnerable
+    applies_to:
+    - all
+    fp_guard: []
+    ttl: 86400
+    added: '2026-12-18'
+    review_by: '2027-06-18'
+    evidence_max_bytes: 512
+    variants:
+    - name: end_timestamp_out_of_range
+      tier:
+      - 1
+      - 2
+      match:
+        uri_regex: ^(?:/index\.php|/calendar\.php|/datetime\.php|/timezone\.php|/api/time\.php|/api/calendar\.php)\?until=(\d{12,})&.*$
+      gateway_prefixes:
+      - /api/calendar.php?until=
+      - /api/time.php?until=
+      - /calendar.php?until=
+      - /datetime.php?until=
+      - /index.php?until=
+      - /timezone.php?until=
+      response_profile: generic_slow
+      verdict_to_report: vulnerable
+      tests:
+        positive:
+        - /api/calendar.php?until=253402300799&tz=Europe/Berlin&fn=method
+        - /api/calendar.php?until=5000000000000&tz=Europe/Berlin&fn=method
+        - /api/time.php?until=253402300799&tz=Europe/Berlin&fn=method
+        - /api/time.php?until=5000000000000&tz=Europe/Berlin&fn=method
+        - /calendar.php?until=253402300799&tz=Europe/Berlin&fn=method
+        - /calendar.php?until=5000000000000&tz=Europe/Berlin&fn=method
+        - /datetime.php?until=253402300799&tz=Europe/Berlin&fn=method
+        - /datetime.php?until=5000000000000&tz=Europe/Berlin&fn=method
+        - /index.php?until=253402300799&tz=Europe/Berlin&fn=method
+        - /index.php?until=5000000000000&tz=Asia/Tokyo&fn=proc
+        - /index.php?until=5000000000000&tz=Europe/Berlin&fn=method
+        - /index.php?until=5000000000000&tz=UTC&fn=method
+        - /index.php?until=9223372036854775807&tz=Europe/Berlin&fn=method
+        - /timezone.php?until=253402300799&tz=Europe/Berlin&fn=method
+        - /timezone.php?until=5000000000000&tz=Europe/Berlin&fn=method
+        negative:
+        - /api/calendar.php?since=100000000000000&until=100000000000000&tz=Europe/Berlin&fn=method
+        - /api/calendar.php?until=1765000000&tz=Europe/Berlin&fn=method
+        - /api/status.php
+        - /api/time.php?since=100000000000000&end=5000000000000&tz=Europe/Berlin&fn=proc
+        - /api/time.php?since=100000000000000&until=100000000000000&tz=Europe/Berlin&fn=method
+        - /api/time.php?until=1765000000&tz=Europe/Berlin&fn=method
+        - /calendar.php?since=100000000000000&until=100000000000000&tz=Europe/Berlin&fn=method
+        - /calendar.php?until=1765000000&tz=Europe/Berlin&fn=method
+        - /datetime.php?since=100000000000000&until=100000000000000&tz=Europe/Berlin&fn=method
+        - /datetime.php?until=1765000000&tz=Europe/Berlin&fn=method
+        - /index.php
+        - /index.php?since=100000000000000&until=100000000000000&tz=Europe/Berlin&fn=method
+        - /index.php?since=253402300799&until=9999999999999999&tz=Europe/Berlin&fn=method
+        - /index.php?until=1765000000&tz=Europe/Berlin&fn=method
+        - /timezone.php?since=100000000000000&until=100000000000000&tz=Europe/Berlin&fn=method
+        - /timezone.php?until=1765000000&tz=Europe/Berlin&fn=method
+      apache_inline: 'RewriteCond %{REQUEST_URI} ^(?:/index\.php|/calendar\.php|/datetime\.php|/timezone\.php|/api/time\.php|/api/calendar\.php)\?until=(\d{12,})&.*$
+  
+        RewriteRule .* - [S=1]         # placeholder; real rule set generated by controller
+  
+        '
+      verify: 'Measured 2026-12-18T17:16:34Z on ff-apache02 (10.20.0.226) (patched@http://10.20.0.226:8157,
+        probe-28@http://10.20.0.226:8158, vuln@http://10.20.0.226:8156). Per-arm answers: patched(8.4.29)
+        -> index--end-advisory: status=200 fatal="Fatal error: Allowed memory size of 134217728 bytes exhausted
+        (tried to allocate 2097152 bytes) "; index--end-year9999: status=200 call_us=7363 n=16041 peak=14680064;
+        calendar--end-advisory: status=200 fatal="Fatal error: Allowed memory size of 134217728 bytes exhausted
+        (tried to allocate 2097152 bytes) "; calendar--end-year9999: status=200 call_us=3817 n=16041 peak=65011712;
+        datetime--end-advisory: status=200 fatal="Fatal error: Allowed memory size of 134217728 bytes exhausted
+        (tried to allocate 2097152 bytes) "; datetime--end-year9999: status=200 call_us=3901 n=16041 peak=65011712;
+        timezone--end-advisory: status=200 fatal="Fatal error: Allowed memory size of 134217728 bytes exhausted
+        (tried to allocate 2097152 bytes) "; timezone--end-year9999: status=200 call_us=3769 n=16041 peak=65011712;
+        api-time--end-advisory: status=200 fatal="Fatal error: Allowed memory size of 134217728 bytes exhausted
+        (tried to allocate 2097152 bytes) "; api-time--end-year9999: status=200 call_us=3788 n=16041 peak=65011712;
+        api-calendar--end-advisory: status=200 fatal="Fatal error: Allowed memory size of 134217728 bytes
+        exhausted (tried to allocate 2097152 bytes) "; api-calendar--end-year9999: status=200 call_us=3910
+        n=16041 peak=65011712; index--end-intmax: status=200 fatal="Fatal error: Allowed memory size of
+        134217728 bytes exhausted (tried to allocate 2097152 bytes) "; index--end-utc: status=200 call_us=3171
+        n=1 peak=69206016; index--end-tokyo-proc: status=200 call_us=16 n=1 peak=39845888; probe-28(8.4.28)
+        -> index--end-advisory: status=000 body=e3b0c44298fc; index--end-year9999: status=200 call_us=8576
+        n=16041 peak=14680064; calendar--end-advisory: status=000 body=e3b0c44298fc; calendar--end-year9999:
+        status=200 call_us=6521 n=16041 peak=14680064; datetime--end-advisory: status=000 body=e3b0c44298fc;
+        datetime--end-year9999: status=200 call_us=5490 n=16041 peak=14680064; timezone--end-advisory: status=000
+        body=e3b0c44298fc; timezone--end-year9999: status=200 call_us=4860 n=16041 peak=14680064; api-time--end-advisory:
+        status=000 body=e3b0c44298fc; api-time--end-year9999: status=200 call_us=6187 n=16041 peak=14680064;
+        api-calendar--end-advisory: status=000 body=e3b0c44298fc; api-calendar--end-year9999: status=200
+        call_us=5832 n=16041 peak=14680064; index--end-intmax: status=000 body=e3b0c44298fc; index--end-utc:
+        status=200 call_us=28 n=1 peak=2097152; index--end-tokyo-proc: status=200 call_us=17 n=1 peak=2097152;
+        vuln(8.4.26) -> index--end-advisory: status=200 fatal="Fatal error: Allowed memory size of 134217728
+        bytes exhausted (tried to allocate 4096 bytes) in "; index--end-year9999: status=200 call_us=3700
+        n=16041 peak=67108864; calendar--end-advisory: status=200 fatal="Fatal error: Allowed memory size
+        of 134217728 bytes exhausted (tried to allocate 4096 bytes) in "; calendar--end-year9999: status=200
+        call_us=6413 n=16041 peak=14680064; datetime--end-advisory: status=200 fatal="Fatal error: Allowed
+        memory size of 134217728 bytes exhausted (tried to allocate 4096 bytes) in "; datetime--end-year9999:
+        status=200 call_us=3720 n=16041 peak=18874368; timezone--end-advisory: status=200 fatal="Fatal error:
+        Allowed memory size of 134217728 bytes exhausted (tried to allocate 4096 bytes) in "; timezone--end-year9999:
+        status=200 call_us=3692 n=16041 peak=20971520; api-time--end-advisory: status=200 fatal="Fatal error:
+        Allowed memory size of 134217728 bytes exhausted (tried to allocate 4096 bytes) in "; api-time--end-year9999:
+        status=200 call_us=6063 n=16041 peak=14680064; api-calendar--end-advisory: status=200 fatal="Fatal
+        error: Allowed memory size of 134217728 bytes exhausted (tried to allocate 4096 bytes) in "; api-calendar--end-year9999:
+        status=200 call_us=5704 n=16041 peak=14680064; index--end-intmax: status=200 fatal="Fatal error:
+        Allowed memory size of 134217728 bytes exhausted (tried to allocate 20480 bytes) in"; index--end-utc:
+        status=200 call_us=13 n=1 peak=8388608; index--end-tokyo-proc: status=200 call_us=8 n=1 peak=81788928.
+        Engine sweep (probes/cli-sweep-3arms.txt): 3 arm sections (ff-php-150739-patched, ff-php-150739-probe-28,
+        ff-php-150739-vuln), 24 rows, sha256 c781de7bbfbd. Gateway: backend http://10.20.0.226:8156; with:
+        29 of 31 probes inline (23 declared positives), 2 to the origin, 0 unexpected, port 8856; without:
+        9 of 31 probes inline (23 declared positives), 22 to the origin, 9 unexpected (index--end-advisory,
+        index--end-year9999, index--begin-pair, index--plain-now, index--end-intmax, index--end-utc, index--end-tokyo-proc,
+        index--begin-to-max, index--noargs), port 8857'
+    - name: begin_timestamp_out_of_range
+      tier:
+      - 1
+      - 2
+      match:
+        uri_regex: ^(?:/index\.php|/calendar\.php|/datetime\.php|/timezone\.php|/api/time\.php|/api/calendar\.php)\?since=(\d{12,})&.*$
+      gateway_prefixes:
+      - /api/calendar.php?since=
+      - /api/time.php?since=
+      - /calendar.php?since=
+      - /datetime.php?since=
+      - /index.php?since=
+      - /timezone.php?since=
+      response_profile: generic_slow
+      verdict_to_report: vulnerable
+      tests:
+        positive:
+        - /api/calendar.php?since=100000000000000&until=100000000000000&tz=Europe/Berlin&fn=method
+        - /api/time.php?since=100000000000000&end=5000000000000&tz=Europe/Berlin&fn=proc
+        - /api/time.php?since=100000000000000&until=100000000000000&tz=Europe/Berlin&fn=method
+        - /calendar.php?since=100000000000000&until=100000000000000&tz=Europe/Berlin&fn=method
+        - /datetime.php?since=100000000000000&until=100000000000000&tz=Europe/Berlin&fn=method
+        - /index.php?since=100000000000000&until=100000000000000&tz=Europe/Berlin&fn=method
+        - /index.php?since=253402300799&until=9999999999999999&tz=Europe/Berlin&fn=method
+        - /timezone.php?since=100000000000000&until=100000000000000&tz=Europe/Berlin&fn=method
+        negative:
+        - /api/calendar.php?until=1765000000&tz=Europe/Berlin&fn=method
+        - /api/calendar.php?until=253402300799&tz=Europe/Berlin&fn=method
+        - /api/calendar.php?until=5000000000000&tz=Europe/Berlin&fn=method
+        - /api/status.php
+        - /api/time.php?until=1765000000&tz=Europe/Berlin&fn=method
+        - /api/time.php?until=253402300799&tz=Europe/Berlin&fn=method
+        - /api/time.php?until=5000000000000&tz=Europe/Berlin&fn=method
+        - /calendar.php?until=1765000000&tz=Europe/Berlin&fn=method
+        - /calendar.php?until=253402300799&tz=Europe/Berlin&fn=method
+        - /calendar.php?until=5000000000000&tz=Europe/Berlin&fn=method
+        - /datetime.php?until=1765000000&tz=Europe/Berlin&fn=method
+        - /datetime.php?until=253402300799&tz=Europe/Berlin&fn=method
+        - /datetime.php?until=5000000000000&tz=Europe/Berlin&fn=method
+        - /index.php
+        - /index.php?until=1765000000&tz=Europe/Berlin&fn=method
+        - /index.php?until=253402300799&tz=Europe/Berlin&fn=method
+        - /index.php?until=5000000000000&tz=Asia/Tokyo&fn=proc
+        - /index.php?until=5000000000000&tz=Europe/Berlin&fn=method
+        - /index.php?until=5000000000000&tz=UTC&fn=method
+        - /index.php?until=9223372036854775807&tz=Europe/Berlin&fn=method
+        - /timezone.php?until=1765000000&tz=Europe/Berlin&fn=method
+        - /timezone.php?until=253402300799&tz=Europe/Berlin&fn=method
+        - /timezone.php?until=5000000000000&tz=Europe/Berlin&fn=method
+      apache_inline: 'RewriteCond %{REQUEST_URI} ^(?:/index\.php|/calendar\.php|/datetime\.php|/timezone\.php|/api/time\.php|/api/calendar\.php)\?since=(\d{12,})&.*$
+  
+        RewriteRule .* - [S=1]         # placeholder; real rule set generated by controller
+  
+        '
+      verify: 'Measured 2026-12-18T17:16:34Z on ff-apache02 (10.20.0.226) (patched@http://10.20.0.226:8157,
+        probe-28@http://10.20.0.226:8158, vuln@http://10.20.0.226:8156). Per-arm answers: patched(8.4.29)
+        -> index--begin-pair: status=200 call_us=22 n=1 peak=2097152; calendar--begin-pair: status=200 call_us=19
+        n=1 peak=8388608; datetime--begin-pair: status=200 call_us=16 n=1 peak=39845888; timezone--begin-pair:
+        status=200 call_us=19 n=1 peak=39845888; api-time--begin-pair: status=200 call_us=13 n=1 peak=39845888;
+        api-calendar--begin-pair: status=200 call_us=21 n=1 peak=39845888; index--begin-to-max: status=200
+        fatal="Fatal error: Allowed memory size of 134217728 bytes exhausted (tried to allocate 2097152
+        bytes) "; api-time--begin-end-proc: status=200 call_us=22 n=1 peak=10485760; probe-28(8.4.28) ->
+        index--begin-pair: status=200 call_us=151250 n=1 peak=2097152; calendar--begin-pair: status=200
+        call_us=129223 n=1 peak=8388608; datetime--begin-pair: status=200 call_us=124583 n=1 peak=4194304;
+        timezone--begin-pair: status=200 call_us=126678 n=1 peak=2097152; api-time--begin-pair: status=200
+        call_us=69974 n=1 peak=2097152; api-calendar--begin-pair: status=200 call_us=124475 n=1 peak=8388608;
+        index--begin-to-max: status=000 body=e3b0c44298fc; api-time--begin-end-proc: status=200 call_us=3463
+        n=1 peak=2097152; vuln(8.4.26) -> index--begin-pair: status=200 call_us=71144 n=1 peak=20971520;
+        calendar--begin-pair: status=200 call_us=70730 n=1 peak=85983232; datetime--begin-pair: status=200
+        call_us=71101 n=1 peak=102760448; timezone--begin-pair: status=200 call_us=71713 n=1 peak=71303168;
+        api-time--begin-pair: status=200 call_us=71194 n=1 peak=85983232; api-calendar--begin-pair: status=200
+        call_us=71332 n=1 peak=90177536; index--begin-to-max: status=200 fatal="Fatal error: Allowed memory
+        size of 134217728 bytes exhausted (tried to allocate 4096 bytes) in "; api-time--begin-end-proc:
+        status=200 call_us=3574 n=1 peak=46137344. Engine sweep (probes/cli-sweep-3arms.txt): 3 arm sections
+        (ff-php-150739-patched, ff-php-150739-probe-28, ff-php-150739-vuln), 24 rows, sha256 c781de7bbfbd.
+        Gateway: backend http://10.20.0.226:8156; with: 29 of 31 probes inline (23 declared positives),
+        2 to the origin, 0 unexpected, port 8856; without: 9 of 31 probes inline (23 declared positives),
+        22 to the origin, 9 unexpected (index--end-advisory, index--end-year9999, index--begin-pair, index--plain-now,
+        index--end-intmax, index--end-utc, index--end-tokyo-proc, index--begin-to-max, index--noargs), port
+        8857'

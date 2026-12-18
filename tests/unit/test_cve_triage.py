@@ -8,12 +8,16 @@ funnel fails silently - it does not crash, it just stops telling you about the t
 """
 
 import importlib.util
+import io
 import json
 import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
+from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
@@ -259,6 +263,117 @@ class AnyVersion(unittest.TestCase):
         matched, _, _ = self.triage_module.estate_match(cve, {"estate": [
             {"name": "wp", "vendor": "wordpress", "product": "wordpress", "any_version": True}]}, [])
         self.assertFalse(matched)
+
+
+class CveList(unittest.TestCase):
+    """The CVE List is the day-zero source; a record NVD already has stays NVD's enriched copy."""
+
+    def setUp(self):
+        """Load the module and one CVE JSON 5 record shaped like a PHP security release."""
+        self.triage = load_triage()
+        self.estate = yaml.safe_load(ESTATE.read_text())
+        self.record = {
+            "dataType": "CVE_RECORD", "dataVersion": "5.1",
+            "cveMetadata": {"cveId": "CVE-2026-151113", "state": "PUBLISHED",
+                            "datePublished": "2026-12-17T14:17:20.184Z",
+                            "dateUpdated": "2026-12-17T14:17:20.184Z"},
+            "containers": {"cna": {
+                "descriptions": [{"lang": "en", "value": "PHP Apache module use-after-free"}],
+                "affected": [{"vendor": "PHP Group", "product": "PHP",
+                              "cpes": ["cpe:2.3:a:php:php:*:*:*:*:*:*:*:*"],
+                              "versions": [{"version": "8.4.0", "lessThan": "8.4.29",
+                                            "status": "affected"}]}],
+                "metrics": [{"cvssV4_0": {
+                    "baseScore": 9.2,
+                    "vectorString": "CVSS:4.0/AV:N/AC:H/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"}}],
+            }},
+        }
+
+    def test_the_affected_entry_becomes_a_cpe_the_estate_matches(self):
+        """No NVD enrichment yet: the CNA's affected products must still name the estate product."""
+        converted = self.triage.cvelist_to_nvd(self.record)
+        self.assertEqual(converted["id"], "CVE-2026-151113")
+        self.assertEqual(converted["fleet_source"], "cvelist")
+        matched, via, detail = self.triage.estate_match(converted, self.estate, [])
+        self.assertTrue(matched, detail)
+        self.assertEqual(via, "cpe-any-version")
+        facts, key = self.triage.vector_facts(converted)
+        self.assertEqual((facts["AV"], facts["PR"], facts["UI"]), ("N", "N", "N"))
+        self.assertEqual(key, "cvssMetricV40")
+
+    def test_a_vendor_and_product_without_cpes_can_still_make_the_match(self):
+        """Plenty of CNAs leave `cpes` off: a lower-case vendor and product become the CPE pair."""
+        del self.record["containers"]["cna"]["affected"][0]["cpes"]
+        self.record["containers"]["cna"]["affected"][0]["vendor"] = "PHP"
+        converted = self.triage.cvelist_to_nvd(self.record)
+        matched, via, _ = self.triage.estate_match(converted, self.estate, [])
+        self.assertTrue(matched)
+        self.assertEqual(via, "cpe-any-version")
+
+    def test_the_converted_record_lists_as_a_declared_surface_candidate(self):
+        """The declared web surface sees a CVE List record the day it is published: cpe + critical."""
+        spec = importlib.util.spec_from_file_location(
+            "web_candidates", REPO / "bin" / "web-candidates.py")
+        web = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(web)
+        converted = self.triage.cvelist_to_nvd(self.record)
+        surface, keywords = web.load_surface(REPO / "config" / "web-surface.yaml")
+        rows = web.candidates([converted], set(), {}, surface, keywords)
+        self.assertEqual([row["id"] for row in rows], ["CVE-2026-151113"])
+        self.assertEqual(rows[0]["via"], "cpe")
+
+    def test_the_newest_release_of_each_day_is_picked_and_nothing_outside_the_window(self):
+        """One archive per day - the day's last, since each is cumulative - and none outside the window."""
+        def release(day, hour, name):
+            """One GitHub release object with a delta archive asset."""
+            return {"tag_name": "cve_%s_%s00Z" % (day, hour),
+                    "assets": [{"name": name, "browser_download_url": "https://example/%s" % name}]}
+        releases = [release("2026-12-18", "13", "2026-12-18_delta_CVEs_at_1300Z.zip"),
+                    release("2026-12-18", "11", "2026-12-18_delta_CVEs_at_1100Z.zip"),
+                    release("2026-12-17", "23", "2026-12-17_delta_CVEs_at_2300Z.zip"),
+                    release("2026-12-16", "23", "2026-12-16_delta_CVEs_at_2300Z.zip")]
+        picked = self.triage.cvelist_delta_releases(
+            releases, datetime(2026, 12, 17, tzinfo=timezone.utc),
+            datetime(2026, 12, 18, 13, 30, tzinfo=timezone.utc))
+        self.assertEqual([tag for tag, _ in picked],
+                         ["cve_2026-12-17_2300Z", "cve_2026-12-18_1300Z"])
+
+    def test_a_delta_archive_is_converted_cached_and_filtered_to_the_window(self):
+        """The fetch path end to end: hourly release, delta zip, conversion, the date filter, the cache."""
+        buffer = io.BytesIO()
+        stale = json.loads(json.dumps(self.record))
+        stale["cveMetadata"]["cveId"] = "CVE-2026-000001"
+        stale["cveMetadata"]["datePublished"] = "2026-12-01T00:00:00.000Z"
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("deltaCves/CVE-2026-151113.json", json.dumps(self.record))
+            archive.writestr("deltaCves/CVE-2026-000001.json", json.dumps(stale))
+        payload = buffer.getvalue()
+        releases = [{"tag_name": "cve_2026-12-17_2300Z", "assets": [
+            {"name": "2026-12-17_delta_CVEs_at_2300Z.zip",
+             "browser_download_url": "https://example/delta.zip"}]}]
+
+        class Response(io.BytesIO):
+            """The context manager urlopen(3) hands back."""
+            def __enter__(self):
+                """Hand the body to the `with` block."""
+                return self
+            def __exit__(self, *exc):
+                """Close nothing: the bytes are already in memory."""
+                return False
+
+        def answer(url, timeout=None):
+            """The release list for a releases URL, the delta archive for anything else."""
+            target = getattr(url, "full_url", url)
+            return Response(json.dumps(releases).encode() if "releases" in target else payload)
+
+        since = datetime(2026, 12, 17, tzinfo=timezone.utc)
+        until = datetime(2026, 12, 18, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as cache, \
+                mock.patch.object(self.triage.urllib.request, "urlopen", side_effect=answer):
+            records = self.triage.fetch_cvelist(since, until, cache_dir=cache)
+            again = self.triage.fetch_cvelist(since, until, cache_dir=cache)
+        self.assertEqual([record["id"] for record in records], ["CVE-2026-151113"])
+        self.assertEqual(again, records)
 
 
 if __name__ == "__main__":

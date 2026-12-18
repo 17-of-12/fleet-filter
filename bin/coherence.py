@@ -188,6 +188,9 @@ RECORDS = (
         "writers": ("bin/loop-state.py",),
         "readers": ("bin/dispatch.py", "bin/cve-worker-drain.sh", "bin/ops-watch.py"),
         "roles": {"bin/revert-release.sh": "writes through bin/loop-state.py's CLI, never the file",
+                  "bin/release-cve.sh": "moves a record through bin/loop-state.py's CLI, never the JSON "
+                                       "(`record <CVE> --to reviewing --force`, the fix for "
+                                       "CVE-2026-128988's PR #161 where the transition failed silently)",
                   "bin/reconcile-published.py":
                       "moves a record through bin/loop-state.py's transition(), never the JSON",
                   "bin/publish-if-drift.sh":
