@@ -1,0 +1,44 @@
+<!--
+  CVE-2026-150630 - the second trigger the advisory names, spelled in Apache instead of in PHP.
+
+  The advisory says a PHP script gets aborted after being included "through virtual() or a
+  server-side include". src/index.php is the virtual() half (it calls virtual() and is the file the
+  reference exploit talks to). This file is the server-side-include half: a static document whose
+  body contains an INCLUDES directive asking Apache for the same application, so the PHP script runs
+  as a subrequest of a page request - which is exactly the shape that makes the pre-fix handler
+  "return to the caller without restoring the shared state".
+
+  Measured on 2026-12-18, the same bytes in every arm, three different answers (probes/ holds the
+  captures; the tail of each response, as curl received it):
+
+    8.4.26, opcache off (the reference's configuration)  2346 B then `curl: (18) transfer closed with
+        outstanding read data remaining` - the body ends at "static text before the include", so the
+        rest of the document was never written: the include ran and the worker died serving it
+    8.4.26, opcache on (the fleet's configuration)       2383 B, complete, and the include's output is
+        `noops` - the string src/index.php prints, which is what proves the row above is a dead worker
+        and not an application that had nothing to print
+    8.4.29, either ini (the release with the fix)        2377 B, complete, with nothing between the two
+        static lines: the included script was terminated before it produced output, which is the fix
+
+  Three details are chosen rather than defaulted, each because it otherwise changes the answer for a
+  reason the CVE does not own:
+
+    - the directive includes /index.php and not /fatal.php. /fatal.php prints nothing on any engine
+      (its whole body is an assignment and a fatal error), so an include of it cannot show the
+      difference between "the script ran" and "the script never ran". /index.php does print, so the
+      three arms give three different bodies.
+    - `#config echoback="no"` was written to keep Apache's own failure string out of the comparison,
+      and measurement says it does not: the vuln and patched bodies both contain `[an error occurred
+      while processing this directive]`, because echoback governs directives that fail to *parse*, not
+      an include whose subrequest returns an error. It is kept anyway - it is what the reference's
+      document used, and the string is identical on both arms, so it hides nothing.
+    - the prose is a plain HTML comment, and mod_include does not nest: a directive written inside a
+      comment still executes, so the include-virtual directive is spelled in prose here and appears
+      once, below, in markup. (Whether the document is parsed at all needs `Options +Includes` for the
+      document root - see conf/apache-lab.conf, which is the fix for the run where this file was
+      served as static text on all five arms and every arm agreed.)
+-->
+<!--#config echoback="no" -->
+static text before the include
+<!--#include virtual="/index.php" -->
+static text after the include

@@ -1,0 +1,116 @@
+{
+  "arms": {
+    "patched": {
+      "php": "8.4.29",
+      "port": 8146,
+      "rows": {
+        "100": {
+          "app_echo_len": 100,
+          "stored_is_prefix_of_target": true,
+          "stored_len": 100,
+          "target_len": 100
+        },
+        "500": {
+          "app_echo_len": 500,
+          "stored_is_prefix_of_target": true,
+          "stored_len": 500,
+          "target_len": 500
+        },
+        "510": {
+          "app_echo_len": 510,
+          "stored_is_prefix_of_target": true,
+          "stored_len": 510,
+          "target_len": 510
+        },
+        "511": {
+          "app_echo_len": 511,
+          "stored_is_prefix_of_target": true,
+          "stored_len": 511,
+          "target_len": 511
+        },
+        "512": {
+          "app_echo_len": 512,
+          "stored_is_prefix_of_target": true,
+          "stored_len": 512,
+          "target_len": 512
+        },
+        "513": {
+          "app_echo_len": 513,
+          "stored_is_prefix_of_target": true,
+          "stored_len": 513,
+          "target_len": 513
+        },
+        "600": {
+          "app_echo_len": 600,
+          "stored_is_prefix_of_target": true,
+          "stored_len": 522,
+          "target_len": 600
+        },
+        "700": {
+          "app_echo_len": 700,
+          "stored_is_prefix_of_target": true,
+          "stored_len": 522,
+          "target_len": 700
+        }
+      }
+    },
+    "vuln": {
+      "php": "8.4.26",
+      "port": 8145,
+      "rows": {
+        "100": {
+          "app_echo_len": 100,
+          "stored_is_prefix_of_target": true,
+          "stored_len": 100,
+          "target_len": 100
+        },
+        "500": {
+          "app_echo_len": 500,
+          "stored_is_prefix_of_target": true,
+          "stored_len": 500,
+          "target_len": 500
+        },
+        "510": {
+          "app_echo_len": 510,
+          "stored_is_prefix_of_target": true,
+          "stored_len": 510,
+          "target_len": 510
+        },
+        "511": {
+          "app_echo_len": 511,
+          "stored_is_prefix_of_target": true,
+          "stored_len": 511,
+          "target_len": 511
+        },
+        "512": {
+          "app_echo_len": 512,
+          "stored_is_prefix_of_target": true,
+          "stored_len": 512,
+          "target_len": 512
+        },
+        "513": {
+          "app_echo_len": 513,
+          "stored_is_prefix_of_target": true,
+          "stored_len": 513,
+          "target_len": 513
+        },
+        "600": {
+          "app_echo_len": 600,
+          "stored_is_prefix_of_target": true,
+          "stored_len": 522,
+          "target_len": 600
+        },
+        "700": {
+          "app_echo_len": 700,
+          "stored_is_prefix_of_target": true,
+          "stored_len": 522,
+          "target_len": 700
+        }
+      }
+    }
+  },
+  "finding": "Both images keep 522 bytes of the request target and truncate there: a 513-byte target is stored whole, 600- and 700-byte targets come back as their first 522 bytes. The GHSA says \"up to 511 bytes\"; the number the two binaries in this lane actually use is 522, the same on the vulnerable and the fixed build, so the entry quotes the measured number and names the advisory's.",
+  "how": "GET /index.php?x=%3csvg%20onload%3dalert(1)%3e&pad=<A repeated to length N> with the header X-Lab-Sleep-Ms: 1500 so the request is still running when the second curl asks /status?json&full; the `request uri` field of that worker's row is then measured and compared with the target that was sent. Doing it while the request runs is not a convenience: an idle worker's row reads `-` (see the note below), so a finished request's stored value cannot be read back at all.",
+  "measured_at": "2026-12-18T01:03:00Z",
+  "second_finding": "The advisory also says the value \"remains in the worker's scoreboard entry until it is replaced by a later request\". Measured here: a worker that has handled requests and is now idle reports `-`, so the field holds the *current* request, and a plant is only readable while it is in flight (or while a later request on that worker has not replaced it). That is why the request above is sent with X-Lab-Sleep-Ms and why labapp.php has the knob - without it the pool answers in single-digit milliseconds and the field the CVE is about cannot be observed."
+}

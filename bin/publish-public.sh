@@ -32,12 +32,31 @@
 #   tree carried commits its own gate refuses: "pr-review #91 fixes: read published blobs with
 #   errors=replace; pin structure.txt header counts" is 94 characters (friction-49). The wording
 #   survives; the subject is what the check asks for, with the rest of the text moved into the body.
+# * The export gate's answer is remembered per tree (friction item 154), and a run says what it is
+#   about to run. What the entry recorded: a session published, the script committed, then ran
+#   `bin/check.sh --all` with its 1200s ceiling while every line of it went to a file, printed nothing
+#   for seven minutes, outlasted the session budget and had to be killed with the release commit made
+#   and unpushed. The gate still runs by default, so what changed is three things: `--no-gate` is the
+#   flag form of `FLEET_FILTER_EXPORT_GATE=0` (the way bin/review-packet.sh has `--no-fetch`), because
+#   an escape hatch written nowhere a caller reads is knowledge rather than interface; a pass is
+#   recorded in `$FLEET_FILTER_STATE/export-gate.cache` and reused while it is fresh, keyed on the
+#   tree's own git object id, because a re-committed release keeps its tree and not its commit id; and
+#   the script states the ceiling and the log path before it runs, so a quiet minute means "running".
 #
 # Usage
 # -----
 #   bin/publish-public.sh --worktree ~/src/fleet-filter-public --message "Add CVE-2026-XXXX signature"
 #   bin/publish-public.sh --worktree DIR --message MSG --token-file ~/.config/fleet-filter/token
 #   bin/publish-public.sh --worktree DIR --token-file PATH --pr --message MSG   # as a pull request
+#   bin/publish-public.sh --worktree DIR --message MSG --no-gate   # publish without running the gate
+#
+# Environment the gate reads, all of it now listed here instead of only inside the script (154):
+#   FLEET_FILTER_EXPORT_GATE          1 (run it) | 0 (skip, the same thing --no-gate does)
+#   FLEET_FILTER_EXPORT_GATE_TIMEOUT  1200  seconds of ceiling handed to bin/check.sh's TIMEOUT
+#   FLEET_FILTER_EXPORT_GATE_LOG      <state>/export-gate.log   where the gate's output is kept
+#   FLEET_FILTER_EXPORT_GATE_CACHE    <state>/export-gate.cache where a pass is remembered (154)
+#   FLEET_FILTER_EXPORT_GATE_CACHE_TTL 86400 seconds a recorded pass stays reusable; 0 disables reuse
+#   FLEET_FILTER_VERIFY_STAMP         1 (refuse a tree that moved) | 0 (publish it anyway, friction-143)
 #
 # Exit status is 0 when the push succeeded or there was nothing to publish, 1 on any failure.
 
@@ -55,9 +74,42 @@ EXPORT_DIR=""
 DRY_RUN=0
 VIA_PR=0
 BRANCH=""
+# The export gate, on by default; --no-gate is the flag form of FLEET_FILTER_EXPORT_GATE=0 (154).
+GATE="${FLEET_FILTER_EXPORT_GATE:-1}"
 
 die() { echo "publish-public: $*" >&2; exit 1; }
 note() { echo "publish-public: $*" >&2; }
+
+# The gate's memory (friction item 154): one line per tree the export gate has passed -
+#
+#     pass <tree-object-id> <commit> <epoch-seconds>
+#
+# Plain text rather than json, because this script has no interpreter in front of its own work - it
+# calls bin/check.sh, bin/commit-lint.py and bin/export-public.py as commands - and parsing json in
+# bash is how a cache becomes a second, staler copy of the truth (friction-12's rule against a
+# hand-written duplicate of a format). Writes go through a temp file and `mv`, and a write that fails
+# is reported and survived rather than fatal: the rule bin/packet-tests.py:514 states for its cache -
+# a cache is not the product, so losing it costs the next run its time and nothing else. The whole file
+# is rewritten under the publish lock taken on fd 8 below, so two publishers cannot interleave in it.
+gate_cache_lookup() {  # CACHE TREE NOW TTL -> "<commit> <age_seconds>", or nothing
+    awk -v tree="$2" -v now="$3" -v ttl="$4" \
+        'BEGIN { n = ttl + 0 } n > 0 && $1 == "pass" && $2 == tree && $4 + 0 > 0 && now - $4 <= n \
+            { printf "%s %d\n", $3, now - $4; exit }' "$1" 2>/dev/null || true
+}
+
+gate_cache_record() {  # CACHE TREE COMMIT NOW TTL -> 0 when the pass is in the file
+    local temporary="${1}.tmp.$$"
+    # The state directory is created by the lock step above, but an overridden cache path may live
+    # elsewhere; a missing parent is a reason the cache is unusable, not a reason to die over it.
+    mkdir -p "$(dirname "$1")" 2>/dev/null || true
+    {
+        printf 'pass %s %s %s\n' "$2" "$3" "$4"
+        awk -v now="$4" -v ttl="$5" -v tree="$2" \
+            'BEGIN { n = ttl + 0 } n > 0 && $1 == "pass" && $2 != tree && $4 + 0 > 0 && now - $4 <= n' \
+            "$1" 2>/dev/null || true
+    } >"$temporary" 2>/dev/null && mv -f "$temporary" "$1" 2>/dev/null ||
+        { rm -f "$temporary" 2>/dev/null; return 1; }
+}
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -69,11 +121,12 @@ while [ $# -gt 0 ]; do
         --export-dir) EXPORT_DIR=${2:?--export-dir needs a path}; shift 2 ;;
         --dry-run) DRY_RUN=1; shift ;;
         --pr) VIA_PR=1; shift ;;
-        # The range is the header block: lines 3 to the end of the comment (42), which moved when the
-        # message rule above was written, when the stacking rule joined the design list, and again when
-        # that rule was credited to friction item 71. A fixed range is how --help silently drops the
-        # usage lines.
-        --help|-h) sed -n '3,42p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --no-gate) GATE=0; shift ;;
+        # The range is the header block: lines 3 to the end of the comment (61), which moved when the
+        # message rule above was written, when the stacking rule joined the design list, again when
+        # that rule was credited to friction item 71, and again for the gate note friction item 154.
+        # A fixed range is how --help silently drops the usage lines.
+        --help|-h) sed -n '3,61p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "unknown argument: $1" ;;
     esac
 done
@@ -260,24 +313,54 @@ note "committed $(git log --format=%h -1): $(git log --format=%s -1)"
 # commit-lint sees the release commit; the range is stated because the clone's full history lets the
 # exported baseline resolve, which CI's shallow checkout never does (see bin/commit-lint.py).
 # A failure resets the clone: nothing has been pushed and the next run starts from the remote.
-if [ "${FLEET_FILTER_EXPORT_GATE:-1}" = 1 ]; then
-    note "gate in the export"
+if [ "$GATE" = 1 ]; then
     # Kept in a file as well as on stderr: the drift lane pipes this script through `tail -3`, so a
     # failed gate arrived as "the publish failed" with every failing line cut off (2026-12-16).
     EXPORT_GATE_LOG="${FLEET_FILTER_EXPORT_GATE_LOG:-${FLEET_FILTER_STATE:-/var/lib/fleet-filter}/export-gate.log}"
-    # FLEET_FILTER_REPO/STATE point at the private checkout and are unset for the gate: bin/lane-registry
-    # prefers $FLEET_FILTER_REPO/config/lanes.json, so with them set the export's own test_lane_registry
-    # compared the clone's rewritten config against the private one and failed (2026-12-16). CI has
-    # neither variable; the gate in the export must not see the tree it is exporting.
-    if ! ( cd "$WORKTREE" && env -u FLEET_FILTER_REPO -u FLEET_FILTER_STATE \
-            VENV="${VENV:-${REPO_ROOT}/.venv}" \
-            FLEET_FILTER_COMMIT_RANGE="origin/main..HEAD" \
-            TIMEOUT="${FLEET_FILTER_EXPORT_GATE_TIMEOUT:-1200}" bin/check.sh --all ) \
-            >"$EXPORT_GATE_LOG" 2>&1; then
-        grep -E 'FAIL|result:' "$EXPORT_GATE_LOG" | head -12 >&2 || true
-        git reset --hard --quiet HEAD~1 2>/dev/null || true
-        die "the gate failed in the export; refusing to push a tree CI will reject (${EXPORT_GATE_LOG})"
+    GATE_CACHE="${FLEET_FILTER_EXPORT_GATE_CACHE:-${FLEET_FILTER_STATE:-/var/lib/fleet-filter}/export-gate.cache}"
+    GATE_CACHE_TTL="${FLEET_FILTER_EXPORT_GATE_CACHE_TTL:-86400}"
+    GATE_TIMEOUT="${FLEET_FILTER_EXPORT_GATE_TIMEOUT:-1200}"
+    # The key is the tree the gate reads, not the commit that carries it. A retry of a release that
+    # was committed and never pushed - the state friction-154 describes - commits the same bytes with
+    # a new committer timestamp, so the commit id changes and the tree id does not, and a cache keyed
+    # on the commit would miss the one case it exists for. bin/check.sh reads files, so files are what
+    # a pass is a fact about; commit-lint cannot be fooled by the reuse, because the message the commit
+    # carries was composed by bin/commit-lint.py --compose above before the commit existed.
+    TREE=$(git rev-parse --quiet --verify 'HEAD^{tree}' 2>/dev/null) ||
+        die "cannot name the tree the gate would check (git rev-parse 'HEAD^{tree}' in $WORKTREE)"
+    CACHED=$(gate_cache_lookup "$GATE_CACHE" "$TREE" "$(date +%s)" "$GATE_CACHE_TTL")
+    if [ -n "$CACHED" ]; then
+        note "gate: cached pass for tree ${TREE} (${CACHED##* }s ago, commit ${CACHED%% *}) in ${GATE_CACHE}"
+        note "gate: bin/check.sh --all not re-run"
+    else
+        # The line friction-154 asked for. Every line of the gate goes to a file, so a run that takes
+        # seven minutes looked exactly like a run that had hung; saying the ceiling and the path is
+        # what makes "nothing printed for a while" mean "it is running" rather than "it is stuck".
+        note "gate: bin/check.sh --all in ${WORKTREE}, ceiling ${GATE_TIMEOUT}s, output ${EXPORT_GATE_LOG}"
+        # FLEET_FILTER_REPO/STATE point at the private checkout and are unset for the gate: bin/lane-registry
+        # prefers $FLEET_FILTER_REPO/config/lanes.json, so with them set the export's own test_lane_registry
+        # compared the clone's rewritten config against the private one and failed (2026-12-16). CI has
+        # neither variable; the gate in the export must not see the tree it is exporting.
+        if ! ( cd "$WORKTREE" && env -u FLEET_FILTER_REPO -u FLEET_FILTER_STATE \
+                VENV="${VENV:-${REPO_ROOT}/.venv}" \
+                FLEET_FILTER_COMMIT_RANGE="origin/main..HEAD" \
+                TIMEOUT="$GATE_TIMEOUT" bin/check.sh --all ) \
+                >"$EXPORT_GATE_LOG" 2>&1; then
+            grep -E 'FAIL|result:' "$EXPORT_GATE_LOG" | head -12 >&2 || true
+            git reset --hard --quiet HEAD~1 2>/dev/null || true
+            die "the gate failed in the export; refusing to push a tree CI will reject (${EXPORT_GATE_LOG})"
+        fi
+        # Only a pass is recorded. A failed gate kills the publish anyway, so caching the failure
+        # would save nothing the caller has not already paid for - and one flake (0d17858 fixed two)
+        # would then refuse an otherwise good tree for the rest of the TTL. Re-running a failure is
+        # today's behaviour exactly; the cache changes only the case where the answer cannot change.
+        gate_cache_record "$GATE_CACHE" "$TREE" "$(git rev-parse HEAD)" "$(date +%s)" "$GATE_CACHE_TTL" ||
+            note "gate: the pass could not be written to ${GATE_CACHE}; the next run will re-run it"
     fi
+else
+    # Said out loud, because the drift lane's log is the only record of a release and a reader of it
+    # cannot otherwise tell a gate that passed from a gate that never ran.
+    note "gate: skipped (FLEET_FILTER_EXPORT_GATE=${GATE}; --no-gate): this tree ships ungated"
 fi
 
 # 4a. Pull-request mode: the release travels as a PR so an agent review can gate it. The merge

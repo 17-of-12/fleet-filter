@@ -1,0 +1,4 @@
+/* CVE-2026-150185 lane: the one static asset the image serves, so the A/B's benign control is a
+   request the origin really answers (200, text/css) rather than an Apache 404 that only proves the
+   container is up. Same role as lab/php-128988/src/assets/app.css. */
+body { font: 13px/1.5 ui-monospace, monospace; }
