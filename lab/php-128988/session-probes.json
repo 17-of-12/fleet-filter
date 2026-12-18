@@ -1,0 +1,110 @@
+[
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php?cmd=%c1%7cid",
+    "ua": "curl/8.12.1",
+    "note": "CVE-2026-128988 cmd_value_legacy_metachar (tier 1), the exact request the PoC sends: GBK pair C1 7C (`|` as the trail byte of a multibyte character) followed by the command the injected byte runs. On the vulnerable arm this same URL answers `cmd_esc_hex c17c6964` plus `exec_out uid=33(www-data)` - the value executed - and through the gateway it is answered inline instead."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/shell.php?cmd=%c1%7cid",
+    "ua": "curl/8.12.1",
+    "note": "the same payload on the second file the entry declares. This is the row that separates this entry from the store's existing `/index.php` claim (CVE-2026-129496): the A/B without this entry proxies `/shell.php?cmd=%c1%7cid` to the origin with a 200, and with it the same request is answered from the rule."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php?cmd=%c1%5c",
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+    "note": "the pair the advisory is named for, C1 5C - a backslash as a trail byte, requested with nothing after it. Measured on the two arms: 8.4.26 `c15c`, 8.4.29 `c127275c5c`, the two engines disagreeing in three bytes."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/shell.php?cmd=%e3%81%5c",
+    "ua": "curl/8.12.1",
+    "note": "the UTF-8 spelling (U+3044 HIRAGANA I, `e3 81 5c`) - three bytes the GBK codec also reads as the pair C1 81 plus 5C, so it escapes wrong on the vulnerable arm the same way (`e3815c5c` against `e38127275c5c`). Included because the advisory names four codecs and this container can only install two of them; see the entry's note on which locales Debian bookworm actually ships."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php?cmd=%C1%5C",
+    "ua": "curl/8.12.1",
+    "note": "the same two bytes percent-encoded in uppercase, which is what a browser or a scanner emitting `%C1%5C` sends and what the gateway's ASCII fold has to agree on: the fixture list carries both spellings as separate positives, and the A/B sends both."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "POST",
+    "path": "/index.php",
+    "ua": "curl/8.12.1",
+    "data": "cmd=%c1%5c",
+    "headers": {
+      "Content-Type": "application/x-www-form-urlencoded"
+    },
+    "note": "the body half of the claim - cmd_value is a query string, and the work-queue entry says the pattern is matchable in body data too, which is what cmd_body_legacy_metachar's `body_marker: cmd=%c1%5c` enforces. A request target the URI rules cannot see, answered inline by this entry rather than by anything else in the store."
+  },
+  {
+    "group": "negative",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php?cmd=%a1%7c",
+    "ua": "curl/8.12.1",
+    "note": "the measured negative that decides the rule's shape: A1 7C is not a character in zh_CN.GBK, so PHP 8.4.26 drops the lead byte and answers `5c7c` exactly as the fixed 8.4.29 does - the same path, the same metacharacter, not this CVE. The first draft of this entry called it a positive; gen_store_entry.py's MEASURED is what moved it."
+  },
+  {
+    "group": "negative",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php?cmd=id",
+    "ua": "curl/8.12.1",
+    "note": "the plain value a visitor or a fuzzer sends first: the regex rejects it (no multibyte pair) and so does the gateway while the source is unclaimed. After the drain it is answered from the claim on /index.php - which the entry states as the cost of a tier-1 literal prefix, not as a second detection."
+  },
+  {
+    "group": "negative",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/shell.php?cmd=%c1%3b",
+    "ua": "curl/8.12.1",
+    "note": "C1 3B: 3B cannot be a trail byte of any GBK character, so `;` is escaped the ordinary way (`5c3b`) on both arms. The pair is right and the byte is wrong - the negative that keeps the rule from being 'any percent-encoded byte before a metacharacter'."
+  },
+  {
+    "group": "benign",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/",
+    "ua": "curl/8.12.1",
+    "note": "the bystander asking for the front page: served by the origin with `x-lab-app: cve-2026-128988` and no deception header, before and after the drain - the exploit being deceived did not cost an ordinary visitor the page."
+  },
+  {
+    "group": "benign",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/assets/app.css",
+    "ua": "curl/8.12.1",
+    "note": "a static asset on the same vhost, the request the tier-2 php_pages_served variant declares and the gateway does not enforce: proxied, so the victim's own CSS is served while the exploit is being deceived. (This is also the row that proved poc.classify wrong - a 200 from the origin with no `x-lab-app` header, because only index.php sets it.)"
+  },
+  {
+    "group": "benign",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/shell.php?cmd=id",
+    "ua": "Mozilla/5.0 (X11; Linux x86_64) Firefox/132.0",
+    "note": "the bystander asking the same tool page the exploit asked, with the honest value: the difference in outcome between this row and row 2 is the value's bytes and nothing else."
+  },
+  {
+    "group": "after",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/",
+    "ua": "curl/8.12.1",
+    "note": "post-drain, the claimed address asking for a path no rule matches: answered from the quarantine map (`tarpitted;source=memo`) while 127.0.0.2 is still served the origin - which is the part of the A/B a single-policy comparison cannot show."
+  }
+]

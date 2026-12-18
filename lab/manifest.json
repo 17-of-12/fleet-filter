@@ -110,6 +110,46 @@
      ]
     },
     {
+     "container": "ff-fpm-150387-vuln",
+     "image": "localhost/ff-fpm-150387:8.4.26-vuln",
+     "version": "8.4.26",
+     "cve": "CVE-2026-150387",
+     "ports": [
+      9000
+     ],
+     "note": "the vulnerable pool of lab/fpm-150387: php:8.4.26-fpm, on ff-fpmnet (the lane's Containerfile is one file with ARG PHP_VERSION/ARM, so the two arms differ by the base image tag and nothing else). 8.4.26 is inside the advisory's 8.4.* < 8.4.29 range; the page this image ships is the file the CVE is in - sha256 e198a42dbf19655d9ec3f93ad74f09538b7fe8211ec7d1b5f13bec2f4569ea14, copied into web/vuln/status.html.sha by deploy.sh. The pool also answers the three settings the advisory assumes: pm.status_path is set here because the stock image ships it commented out (ff-fpm measured `pm.status_path => no value`)"
+    },
+    {
+     "container": "ff-fpm-front-150387-vuln",
+     "image": "docker.io/library/nginx:alpine",
+     "version": "alpine",
+     "cve": "CVE-2026-150387",
+     "ports": [
+      8145
+     ],
+     "note": "the front of the vulnerable arm - the address the ledger's victim field names and the address the gateway fronts. nginx/conf.d from nginx/vuln.conf: `location = /status` (SCRIPT_FILENAME /status) and `location ~ \\.php$` (SCRIPT_FILENAME /var/www/html$fastcgi_script_name) both to ff-fpm-150387-vuln:9000, and /usr/share/nginx/html bind-mounted from web/vuln so the arm serves the status page the image shipped"
+    },
+    {
+     "container": "ff-fpm-150387-patched",
+     "image": "localhost/ff-fpm-150387:8.4.29-patched",
+     "version": "8.4.29",
+     "cve": "CVE-2026-150387",
+     "ports": [
+      9000
+     ],
+     "note": "the fixed pool of the same lane: php:8.4.29-fpm, the release the advisory names. ref/fix-8.4.26-to-8.4.29.diff is the diff between the two status pages (innerHTML -> textContent), which is why the lane ships two images rather than one image and a written claim"
+    },
+    {
+     "container": "ff-fpm-front-150387-patched",
+     "image": "docker.io/library/nginx:alpine",
+     "version": "alpine",
+     "cve": "CVE-2026-150387",
+     "ports": [
+      8146
+     ],
+     "note": "the front of the fixed arm; the A/B the ledger needs is these two pages rendered from the same plant request, so the difference the A/B shows is the difference the release made"
+    },
+    {
      "container": "ff-fpm-front",
      "image": "docker.io/library/nginx:alpine",
      "version": "alpine",
@@ -554,6 +594,36 @@
       8139
      ],
      "note": "Added 2026-12-17 from the same Containerfile with ARM=patched (digest sha256:296572dd4fa66073d95356c619554238d24fbdecca0d617f91b1d81b84495b27): ASA 9.24.1.26, the fixing release named in the advisory's Fixed Software table, as app/arms/patched.json - one field different from the vulnerable spec (`buffer_bound_check`), so the same 116 routes answer byte-for-byte and the over-long values get 414 Request-URI Too Long with no `x-asa-crash` header, because a bounded copy cannot corrupt the adjacent block and no crashinfo file is created. Unlike the D-Link pair, this is a real release rather than a mitigation twin, which is why the CVE-2026-131524 ledger entry can say `control_stopped_it: match` against a build Cisco actually shipped."
+    },
+    {
+     "container": "ff-php-150185-vuln",
+     "image": "localhost/ff-php-150185-vuln:8.4.26-zts",
+     "version": "8.4.26-zts-vuln",
+     "cve": "CVE-2026-150185",
+     "ports": [
+      8142
+     ],
+     "note": "the ZTS arm of lab/php-150185: the advisory limits the bug to thread-safe builds and docker.io/library/php:8.4.26-zts-apache does not exist, so the victim is the CLI image served by `php -S`"
+    },
+    {
+     "container": "ff-php-150185-patched",
+     "image": "localhost/ff-php-150185-patched:8.4.29-zts",
+     "version": "8.4.29-zts-patched",
+     "cve": "CVE-2026-150185",
+     "ports": [
+      8143
+     ],
+     "note": "the fix at the same SAPI: the only difference from the vuln arm is the patch, which is what makes the 117-value diff attributable to the release rather than to the image"
+    },
+    {
+     "container": "ff-php-150185-nts",
+     "image": "localhost/ff-php-150185-nts:8.4.26-cli",
+     "version": "8.4.26-cli-nts",
+     "cve": "CVE-2026-150185",
+     "ports": [
+      8144
+     ],
+     "note": "same version without thread safety - the image family this fleet ships (php:8.4.26-apache is NTS), and the control that turns the advisory's \"ZTS builds only\" from an inference into a measurement"
     }
    ]
   },

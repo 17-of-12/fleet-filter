@@ -1,0 +1,282 @@
+{
+  "advisory": {
+    "affected": "8.2.* before 8.2.37, 8.3.* before 8.3.38, 8.4.* before 8.4.29, 8.5.* before 8.5.14, 8.6.* before 8.6.1",
+    "cvss": "5.3 MEDIUM (CVSS 4.0)",
+    "ghsa": "GHSA-q8fm-p8fx-h6r6",
+    "nvd": "https://nvd.nist.gov/vuln/detail/CVE-2026-150387"
+  },
+  "arms": {
+    "patched": {
+      "image": "localhost/ff-fpm-150387:8.4.29-patched",
+      "php": "8.4.29",
+      "port": 8146,
+      "url": "http://10.20.0.226:8146"
+    },
+    "vuln": {
+      "image": "localhost/ff-fpm-150387:8.4.26-vuln",
+      "php": "8.4.26",
+      "port": 8145,
+      "url": "http://10.20.0.226:8145"
+    }
+  },
+  "cve": "CVE-2026-150387",
+  "generated_by": "lab/fpm-150387/gen_store_entry.py",
+  "prefixes": {
+    "fpm_status_surface": [
+      "/status",
+      "/status.html"
+    ],
+    "pool_script_markup_in_query": [
+      "/index.php?q=%3cdetails",
+      "/index.php?q=%3cscript",
+      "/index.php?q=%3cvideo",
+      "/index.php?q=<details",
+      "/index.php?q=<script",
+      "/index.php?q=<video",
+      "/index.php?x=%3cdetails",
+      "/index.php?x=%3cscript",
+      "/index.php?x=%3cvideo",
+      "/index.php?x=<details",
+      "/index.php?x=<script",
+      "/index.php?x=<video",
+      "/search.php?q=%3cdetails",
+      "/search.php?q=%3cscript",
+      "/search.php?q=%3cvideo",
+      "/search.php?q=<details",
+      "/search.php?q=<script",
+      "/search.php?q=<video"
+    ]
+  },
+  "variants": {
+    "fpm_status_surface": {
+      "negative": [
+        "/index.php",
+        "/search.php",
+        "/status.php",
+        "/status.json",
+        "/status.htm",
+        "/statusbar.html",
+        "/assets/app.css",
+        "/monitoring/status"
+      ],
+      "positive": [
+        "/status",
+        "/status?json",
+        "/status?full",
+        "/status?json&full",
+        "/status.html",
+        "/status.html?x=1"
+      ]
+    },
+    "pool_script_markup_in_query": {
+      "negative": [
+        "/index.php?p=%3cdetails/open/ontoggle=document.title=1%3e",
+        "/search.php?x=%3cvideo%3e%3csource/onerror=document.title=1%3e",
+        "/index.php?q=a%3cdetails/open/ontoggle=document.title=1%3e",
+        "/index.php?q=100%%3cdetails/open/ontoggle=document.title=1%3e",
+        "/index.php?q=%3c",
+        "/index.php?q=",
+        "/index.php?q=hello",
+        "/index.php",
+        "/search.php",
+        "/status",
+        "/status.html",
+        "/status.json"
+      ],
+      "rows": [
+        {
+          "label": "index.php.q:raw",
+          "param": "q",
+          "query_hex": "713d3c64657461696c732f6f70656e2f6f6e746f67676c653d646f63756d656e742e7469746c653d313e",
+          "script": "/index.php",
+          "tag": "details",
+          "uri": "/index.php?q=<details/open/ontoggle=document.title=1>",
+          "value": "<details/open/ontoggle=document.title=1>"
+        },
+        {
+          "label": "index.php.q:enc",
+          "param": "q",
+          "query_hex": "713d25336364657461696c732f6f70656e2f6f6e746f67676c653d646f63756d656e742e7469746c653d31253365",
+          "script": "/index.php",
+          "tag": "details",
+          "uri": "/index.php?q=%3cdetails/open/ontoggle=document.title=1%3e",
+          "value": "%3cdetails/open/ontoggle=document.title=1%3e"
+        },
+        {
+          "label": "index.php.q:raw",
+          "param": "q",
+          "query_hex": "713d3c766964656f3e3c736f757263652f6f6e6572726f723d646f63756d656e742e7469746c653d313e",
+          "script": "/index.php",
+          "tag": "video",
+          "uri": "/index.php?q=<video><source/onerror=document.title=1>",
+          "value": "<video><source/onerror=document.title=1>"
+        },
+        {
+          "label": "index.php.q:enc",
+          "param": "q",
+          "query_hex": "713d253363766964656f253365253363736f757263652f6f6e6572726f723d646f63756d656e742e7469746c653d31253365",
+          "script": "/index.php",
+          "tag": "video",
+          "uri": "/index.php?q=%3cvideo%3e%3csource/onerror=document.title=1%3e",
+          "value": "%3cvideo%3e%3csource/onerror=document.title=1%3e"
+        },
+        {
+          "label": "index.php.q:raw",
+          "param": "q",
+          "query_hex": "713d3c7363726970743e616c6572742831293c2f7363726970743e",
+          "script": "/index.php",
+          "tag": "script",
+          "uri": "/index.php?q=<script>alert(1)</script>",
+          "value": "<script>alert(1)</script>"
+        },
+        {
+          "label": "index.php.q:enc",
+          "param": "q",
+          "query_hex": "713d253363736372697074253365616c657274283129253363253266736372697074253365",
+          "script": "/index.php",
+          "tag": "script",
+          "uri": "/index.php?q=%3cscript%3ealert(1)%3c%2fscript%3e",
+          "value": "%3cscript%3ealert(1)%3c%2fscript%3e"
+        },
+        {
+          "label": "index.php.x:raw",
+          "param": "x",
+          "query_hex": "783d3c64657461696c732f6f70656e2f6f6e746f67676c653d646f63756d656e742e7469746c653d313e",
+          "script": "/index.php",
+          "tag": "details",
+          "uri": "/index.php?x=<details/open/ontoggle=document.title=1>",
+          "value": "<details/open/ontoggle=document.title=1>"
+        },
+        {
+          "label": "index.php.x:enc",
+          "param": "x",
+          "query_hex": "783d25336364657461696c732f6f70656e2f6f6e746f67676c653d646f63756d656e742e7469746c653d31253365",
+          "script": "/index.php",
+          "tag": "details",
+          "uri": "/index.php?x=%3cdetails/open/ontoggle=document.title=1%3e",
+          "value": "%3cdetails/open/ontoggle=document.title=1%3e"
+        },
+        {
+          "label": "index.php.x:raw",
+          "param": "x",
+          "query_hex": "783d3c766964656f3e3c736f757263652f6f6e6572726f723d646f63756d656e742e7469746c653d313e",
+          "script": "/index.php",
+          "tag": "video",
+          "uri": "/index.php?x=<video><source/onerror=document.title=1>",
+          "value": "<video><source/onerror=document.title=1>"
+        },
+        {
+          "label": "index.php.x:enc",
+          "param": "x",
+          "query_hex": "783d253363766964656f253365253363736f757263652f6f6e6572726f723d646f63756d656e742e7469746c653d31253365",
+          "script": "/index.php",
+          "tag": "video",
+          "uri": "/index.php?x=%3cvideo%3e%3csource/onerror=document.title=1%3e",
+          "value": "%3cvideo%3e%3csource/onerror=document.title=1%3e"
+        },
+        {
+          "label": "index.php.x:raw",
+          "param": "x",
+          "query_hex": "783d3c7363726970743e616c6572742831293c2f7363726970743e",
+          "script": "/index.php",
+          "tag": "script",
+          "uri": "/index.php?x=<script>alert(1)</script>",
+          "value": "<script>alert(1)</script>"
+        },
+        {
+          "label": "index.php.x:enc",
+          "param": "x",
+          "query_hex": "783d253363736372697074253365616c657274283129253363253266736372697074253365",
+          "script": "/index.php",
+          "tag": "script",
+          "uri": "/index.php?x=%3cscript%3ealert(1)%3c%2fscript%3e",
+          "value": "%3cscript%3ealert(1)%3c%2fscript%3e"
+        },
+        {
+          "label": "search.php.q:raw",
+          "param": "q",
+          "query_hex": "713d3c64657461696c732f6f70656e2f6f6e746f67676c653d646f63756d656e742e7469746c653d313e",
+          "script": "/search.php",
+          "tag": "details",
+          "uri": "/search.php?q=<details/open/ontoggle=document.title=1>",
+          "value": "<details/open/ontoggle=document.title=1>"
+        },
+        {
+          "label": "search.php.q:enc",
+          "param": "q",
+          "query_hex": "713d25336364657461696c732f6f70656e2f6f6e746f67676c653d646f63756d656e742e7469746c653d31253365",
+          "script": "/search.php",
+          "tag": "details",
+          "uri": "/search.php?q=%3cdetails/open/ontoggle=document.title=1%3e",
+          "value": "%3cdetails/open/ontoggle=document.title=1%3e"
+        },
+        {
+          "label": "search.php.q:raw",
+          "param": "q",
+          "query_hex": "713d3c766964656f3e3c736f757263652f6f6e6572726f723d646f63756d656e742e7469746c653d313e",
+          "script": "/search.php",
+          "tag": "video",
+          "uri": "/search.php?q=<video><source/onerror=document.title=1>",
+          "value": "<video><source/onerror=document.title=1>"
+        },
+        {
+          "label": "search.php.q:enc",
+          "param": "q",
+          "query_hex": "713d253363766964656f253365253363736f757263652f6f6e6572726f723d646f63756d656e742e7469746c653d31253365",
+          "script": "/search.php",
+          "tag": "video",
+          "uri": "/search.php?q=%3cvideo%3e%3csource/onerror=document.title=1%3e",
+          "value": "%3cvideo%3e%3csource/onerror=document.title=1%3e"
+        },
+        {
+          "label": "search.php.q:raw",
+          "param": "q",
+          "query_hex": "713d3c7363726970743e616c6572742831293c2f7363726970743e",
+          "script": "/search.php",
+          "tag": "script",
+          "uri": "/search.php?q=<script>alert(1)</script>",
+          "value": "<script>alert(1)</script>"
+        },
+        {
+          "label": "search.php.q:enc",
+          "param": "q",
+          "query_hex": "713d253363736372697074253365616c657274283129253363253266736372697074253365",
+          "script": "/search.php",
+          "tag": "script",
+          "uri": "/search.php?q=%3cscript%3ealert(1)%3c%2fscript%3e",
+          "value": "%3cscript%3ealert(1)%3c%2fscript%3e"
+        },
+        {
+          "fold_only": true,
+          "label": "index.php:q:enc_upper",
+          "param": "q",
+          "query_hex": "713d25334364657461696c732f6f70656e2f6f6e746f67676c653d646f63756d656e742e7469746c653d31253345",
+          "script": "/index.php",
+          "tag": "details",
+          "uri": "/index.php?q=%3Cdetails/open/ontoggle=document.title=1%3E",
+          "value": "%3Cdetails/open/ontoggle=document.title=1%3E"
+        },
+        {
+          "fold_only": true,
+          "label": "index.php:q:enc_upper",
+          "param": "q",
+          "query_hex": "713d253343564944454f253345253343534f555243452f6f6e6572726f723d646f63756d656e742e7469746c653d31253345",
+          "script": "/index.php",
+          "tag": "video",
+          "uri": "/index.php?q=%3CVIDEO%3E%3CSOURCE/onerror=document.title=1%3E",
+          "value": "%3CVIDEO%3E%3CSOURCE/onerror=document.title=1%3E"
+        },
+        {
+          "fold_only": true,
+          "label": "index.php:q:enc_upper",
+          "param": "q",
+          "query_hex": "713d253343736372697074253345616c657274283129253343253246736372697074253345",
+          "script": "/index.php",
+          "tag": "script",
+          "uri": "/index.php?q=%3Cscript%3Ealert(1)%3C%2Fscript%3E",
+          "value": "%3Cscript%3Ealert(1)%3C%2Fscript%3E"
+        }
+      ]
+    }
+  }
+}

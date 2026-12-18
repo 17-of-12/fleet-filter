@@ -1,0 +1,7 @@
+/* CVE-2026-150387 victim: the lab app stylesheet. Exists so the A/B has a static asset to
+   serve as a row that neither variant claims (a CSS request is the traffic a signature must not
+   touch). Duplicated in web/{vuln,patched}/assets/app.css because each front end serves its own
+   docroot and a shared file would need a mount that differs per arm anyway. */
+body{font:14px/1.5 ui-monospace,SFMono-Regular,monospace;margin:2rem auto;max-width:60rem}
+h1{font-size:1.1rem}dl{display:grid;grid-template-columns:14ch 1fr;gap:.25rem 1rem}
+dt{opacity:.6}dd{margin:0;word-break:break-all}

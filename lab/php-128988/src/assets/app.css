@@ -1,0 +1,4 @@
+/* CVE-2026-128988 lab - the one static asset the image ships.
+   Declared as a negative fixture: Apache serves it, PHP never runs, so the gateway must not
+   claim it on a route basis. A page has to exist for "not our route" to mean anything. */
+body { font: 14px/1.4 monospace; background: #101418; color: #d6deeb; }
