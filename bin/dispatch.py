@@ -563,9 +563,17 @@ def work_order(repo=None, state=None, consult_selector=True, record_skips=False)
     """Build the ordered work list, each item carrying the reason for its position.
 
     The order is the operating rule, not a preference: an item whose record says `working` comes first
-    (a session was spawned and something has to finish what it started), then the queue oldest first
-    (the CVE that has waited longest is the one whose window is closing), then review work if a pull
-    request is eligible (a merge is the only step that turns finished work into published work).
+    (a session was spawned and something has to finish what it started), then review work if a pull
+    request is eligible (a merge is the only step that turns finished work into published work), then
+    the cadence lanes that are due, then the queue oldest first (the CVE that has waited longest is
+    the one whose window is closing).
+
+    The queue is last because a worker session runs for hours and one queued item spends a whole pass.
+    With the queue ahead of review and the cadence lanes, the ten CVEs of the 2026-12-17 PHP release
+    day held every other lane off for nineteen hours: five pull requests sat unreviewed, the public
+    tree fell thirty-three commits behind and intake, triage and friction never ran. A queued CVE is
+    delayed by the minutes a review or a cadence lane takes; nothing else is delayed by the hours a
+    worker session takes.
 
     One rule keeps a pass from failing for ever: a record that says `working` is ordered only when a
     readable queue item exists for it. `bin/cve-worker-drain.sh` refuses a name it cannot find rather
@@ -606,7 +614,29 @@ def work_order(repo=None, state=None, consult_selector=True, record_skips=False)
     for problem in broken:
         skipped.append({"cve": os.path.basename(problem["path"]), "reason":
                         "the item could not be read: %s" % "; ".join(problem["problems"])})
-    started = {entry["cve"] for entry in items}
+
+    if consult_selector:
+        number, mode, selector_notes = review_work(repo)
+        notes.extend(selector_notes)
+        if number is not None:
+            items.append(_entry("review", "pr-review",
+                                "a pull request is eligible (%s mode) and a merge is the only step that "
+                                "publishes finished work" % mode, pull=number, mode=mode))
+
+    # Cadence lanes before the queue: each is minutes of maintenance (drift, intake, triage, friction)
+    # while a worker session is hours, so ordering them behind a queue lets one vendor's release day
+    # starve the loop's own senses until the queue empties.
+    for lane, interval in SCHEDULED.items():
+        running = any(entry["lane"] == lane for entry in items)
+        if running:
+            continue
+        is_due, why = due(state, lane, interval)
+        if is_due:
+            items.append(_entry("schedule", lane, why))
+        else:
+            skipped.append({"cve": None, "reason": "%s: %s" % (lane, why)})
+
+    started = {entry["cve"] for entry in items if entry.get("cve")}
     pending = []
     for item in queued:
         cve = item.get("cve")
@@ -625,26 +655,6 @@ def work_order(repo=None, state=None, consult_selector=True, record_skips=False)
                             "queue position %d of %d, oldest first (queued %s)"
                             % (position, len(pending), item.get("queued_at") or "at an unrecorded time"),
                             cve=item.get("cve")))
-
-    if consult_selector:
-        number, mode, selector_notes = review_work(repo)
-        notes.extend(selector_notes)
-        if number is not None:
-            items.append(_entry("review", "pr-review",
-                                "a pull request is eligible (%s mode) and a merge is the only step that "
-                                "publishes finished work" % mode, pull=number, mode=mode))
-
-    # Cadence lanes last: they keep the project moving when there is nothing queued, and they must not
-    # outrank work that a person-visible item is waiting on.
-    for lane, interval in SCHEDULED.items():
-        running = any(entry["lane"] == lane for entry in items)
-        if running:
-            continue
-        is_due, why = due(state, lane, interval)
-        if is_due:
-            items.append(_entry("schedule", lane, why))
-        else:
-            skipped.append({"cve": None, "reason": "%s: %s" % (lane, why)})
     return Order(items=items, skipped=skipped, notes=notes)
 
 
@@ -695,6 +705,34 @@ def push_private(repo=None, timeout=180, state=None):
     detail = _tail(done.stderr) or _tail(done.stdout)
     return {"status": "pushed" if done.returncode == 0 else "unpublished",
             "exit": done.returncode, "detail": detail}
+
+
+def install_runtime(repo=None, timeout=600):
+    """Install the runtime scripts when an installed copy differs from the repository, else None.
+
+    The timers execute the /usr/local/sbin copies, so a committed fix is not live until
+    install-runtime.sh runs: on 2026-12-18 the reordered work order was committed and pushed, and the
+    next pass still ran the December 15 copy of this dispatcher, because nothing in the loop looks at
+    the installed files. `install-runtime.sh --check` is the comparison (exit 1 when any installed
+    file differs); the install itself is sudo installs and a daemon-reload, so it runs only when that
+    check fails - and this is asked at the end of every pass, so it runs once per change.
+    """
+    script = os.path.join(repo or repo_dir(), "bin", "install-runtime.sh")
+    if not os.path.exists(script):
+        return None
+    try:
+        check = subprocess.run(["bash", script, "--check"], capture_output=True, text=True,
+                               timeout=120)
+    except (OSError, subprocess.SubprocessError) as problem:
+        return {"status": "cannot-look", "detail": str(problem)}
+    if check.returncode == 0:
+        return None
+    try:
+        done = subprocess.run(["bash", script], capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as problem:
+        return {"status": "failed", "detail": "install-runtime.sh could not run: %s" % problem}
+    return {"status": "installed" if done.returncode == 0 else "failed",
+            "detail": _tail(done.stderr) or _tail(done.stdout)}
 
 
 def record_outcome(state, entry):
@@ -1368,6 +1406,9 @@ def main(argv=None):
     pushed = push_private(repo=repo, state=state)
     if pushed:
         print("dispatch: private remote %s (%s)" % (pushed["status"], pushed["detail"][:80]))
+    installed = install_runtime(repo=repo)
+    if installed:
+        print("dispatch: runtime %s (%s)" % (installed["status"], installed["detail"][:120]))
     print("dispatch: %s (%d item(s) recorded)" % (why, len(outcomes)))
     return code
 

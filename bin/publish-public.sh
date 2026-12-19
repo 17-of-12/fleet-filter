@@ -88,7 +88,7 @@ note() { echo "publish-public: $*" >&2; }
 # calls bin/check.sh, bin/commit-lint.py and bin/export-public.py as commands - and parsing json in
 # bash is how a cache becomes a second, staler copy of the truth (friction-12's rule against a
 # hand-written duplicate of a format). Writes go through a temp file and `mv`, and a write that fails
-# is reported and survived rather than fatal: the rule bin/packet-tests.py:514 states for its cache -
+# is reported and survived rather than fatal: the rule bin/packet-tests.py:527 states for its cache -
 # a cache is not the product, so losing it costs the next run its time and nothing else. The whole file
 # is rewritten under the publish lock taken on fd 8 below, so two publishers cannot interleave in it.
 gate_cache_lookup() {  # CACHE TREE NOW TTL -> "<commit> <age_seconds>", or nothing
