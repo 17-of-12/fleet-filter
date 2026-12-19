@@ -1,0 +1,95 @@
+CVE-2026-151055 - deployment verification on the live listener (2026-12-19T03:01:49Z)
+
+Host operator-Venus-series (build01.lab), listener 127.0.0.1:8806, policy
+var/deploy/policy.toml sha256 af15ca44bdd195130608762539c5491ac8ced25d392c8832e995d47734242665,
+rendered by
+
+  bin/render-topology.py --topology behind-lb-plain --host build01.lab \
+    --backend http://10.20.0.226:8159 --trusted-proxy 127.0.0.1/32 --bind 127.0.0.1:8806 \
+    --spool-dir var/deploy/spool --map var/deploy/quarantine.map \
+    --source-commit 6a80b6e9 --out var/deploy/policy.toml
+
+behind-lb-plain because that is the topology this host runs (the one CVE-2026-150728 and
+CVE-2026-150739 rendered for 8806); the backend is this lane's vulnerable arm, 8.4.26 on
+10.20.0.226:8159 - the exact version the advisory's 8.4 range names - so every claim recorded
+below was decided against the engine that actually segfaults on the request.
+
+The gateway process is the transient `fleet-filter-gateway.service`, started with
+
+  sudo -n systemd-run --unit=fleet-filter-gateway --working-directory="$PWD" \
+    --property=User=operator \
+    --property=StandardOutput=append:"$PWD/var/deploy/gateway.log" \
+    --property=StandardError=append:"$PWD/var/deploy/gateway.log" \
+    ~/.cache/fleet-filter-gateway/target/release/fleet-filter-gateway \
+    --policy "$PWD/var/deploy/policy.toml"
+
+journalctl -u fleet-filter-gateway -n 5 shows the handover from the 150739 worktree's unit:
+
+  Dec 18 22:00:00 ... Stopping ... --policy .../CVE-2026-150739/var/deploy/policy.toml...
+  Dec 18 22:00:00 ... fleet-filter-gateway.service: Deactivated successfully.
+  Dec 18 22:00:00 ... Stopped ... --policy .../CVE-2026-150739/var/deploy/policy.toml.
+  Dec 18 22:00:09 ... Started fleet-filter-gateway.service - [systemd-run]
+    /home/operator/.cache/fleet-filter-gateway/target/release/fleet-filter-gateway
+    --policy <repository>/tmp/worktrees/CVE-2026-151055/var/deploy/policy.toml.
+
+WorkingDirectory is set because the policy's spool dir is relative (lab/apps/php.md friction-163).
+One wall on the recreate itself, recorded here rather than in the friction ledger because it was
+fixed in the same breath: the first recreate omitted `--property=User=operator`, the unit ran as
+root, and the gateway-reload.sh --pid branch (a bare `kill $(cat pidfile)`, no sudo - see
+bin/gateway-reload.sh line 40) failed with `kill: (463646) - Operation not permitted`. The
+sibling units carry User=operator; recreating with it makes the documented command work again.
+
+bin/gateway-reload.sh --pid var/deploy/gateway.pid --log var/deploy/gateway.log printed
+
+  gateway-reload: sent SIGHUP
+  gateway-reload: confirmed: policy reload: unchanged (policy version=behind-lb-plain-
+  build01.lab mode=serve posture=standard bind=127.0.0.1:8806
+  backend=http://10.20.0.226:8159 tls=no alpn=http/1.1 on_quarantined=inline
+  deception=inline(detected=exploit-probe,quarantined=generic,drips=32)
+  sha256=af15ca44bdd195130608762539c5491ac8ced25d392c8832e995d47734242665)
+
+`unchanged` because the unit had just been started from this exact file; the hash equals
+`sha256sum var/deploy/policy.toml`, which is the proof the running policy is this lane's render
+(source_commit 6a80b6e9), and the backend line names 8159 - not the 150739 backend the unit
+carried 8 seconds earlier.
+
+Verification probes (fresh source address per request, per the quarantine-keying rule):
+
+  GET /soap.php?wsdl            from 127.0.0.31, 2026-12-19T03:00:46Z
+    HTTP/1.1 404 Not Found
+    Server: fleet-filter-gateway 0.1.0
+    X-Fleet-Filter-Class: normal;source=fallback
+    X-Fleet-Filter-Deception: exploit-probe;drip_ms=2550;chunks=52
+    -> spooled var/deploy/spool/1797649246-127.0.0.31-prefix__soap.php_wsdl.json:
+       claim_key "prefix:/soap.php?wsdl", verdict "confirmed", source "fleet-filter-gateway".
+       That prefix is declared by this entry and by nobody else in the store (CVE-2026-150630
+       owns /index.php; the sibling analysis in the A/B run listed exactly which rows it claims).
+
+  GET /soap.php?wsdl (same source, seconds later)
+    HTTP/1.1 404 Not Found
+    X-Fleet-Filter-Class: tarpitted;source=memo
+    X-Fleet-Filter-Deception: exploit-probe;drip_ms=2550;chunks=52
+    The second answer reads source=memo because the first made 127.0.0.31 a quarantined subject -
+    the same map/memo distinction lab/php-150739's deploy-verify records for its listener.
+
+  POST /soap.php (body = src/wsdl/ref.wsdl, the crashing WSDL) from 127.0.0.33
+    HTTP/1.1 404 Not Found  ...  X-Fleet-Filter-Deception: exploit-probe;drip_ms=2550;chunks=52
+    -> spooled 1797649265-127.0.0.33-body_xsd_attribute.json (claim_key body:xsd:attribute).
+    This is the counterfactual in the flesh: the same bytes answered `curl: (52) Empty reply from
+    server` + `child pid exit signal Segmentation fault (11)` when sent direct (poc run
+    20261219T022354Z, arm vuln), and through the listener they never reach the engine - the
+    gateway answers and the 8.4.26 worker that would have died stays alive.
+
+  GET / (benign control) from 127.0.0.32
+    HTTP/1.1 200 OK
+    Server: Apache/2.4.69 (Debian)
+    X-Powered-By: PHP/8.4.26
+    X-Lab-App: php-151055 / X-Lab-Route: app-page / X-Lab-Script: index.php
+    Proxied to the origin and answered by the app: an unclaimed request is not decorated with a
+    deception header and the victim still serves its page.
+
+The A/B behind this verdict is data/lab/poc-runs/CVE-2026-151055-20261219T022732Z (with-arm 12 of
+17 probes inline - exactly the declared positives - 0 mismatches; without-arm 4 inline, all
+CVE-2026-150630 overlap on /index.php rows); the direct proof is data/lab/poc-runs/CVE-2026-151055
+-20261219T022354Z. The live-listener checks above are what `bin/exploit-status.py
+CVE-2026-151055 --require-deploy` reads via the manifest's deployment block.

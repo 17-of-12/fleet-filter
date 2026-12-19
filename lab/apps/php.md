@@ -400,6 +400,59 @@ The gateway side:
   The A/B cannot show either gap - it replays the declared fixture table - so both now live in
   `next`; a claim about coverage has to be derived from the policy, not from the run that used it.
 
+## CVE-2026-151055 (`ext/soap` recursive `xsd:attribute ref`): a two-line WSDL kills the worker before the call
+
+The build that worked (on `ff-apache02`, from `lab/php-151055/`; ports 8159 vuln / 8160 patched - the
+first free pair after 150739's 8156/8157):
+
+```bash
+./deploy.sh                        # arms.tsv: vuln 8.4.26 :8159, patched 8.4.29 :8160
+# the Containerfile needs two lines the 150739 one does not:
+#   RUN apt-get install -y --no-install-recommends libxml2-dev \
+#    && docker-php-ext-install soap && rm -rf /var/lib/apt/lists/*
+#   RUN chmod 1777 /tmp            # see Walls
+lab/php-151055/poc.py capture      # 17 requests per arm -> probes/<role>.json + measured.json
+lab/php-151055/gw-ab.py            # ports 8860/8861; body-aware probe + body-aware enforced set
+lab/php-151055/gen_store_entry.py --write   # store entry + manifest + session-probes.json
+bin/render-topology.py --topology behind-lb-plain --host build01.lab \
+  --backend http://10.20.0.226:8159 --trusted-proxy 127.0.0.1/32 --bind 127.0.0.1:8806 \
+  --spool-dir var/deploy/spool --map var/deploy/quarantine.map \
+  --source-commit <the commit that contains the store> --out var/deploy/policy.toml
+bin/gateway-reload.sh --pid var/deploy/gateway.pid --log var/deploy/gateway.log
+```
+
+Preconditions the advisory reasons from and the image does not ship:
+
+- **the victim must have ext/soap at all.** `php:8.4.26-apache` ships without it (`php -m | grep -i
+  soap` is empty), and `docker-php-ext-install soap` then fails because the image carries only the
+  pkg-config transitional package - the Containerfile installs `libxml2-dev` first (the friction-155
+  family: a failed `podman build` behind `| tail -5` exited 0 and the deploy loop sailed past the dead
+  arm). The rebuilt Containerfile also *gates*: it runs `php -m | grep -qi soap` so a silent
+  extension-less image cannot become a victim that "agrees" with the patched arm.
+- **`soap.wsdl_cache_enabled=0`.** The fix never caches a WSDL that crashes, but a lab victim with the
+  cache on would serve a poisoned cached schema and blur which parse produced the answer; `conf/99-lab.ini`
+  sets it to 0 so every request re-parses.
+- **`/tmp` must be writable by www-data** (see Walls) - without it the crash does not happen and the
+  failure looks like a fixed engine.
+
+The discriminating answers, measured: the vuln arm answers a crashing WSDL with `curl: (52) Empty
+reply from server` (status 0) plus `AH00052: child pid N exit signal Segmentation fault (11)` in the
+container log - the lane counts the segfault lines before and after every batch (25 to 35 for the
+official capture) because the *response* alone cannot name the cause; the patched arm answers the same
+bytes with `HTTP/1.1 500` and the fix's exact words, `SOAP-ERROR: Parsing Schema: recursive attribute
+'ref' attribute 'urn:cycle:A'`, which the store records as the patched arm's body_sha256
+(d3a5ed09...). The app (`src/index.php`) prints its id in one header line before constructing anything,
+so a request that kills the worker still reports which route attempted it - the 150739 lesson about
+answering before the call, reused.
+
+The signature pair (uri_regex over the six `index|soap|api.php[?]wsdl[=url]` spellings plus the
+literal body marker `xsd:attribute`) has a documented blind spot the harness measures instead of
+hiding: `server.wsdl` and `xsd-import.wsdl` crash the engine but contain no marker string - the marker
+lives in the schema they *import*. The A/B files those two POST rows as unclaimed (answered by the
+origin on the with-arm) and the store's verify says 12 of 17 inline, not 14. The A/B run is
+`data/lab/poc-runs/CVE-2026-151055-20261219T022732Z`; the deployment pair is
+`lab/php-151055/deploy-verify.txt`.
+
 ## Verification
 
 - The request that proves it: run the PoC and show it working (`uid=33` is the apache user).
@@ -410,6 +463,30 @@ The gateway side:
   gateway answered. A status code alone cannot tell "blocked" from "the app ignored it".
 
 ## Walls
+
+- **`docker-php-ext-install soap` fails on `php:8.4.26-apache`, and the failure hides two ways.** The
+  image ships no ext/soap and only the pkg-config transitional libxml2 package, so compiling soap
+  aborts with `Could not find libxml2` (fixed by `apt-get install -y libxml2-dev` before the install);
+  and the sibling `deploy.sh` build step pipes the remote build through `tail -5`, so the ssh exit
+  status is tail's and a failed build exits 0 while the error text sits only in the log (friction
+  CVE-2026-151055; both arms now build behind a `set -o pipefail` capture and the Containerfile gates
+  with `php -m | grep -qi soap`). (CVE-2026-151055)
+- **`cp -a` of a web root gives `/tmp` the web root's mode.** The first deploy tar-piped the lane's
+  `src` into `/var/www/html` and the build's copy step also touched `/tmp` - `/tmp` became 0755 owned
+  by root, `tempnam()` returned false for www-data, `SoapServer` construction failed *without
+  segfaulting*, and the vulnerable arm read "no crash, lost headers" for a bug that is pure crash.
+  Apache needs a sticky 1777 `/tmp`: `RUN chmod 1777 /tmp` in the Containerfile. (CVE-2026-151055)
+- **recreating the transient gateway unit without `--property=User=operator` breaks
+  `gateway-reload.sh --pid`.** The script's pid branch runs a bare `kill -HUP` (no sudo - by
+  design, line 40); a `sudo systemd-run` recreate defaults to root, and the next documented reload
+  dies with `kill: (463646) - Operation not permitted`. The sibling units all carry
+  `User=operator`; recreate with it or the worktree's pid file cannot be signalled by the lane's own
+  user. (CVE-2026-151055)
+- **the header block an app prints is a protocol with its harness.** `poc.py._parse_curl` splits
+  `curl -D -` output on the probe-id line; the first 151055 `index.php` printed headers on multiple
+  lines *after* the body, the parser found no status line and called live answers "crashed" - the
+  false-positive direction of the same file that hid the tempnam bug. Print `id` first and every
+  header on one line, exactly as the 150739 app does. (CVE-2026-151055)
 
 - **`/var/log/apache2/access.log` in the `php:*-apache` image is a symlink to `/dev/stdout`** (and
   `error.log` to `/dev/stderr`, `other_vhosts_access.log` to `/dev/stdout`), so
@@ -542,13 +619,18 @@ The gateway side:
   both output lines - `sent SIGHUP` and `confirmed: policy reload: ... sha256=<the sha256sum of the
   policy you rendered>`. A `confirmed` whose sha is not the file you just rendered is a reload of
   something else.
-- **`bin/lab-session.py` takes `--probes`, `--victim`, `--policy`, `--spool`, `--map`** - there is no
-  `--probe-file`, no `--victims` and no `--containers`. The defaults point at `var/lab-gw/`, so
-  recording against the deployed listener needs `--policy var/deploy/policy.toml --spool
-  var/deploy/spool --map var/deploy/quarantine.map` explicitly; the probe list file is the
-  lane's `session-probes.json` (a JSON *list* of `{group, source, method, path, ua, note}`), and an
-  unlisted group name is not rejected - it is filed under a default group, which is how a session can
-  look full and say nothing about the variants it was supposed to exercise.
+- **`bin/lab-session.py` takes `--probes` (also spelled `--probe-file`), `--victim` (also
+  `--victims`), `--policy`, `--spool`, `--map`** - and there is no `--containers`: the manifest reads
+  the victim's own containers over ssh and records them as `victim_containers`, so no flag takes that
+  value. CVE-2026-128988 lost two recordings to that mismatch (friction-155) - argparse exited 2 on
+  `--probe-file lab/php-128988/session-probes.json`, and the retry with the argument dropped recorded a
+  different experiment - so both spellings parse now, and `session.json` carries `probes_source` next to
+  the rows: the file the run read, or the literal `built-in matrix`. The defaults point at
+  `var/lab-gw/`, so recording against the deployed listener needs `--policy var/deploy/policy.toml
+  --spool var/deploy/spool --map var/deploy/quarantine.map` explicitly; the probe list file is the
+  lane's `session-probes.json` (a JSON *list* of `{group, source, method, path, ua, note}`), and a run
+  that omits it silently records the built-in Apache matrix - which is how a session can look full and
+  say nothing about the variants it was supposed to exercise.
 - **`pgrep -f "fleet-filter-gateway --policy"` finds the unit, not the lane's gateway, and `pkill` is
   refused by the harness.** A lane that starts a second gateway on an ephemeral port for an A/B ends up
   with several processes and only the systemd one matches a pattern containing `--policy .../var/deploy`.
