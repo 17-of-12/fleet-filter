@@ -50,6 +50,11 @@ class RecordReachesTheEnd(unittest.TestCase):
         self.assertIn("reviewing|published) ;;", drain)
         self.assertIn("belongs to the review lane", drain)
 
+    def test_a_failed_session_retires_the_item_when_the_record_says_reviewing(self):
+        """CVE-2026-150739: reviewing at 23:05, the ceiling at 23:44, and the .json sat in the queue since."""
+        drain = read("bin", "cve-worker-drain.sh")
+        self.assertIn("the release lane owns it after the session, queue entry retired", drain)
+
     @unittest.skipUnless(os.path.exists(os.path.join(ROOT, "bin", "publish-review.py")),
                          "bin/publish-review.py stays private, so its body cannot be read in the "
                          "published tree (the same exclusion bin/export-public.py records for its "

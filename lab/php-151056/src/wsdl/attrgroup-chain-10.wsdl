@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<definitions xmlns="http://schemas.xmlsoap.org/wsdl/" xmlns:tns="urn:test" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" targetNamespace="urn:test">
+ <types>
+  <xsd:schema targetNamespace="urn:test" xmlns="http://www.w3.org/2001/XMLSchema">
+   <attributeGroup name="A1"><attribute name="a1" type="string"/><attributeGroup ref="tns:A2"/></attributeGroup><attributeGroup name="A2"><attribute name="a2" type="string"/><attributeGroup ref="tns:A3"/></attributeGroup><attributeGroup name="A3"><attribute name="a3" type="string"/><attributeGroup ref="tns:A4"/></attributeGroup><attributeGroup name="A4"><attribute name="a4" type="string"/><attributeGroup ref="tns:A5"/></attributeGroup><attributeGroup name="A5"><attribute name="a5" type="string"/><attributeGroup ref="tns:A6"/></attributeGroup><attributeGroup name="A6"><attribute name="a6" type="string"/><attributeGroup ref="tns:A7"/></attributeGroup><attributeGroup name="A7"><attribute name="a7" type="string"/><attributeGroup ref="tns:A8"/></attributeGroup><attributeGroup name="A8"><attribute name="a8" type="string"/><attributeGroup ref="tns:A9"/></attributeGroup><attributeGroup name="A9"><attribute name="a9" type="string"/><attributeGroup ref="tns:A10"/></attributeGroup><attributeGroup name="A10"><attribute name="a10" type="string"/></attributeGroup>
+   <element name="root"><complexType><attributeGroup ref="tns:A1"/></complexType></element>
+  </xsd:schema>
+ </types>
+ <message name="m"><part name="p" element="tns:root"/></message>
+ <portType name="pt"><operation name="op"><input message="tns:m"/></operation></portType>
+ <binding name="b" type="tns:pt"><soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+  <operation name="op"><soap:operation soapAction=""/><input><soap:body use="literal"/></input></operation>
+ </binding>
+ <service name="s"><port name="p1" binding="tns:b"><soap:address location="http://localhost/x"/></port></service>
+</definitions>

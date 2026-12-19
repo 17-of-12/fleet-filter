@@ -22,9 +22,11 @@
 # it fails with the *other* lane answering its own requests, which is a much more expensive bug.
 #
 # Three walls this script exists to not step on, each one recorded in lab/apps/php.md:
-#   * `ssh -n` everywhere. Without `-n`, ssh inside a `while read` loop eats the loop's stdin, the
-#     first iteration runs, and the loop exits 0. That is this project's "command that exits 0 having
-#     done nothing", and lab/php-150185/deploy.sh carries the same note.
+#   * `ssh -n` on every ssh that is not fed by a pipe (`${SSH}`), and plain ssh on the ones that are
+#     (`${SSHPIPE}`). Without `-n`, ssh inside a `while read` loop eats the loop's stdin, the first
+#     iteration runs, and the loop exits 0 - this project's "command that exits 0 having done nothing",
+#     as lab/php-150185/deploy.sh notes. With `-n` on a *pipe*, stdin goes to /dev/null instead, which
+#     is the mistake friction-157 was filed from; the split is pinned by tests/unit/test_lab_deploy.py.
 #   * the readiness loop. A request issued immediately after `podman run` gets connection refused and
 #     looks like a dead victim, so every start waits for an actual 200 and prints the container's own
 #     log if it never arrives.
@@ -37,6 +39,7 @@ set -euo pipefail
 
 HOST="${FF_PHP_HOST:-10.20.0.226}"                       # ff-apache02, by address (lab/apps/php.md)
 SSH="ssh -n -o StrictHostKeyChecking=no -o ConnectTimeout=10 ${HOST}"
+SSHPIPE="ssh -o StrictHostKeyChecking=no -o ConnectTimeout=10 ${HOST}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REMOTE="${REMOTE_DIR:-/tmp/lane-150387}"
 ARMS="${ARMS:-all}"
@@ -65,13 +68,14 @@ build() {
   ${SSH} "mkdir -p ${REMOTE}"
   # `tar | ssh` and not scp: the lane is a directory of small files plus two 22 kB status pages, and
   # lab/php-128988/deploy.sh records the quoting wall that scp on a *quoted* path runs into. One
-  # pipe, no globbing. Note this is a plain `ssh` and not ${SSH}: the `-n` that the loop commands need
+  # pipe, no globbing. This pipe uses ${SSHPIPE}, not ${SSH}: the `-n` the loop commands need
   # (so ssh does not eat the loop's stdin) redirects stdin from /dev/null, which starves the pipe -
-  # `tar -cf - . | ssh -n host "tar -xf -"` exits with "This does not look like a tar archive". Measured
-  # on the first run of this script 2026-12-17; lab/php-150185/deploy.sh has the same split and does
-  # not say why, which is where this lane lost a build.
-  tar -C "${HERE}" -cf - . | ssh -o StrictHostKeyChecking=no "${HOST}" \
-    "rm -rf ${REMOTE} && mkdir -p ${REMOTE} && tar -xf - -C ${REMOTE}"
+  # `tar -cf - . | ssh -n host "tar -xf -"` exits with "This does not look like a tar archive". That
+  # is friction-157, filed from the first run of this script on 2026-12-17; lab/php-150185/deploy.sh
+  # had the right shape and documented only the loop half of the rule, which is where this lane lost a
+  # build. Both forms are now named in both files, and tests/unit/test_lab_deploy.py checks every
+  # lab/*/deploy.sh so the next lane inherits the rule instead of rediscovering it.
+  tar -C "${HERE}" -cf - . | ${SSHPIPE} "rm -rf ${REMOTE} && mkdir -p ${REMOTE} && tar -xf - -C ${REMOTE}"
 
   while IFS=$'\t' read -r role php image fpm front port; do
     [ "${ARMS}" = "all" ] || [ "${ARMS}" = "${role}" ] || continue
