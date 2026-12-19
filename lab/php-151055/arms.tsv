@@ -1,0 +1,16 @@
+# CVE-2026-151055 - every container this lane builds and starts, one row per arm.
+#
+# The table is read by deploy.sh (build + run), by gen_store_entry.py (the store entry's `verify:`
+# line and the manifest's victim list) and by poc.py (the URL each arm is probed at). Ports
+# continue the ff-apache02 sequence (8158 was the last one taken when this lane opened;
+# 8159/8160 verified free with `ss -ltnp` on 2026-12-18).
+#
+# `|` separates the fields, not `:` - lab/apps/php.md: a deploy.sh that splits a container spec on
+# `:` turns `localhost/ff-php-151055:8.4.26-vuln` into `localhost/ff-php-151055`, podman asks a
+# registry for an image that is not there, and the loop still exits 0.
+#
+# The row order is the column-name row plus the arms; deploy.sh drops the comment block and the
+# column-name row by name, so a comment can never be read as an arm.
+role|version|upstream_image|local_image|container|port|note
+vuln|8.4.26|docker.io/library/php:8.4.26-apache|localhost/ff-php-151055:8.4.26-vuln|ff-php-151055-vuln|8159|in range (GHSA-m3cq-rxj5-32q9: >= 8.4.0, < 8.4.29) AND the version the fleet actually runs (config/estate.yaml running: ["8.4.26"]) - the primary victim; ext-soap compiled from the image's own php-src (docker-php-ext-install soap) because the official image does not ship it
+patched|8.4.29|docker.io/library/php:8.4.29-apache|localhost/ff-php-151055:8.4.29-patched|ff-php-151055-patched|8160|the release the advisory names as the fix, same Containerfile, same ini, same app - the fix side of the pair; the SoapFault text the fix added (`Parsing Schema: recursive attribute...`) is this arm's fingerprint on every PoC-WSDL request

@@ -16,9 +16,12 @@
 # Everything in this script that looks fussy is a wall this project already paid for:
 #   * `ssh -n`           - without -n, ssh eats the rest of the loop's stdin and the loop runs one
 #                          iteration with exit 0 (lab/php-150185/deploy.sh:31, "a command that exits 0
-#                          having done nothing").
+#                          having done nothing"). Every ssh here that is not fed by a pipe is `${SSH}`.
 #   * `tar | tar`        - not scp: one pipe, no globbing, no quoting to get wrong
-#                          (lab/php-128988/deploy.sh records the quoting wall).
+#                          (lab/php-128988/deploy.sh records the quoting wall). The pipe's ssh is
+#                          `${SSHPIPE}`, the same command without the `-n`: `-n` is "read stdin from
+#                          /dev/null", so piping a tarball through `${SSH}` ships nothing
+#                          (friction-157, lab/fpm-150387/deploy.sh:73).
 #   * `podman rm -f`     - rebuilding in place otherwise exits 125 with "port is already allocated",
 #                          which reads like a broken script and is not.
 #   * the readiness loop  - a curl issued immediately after a start gets connection refused and looks
@@ -31,6 +34,7 @@ set -euo pipefail
 
 HOST="${FF_PHP_HOST:-10.20.0.226}"                     # ff-apache02, by address (lab/apps/php.md:
 SSH="ssh -n -o StrictHostKeyChecking=no -o ConnectTimeout=10 ${HOST}"   # "the name does not resolve here")
+SSHPIPE="ssh -o StrictHostKeyChecking=no -o ConnectTimeout=10 ${HOST}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REMOTE="${REMOTE_DIR:-/tmp/lane-150630}"
 ARMS="${ARMS:-all}"
@@ -44,8 +48,8 @@ ARM_TABLE="$(grep -v '^#' "${HERE}/arms.tsv" | tail -n +2)"
 
 build() {
   echo "[deploy] syncing ${HERE} -> ${HOST}:${REMOTE}"
-  ssh -o StrictHostKeyChecking=no "${HOST}" "mkdir -p ${REMOTE}"
-  tar -C "${HERE}" -cf - . | ssh -o StrictHostKeyChecking=no "${HOST}" \
+  ${SSH} "mkdir -p ${REMOTE}"
+  tar -C "${HERE}" -cf - . | ${SSHPIPE} \
     "rm -rf ${REMOTE} && mkdir -p ${REMOTE} && tar -xf - -C ${REMOTE}"
 
   while IFS=$'\t' read -r role version upstream local _container _port lab_ini; do
