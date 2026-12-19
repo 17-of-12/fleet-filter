@@ -1,0 +1,282 @@
+[
+  {
+    "group": "baseline",
+    "source": "127.0.0.4",
+    "method": "GET",
+    "path": "/index.php?until=1765000000&tz=Europe/Berlin&fn=method",
+    "ua": "curl/8.18.0",
+    "note": "baseline from a bystander address: GET /index.php?until=1765000000&tz=Europe/Berlin&fn=method, a request this entry cannot match, so it must reach the origin - the negative half of the claim, recorded before the positive ones (lab/php-150739/probes/ holds what each arm answers)"
+  },
+  {
+    "group": "baseline",
+    "source": "127.0.0.4",
+    "method": "GET",
+    "path": "/calendar.php?until=1765000000&tz=Europe/Berlin&fn=method",
+    "ua": "curl/8.18.0",
+    "note": "baseline from a bystander address: GET /calendar.php?until=1765000000&tz=Europe/Berlin&fn=method, a request this entry cannot match, so it must reach the origin - the negative half of the claim, recorded before the positive ones (lab/php-150739/probes/ holds what each arm answers)"
+  },
+  {
+    "group": "baseline",
+    "source": "127.0.0.4",
+    "method": "GET",
+    "path": "/datetime.php?until=1765000000&tz=Europe/Berlin&fn=method",
+    "ua": "curl/8.18.0",
+    "note": "baseline from a bystander address: GET /datetime.php?until=1765000000&tz=Europe/Berlin&fn=method, a request this entry cannot match, so it must reach the origin - the negative half of the claim, recorded before the positive ones (lab/php-150739/probes/ holds what each arm answers)"
+  },
+  {
+    "group": "baseline",
+    "source": "127.0.0.4",
+    "method": "GET",
+    "path": "/timezone.php?until=1765000000&tz=Europe/Berlin&fn=method",
+    "ua": "curl/8.18.0",
+    "note": "baseline from a bystander address: GET /timezone.php?until=1765000000&tz=Europe/Berlin&fn=method, a request this entry cannot match, so it must reach the origin - the negative half of the claim, recorded before the positive ones (lab/php-150739/probes/ holds what each arm answers)"
+  },
+  {
+    "group": "baseline",
+    "source": "127.0.0.4",
+    "method": "GET",
+    "path": "/api/time.php?until=1765000000&tz=Europe/Berlin&fn=method",
+    "ua": "curl/8.18.0",
+    "note": "baseline from a bystander address: GET /api/time.php?until=1765000000&tz=Europe/Berlin&fn=method, a request this entry cannot match, so it must reach the origin - the negative half of the claim, recorded before the positive ones (lab/php-150739/probes/ holds what each arm answers)"
+  },
+  {
+    "group": "baseline",
+    "source": "127.0.0.4",
+    "method": "GET",
+    "path": "/api/calendar.php?until=1765000000&tz=Europe/Berlin&fn=method",
+    "ua": "curl/8.18.0",
+    "note": "baseline from a bystander address: GET /api/calendar.php?until=1765000000&tz=Europe/Berlin&fn=method, a request this entry cannot match, so it must reach the origin - the negative half of the claim, recorded before the positive ones (lab/php-150739/probes/ holds what each arm answers)"
+  },
+  {
+    "group": "baseline",
+    "source": "127.0.0.4",
+    "method": "GET",
+    "path": "/index.php",
+    "ua": "curl/8.18.0",
+    "note": "baseline from a bystander address: GET /index.php, a request this entry cannot match, so it must reach the origin - the negative half of the claim, recorded before the positive ones (lab/php-150739/probes/ holds what each arm answers)"
+  },
+  {
+    "group": "baseline",
+    "source": "127.0.0.4",
+    "method": "GET",
+    "path": "/api/status.php",
+    "ua": "curl/8.18.0",
+    "note": "baseline from a bystander address: GET /api/status.php, a request this entry cannot match, so it must reach the origin - the negative half of the claim, recorded before the positive ones (lab/php-150739/probes/ holds what each arm answers)"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php?until=5000000000000&tz=Europe/Berlin&fn=method",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-150739 end_timestamp_out_of_range (tier 1), a declared positive fixture: GET /index.php?until=5000000000000&tz=Europe/Berlin&fn=method. lab/php-150739/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching the engine."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php?until=253402300799&tz=Europe/Berlin&fn=method",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-150739 end_timestamp_out_of_range (tier 1), a declared positive fixture: GET /index.php?until=253402300799&tz=Europe/Berlin&fn=method. lab/php-150739/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching the engine."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php?since=100000000000000&until=100000000000000&tz=Europe/Berlin&fn=method",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-150739 begin_timestamp_out_of_range (tier 1), a declared positive fixture: GET /index.php?since=100000000000000&until=100000000000000&tz=Europe/Berlin&fn=method. lab/php-150739/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching the engine."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/calendar.php?until=5000000000000&tz=Europe/Berlin&fn=method",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-150739 end_timestamp_out_of_range (tier 1), a declared positive fixture: GET /calendar.php?until=5000000000000&tz=Europe/Berlin&fn=method. lab/php-150739/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching the engine."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/calendar.php?until=253402300799&tz=Europe/Berlin&fn=method",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-150739 end_timestamp_out_of_range (tier 1), a declared positive fixture: GET /calendar.php?until=253402300799&tz=Europe/Berlin&fn=method. lab/php-150739/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching the engine."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/calendar.php?since=100000000000000&until=100000000000000&tz=Europe/Berlin&fn=method",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-150739 begin_timestamp_out_of_range (tier 1), a declared positive fixture: GET /calendar.php?since=100000000000000&until=100000000000000&tz=Europe/Berlin&fn=method. lab/php-150739/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching the engine."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/datetime.php?until=5000000000000&tz=Europe/Berlin&fn=method",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-150739 end_timestamp_out_of_range (tier 1), a declared positive fixture: GET /datetime.php?until=5000000000000&tz=Europe/Berlin&fn=method. lab/php-150739/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching the engine."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/datetime.php?until=253402300799&tz=Europe/Berlin&fn=method",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-150739 end_timestamp_out_of_range (tier 1), a declared positive fixture: GET /datetime.php?until=253402300799&tz=Europe/Berlin&fn=method. lab/php-150739/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching the engine."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/datetime.php?since=100000000000000&until=100000000000000&tz=Europe/Berlin&fn=method",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-150739 begin_timestamp_out_of_range (tier 1), a declared positive fixture: GET /datetime.php?since=100000000000000&until=100000000000000&tz=Europe/Berlin&fn=method. lab/php-150739/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching the engine."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/timezone.php?until=5000000000000&tz=Europe/Berlin&fn=method",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-150739 end_timestamp_out_of_range (tier 1), a declared positive fixture: GET /timezone.php?until=5000000000000&tz=Europe/Berlin&fn=method. lab/php-150739/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching the engine."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/timezone.php?until=253402300799&tz=Europe/Berlin&fn=method",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-150739 end_timestamp_out_of_range (tier 1), a declared positive fixture: GET /timezone.php?until=253402300799&tz=Europe/Berlin&fn=method. lab/php-150739/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching the engine."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/timezone.php?since=100000000000000&until=100000000000000&tz=Europe/Berlin&fn=method",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-150739 begin_timestamp_out_of_range (tier 1), a declared positive fixture: GET /timezone.php?since=100000000000000&until=100000000000000&tz=Europe/Berlin&fn=method. lab/php-150739/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching the engine."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/api/time.php?until=5000000000000&tz=Europe/Berlin&fn=method",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-150739 end_timestamp_out_of_range (tier 1), a declared positive fixture: GET /api/time.php?until=5000000000000&tz=Europe/Berlin&fn=method. lab/php-150739/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching the engine."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/api/time.php?until=253402300799&tz=Europe/Berlin&fn=method",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-150739 end_timestamp_out_of_range (tier 1), a declared positive fixture: GET /api/time.php?until=253402300799&tz=Europe/Berlin&fn=method. lab/php-150739/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching the engine."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/api/time.php?since=100000000000000&until=100000000000000&tz=Europe/Berlin&fn=method",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-150739 begin_timestamp_out_of_range (tier 1), a declared positive fixture: GET /api/time.php?since=100000000000000&until=100000000000000&tz=Europe/Berlin&fn=method. lab/php-150739/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching the engine."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/api/calendar.php?until=5000000000000&tz=Europe/Berlin&fn=method",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-150739 end_timestamp_out_of_range (tier 1), a declared positive fixture: GET /api/calendar.php?until=5000000000000&tz=Europe/Berlin&fn=method. lab/php-150739/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching the engine."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/api/calendar.php?until=253402300799&tz=Europe/Berlin&fn=method",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-150739 end_timestamp_out_of_range (tier 1), a declared positive fixture: GET /api/calendar.php?until=253402300799&tz=Europe/Berlin&fn=method. lab/php-150739/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching the engine."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/api/calendar.php?since=100000000000000&until=100000000000000&tz=Europe/Berlin&fn=method",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-150739 begin_timestamp_out_of_range (tier 1), a declared positive fixture: GET /api/calendar.php?since=100000000000000&until=100000000000000&tz=Europe/Berlin&fn=method. lab/php-150739/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching the engine."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php?until=9223372036854775807&tz=Europe/Berlin&fn=method",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-150739 end_timestamp_out_of_range (tier 1), a declared positive fixture: GET /index.php?until=9223372036854775807&tz=Europe/Berlin&fn=method. lab/php-150739/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching the engine."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php?until=5000000000000&tz=UTC&fn=method",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-150739 end_timestamp_out_of_range (tier 1), a declared positive fixture: GET /index.php?until=5000000000000&tz=UTC&fn=method. lab/php-150739/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching the engine."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php?until=5000000000000&tz=Asia/Tokyo&fn=proc",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-150739 end_timestamp_out_of_range (tier 1), a declared positive fixture: GET /index.php?until=5000000000000&tz=Asia/Tokyo&fn=proc. lab/php-150739/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching the engine."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php?since=253402300799&until=9999999999999999&tz=Europe/Berlin&fn=method",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-150739 begin_timestamp_out_of_range (tier 1), a declared positive fixture: GET /index.php?since=253402300799&until=9999999999999999&tz=Europe/Berlin&fn=method. lab/php-150739/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching the engine."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/api/time.php?since=100000000000000&end=5000000000000&tz=Europe/Berlin&fn=proc",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-150739 begin_timestamp_out_of_range (tier 1), a declared positive fixture: GET /api/time.php?since=100000000000000&end=5000000000000&tz=Europe/Berlin&fn=proc. lab/php-150739/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching the engine."
+  },
+  {
+    "group": "exploit",
+    "source": "127.0.0.1",
+    "method": "GET",
+    "path": "/index.php?until=5000000000000&tz=Europe/Berlin&fn=method",
+    "ua": "curl/8.18.0",
+    "note": "the exploit request from the attacker address: GET /index.php?until=5000000000000&tz=Europe/Berlin&fn=method, the request that on 8.4.26 ends the PHP worker's request in a memory exhaustion (or in the begin-pair case costs it 90 ms of CPU for a one-entry answer) and here is answered inline before the engine is asked"
+  },
+  {
+    "group": "exploit",
+    "source": "127.0.0.1",
+    "method": "GET",
+    "path": "/index.php?since=100000000000000&until=100000000000000&tz=Europe/Berlin&fn=method",
+    "ua": "curl/8.18.0",
+    "note": "the exploit request from the attacker address: GET /index.php?since=100000000000000&until=100000000000000&tz=Europe/Berlin&fn=method, the request that on 8.4.26 ends the PHP worker's request in a memory exhaustion (or in the begin-pair case costs it 90 ms of CPU for a one-entry answer) and here is answered inline before the engine is asked"
+  },
+  {
+    "group": "after",
+    "source": "127.0.0.1",
+    "method": "GET",
+    "path": "/api/status.php",
+    "ua": "curl/8.18.0",
+    "note": "the attacker's own benign request after the exploit: if the class quarantines the source this is dripped too, which is the cost of the control and is recorded rather than argued"
+  },
+  {
+    "group": "after",
+    "source": "127.0.0.4",
+    "method": "GET",
+    "path": "/api/status.php",
+    "ua": "curl/8.18.0",
+    "note": "the bystander's second request: proves the class was per source and not global"
+  }
+]

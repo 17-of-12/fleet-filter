@@ -1,0 +1,188 @@
+[
+  {
+    "group": "baseline",
+    "source": "127.0.0.4",
+    "method": "GET",
+    "path": "/index.php",
+    "ua": "curl/8.18.0",
+    "note": "baseline from a bystander address: GET /index.php, a request this entry cannot match, so it must reach the origin - the negative half of the claim, recorded before the positive ones (lab/php-150728/probes/ holds what each arm answers)"
+  },
+  {
+    "group": "baseline",
+    "source": "127.0.0.4",
+    "method": "GET",
+    "path": "/sessions/sess_present",
+    "ua": "curl/8.18.0",
+    "note": "baseline from a bystander address: GET /sessions/sess_present, a request this entry cannot match, so it must reach the origin - the negative half of the claim, recorded before the positive ones (lab/php-150728/probes/ holds what each arm answers)"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-150728 sid_x_traversal (tier 1), a declared positive fixture: Cookie `PHPSESSID=x/..`. lab/php-150728/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching the engine.",
+    "headers": [
+      "Cookie: PHPSESSID=x/.."
+    ]
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-150728 sid_x_traversal (tier 1), a declared positive fixture: Cookie `PHPSESSID=x/../`. lab/php-150728/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching the engine.",
+    "headers": [
+      "Cookie: PHPSESSID=x/../"
+    ]
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-150728 sid_x_traversal (tier 1), a declared positive fixture: Cookie `PHPSESSID=x/../../`. lab/php-150728/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching the engine.",
+    "headers": [
+      "Cookie: PHPSESSID=x/../../"
+    ]
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-150728 sid_x_traversal (tier 1), a declared positive fixture: Cookie `PHPSESSID=x/../../index.php`. lab/php-150728/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching the engine.",
+    "headers": [
+      "Cookie: PHPSESSID=x/../../index.php"
+    ]
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-150728 sid_x_traversal (tier 1), a declared positive fixture: Cookie `PHPSESSID=x/../../missing`. lab/php-150728/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching the engine.",
+    "headers": [
+      "Cookie: PHPSESSID=x/../../missing"
+    ]
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-150728 sid_x_traversal (tier 1), a declared positive fixture: Cookie `sid=1; PHPSESSID=x/../../index.php`. lab/php-150728/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching the engine.",
+    "headers": [
+      "Cookie: sid=1; PHPSESSID=x/../../index.php"
+    ]
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-150728 sid_lab_traversal (tier 1), a declared positive fixture: Cookie `PHPSESSID=lab/..`. lab/php-150728/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching the engine.",
+    "headers": [
+      "Cookie: PHPSESSID=lab/.."
+    ]
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-150728 sid_lab_traversal (tier 1), a declared positive fixture: Cookie `PHPSESSID=lab/../../index.php`. lab/php-150728/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching the engine.",
+    "headers": [
+      "Cookie: PHPSESSID=lab/../../index.php"
+    ]
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-150728 sid_lab_traversal (tier 1), a declared positive fixture: Cookie `PHPSESSID=lab/../../missing`. lab/php-150728/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching the engine.",
+    "headers": [
+      "Cookie: PHPSESSID=lab/../../missing"
+    ]
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-150728, a declared negative (sess-present): GET /index.php. The entry must answer it the way the store says it does - for the two `header_only` rows the sibling entry's literal answers it, which is the overlap the manifest records rather than a silence ",
+    "headers": [
+      "Cookie: PHPSESSID=present"
+    ]
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-150728, a declared negative (sess-missing): GET /index.php. The entry must answer it the way the store says it does - for the two `header_only` rows the sibling entry's literal answers it, which is the overlap the manifest records rather than a silence ",
+    "headers": [
+      "Cookie: PHPSESSID=missing"
+    ]
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-150728, a declared negative (sess-other-name): GET /index.php. The entry must answer it the way the store says it does - for the two `header_only` rows the sibling entry's literal answers it, which is the overlap the manifest records rather than a silence ",
+    "headers": [
+      "Cookie: SESS-ID=x/../../index.php"
+    ]
+  },
+  {
+    "group": "exploit",
+    "source": "127.0.0.1",
+    "method": "GET",
+    "path": "/index.php",
+    "ua": "curl/8.18.0",
+    "note": "the exploit request from the attacker address: upstream's test probe `PHPSESSID=x/../../index.php` (GHSA-8mvj-9vcm-2r68-cookie.phpt), which on 8.4.26 answers whether the target file exists and here is answered inline before the engine is asked",
+    "headers": [
+      "Cookie: PHPSESSID=x/../../index.php"
+    ]
+  },
+  {
+    "group": "exploit",
+    "source": "127.0.0.1",
+    "method": "GET",
+    "path": "/index.php",
+    "ua": "curl/8.18.0",
+    "note": "the exploit request from the attacker address: upstream's test probe `PHPSESSID=lab/../../index.php` (GHSA-8mvj-9vcm-2r68-cookie.phpt), which on 8.4.26 answers whether the target file exists and here is answered inline before the engine is asked",
+    "headers": [
+      "Cookie: PHPSESSID=lab/../../index.php"
+    ]
+  },
+  {
+    "group": "after",
+    "source": "127.0.0.1",
+    "method": "GET",
+    "path": "/index.php",
+    "ua": "curl/8.18.0",
+    "note": "the attacker's own benign request after the exploit: if the class quarantines the source this is dripped too, which is the cost of the control and is recorded rather than argued"
+  },
+  {
+    "group": "after",
+    "source": "127.0.0.4",
+    "method": "GET",
+    "path": "/index.php",
+    "ua": "curl/8.18.0",
+    "note": "the bystander's second request: proves the class was per source and not global"
+  }
+]
