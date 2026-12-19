@@ -3,7 +3,10 @@
 ## Versions and images
 
 - `docker.io/library/php:8.4.26-apache` builds a full Apache+mod_php target from one image; the
-  fleet's `ff-php` is the same image family.
+  fleet's `ff-php` is the same image family. It is **NTS** - `php -i | grep -i 'Zend Thread Safety'`
+  says `disabled` - and for a given version the official registry publishes only `-apache`, `-cli`
+  (NTS) and `-zts`; there is no `-zts-apache`, so a thread-safe mod_php victim cannot be built from
+  an official tag and a ZTS victim has to run `php -S` (see CVE-2026-150185 below).
 - PHP's security releases land most months (8.4.x), so **check the affected range against the
   version in the image before building anything**. A victim outside the range cannot reproduce the
   bug however the payload is shaped - that mistake was made once with a WordPress build and once
@@ -72,6 +75,331 @@ The request that proves the victim is vulnerable, and its negative control:
   fresh source is proxied and answered in 2 ms, which is what proves the 404 is a verdict on the
   request and not the victim being down.
 
+## CVE-2026-128988 (legacy-charset `escapeshellcmd`): the victim needs a locale, not only an ini
+
+The build that worked (on `ff-apache02`, from `lab/php-128988/`; `deploy.sh` rsyncs the lane to the
+host, builds both arms and waits for each to answer):
+
+```bash
+bash lab/php-128988/deploy.sh                     # or the three commands it runs, one per arm:
+sudo -n podman build -t localhost/ff-php-128988-vuln:8.4.26 .
+sudo -n podman build --build-arg PHP_VERSION=8.4.29 -t localhost/ff-php-128988-patched:8.4.29 .
+sudo -n podman run -d --name ff-php-128988-vuln    -p 8140:80 localhost/ff-php-128988-vuln:8.4.26
+sudo -n podman run -d --name ff-php-128988-patched -p 8141:80 localhost/ff-php-128988-patched:8.4.29
+```
+
+Precondition the advisory states and no PHP image ships: **the legacy locale has to be both installed
+and selected.** `escapeshellcmd()` decides what one character is from `LC_CTYPE`, and a
+Debian bookworm `php` image ships only `C`, `C.UTF-8` and `POSIX`, so `setlocale(LC_CTYPE,
+'zh_CN.GBK')` returns false on the unmodified base and the escaping runs single-byte - where the
+affected and the fixed release agree on every input (647 measured byte-identical pairs). The image
+therefore runs `apt-get install locales` + `locale-gen zh_CN.GBK zh_CN.GB18030` and the app calls
+`setlocale(LC_CTYPE, getenv('LAB_LOCALE'))` on every request; the app records what it got in
+`X-Lab-Locale`, because a locale the app *asked for* and did not *get* is the difference between a
+victim and a picture of one. Bookworm's `locales` also has no `zh_TW.Big5` and no `ja_JP.Shift_JIS`
+(glibc's Japanese set is `ja_JP.UTF-8` and `ja_JP.EUC-JP`; the space-separated `zh_TW BIG5` is what
+generates), so the advisory's Shift_JIS is exercised through the GBK/GB18030 paths and the gap is
+recorded rather than claimed.
+
+The app must call the function the CVE is in. `escapeshellarg()` wraps the value in single quotes, so
+a trail byte cannot break out of it and the two arms produce identical output
+(`X-Lab-Arg-Esc: 27c15c27` on both, measured); only `escapeshellcmd()`-processed input differs. A
+victim whose app uses only the arg form cannot demonstrate this CVE at all - the table in
+`lab/php-128988/gen_store_entry.py`'s `MEASURED` is the record of which rows differ and which do not,
+and the signature's fixtures are limited to exactly the differing rows.
+
+The requests that prove it, and their negative controls:
+
+- proof: `GET /index.php?cmd=%c1%7cid` on :8140 answers `X-Lab-Cmd-Esc: c17c6964` and
+  `exec_out uid=33(www-data) gid=33(www-data) groups=33(www-data)` - the value's own `id` executed;
+  the same URL on :8141 answers `c127275c7c6964` and no `id`.
+- the full table: `lab/php-128988/arms/{vuln,patched}.json`, 19 rows each, replayed with
+  `python3 lab/php-128988/poc.py --url http://10.20.0.226:8140 check` ->
+  `OK: 19 of 19 recorded answers match on the vuln arm`.
+- the request the *body* variant matches (`POST /index.php` with body `cmd=%c1%5c`) is in
+  `data/lab/poc-runs/CVE-2026-128988-20261217T180003Z/post-body-arms.txt`: `c15c` on the affected
+  arm, `c127275c5c` on the fixed arm, and the arg-mode header equal on both - the half the entry
+  declines to claim, measured instead of argued.
+- the gateway side: `python3 lab/php-128988/gw-ab.py --direct` renders the store with and without
+  this entry onto two ports and drives the same probes through both
+  (`data/lab/poc-runs/CVE-2026-128988-20261217T180003Z/`), and `bin/lab-session.py` records the
+  deployed listener's answers in `data/lab/sessions/cve-2026-128988-deploy`.
+
+## CVE-2026-150185 (stale multibyte state in `escapeshellarg`/`escapeshellcmd`): the SAPI is half the vulnerability
+
+The build that worked (on `ff-apache02`, from `lab/php-150185/` - one Containerfile, one `ARG ARM`
+for all three arms, and a `deploy.sh` that builds and starts the trio):
+
+```bash
+sudo -n podman build --build-arg ARM=vuln    -t localhost/ff-php-150185-vuln:8.4.26-zts .   # php:8.4.26-zts-bookworm
+sudo -n podman build --build-arg ARM=patched -t localhost/ff-php-150185-patched:8.4.29-zts .
+sudo -n podman build --build-arg ARM=nts     -t localhost/ff-php-150185-nts:8.4.26-cli .    # php:8.4.26-cli-bookworm
+sudo -n podman run -d --name ff-php-150185-vuln -p 8142:80 localhost/ff-php-150185-vuln:8.4.26-zts
+./deploy.sh --serve-only        # re-derives src/values.json from the store and restarts the three arms
+```
+
+- **The advisory's first condition is a build type, not an ini line.** "On thread-safe (ZTS) builds
+  ... Non-thread-safe builds with glibc are not affected" means the pair that proves this CVE is the
+  same version with and without threads, and the official registry has no `-zts-apache`. The CLI arm's
+  image runs `php -S 0.0.0.0:80 -t /var/www/html`, which is also the *better* rig for a per-thread
+  bug: one process serves every request, so "the state that thread kept" is unambiguous. Verify with
+  `php -i | grep -i 'Zend Thread Safety'` inside each container and put the answer in the manifest - the
+  fleet's own `php:8.4.26-apache` is NTS, which is why the ledger word here is `blocked` (signature
+  proven) and not `detected` (this fleet was never exposed).
+- **A stateful bug needs two probe tables, not one dict.** A freshly started container answers
+  `X-Lab-Cmd-Esc: c1` for `\xc1`; the same container after 256 value requests answers empty. So
+  `probes/<arm>.tsv` is captured one `php -r` process per value (no prior state, the only comparable
+  condition across arms) and `probes/served/<arm>.tsv` is the running container's own answers in
+  ascending byte order (the table the A/B sees). `lab/php-128988/gen_store_entry.py` keeps its
+  `MEASURED` dict inline and its cache in `.measured.json`; this one keeps real files, and
+  `--check-sync` compares the store against them instead of against a string someone retyped.
+- **Three arms settle which sibling entry owns a value.** vuln-vs-NTS is 115 values, vuln-vs-patched
+  is 117, patched-vs-NTS is 2 - and those 2 (`c15c`, `e3815c`) are CVE-2026-128988's, so they differ
+  between *versions* but not between *thread-safety* arms and belong to that entry, not here. With a
+  version pair alone the 117 could have been attributed to either cause; the NTS arm at the same
+  version is what separates them (see the 128988 section for why that entry cannot claim these).
+- **The advisory's *effect* did not reproduce, and the lane says so.** The advisory promises the next
+  escaping call on that thread *hangs*; over HTTP on the `php -S` victim both the poison request and the
+  following benign one returned in well under a millisecond. What does reproduce, deterministically and
+  across the whole byte class, is the corruption the hang is made of (`2727` under `zh_CN.GBK` versus
+  `5c636c61...` under `C`, same binary). A future lane that wants the literal hang needs a threaded
+  Apache/ZTS victim, which no official image provides.
+
+## CVE-2026-150387 (PHP-FPM status page XSS): the vulnerable artifact is a file, not a function
+
+The build that worked (on `ff-apache02`, from `lab/fpm-150387/` — one Containerfile, `ARG
+PHP_VERSION`, two tags, and a `deploy.sh` that syncs the lane, builds both and starts both arms):
+
+```bash
+podman build --build-arg PHP_VERSION=8.4.26 -t localhost/ff-fpm-150387:8.4.26-vuln .
+podman build --build-arg PHP_VERSION=8.4.29 -t localhost/ff-fpm-150387:8.4.29-patched .
+./deploy.sh                        # both arms; ARMS=vuln ./deploy.sh for one
+./deploy.sh --refresh-status-page  # re-extract status.html from an image into the lane
+lab/fpm-150387/poc.py --arm vuln    check --out <run>   # 27 of 27 declared fixtures match
+lab/fpm-150387/poc.py --arm patched check --out <run>   # 27 of 27 declared fixtures match
+```
+
+- **`pm.status_path` is the precondition, and it is unset in the stock image.** `php-fpm -tt` on
+  `php:8.4.26-fpm` prints `pm.status_path = undefined`, so there is no `/status`, no scoreboard, and
+  the sample page has nothing to render — the advisory assumes an administrator set it, the same class
+  of wall as CVE-2026-129289's `fastcgi_keep_conn on`. Set it in the pool config and **verify it
+  landed**: the build greps the merged config dump for the exact line and fails the build otherwise.
+  Two traps in one line: the dump is `-tt` (`-t` only says whether the config parses, `-m` lists
+  modules — the first version of the Containerfile said `-ttm` and was grepping a module list, a check
+  that cannot fail for the right reason), and the *value* is configurable, so a pool that sets
+  `/fpm-status` needs its own prefix in the entry rather than inheriting `/status`.
+- **For this CVE the version pair is a pair of files, and the pair is the proof.** The vulnerable
+  artifact is `sapi/fpm/www/status_scripts_src/status.html` inside the image, so `web/vuln/status.html`
+  (`e198a42d…`) and `web/patched/status.html` (`fb509eb4…`) are copied out of the two images by
+  `deploy.sh`, committed with their `.sha256`, and `poc.py` hashes the **served** page against them —
+  otherwise the A/B is comparing a page the lane wrote with a page nobody shipped (lab/php-126714's
+  "a doc claiming an image's own byte count from a previous draft").
+- **A `payload-execution.json` beats a plausible payload.** `innerHTML` parses a string but not every
+  XSS-looking string runs: `details/open/ontoggle=document.title=1` executes, `<img/src=x/onerror=…>`
+  parses the remainder as the `src` value so the attribute never exists, `%3c`-encoded markup renders
+  as inert text, and a `<script>` inserted by `innerHTML` never executes. The first release shipped a
+  store entry naming the retired `img`/`svg` tags because the payload table was corrected after the
+  entry was generated and the entry was never regenerated — `gen_store_entry.py --check-sync` catches
+  exactly this and exits 1, and no gate runs a lane generator's `--check-sync`, which is how three
+  green gates shipped it. If you edit a lane's generator, run `--dump-entry` and land the entry.
+- **A finished request disappears from the scoreboard, and the page caches its own fetch.** The read
+  has to happen while the plant still holds a worker (the app's own `X-Lab-Sleep-Ms` header is what
+  makes that possible over HTTP), and the browser half has to force the page's own refresh and read the
+  JSON with a `no-store` fetch, or the second render shows the *previous* plant and the transcript looks
+  reproduced when it is stale.
+- **Two arms cannot be run at once, and the failure is silent.** `poc.py` writes every response to one
+  shared scratch path (`/tmp/ff-poc-150387/{headers,body}.<slot>` and `sha-body`), so a second
+  invocation in flight overwrites the first one's body: run the two arms' exploits in parallel and the
+  vuln transcript reports the *patched* page hash and `verdict NOT PROVEN`. Run arms sequentially and
+  read the transcript, not just the exit code.
+
+## CVE-2026-150630 (`virtual()`/SSI abort leaves the caller on freed memory): the SAPI *and* the ini are half the vulnerability
+
+The build that worked (on `ff-apache02`, from `lab/php-150630/` - one Containerfile, `ARG PHP_FLAVOR`
++ `ARG LAB_INI`, five tags, and a `deploy.sh` that syncs, builds and starts every arm in `arms.tsv`):
+
+```bash
+./deploy.sh                        # every arm in arms.tsv; --build-only / --start-only are the halves
+podman build -t ff-php-150630:8.4.26-vuln --build-arg PHP_FLAVOR=8.4.26-vuln .   # the one line, expanded
+lab/php-150630/poc.py capture --all      # 5 arms x 11 requests -> lab/php-150630/probes/*.json
+lab/php-150630/poc.py check --all        # re-send and diff; exit 1 when an arm's answer moved
+lab/php-150630/gw-ab.py --run data/lab/poc-runs/CVE-2026-150630-<ts>   # the store rendered with/--exclude
+```
+
+Two preconditions, both invisible in the advisory and both decisive:
+
+- **`opcache.enable=0`.** The bug is a use-after-free; whether the freed slot still holds the value the
+  script reads depends on whether opcache keeps the compiled string alive. `php:8.4.x-apache` ships
+  opcache **on**, and the reference's own build (an image compiled from source) has it off. Same
+  version, same file: with opcache on the vulnerable arm answers `200` + `noops`; with `opcache.enable=0`
+  it answers `200` + an empty body and `curl: (18) transfer closed with outstanding read data remaining`
+  - the worker is gone. The lane therefore keeps *both* arms of 8.4.26 (`conf/99-vuln.ini`,
+  `conf/99-opcache-on.ini`) so the "the app printed nothing" answer and the "the app died" answer are
+  both on record, and the fixed 8.4.29 answers empty-with-no-error, which is the third case.
+- **`Options +Includes` for the document root**, if you intend to test the SSI half (see
+  `lab/php-150630/conf/apache-lab.conf` and the friction-161 entry below).
+
+## CVE-2026-150728 (`ext/session` files handler stats the path before validating the id): the ini *is* the vulnerability
+
+The build that worked (on `ff-apache02`, from `lab/php-150728/` - one Containerfile, `ARG PHP_VERSION` +
+`ARG LAB_INI`, four tags, and a `deploy.sh` that syncs with a tar pipe, builds each row of `arms.tsv`, and
+starts a container per arm after `podman rm -f`):
+
+```bash
+./deploy.sh                        # four arms: vuln 8.4.26, patched 8.4.29, fleet 8.4.26, probe-28 8.4.28
+podman build -t ff-php-150728:8.4.26-vuln --build-arg PHP_VERSION=8.4.26 --build-arg LAB_INI=99-vuln.ini .
+lab/php-150728/poc.py capture      # 4 arms x 14 requests + the fix's three .phpt bodies per arm
+lab/php-150728/poc.py check        # re-send and diff: `in sync: 4 arms, 56 requests reproduce the recorded answers`
+lab/php-150728/gw-ab.py --run data/lab/poc-runs/CVE-2026-150728-<ts>   # the store rendered --only / --exclude
+bin/lab-session.py --name cve-2026-150728-deploy --probes lab/php-150728/session-probes.json \
+  --url http://127.0.0.1:8806 --no-victim-log --policy var/deploy/policy.toml --drain   # the listener's own session
+```
+
+Two preconditions, and the second one is the difference between four arms and one number:
+
+- **`session.use_strict_mode=1`.** The advisory says so and the image disagrees: `php:8.4.x-apache` ships
+  `use_strict_mode=0`, and with 0 the handler rejects `x/../../index.php` as "Session ID is too long or
+  contains illegal characters" *without ever consulting the filesystem*. The vuln, patched and probe-28
+  arms set it to 1 in `conf/99-vuln.ini`; the `fleet` arm keeps the image's own value, which is why that
+  arm is a control for the **precondition** and not a second measurement of the bug. Reading its row as
+  "the vulnerability on the fleet's PHP" is the mistake this section exists to prevent: the fleet is in
+  range by version and outside it by configuration, and `affected.scope` in the manifest says so.
+- **a `sess_x` directory under `session.save_path`, and a `save_path` one level below the docroot.** The
+  handler builds `save_path/<id>` and stats it, so to observe "exists" the id has to name something that
+  exists: `save_path=/var/www/html/sessions`, the app plants `sessions/sess_x`, and the attack cookie
+  `PHPSESSID=x/../../index.php` resolves to `/var/www/html/index.php`. That is the upstream `.phpt`'s own
+  shape (`save_path` is `__DIR__.'/...-cookie'`, the target is `__FILE__`), reproduced with HTTP instead of
+  CLI; `src/cli-probe.php` carries the three `.phpt` FILE bodies verbatim so the CLI matrix can be compared
+  with the upstream `--EXPECT--` byte for byte (the 8.4.29 arm matches all three; 8.4.26 and 8.4.28 differ
+  on exactly the lines the fix changes).
+
+## CVE-2026-150739 (`DateTimeZone::getTransitions()` walks to the end year with no limit): the version is the vulnerability and a number is the payload
+
+The build that worked (on `ff-apache02`, from `lab/php-150739/` - one Containerfile, `ARG PHP_VERSION`,
+three tags, and a `deploy.sh` that syncs with a tar pipe, builds every row of `arms.tsv`, and starts a
+container per arm):
+
+```bash
+./deploy.sh                        # vuln 8.4.26 :8156, patched 8.4.29 :8157, probe-28 8.4.28 :8158
+podman build --build-arg PHP_VERSION=8.4.26 -t localhost/ff-php-150739:8.4.26-vuln .
+lab/php-150739/poc.py capture      # 31 requests per arm -> probes/<role>.json + measured.json
+lab/php-150739/gw-ab.py            # the store rendered --only / --exclude this CVE, ports 8866/8867
+lab/php-150739/gen_store_entry.py --write   # one write: store entry + manifest + session-probes.json
+bin/render-topology.py --topology behind-lb-plain --host build01.lab \
+  --backend http://10.20.0.226:8156 --trusted-proxy 127.0.0.1/32 --bind 127.0.0.1:8806 \
+  --spool-dir var/deploy/spool --map var/deploy/quarantine.map \
+  --source-commit <the commit that contains the store> --out var/deploy/policy.toml
+bin/gateway-reload.sh --pid <pid> --log var/deploy/gateway.log   # the unit runs as operator
+```
+
+Which file owns which record (PR #166 produced four corrections because these were conflated):
+
+- `gen_store_entry.py` generates **both** the store entry and `lab/exploits/<CVE>/manifest.json`
+  (SHAPE/SCOPE/NEXT/RELATED constants and `_proof()`/`_verify()`). Editing the manifest or the store
+  by hand is undone by the next `--write`; a wording fix is an edit to the generator.
+- `measured.json` is owned by `poc.py capture`. It used to rebuild the file from an empty dict on the
+  full-capture path, so `deployment` (which `bin/exploit-status.py --require-deploy` reads out of the
+  manifest) and `gateway_ab` were dropped by any re-run; the `verify` line also read
+  `data.get("cli_sweep", "")` and printed `not recorded` beside the sweep file it summarises, because
+  capture records the HTTP arms and never wrote that key. Both are now derived/carried in `poc.py` and
+  the store says `3 arm sections (...), 24 rows, sha256 c781de7bbfbd`.
+- Corrections go through `bin/correction.py <CVE> --repo <this worktree> --was --what --why` (it
+  refuses a correction with no reason, and `--repo` matters because `$FLEET_FILTER_REPO` points at the
+  main checkout while you are working in a worktree). Pass the text from a Python heredoc, not a
+  double-quoted shell string: backticks inside double quotes are command-substituted, so
+  `` `--only CVE-2026-150739` `` became empty and the record still exited 0.
+- `deploy-verify.txt` is a text file, not a heredoc: the first version carried literal `\'` escapes
+  from the shell that wrote it (check `grep -c "\\\\'" ` before trusting a `.txt` that looks odd).
+
+Preconditions the advisory reasons from and the image does not ship:
+
+- **`date.timezone` has to name a zone with a DST rule.** The advisory excludes zones without
+  transitions (UTC, `Asia/Tokyo`), and `php:8.4.x-apache` ships `date.timezone = UTC`, so an
+  application that omits the zone can never reach the bug: every no-`tz` request would be a control.
+  `conf/99-lab.ini` sets `date.timezone = Europe/Berlin` and the app also accepts `?tz=`, reporting the
+  effective value in `X-Lab-Tz` - the same "asked for" versus "got" distinction as the 128988 locale.
+  `Europe/Tokyo` is not a zone name at all: it raises `DateInvalidTimeZoneException`, so non-DST
+  control rows use `UTC` or `Asia/Tokyo` (measured: `Asia/Tokyo` with a huge range returns 1 transition
+  on every arm).
+- **`memory_limit` and `display_errors` are part of the measurement, not decoration.** The ini states
+  `128M` explicitly so that a `134217728` in a response is the lane's own number and not the image's
+  default, and `display_errors = On` so the fatal text lands in the *body*: without it a memory-fatal
+  request answers 200 with an empty body and the capture cannot tell which engine died. Extract it by
+  deleting tags (`re.sub(r'<[^>]+>', '', body)`) and then matching `Fatal error:` - substituting tags
+  with a space yields `Fatal error :` and never matches, and the naive
+  `r'Fatal error</b>:\s*(.*?)</b>'` captures a stray `<b>/var/www/html/index.php` that the message
+  itself contains.
+- **an application that passes the timestamp.** The fleet image has no caller, so
+  `src/index.php` *is* the application (the six route files are one-line `require`s of it), and it
+  spells every argument back in `X-Lab-*` headers *before* calling, so a request that fatals still
+  reports the arguments that killed it. A missing `since`/`until` is filled with `0`/`2147483647`
+  rather than passed as `null` - passing null is deprecated on 8.1+ and the notice pollutes the body -
+  and a non-integer value is refused with 400 before the call, so a typo cannot be recorded as the
+  vulnerability's answer.
+
+Which value discriminates the two engines, measured (not copied from the advisory):
+
+- the **CPU shape**, `since == until` far in the future, is the one that separates the versions:
+  `since=until=100000000000000` answers `n=1` in 125.5 ms on 8.4.26 and 0.0 ms on 8.4.29 - the same
+  one-entry answer at a 10\*\*5 cost ratio, because the unfixed loop starts at the last stored
+  transition year (2037) and walks to the requested year while the fix starts at the year of the start
+  timestamp. `until=9999999999999999` costs 12 445 ms on 8.4.26 for `n=1`.
+- the **memory shape** (`until >= 5e12`) does **not** discriminate: 8.4.26 and 8.4.29 both die with
+  `Fatal error: Allowed memory size of 134217728 bytes exhausted`, differing only in the allocation
+  size - 4096 bytes on 8.4.26 versus 2097152 on 8.4.29 - which is the allocator chunk, and the
+  fingerprint of which engine answered. A lane that proves this CVE with the memory shape alone cannot
+  tell "fixed" from "failed", which is the same lesson as 150630's empty-body-versus-dead-worker pair.
+- **8.4.28 is the arm that separates "the request failed" from "the worker died"**: it is the last
+  pre-fix 8.4 release *and* the first 8.4 release carrying the hard memory limit (added in 8.4.27), so
+  it reproduces the CPU cost of 8.4.26 (128.7 ms and 12 499 ms against 125.5 ms and 12 445 ms) while
+  producing the newer `Hard memory limit of 268435456 bytes exhausted` sentence. The fleet's own
+  version is 8.4.26, so the entry says `vulnerable`, not `blocked-by-configuration`, and the fleet is
+  an NTS build: a memory fatal ends one request, not every request the process serves (the NVD text
+  says the latter for thread-safe builds), and the manifest limits its claim to the NTS blast radius.
+- **the caller's ceiling and the engine's cost are different numbers.** `until=9223372036854775807`
+  costs hours on an unfixed engine, so that row carries a 3 s curl ceiling and poc.py marks the
+  response `capped: true` instead of hashing a partial body; and the web-SAPI cost of a shape is not
+  the CLI cost of the same call (0.0738 s over HTTP versus 12 445 ms in the standalone sweep for
+  `since=until=1e14` on 8.4.26), so a number has to name the context it was measured in - the rule is
+  recorded as correction 2 on the ledger entry.
+
+The gateway side:
+
+- the trigger is a *value*, and the gateway matches literal prefixes against the folded request target,
+  so the entry enumerates the six date routes with `?until=` / `?since=` as the two variants - the
+  approach CVE-2026-129474 used for its route set - and the value predicate `\d{12,}` lives in
+  `uri_regex` only. Prefixes are written ASCII-lowercase because the renderer folds before comparing
+  (the skill's table says it; CVE-2026-142748 shipped 77 of 98 prefixes in upper case and only the 18
+  lower-case ones ever answered).
+- the variant's `uri_regex` must **fullmatch** its own fixtures
+  (`tests/unit/test_signatures.py:145`), so a prefix-style regex (`^...\?until=(\d{12,})`) fails its
+  own positives the moment the real URL continues with `&tz=...&fn=...`; and the same harness compares
+  `apache_inline`'s RewriteCond regex with `uri_regex`, so the two must be one string - written twice,
+  they differed by the `$`. Both are recorded as correction 1 on the entry.
+- the fix to that - `(?:&.*)?$` - then failed a *different* harness. `tests/unit/test_render_rules.py`
+  runs every shipped regex through `bin/render-signature-rules.py:redos_assessment`, whose
+  `NESTED_QUANTIFIER_RE` (`\([^()]*(?:[+*]|\{[0-9]+,?[0-9]*\})\)[+*?]`) refuses a quantified group
+  whose body is itself a quantified atom - `(?:&.*)?` is exactly that shape - next to `.*.*` and
+  patterns over 256 characters, because Apache evaluates the pattern with PCRE on every request the
+  vhost serves. The shipped form is now `&.*$`: every positive of both variants carries a `&`, checked
+  against the rendered entry rather than assumed, so nothing is given up. Why only `check.sh` caught it:
+  the *other* harness reads the value with `uri_regex:\s*\"?([^\"'\n]+)\"?`, so a single-quoted value
+  is invisible to it and most older PHP entries are quoted - `lab/php-150630/gen_store_entry.py`
+  documents that escape for its own regex, which is why 150739 became the entry where it bit.
+- the A/B is `lab/php-150739/gw-ab.py` (ports 8866/8867, `--only` and `--exclude` this CVE) and the
+  listener's own session is `bin/lab-session.py` against `var/deploy/policy.toml`, recorded in
+  `data/lab/sessions/cve-2026-150739-deploy`. Count the spool, don't restate it: that session filed 18
+  claims and the manifest described 13 (10 + 3) - `ls data/lab/sessions/cve-2026-150739-deploy/spool
+  | sed 's/^[0-9]*-//'` gives 15 claims naming this entry's prefixes (10 from 127.0.0.3, both
+  spellings; 5 from 127.0.0.4, `?until=` only) and 3 reading `prefix:/index.php`.
+- a **prefix is not a regex**: it carries no value, so the enforced set is *wider* than the fixture on
+  one axis (the six ten-digit `until` rows the `\d{12,}` refuses are answered anyway - the A/B files
+  them as `prefix_wider_than_regex` and counts them as zero mismatches) and *narrower* on another
+  (the victim reads the two slots under eight parameter names and a prefix only matches a query that
+  begins with the name, so `?end=5000000000000&tz=...` costs the engine the call and matches nothing).
+  The A/B cannot show either gap - it replays the declared fixture table - so both now live in
+  `next`; a claim about coverage has to be derived from the policy, not from the run that used it.
+
 ## Verification
 
 - The request that proves it: run the PoC and show it working (`uid=33` is the apache user).
@@ -83,6 +411,35 @@ The request that proves the victim is vulnerable, and its negative control:
 
 ## Walls
 
+- **`/var/log/apache2/access.log` in the `php:*-apache` image is a symlink to `/dev/stdout`** (and
+  `error.log` to `/dev/stderr`, `other_vhosts_access.log` to `/dev/stdout`), so
+  `podman exec <container> tail -n 40 /var/log/apache2/access.log` never returns - it is reading the
+  live stream - and a capture that reads the arm's access log that way hangs while the arm itself
+  answers in 0.13 s. Read it with `sudo -n podman logs --tail 60 <container> 2>&1`, which is where the
+  vhost's `fleetlab` lines actually land; a regular file the app writes itself (`/var/log/lab/app.jsonl`)
+  is fine to `tail -c`. Cost one 20-minute hang and one rebuild to learn (CVE-2026-150739).
+- **one ssh per request is the slow part, not the requests.** An arm's 31 probes plus its facts and logs
+  took minutes per arm over ssh; `poc.py` now makes exactly three ssh calls per arm (facts, the whole
+  request batch behind one remote shell loop that prints a `@@ff@@<probe-id>` marker before each
+  response, logs) and parses the stream on that marker. A capture that buffered all three arms and wrote
+  nothing until the end also left nothing on disk when it was interrupted, while `check` and
+  `--check-sync` kept reading the stale `measured.json` - write per arm, not per run.
+- **`a2enmod include` loads the module; it does not make a `.shtml` server-parsed.** The php:*-apache
+  images set `Options +Indexes +FollowSymLinks +MultiViews` for `/var/www/html`, without `Includes`, so
+  mod_include refuses the file - `AH01374: Options +Includes (or IncludesNoExec) wasn't set, INCLUDES
+  filter removed` - and serves the document as static text while `apache2ctl -M | grep include_module`
+  exits 0. Every arm then "agrees", which is what a static file looks like. (friction-161; fixed by
+  `lab/php-150630/conf/apache-lab.conf`.)
+- **A client that hides a truncated body hides the vulnerability.** Python's `urllib` reports a response
+  whose chunked body never finishes as a plain `200` with an empty body - the same answer a correctly
+  fixed engine gives - so a harness built on it cannot tell a killed worker from a fixed one. `curl`
+  reports it (`curl: (18) transfer closed with outstanding read data remaining`, exit 18), which is also
+  what the reference PoC prints. Send with curl, or read `Content-Length`/chunk state, before concluding
+  what an arm answered.
+- **The url in a probe table is not the url the probe sends.** The first `lab/php-150630/poc.py` sent
+  every request to the arm's base url and ignored the row's `path`, so 11 rows measured `/` eleven times
+  and still looked like a table. `--print-request` and `check` exist because a table can be correct while
+  the code that reads it is not.
 - **A fresh CVE often has no CPE set at NVD.** CVE-2026-126714 is `vulnStatus: Awaiting Analysis`
   with `configurations` absent, so "NVD's CPE set names 8.4.0-8.4.26" - which this entry said in
   four files - is not sourced by anything; the real range is the advisory's (`8.2.* < 8.2.36`,
@@ -163,3 +520,64 @@ The request that proves the victim is vulnerable, and its negative control:
 - **A gateway started by `systemd-run` needs `WorkingDirectory`** or the relative `var/deploy/spool`
   path resolves against `/` and every claim fails to write while every request still answers
   correctly - the worst kind of evidence, a session full of correct answers and an empty spool.
+- **`header()` after any `echo` loses the header and the failure is silent.** A front controller that
+  prints the banner before setting `X-Lab-Cmd-Esc` gets `Cannot modify header information - headers
+  already sent` and the header simply is not in the response, so a `check` that reads the body still
+  passes while the evidence a signature is built from is missing. Set every `X-Lab-*` header first,
+  then write the body (this bit `lab/php-128988/src/index.php` and cost an image rebuild).
+- **`deploy.sh` that splits a container spec on `:` cannot parse a qualified image name.**
+  `localhost/ff-php-128988-vuln:8.4.26` becomes `localhost/ff-php-128988-vuln` and podman then asks a
+  registry for an image that does not exist there; the loop starts the *wrong* container or none, and
+  the loop's own exit status is still 0. Use `|` as the field separator for `name|image|port` triples.
+- **Read the container's own `X-Powered-By` before quoting a port on `ff-apache02`.** One probe of
+  :8141 in this lane answered `PHP/8.4.28 / Apache/2.4.69` while the current
+  `ff-php-128988-patched` container reports `PHP/8.4.29 / Apache/2.4.72` - the port, not the image,
+  was the moving part, and the answer looked entirely plausible. `sudo -n podman ps --format
+  '{{.Names}}|{{.Image}}|{{.Ports}}'` plus the response's own `X-Lab-PHP` is two commands and is what
+  makes a version claim in a manifest yours.
+- **A `gateway-reload.sh` run whose output is `kill: '' ... could not signal the process` did not
+  reload anything** (this is the "exits having done nothing" class). On this host the listener is a
+  transient `systemd-run` unit, so the only handle is `var/deploy/gateway.pid`; get the number from
+  `systemctl show fleet-filter-gateway.service -p MainPID`, write it into that file, and then require
+  both output lines - `sent SIGHUP` and `confirmed: policy reload: ... sha256=<the sha256sum of the
+  policy you rendered>`. A `confirmed` whose sha is not the file you just rendered is a reload of
+  something else.
+- **`bin/lab-session.py` takes `--probes`, `--victim`, `--policy`, `--spool`, `--map`** - there is no
+  `--probe-file`, no `--victims` and no `--containers`. The defaults point at `var/lab-gw/`, so
+  recording against the deployed listener needs `--policy var/deploy/policy.toml --spool
+  var/deploy/spool --map var/deploy/quarantine.map` explicitly; the probe list file is the
+  lane's `session-probes.json` (a JSON *list* of `{group, source, method, path, ua, note}`), and an
+  unlisted group name is not rejected - it is filed under a default group, which is how a session can
+  look full and say nothing about the variants it was supposed to exercise.
+- **`pgrep -f "fleet-filter-gateway --policy"` finds the unit, not the lane's gateway, and `pkill` is
+  refused by the harness.** A lane that starts a second gateway on an ephemeral port for an A/B ends up
+  with several processes and only the systemd one matches a pattern containing `--policy .../var/deploy`.
+  Use `pgrep -x fleet-filter-gateway`, or the owner of the socket - `ss -ltnp | grep :<port>` and read
+  `pid=` - then `kill <pid>`. A run that was killed mid-flight leaves a partial `arms.json` that looks
+  complete, which is how CVE-2026-150185 shipped a first `arms.json` whose numbers came from a gateway
+  that had already died; the re-run is what the store quotes.
+- **A second capture invalidates every sentence rendered from the first, and `git commit -a` will not
+  tell you.** The store's `verify:` line and the manifest's `verification` block are generated from
+  `measured.json`, so re-running `poc.py capture` and committing leaves the *store* describing the older
+  run - `git commit -a` stages tracked files only, so a commit can carry the new `measured.json` and the
+  old rendering of it and still exit 0. CVE-2026-150728's first commit shipped a store that said "Gateway:
+  no gateway A/B recorded yet" next to a manifest pointing at an A/B, and an evidence path of
+  `data/lab/poc-runs/` with the run directory missing. The order that works is `poc.py capture` ->
+  `gen_store_entry.py --write` -> `git add -A` -> commit, and `--check-sync` is the gate that catches it.
+- **The `missing` half of the reference matrix looks like the patched answer.** On 8.4.26 a probe of
+  `PHPSESSID=x/../../missing` returns `session_start() = true` with a minted id - the same pair the *fixed*
+  build produces for that row - so one request cannot tell a vulnerable arm from a fixed one. The `.phpt`
+  prints two bools per probe for exactly this reason: `existing -> false`, `missing -> true` is the
+  vulnerability, `true/true` on both rows is the fix. A lane that samples one cookie can conclude "not
+  vulnerable" on the arm that is.
+- **On a shared listener, an inline answer is not attribution.** `/index.php` is claimed by
+  CVE-2026-150630's entry, so a request to it with this CVE's cookie being answered inline proves nothing
+  about this rule. Attribute it two ways: the A/B rendered `--only <CVE>` (where nothing else can match),
+  and one request to a path no entry claims (`/lab-check.txt`), whose spool file names the rule -
+  `claim_key: shape:CVE-2026-150728:sid_x_traversal`. For a header-signature lane, record both.
+- **`var/` is gitignored and a systemd-started gateway writes where its cwd says.** The rendered
+  `var/deploy/policy.toml`, the `gateway.log` and the `spool/` never reach the commit (as in every lane -
+  the manifest's `deployment` block is the record), and a transient unit started without
+  `--property=WorkingDirectory=$PWD` resolves the policy's relative spool to `/var/deploy/spool`, not the
+  worktree's (friction-163). Set the property, or read the claims from `/var/deploy/spool` and copy them
+  into the session, but do not let `lab-session.py --spool` point at a directory the gateway never wrote.

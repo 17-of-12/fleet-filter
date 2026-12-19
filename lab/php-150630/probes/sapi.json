@@ -1,0 +1,27 @@
+{
+  "by_arm": {
+    "fleet": {
+      "sapi": "apache2handler",
+      "x_powered_by": "X-Powered-By: PHP/8.4.26"
+    },
+    "patched": {
+      "sapi": "apache2handler",
+      "x_powered_by": "X-Powered-By: PHP/8.4.29"
+    },
+    "probe-27": {
+      "sapi": "apache2handler",
+      "x_powered_by": ""
+    },
+    "probe-28": {
+      "sapi": "apache2handler",
+      "x_powered_by": ""
+    },
+    "vuln": {
+      "sapi": "apache2handler",
+      "x_powered_by": ""
+    }
+  },
+  "checked_at": "2026-12-18T08:50:00Z",
+  "cve": "CVE-2026-150630",
+  "why": "the advisory scopes the bug to apache2handler; virtual() - the call that aborts the included script and starts the bug - is not defined by the fpm or cgi SAPIs, so an SAPI check is the first thing the lane records, not an afterthought"
+}

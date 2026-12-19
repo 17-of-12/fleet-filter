@@ -38,6 +38,18 @@ class RecordReachesTheEnd(unittest.TestCase):
         """A record that stops at `released` describes a pull request that may never be reviewed."""
         self.assertIn("--to reviewing", read("bin", "release-cve.sh"))
 
+    def test_a_lost_reviewing_transition_is_reported_rather_than_swallowed(self):
+        """CVE-2026-128988: PR #161 opened, the record stayed `working`, and `|| true` hid the why."""
+        release = read("bin", "release-cve.sh")
+        self.assertIn("did not move to reviewing", release)
+        self.assertNotIn("--owner release >/dev/null 2>&1 || true", release)
+
+    def test_the_drain_does_not_move_a_reviewed_record_back_to_released(self):
+        """CVE-2026-150630 read `released` 48 seconds after #164 merged and `published` was written."""
+        drain = read("bin", "cve-worker-drain.sh")
+        self.assertIn("reviewing|published) ;;", drain)
+        self.assertIn("belongs to the review lane", drain)
+
     @unittest.skipUnless(os.path.exists(os.path.join(ROOT, "bin", "publish-review.py")),
                          "bin/publish-review.py stays private, so its body cannot be read in the "
                          "published tree (the same exclusion bin/export-public.py records for its "

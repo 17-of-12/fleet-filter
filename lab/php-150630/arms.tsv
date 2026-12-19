@@ -1,0 +1,43 @@
+# CVE-2026-150630 victim arms: one row per container the lane builds and runs.
+#
+#   role  version  upstream_reference  local_tag  container  port  lab_ini   (tab separated; this
+#   comment block is skipped by both readers)
+#
+# The table lives in a file because two scripts read it and the fleet has been bitten by the two
+# copies disagreeing: lab/php-150185 keeps it in `gen_store_entry.py --dump-arms` (so deploy.sh has
+# one reader) and lab/php-128988 keeps a `PORTS` dict in the script; both keep *one* source, which is
+# the property that matters. Here the entry generator needs the same rows as the deployer, and the
+# generator is also what the store's `--check-sync` gate runs, so the table is a file both read.
+#
+# HOW THE PORTS WERE CHOSEN. ff-apache02 publishes one port per container. Taken before this lane:
+# 8091 (ff-php), 8095-8113 (the other php lanes), 8140/8141 (lab/php-128988), 8142/8143/8144
+# (lab/php-150185), 8145/8146 (lab/fpm-150387), 8199 (a stray 150185 container). 8147-8151 were
+# confirmed free with `(echo > /dev/tcp/127.0.0.1/$p)` on 2026-12-18 before this file was written -
+# the check lab/php-150185/deploy.sh records doing for its own trio, because podman's "port is
+# already allocated" reads like a broken build script and is not one. (It bit this lane once: the
+# first attempt computed 8100+27 for the 8.4.27 arm and hit ff-apm-145717-patched; the ports are
+# written out per row now instead of derived.)
+#
+# WHY FIVE CONTAINERS FOR A CVE WITH TWO ARMS. Two of them are the pair the entry is built on
+# (8.4.26 vulnerable, 8.4.29 fixed), both with conf/99-vuln.ini so the difference between them is the
+# fix and nothing else. The other three exist because two claims in the advisory needed to be
+# measured rather than quoted, and neither is expressible with a vulnerable/fixed pair:
+#
+#   - "8.4.x < 8.4.29". The reference's own build was 8.4.28 and the fleet's is 8.4.26; the two
+#     behave differently in a way described below, so the lane runs 8.4.26, 8.4.27 and 8.4.28 side by
+#     side. All three answer the same way, which is what confirms the range boundary at 8.4.29
+#     instead of trusting the GHSA table (lab/apps/php.md: "a victim outside the range cannot
+#     reproduce the bug however the payload is shaped").
+#   - the *configuration* half of the precondition. The official php:*-apache images ship opcache
+#     enabled; the reference's image does not load opcache at all. On 8.4.26 that single line
+#     decides whether the bug is visible at all (opcache on: the request is answered and the freed
+#     string comes back intact; opcache off: the request dies in the engine). So the `fleet` row
+#     builds the same version with conf/99-opcache-on.ini and is published next to the `vuln` row
+#     rather than being quietly picked - lab/php-150185 ships the measurement that found nothing
+#     alongside the one that found the bug, and this lane copies that too.
+role	version	upstream_reference	local_tag	container	port	lab_ini
+vuln	8.4.26	docker.io/library/php:8.4.26-apache	ff-php-150630:8.4.26-vuln	ff-php-150630-vuln	8147	conf/99-vuln.ini
+patched	8.4.29	docker.io/library/php:8.4.29-apache	ff-php-150630:8.4.29-patched	ff-php-150630-patched	8148	conf/99-vuln.ini
+fleet	8.4.26	docker.io/library/php:8.4.26-apache	ff-php-150630:8.4.26-opcache-on	ff-php-150630-fleet	8151	conf/99-opcache-on.ini
+probe-27	8.4.27	docker.io/library/php:8.4.27-apache	ff-php-150630:8.4.27-probe	ff-php-150630-27	8149	conf/99-vuln.ini
+probe-28	8.4.28	docker.io/library/php:8.4.28-apache	ff-php-150630:8.4.28-probe	ff-php-150630-28	8150	conf/99-vuln.ini

@@ -547,19 +547,34 @@ class Order(unittest.TestCase):
         self.assertEqual("bin/cve-worker-drain.sh", entry["script"])
         self.assertEqual(("bin/cve-worker-drain.sh",), tuple(entry["scripts"]))
 
-    def test_working_items_come_first_and_the_queue_is_oldest_first(self):
-        """Finish what is started, then the item that has waited longest, then review work."""
+    def test_working_items_come_first_then_review_then_the_queue_is_oldest_first(self):
+        """Finish what is started, then review work, then the item that has waited longest."""
         queue_item(self.state, "CVE-2026-0002", queued_at="2026-02-02T00:00:00Z")
         queue_item(self.state, "CVE-2026-0003", queued_at="2026-02-01T00:00:00Z")
         with mock.patch.dict(os.environ, self.env):
             order = DISPATCH.work_order(repo=str(self.repo), state=str(self.state))
-        # The review entry is the last item-driven one; the cadence lanes follow it.
+        # The review entry is item-driven and sits between the working item and the queue; the cadence
+        # lanes sit between it and the queue (see the queue-starvation test below).
         driven = [item for item in order.items if item["kind"] != "schedule"]
         self.assertEqual([item["cve"] for item in driven],
-                         ["CVE-2026-0001", "CVE-2026-0003", "CVE-2026-0002", None])
-        self.assertEqual(driven[-1]["pull"], "42")
+                         ["CVE-2026-0001", None, "CVE-2026-0003", "CVE-2026-0002"])
+        self.assertEqual(driven[1]["pull"], "42")
         self.assertIn("finish what is started", order.items[0]["reason"])
-        self.assertIn("queue position 1 of 2", order.items[1]["reason"])
+        self.assertIn("queue position 1 of 2", driven[2]["reason"])
+
+    def test_the_queue_waits_behind_review_work_and_the_cadence_lanes(self):
+        """A burst of queued CVEs must not starve review or the cadence lanes (PHP release, 2026-12-17)."""
+        queue_item(self.state, "CVE-2026-0002", queued_at="2026-02-02T00:00:00Z")
+        queue_item(self.state, "CVE-2026-0003", queued_at="2026-02-01T00:00:00Z")
+        with mock.patch.dict(os.environ, self.env):
+            order = DISPATCH.work_order(repo=str(self.repo), state=str(self.state))
+        kinds = [item["kind"] for item in order.items]
+        first_queue = kinds.index("queue")
+        self.assertIn("review", kinds[:first_queue])
+        self.assertIn("schedule", kinds[:first_queue])
+        self.assertNotIn("queue", kinds[:first_queue])
+        self.assertEqual([item["cve"] for item in order.items if item["kind"] == "queue"],
+                         ["CVE-2026-0003", "CVE-2026-0002"])
 
     def test_a_parked_record_is_skipped_with_the_rule_s_own_reason(self):
         """The dispatcher must not work what bin/loop-state.py says only a person may unstick."""
@@ -672,8 +687,9 @@ class Cadence(unittest.TestCase):
         self.assertIsNone(DISPATCH.last_run(self.state, "friction"))
         self.assertTrue(DISPATCH.due(self.state, "friction", 7200)[0])
 
-    def test_schedule_entries_come_last_and_a_lane_not_due_is_reported_as_skipped(self):
-        """The comment promises cadence lanes last; before this an order that put them first passed."""
+    def test_schedule_entries_precede_the_queue_and_a_lane_not_due_is_reported_as_skipped(self):
+        """Intake, triage, drift and friction keep their cadence behind a queue: each is due before any
+        new worker session, and a lane inside its interval is skipped rather than ordered."""
         lifecycle_record(self.state, "CVE-2026-0001")
         queue_item(self.state, "CVE-2026-0001")
         self.record("friction", stamp(-60))
@@ -756,8 +772,9 @@ class Status(unittest.TestCase):
         self.assertEqual(report["blocked"][0]["lane"], "pr-review")
         self.assertEqual(report["blocked"][0]["reason_class"], "dirty-tree")
         self.assertEqual(report["blocked"][0]["count"], 1)
-        self.assertEqual(report["work_order"][0]["cve"], "CVE-2026-0002")
-        self.assertIn("queue position 1", report["work_order"][0]["reason"])
+        queued = [item for item in report["work_order"] if item["kind"] == "queue"]
+        self.assertEqual(queued[0]["cve"], "CVE-2026-0002")
+        self.assertIn("queue position 1", queued[0]["reason"])
 
     def test_status_does_not_ask_the_pull_request_selector_unless_told_to(self):
         """A look must not mint a credential: `--review` is what asks the network question."""
@@ -1464,7 +1481,11 @@ class PassRecording(unittest.TestCase):
 
     def test_a_sigterm_mid_lane_records_interrupted_and_leaves_no_lease(self):
         """SIGTERM a pass inside a lane: one closing row saying interrupted, no lease, no orphan."""
-        proc = subprocess.Popen([sys.executable, str(BIN / "dispatch.py"), "run"],
+        # --lane cve-worker: the scratch checkout carries only the one fake lane, and the cadence lanes
+        # are ordered ahead of the queue now - without the filter the pass would log four missing-script
+        # rows for lanes this fixture never wrote, then still reach the lane.
+        proc = subprocess.Popen([sys.executable, str(BIN / "dispatch.py"), "run",
+                                 "--lane", "cve-worker"],
                                 env=self.env, cwd=str(self.repo),
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         try:
@@ -1668,6 +1689,41 @@ class TheRunbookEnablesTheDispatcher(unittest.TestCase):
         for timer in retired:
             self.assertNotIn(timer, self.enable_block(),
                              "%s is retired by bin/install-runtime.sh" % timer)
+
+
+class RuntimeInstall(unittest.TestCase):
+    """A committed fix in bin/ is not live until the installed copy in /usr/local/sbin is replaced."""
+
+    def setUp(self):
+        """A scratch repository whose install-runtime.sh records installs and answers --check."""
+        self.state = scratch()
+        self.addCleanup(shutil.rmtree, str(self.state), True)
+        self.repo = fake_checkout(self.state, "exit 0\n")
+        self.log = Path(self.state) / "installs.log"
+        self.differs = Path(self.state) / "differs"
+        self.differs.write_text("1")
+        write_script(self.repo / "bin" / "install-runtime.sh", (
+            'if [ "${1:-}" = "--check" ]; then\n'
+            '  [ "$(cat %s)" = "1" ] && exit 1\n'
+            '  exit 0\n'
+            'fi\n'
+            'echo install >> %s\n'
+            'echo 0 > %s\n'
+            'exit 0\n' % (self.differs, self.log, self.differs)))
+
+    def test_install_runs_once_when_the_installed_copy_differs(self):
+        """--check answers the installed copy matches; the install happens only on a difference."""
+        first = DISPATCH.install_runtime(repo=str(self.repo))
+        self.assertEqual(first["status"], "installed")
+        self.assertEqual(self.log.read_text().splitlines(), ["install"])
+        self.assertIsNone(DISPATCH.install_runtime(repo=str(self.repo)))
+        self.assertEqual(self.log.read_text().splitlines(), ["install"],
+                         "a matching install was re-run")
+
+    def test_a_repository_without_the_installer_is_not_a_failure(self):
+        """The published tree carries no installer state; a checkout without it asks nothing."""
+        (self.repo / "bin" / "install-runtime.sh").unlink()
+        self.assertIsNone(DISPATCH.install_runtime(repo=str(self.repo)))
 
 
 if __name__ == "__main__":

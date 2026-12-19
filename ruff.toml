@@ -31,3 +31,10 @@ exclude = [".venv", "gateway", "archive", "tmp"]
 # CVE-2026-105519 (lab/iis-145705/reference_poc.py and lab/dotnet-142748/reference_poc.py happen to
 # fit under 120 columns, so this rule was never needed before).
 "lab/*/reference_poc.py" = ["E501"]
+# Same argument for a vendored *directory*: `lab/<lane>/ref/` holds the upstream PoC repo
+# vendored file for file, and ref/SOURCE quotes the sha256 of each one, so the file's value is
+# that it is the upstream bytes. lab/php-150630/ref/exploit.py (from
+# github.com/Attack-Phantom/php-cve-2026-150630-150691-repro) ships `import json, base64,
+# ... sys, time, os` on one line and imports two names it never uses; reflowing or pruning it
+# to satisfy E401/F401 would break the hash that is the whole point of vendoring it.
+"lab/*/ref/*.py" = ["E401", "E501", "F401"]

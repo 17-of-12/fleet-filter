@@ -1,0 +1,74 @@
+{
+  "generated_by": "lab/fpm-150387/deploy.sh extracts both files from the two images; this inventory is the count of what changed between them (the diff itself is ref/fix-8.4.26-to-8.4.29.diff)",
+  "cve": "CVE-2026-150387",
+  "files": {
+    "vuln": {
+      "path": "web/vuln/status.html",
+      "php": "8.4.26",
+      "sha256": "e198a42dbf19655d9ec3f93ad74f09538b7fe8211ec7d1b5f13bec2f4569ea14",
+      "bytes": 22250,
+      "innerHTML_lines": 32,
+      "textContent_lines": 0
+    },
+    "patched": {
+      "path": "web/patched/status.html",
+      "php": "8.4.29",
+      "sha256": "fb509eb40d33bed76408e816c7260ff23c00dfa328f99b4d4cf5911dade08933",
+      "bytes": 22416,
+      "innerHTML_lines": 17,
+      "textContent_lines": 16
+    }
+  },
+  "diff": {
+    "path": "ref/fix-8.4.26-to-8.4.29.diff",
+    "removed_lines": 17,
+    "added_lines": 21,
+    "removed_innerHTML_assignments": [
+      "doc_status.innerHTML =  \"Error while parsing json: '\" + e + \"': <br /><pre>\" + txt + \"</pre>\";",
+      "cell.innerHTML = key;",
+      "cell.innerHTML = value;",
+      "row.insertCell(-1).innerHTML = proc.pid;",
+      "row.insertCell(-1).innerHTML = date(proc['start time'] * 1000);;",
+      "row.insertCell(-1).innerHTML = time_s(proc['start since']);",
+      "row.insertCell(-1).innerHTML = proc.requests;",
+      "row.insertCell(-1).innerHTML = time_u(proc['request duration']);",
+      "row.insertCell(-1).innerHTML = proc['request method'];",
+      "row.insertCell(-1).innerHTML = proc['request uri'];",
+      "row.insertCell(-1).innerHTML = proc['content length'];",
+      "row.insertCell(-1).innerHTML = proc.user;",
+      "row.insertCell(-1).innerHTML = proc.script;",
+      "row.insertCell(-1).innerHTML = cpu(proc['last request cpu']);",
+      "row.insertCell(-1).innerHTML = memory(proc['last request memory']);"
+    ],
+    "other_removed": [
+      "return t + '&micro;s'",
+      "r = (t % 1000) + '&micro;s';"
+    ],
+    "other_added": [
+      "var pre = document.createElement(\"pre\");",
+      "doc_status.appendChild(document.createElement(\"br\"));",
+      "doc_status.appendChild(pre);",
+      "return t + '\\u00b5s'",
+      "r = (t % 1000) + '\\u00b5s';"
+    ],
+    "added_textContent_assignments": [
+      "pre.textContent = txt;",
+      "doc_status.textContent = \"Error while parsing json: '\" + e + \"': \";",
+      "cell.textContent = key;",
+      "cell.textContent = value;",
+      "row.insertCell(-1).textContent = proc.pid;",
+      "row.insertCell(-1).textContent = date(proc['start time'] * 1000);;",
+      "row.insertCell(-1).textContent = time_s(proc['start since']);",
+      "row.insertCell(-1).textContent = proc.requests;",
+      "row.insertCell(-1).textContent = time_u(proc['request duration']);",
+      "row.insertCell(-1).textContent = proc['request method'];",
+      "row.insertCell(-1).textContent = proc['request uri'];",
+      "row.insertCell(-1).textContent = proc['content length'];",
+      "row.insertCell(-1).textContent = proc.user;",
+      "row.insertCell(-1).textContent = proc.script;",
+      "row.insertCell(-1).textContent = cpu(proc['last request cpu']);",
+      "row.insertCell(-1).textContent = memory(proc['last request memory']);"
+    ]
+  },
+  "reading": "The fix converts every assignment of a status value to innerHTML into textContent. The 17 innerHTML uses that remain in 8.4.29 are the page's own literals - the sort arrows (&uarr;/&darr;, which need HTML to render), the Play/Pause button label, the readiness strings and 'Error ' + xhr status - none of them a value taken from the status JSON, which is why they were left alone. The one other change is unrelated and also an escaping fix: the microsecond sign moves from the literal '&micro;s' to the character '\\u00b5s'."
+}
