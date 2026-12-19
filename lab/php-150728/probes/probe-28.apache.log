@@ -1,0 +1,110 @@
+AH00558: apache2: Could not reliably determine the server's fully qualified domain name, using 10.88.9.215. Set the 'ServerName' directive globally to suppress this message
+AH00558: apache2: Could not reliably determine the server's fully qualified domain name, using 10.88.9.215. Set the 'ServerName' directive globally to suppress this message
+[Fri Dec 18 13:03:16.006452 2026] [mpm_prefork:notice] [pid 1:tid 1] AH00163: Apache/2.4.71 (Debian) PHP/8.4.28 configured -- resuming normal operations
+[Fri Dec 18 13:03:16.006526 2026] [core:notice] [pid 1:tid 1] AH00094: Command line: 'apache2 -D FOREGROUND'
+10.88.0.1 - - [18/Dec/2026:13:03:16 +0000] "GET /index.php HTTP/1.1" 200 1942 "-" "curl/7.88.1" ct=- cl=- ho=127.0.0.1:8155 co=-
+10.20.0.226 - - [18/Dec/2026:13:10:57 +0000] "GET /index.php HTTP/1.1" 200 1898 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=-
+10.20.0.226 - - [18/Dec/2026:13:10:57 +0000] "GET /index.php HTTP/1.1" 200 1848 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=present
+10.20.0.226 - - [18/Dec/2026:13:10:57 +0000] "GET /index.php HTTP/1.1" 200 1932 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=missing
+10.20.0.226 - - [18/Dec/2026:13:10:57 +0000] "GET /index.php HTTP/1.1" 200 1923 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=SESS-ID=x/../../index.php
+10.20.0.226 - - [18/Dec/2026:13:10:57 +0000] "GET /index.php HTTP/1.1" 200 2107 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=x/..
+10.20.0.226 - - [18/Dec/2026:13:10:58 +0000] "GET /index.php HTTP/1.1" 200 2110 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=x/../
+10.20.0.226 - - [18/Dec/2026:13:10:58 +0000] "GET /index.php HTTP/1.1" 200 2110 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=x/../../
+10.20.0.226 - - [18/Dec/2026:13:10:58 +0000] "GET /index.php HTTP/1.1" 200 2148 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=x/../../index.php
+10.20.0.226 - - [18/Dec/2026:13:10:58 +0000] "GET /index.php HTTP/1.1" 200 1956 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=x/../../missing
+10.20.0.226 - - [18/Dec/2026:13:10:58 +0000] "GET /index.php HTTP/1.1" 200 2155 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=sid=1; PHPSESSID=x/../../index.php
+10.20.0.226 - - [18/Dec/2026:13:10:58 +0000] "GET /index.php HTTP/1.1" 200 2113 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=lab/..
+10.20.0.226 - - [18/Dec/2026:13:10:59 +0000] "GET /index.php HTTP/1.1" 200 2154 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=lab/../../index.php
+10.20.0.226 - - [18/Dec/2026:13:10:59 +0000] "GET /index.php HTTP/1.1" 200 1962 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=lab/../../missing
+[Fri Dec 18 13:10:59.439736 2026] [authz_core:error] [pid 16:tid 16] [client 10.20.0.226:60582] AH01630: client denied by server configuration: /var/www/html/sessions/sess_present
+10.20.0.226 - - [18/Dec/2026:13:10:59 +0000] "GET /sessions/sess_present HTTP/1.1" 403 320 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=-
+10.20.0.226 - - [18/Dec/2026:13:12:18 +0000] "GET /index.php HTTP/1.1" 200 1898 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=-
+10.20.0.226 - - [18/Dec/2026:13:12:19 +0000] "GET /index.php HTTP/1.1" 200 1848 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=present
+10.20.0.226 - - [18/Dec/2026:13:12:19 +0000] "GET /index.php HTTP/1.1" 200 1932 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=missing
+10.20.0.226 - - [18/Dec/2026:13:12:19 +0000] "GET /index.php HTTP/1.1" 200 1923 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=SESS-ID=x/../../index.php
+10.20.0.226 - - [18/Dec/2026:13:12:19 +0000] "GET /index.php HTTP/1.1" 200 2107 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=x/..
+10.20.0.226 - - [18/Dec/2026:13:12:19 +0000] "GET /index.php HTTP/1.1" 200 2110 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=x/../
+10.20.0.226 - - [18/Dec/2026:13:12:19 +0000] "GET /index.php HTTP/1.1" 200 2110 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=x/../../
+10.20.0.226 - - [18/Dec/2026:13:12:19 +0000] "GET /index.php HTTP/1.1" 200 2148 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=x/../../index.php
+10.20.0.226 - - [18/Dec/2026:13:12:20 +0000] "GET /index.php HTTP/1.1" 200 1956 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=x/../../missing
+10.20.0.226 - - [18/Dec/2026:13:12:20 +0000] "GET /index.php HTTP/1.1" 200 2155 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=sid=1; PHPSESSID=x/../../index.php
+10.20.0.226 - - [18/Dec/2026:13:12:20 +0000] "GET /index.php HTTP/1.1" 200 2113 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=lab/..
+10.20.0.226 - - [18/Dec/2026:13:12:20 +0000] "GET /index.php HTTP/1.1" 200 2154 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=lab/../../index.php
+10.20.0.226 - - [18/Dec/2026:13:12:20 +0000] "GET /index.php HTTP/1.1" 200 1962 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=lab/../../missing
+[Fri Dec 18 13:12:20.963633 2026] [authz_core:error] [pid 15:tid 15] [client 10.20.0.226:49004] AH01630: client denied by server configuration: /var/www/html/sessions/sess_present
+10.20.0.226 - - [18/Dec/2026:13:12:20 +0000] "GET /sessions/sess_present HTTP/1.1" 403 320 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=-
+10.20.0.226 - - [18/Dec/2026:13:12:43 +0000] "GET /index.php HTTP/1.1" 200 1898 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=-
+10.20.0.226 - - [18/Dec/2026:13:12:43 +0000] "GET /index.php HTTP/1.1" 200 1848 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=present
+10.20.0.226 - - [18/Dec/2026:13:12:43 +0000] "GET /index.php HTTP/1.1" 200 1932 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=missing
+10.20.0.226 - - [18/Dec/2026:13:12:43 +0000] "GET /index.php HTTP/1.1" 200 1923 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=SESS-ID=x/../../index.php
+10.20.0.226 - - [18/Dec/2026:13:12:43 +0000] "GET /index.php HTTP/1.1" 200 2107 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=x/..
+10.20.0.226 - - [18/Dec/2026:13:12:43 +0000] "GET /index.php HTTP/1.1" 200 2110 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=x/../
+10.20.0.226 - - [18/Dec/2026:13:12:44 +0000] "GET /index.php HTTP/1.1" 200 2110 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=x/../../
+10.20.0.226 - - [18/Dec/2026:13:12:44 +0000] "GET /index.php HTTP/1.1" 200 2148 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=x/../../index.php
+10.20.0.226 - - [18/Dec/2026:13:12:44 +0000] "GET /index.php HTTP/1.1" 200 1956 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=x/../../missing
+10.20.0.226 - - [18/Dec/2026:13:12:44 +0000] "GET /index.php HTTP/1.1" 200 2155 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=sid=1; PHPSESSID=x/../../index.php
+10.20.0.226 - - [18/Dec/2026:13:12:44 +0000] "GET /index.php HTTP/1.1" 200 2113 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=lab/..
+10.20.0.226 - - [18/Dec/2026:13:12:44 +0000] "GET /index.php HTTP/1.1" 200 2154 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=lab/../../index.php
+10.20.0.226 - - [18/Dec/2026:13:12:45 +0000] "GET /index.php HTTP/1.1" 200 1962 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=lab/../../missing
+10.20.0.226 - - [18/Dec/2026:13:12:45 +0000] "GET /sessions/sess_present HTTP/1.1" 403 320 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=-
+[Fri Dec 18 13:12:45.169902 2026] [authz_core:error] [pid 14:tid 14] [client 10.20.0.226:34566] AH01630: client denied by server configuration: /var/www/html/sessions/sess_present
+10.20.0.226 - - [18/Dec/2026:13:58:50 +0000] "GET /index.php HTTP/1.1" 200 1898 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=-
+10.20.0.226 - - [18/Dec/2026:13:58:50 +0000] "GET /index.php HTTP/1.1" 200 1848 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=present
+10.20.0.226 - - [18/Dec/2026:13:58:50 +0000] "GET /index.php HTTP/1.1" 200 1932 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=missing
+10.20.0.226 - - [18/Dec/2026:13:58:51 +0000] "GET /index.php HTTP/1.1" 200 1923 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=SESS-ID=x/../../index.php
+10.20.0.226 - - [18/Dec/2026:13:58:51 +0000] "GET /index.php HTTP/1.1" 200 2107 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=x/..
+10.20.0.226 - - [18/Dec/2026:13:58:51 +0000] "GET /index.php HTTP/1.1" 200 2110 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=x/../
+10.20.0.226 - - [18/Dec/2026:13:58:51 +0000] "GET /index.php HTTP/1.1" 200 2110 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=x/../../
+10.20.0.226 - - [18/Dec/2026:13:58:51 +0000] "GET /index.php HTTP/1.1" 200 2148 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=x/../../index.php
+10.20.0.226 - - [18/Dec/2026:13:58:51 +0000] "GET /index.php HTTP/1.1" 200 1956 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=x/../../missing
+10.20.0.226 - - [18/Dec/2026:13:58:52 +0000] "GET /index.php HTTP/1.1" 200 2155 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=sid=1; PHPSESSID=x/../../index.php
+10.20.0.226 - - [18/Dec/2026:13:58:52 +0000] "GET /index.php HTTP/1.1" 200 2113 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=lab/..
+10.20.0.226 - - [18/Dec/2026:13:58:52 +0000] "GET /index.php HTTP/1.1" 200 2154 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=lab/../../index.php
+10.20.0.226 - - [18/Dec/2026:13:58:52 +0000] "GET /index.php HTTP/1.1" 200 1962 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=lab/../../missing
+10.20.0.226 - - [18/Dec/2026:13:58:52 +0000] "GET /sessions/sess_present HTTP/1.1" 403 320 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=-
+[Fri Dec 18 13:58:52.739871 2026] [authz_core:error] [pid 13:tid 13] [client 10.20.0.226:39024] AH01630: client denied by server configuration: /var/www/html/sessions/sess_present
+10.20.0.226 - - [18/Dec/2026:13:59:20 +0000] "GET /index.php HTTP/1.1" 200 1898 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=-
+10.20.0.226 - - [18/Dec/2026:13:59:20 +0000] "GET /index.php HTTP/1.1" 200 1848 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=present
+10.20.0.226 - - [18/Dec/2026:13:59:20 +0000] "GET /index.php HTTP/1.1" 200 1932 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=missing
+10.20.0.226 - - [18/Dec/2026:13:59:21 +0000] "GET /index.php HTTP/1.1" 200 1923 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=SESS-ID=x/../../index.php
+10.20.0.226 - - [18/Dec/2026:13:59:21 +0000] "GET /index.php HTTP/1.1" 200 2107 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=x/..
+10.20.0.226 - - [18/Dec/2026:13:59:21 +0000] "GET /index.php HTTP/1.1" 200 2110 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=x/../
+10.20.0.226 - - [18/Dec/2026:13:59:21 +0000] "GET /index.php HTTP/1.1" 200 2110 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=x/../../
+10.20.0.226 - - [18/Dec/2026:13:59:21 +0000] "GET /index.php HTTP/1.1" 200 2148 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=x/../../index.php
+10.20.0.226 - - [18/Dec/2026:13:59:21 +0000] "GET /index.php HTTP/1.1" 200 1956 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=x/../../missing
+10.20.0.226 - - [18/Dec/2026:13:59:22 +0000] "GET /index.php HTTP/1.1" 200 2155 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=sid=1; PHPSESSID=x/../../index.php
+10.20.0.226 - - [18/Dec/2026:13:59:22 +0000] "GET /index.php HTTP/1.1" 200 2113 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=lab/..
+10.20.0.226 - - [18/Dec/2026:13:59:22 +0000] "GET /index.php HTTP/1.1" 200 2154 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=lab/../../index.php
+10.20.0.226 - - [18/Dec/2026:13:59:22 +0000] "GET /index.php HTTP/1.1" 200 1962 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=lab/../../missing
+10.20.0.226 - - [18/Dec/2026:13:59:22 +0000] "GET /sessions/sess_present HTTP/1.1" 403 320 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=-
+[Fri Dec 18 13:59:22.677918 2026] [authz_core:error] [pid 12:tid 12] [client 10.20.0.226:35588] AH01630: client denied by server configuration: /var/www/html/sessions/sess_present
+10.20.0.226 - - [18/Dec/2026:13:59:38 +0000] "GET /index.php HTTP/1.1" 200 1898 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=-
+10.20.0.226 - - [18/Dec/2026:13:59:38 +0000] "GET /index.php HTTP/1.1" 200 1848 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=present
+10.20.0.226 - - [18/Dec/2026:13:59:38 +0000] "GET /index.php HTTP/1.1" 200 1932 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=missing
+10.20.0.226 - - [18/Dec/2026:13:59:38 +0000] "GET /index.php HTTP/1.1" 200 1923 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=SESS-ID=x/../../index.php
+10.20.0.226 - - [18/Dec/2026:13:59:38 +0000] "GET /index.php HTTP/1.1" 200 2107 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=x/..
+10.20.0.226 - - [18/Dec/2026:13:59:38 +0000] "GET /index.php HTTP/1.1" 200 2110 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=x/../
+10.20.0.226 - - [18/Dec/2026:13:59:39 +0000] "GET /index.php HTTP/1.1" 200 2110 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=x/../../
+10.20.0.226 - - [18/Dec/2026:13:59:39 +0000] "GET /index.php HTTP/1.1" 200 2148 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=x/../../index.php
+10.20.0.226 - - [18/Dec/2026:13:59:39 +0000] "GET /index.php HTTP/1.1" 200 1956 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=x/../../missing
+10.20.0.226 - - [18/Dec/2026:13:59:39 +0000] "GET /index.php HTTP/1.1" 200 2155 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=sid=1; PHPSESSID=x/../../index.php
+10.20.0.226 - - [18/Dec/2026:13:59:39 +0000] "GET /index.php HTTP/1.1" 200 2113 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=lab/..
+10.20.0.226 - - [18/Dec/2026:13:59:39 +0000] "GET /index.php HTTP/1.1" 200 2154 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=lab/../../index.php
+10.20.0.226 - - [18/Dec/2026:13:59:40 +0000] "GET /index.php HTTP/1.1" 200 1962 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=lab/../../missing
+10.20.0.226 - - [18/Dec/2026:13:59:40 +0000] "GET /sessions/sess_present HTTP/1.1" 403 320 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=-
+[Fri Dec 18 13:59:40.268392 2026] [authz_core:error] [pid 16:tid 16] [client 10.20.0.226:38072] AH01630: client denied by server configuration: /var/www/html/sessions/sess_present
+10.20.0.226 - - [18/Dec/2026:14:12:30 +0000] "GET /index.php HTTP/1.1" 200 1898 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=-
+10.20.0.226 - - [18/Dec/2026:14:12:30 +0000] "GET /index.php HTTP/1.1" 200 1848 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=present
+10.20.0.226 - - [18/Dec/2026:14:12:30 +0000] "GET /index.php HTTP/1.1" 200 1932 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=missing
+10.20.0.226 - - [18/Dec/2026:14:12:30 +0000] "GET /index.php HTTP/1.1" 200 1923 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=SESS-ID=x/../../index.php
+10.20.0.226 - - [18/Dec/2026:14:12:30 +0000] "GET /index.php HTTP/1.1" 200 2107 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=x/..
+10.20.0.226 - - [18/Dec/2026:14:12:30 +0000] "GET /index.php HTTP/1.1" 200 2110 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=x/../
+10.20.0.226 - - [18/Dec/2026:14:12:31 +0000] "GET /index.php HTTP/1.1" 200 2110 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=x/../../
+10.20.0.226 - - [18/Dec/2026:14:12:31 +0000] "GET /index.php HTTP/1.1" 200 2148 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=x/../../index.php
+10.20.0.226 - - [18/Dec/2026:14:12:31 +0000] "GET /index.php HTTP/1.1" 200 1956 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=x/../../missing
+10.20.0.226 - - [18/Dec/2026:14:12:31 +0000] "GET /index.php HTTP/1.1" 200 2155 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=sid=1; PHPSESSID=x/../../index.php
+10.20.0.226 - - [18/Dec/2026:14:12:31 +0000] "GET /index.php HTTP/1.1" 200 2113 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=lab/..
+10.20.0.226 - - [18/Dec/2026:14:12:31 +0000] "GET /index.php HTTP/1.1" 200 2154 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=lab/../../index.php
+10.20.0.226 - - [18/Dec/2026:14:12:32 +0000] "GET /index.php HTTP/1.1" 200 1962 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=PHPSESSID=lab/../../missing
+[Fri Dec 18 14:12:32.333329 2026] [authz_core:error] [pid 15:tid 15] [client 10.20.0.226:56280] AH01630: client denied by server configuration: /var/www/html/sessions/sess_present
+10.20.0.226 - - [18/Dec/2026:14:12:32 +0000] "GET /sessions/sess_present HTTP/1.1" 403 320 "-" "curl/7.88.1" ct=- cl=- ho=10.20.0.226:8155 co=-

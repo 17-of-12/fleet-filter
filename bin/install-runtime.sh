@@ -7,6 +7,9 @@
 # difference is an installation failure, not a warning.
 # LANE_CACHE  the lane user's cache directory (default: the installing user's ~/.cache/fleet-filter).
 #             Created here because a root-owned one fails the triage lane with PermissionError.
+# --check     compare the installed files with the repository and exit 1 if any differs, installing
+#             nothing. The dispatcher calls this at the end of every pass so a committed fix reaches
+#             the timers instead of sitting in bin/ behind a stale /usr/local/sbin copy.
 
 set -euo pipefail
 
@@ -14,6 +17,8 @@ REPO=${FLEET_FILTER_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 SBIN=${SBIN:-/usr/local/sbin}
 UNITDIR=${UNITDIR:-/etc/systemd/system}
 DRY_RUN=0
+CHECK=0
+CHECK_FAILED=0
 LANE_USER=${FLEET_FILTER_USER:-operator}
 
 die() { echo "install-runtime: $*" >&2; exit 1; }
@@ -22,6 +27,7 @@ note() { echo "install-runtime: $*"; }
 while [ $# -gt 0 ]; do
     case "$1" in
         --dry-run) DRY_RUN=1; shift ;;
+        --check) CHECK=1; shift ;;
         --help|-h) sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "unknown argument: $1" ;;
     esac
@@ -150,6 +156,13 @@ retire_dispatch_driven() {
 install_one() {
     local source=$1 target=$2 mode=$3
     [ -f "$source" ] || die "missing source: $source"
+    if [ "$CHECK" -eq 1 ]; then
+        if ! cmp -s "$source" "$target" 2>/dev/null; then
+            note "differs: ${target}"
+            CHECK_FAILED=$((CHECK_FAILED + 1))
+        fi
+        return 0
+    fi
     if [ "$DRY_RUN" -eq 1 ]; then
         note "would install $source -> $target ($mode)"
         return 0
@@ -181,6 +194,15 @@ for unit in "${UNITS[@]}"; do
     [ -f "${REPO}/systemd/${unit}" ] || continue
     install_one "${REPO}/systemd/${unit}" "${UNITDIR}/${unit}" 0644
 done
+
+if [ "$CHECK" -eq 1 ]; then
+    if [ "$CHECK_FAILED" -gt 0 ]; then
+        note "${CHECK_FAILED} installed file(s) differ from the repository"
+        exit 1
+    fi
+    note "installed files match the repository"
+    exit 0
+fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
     note "dry run: nothing installed, nothing to verify"

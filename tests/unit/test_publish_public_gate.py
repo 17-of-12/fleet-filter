@@ -331,9 +331,9 @@ class AGateThatDeclines(PublishedTree):
     def test_the_flag_and_the_environment_variable_are_the_same_switch(self):
         """`FLEET_FILTER_EXPORT_GATE=0` has to keep working, and say the same sentence.
 
-        The flag is the interface the entry asked for; the variable is what every existing caller
-        (bin/publish-if-drain.sh, bin/release-cve.sh) already sets. The two share one code path and one
-        message here, so the flag cannot be added by quietly renaming the switch.
+        The flag is the interface the entry asked for; the variable is the switch the script's
+        own --help advertises (friction-154). The two share one code path and one message here,
+        so the flag cannot be added by quietly renaming the switch.
         """
         code, out = self.publish(self.export_one, BRANCH_ONE, "publish ungated",
                                  env_extra={"FLEET_FILTER_EXPORT_GATE": "0"})
