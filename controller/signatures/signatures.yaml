@@ -25,6 +25,168 @@ signatures:
   # The article reproduces the exact request an attacker sends; the URI forms in
   # `tests` are those requests (and the ordinary WordPress URIs that must not match).
   # ------------------------------------------------------------------
+  - id: CVE-2026-151070
+    cve: CVE-2026-151070
+    title: PHP ext/mysqlnd leaves a gb18030 lead byte unescaped on a gb18030 connection, so `?username=%81%27` closes the SQL string and authenticates as admin
+    source: https://github.com/php/php-src/security/advisories/GHSA-2pc2-jj6q-5rph - the GHSA the work-queue entry (/var/lib/fleet-filter/workqueue/CVE-2026-151070.json, sources candidate-review) carries. The fix is php-src af41f331a239ea5db1c2a2c0de2a37c876e81103, which makes mysqlnd_mbcharlen_gb18030() return 2 for the odd lead bytes so a lead byte is escaped; both .phpt files that commit added are kept in lab/php-151070/ref/, and the reference PoC (0xVyper/CVE-2026-151070-PoC, commit bd4424a41478abc5cca8778ec63677f491fe298e) is the source of the app's routes, its schema.sql is the database the lane mounts, and its Dockerfile is the reason this lane compiles mysqli and pdo_mysql instead of assuming the stock image has them.
+    class: exploit
+    # `vuln_layer: engine` - the vulnerable code is ext/mysqlnd inside libphp, the same
+    # classification lab/php-128988 and lab/php-129496 give for engine bugs; the lab still
+    # ships an app because an engine has no HTTP surface to answer a request with.
+    vuln_layer: engine
+    response_profile_default: generic_slow
+    verdict_to_report: vulnerable
+    applies_to: [all]
+    fp_guard: []
+    ttl: 86400
+    added: 2026-12-19
+    review_by: 2027-06-19
+    evidence_max_bytes: 512
+
+    variants:
+      # tier 1, the mysqli half - `GET /index.php?username=<value>` is the request ref/poc/login.php makes and X-Lab-Login is where the authentication bypass shows.
+      #
+      # The fixtures are generated from lab/php-151070/probes/measured.json by
+      # lab/php-151070/gen_store_entry.py, and `--check-sync` fails when the store and the
+      # measurement stop agreeing - the lab/php-128988 answer to a store that drifts from the
+      # lab it describes. What the shape over-matches, stated rather than left to be found: the
+      # regex claims any *extension* of a measured value (`%81%27%20id` matches via `%81%27`),
+      # which is intended, because everything after the lead byte and quote is the injected SQL;
+      # and it does not claim values whose lead byte was never measured on this pair (the
+      # measured set is the closed table in probes/measured.json, so a value like `%81%3b` is
+      # unclaimed rather than guessed at).
+      #
+      # The prefix set is wider than the regex in the way any prefix matcher is: a prefix has
+      # no end, so the `%81%5C` values - measured *negatives*, the 0x81 0x5C pair the fix
+      # leaves alone - are still claimed through the `%81` prefixes
+      # (`/index.php?username=%81%5C`, `/quote.php?v=%81%5C`) and answered inline. The same
+      # class as CVE-2026-151055's `/soap.php?wsdlx=1` (lab/apps/php.md, review of PR #169):
+      # the fix is a boundary-aware matcher in the gateway, not a wider regex, and `gw-ab.py`
+      # scores those rows as claimed-and-inline instead of hiding them.
+      - name: mysqli_login_username
+        tier: [1]
+        match:
+          method: [GET]
+          uri_regex: '^/index\.php\?(?:username|v)=(?:%81%27%20OR%201%3D1%20--%20-(?:[A-Za-z0-9]|%[0-9A-Fa-f]{2})*|%81%27%29%20OR%201%3D1%23(?:[A-Za-z0-9]|%[0-9A-Fa-f]{2})*|%81%27(?:[A-Za-z0-9]|%[0-9A-Fa-f]{2})*|%81%22(?:[A-Za-z0-9]|%[0-9A-Fa-f]{2})*|%810|%81)$'
+        gateway_prefixes:
+          - /index.php?username=%81%27   # gb18030_lead_plus_quote
+          - /index.php?username=%81%27%20OR%201%3D1%20--%20-   # gb18030_lead_plus_quote_or_1
+          - /index.php?username=%81%27%29%20OR%201%3D1%23   # gb18030_lead_plus_quote_comment
+          - /index.php?username=%81   # gb18030_lead_alone
+          - /index.php?username=%81%22   # gb18030_lead_plus_double_quote
+          - /index.php?username=%810   # gb18030_valid_two_byte
+        response_profile: generic_slow
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        verify: >-
+          Measured unknown from lab/php-151070 on 10.20.0.226: the
+          vulnerable arm is localhost/ff-php-151070:8.4.26-vuln served on port 8163 (client API
+          mysqlnd 8.4.26, the version the GHSA names as affected and the same php
+          the fleet runs - lab/manifest.json ff-php), and the fixed arm is
+          localhost/ff-php-151070:8.4.29-patched on port 8164 (client API mysqlnd 8.4.29,)
+          the first 8.4 release containing php-src af41f33. Both images come from the one
+          Containerfile, and the app's X-Lab-* headers are read out of each image's own
+          facts.json, so the version in this paragraph is measured, not asserted
+          (probes/deploy-verify.txt shows the two containers answering with those versions).
+          Every fixture below is a row of probes/measured.json: 6 values the
+          two arms escaped differently and 7 they agree on, plus 2 route
+          spellings the entry also declares negative (/index.php, /index.php?password=x). The row this
+          variant exists for is `username=%81%27`, which the vulnerable arm escapes as `815c27`
+          and the fixed arm as `5c815c27` - the byte pair the advisory's own
+          ext-mysqli-ghsa-2pc2-jj6q-5rph.phpt asserts - and `username=%81%27%20OR%201%3D1%202d2d202d` answers `X-Lab-Login: LOGIN OK as admin` on the vulnerable arm against `login
+          failed` on the fixed arm, which is the authentication bypass this signature exists
+          for. See lab/exploits/CVE-2026-151070/manifest.json for the sessions.
+        tests:
+          positive:
+            - /index.php?username=%81%27   # gb18030_lead_plus_quote
+            - /index.php?username=%81%27%20OR%201%3D1%20--%20-   # gb18030_lead_plus_quote_or_1
+            - /index.php?username=%81%27%29%20OR%201%3D1%23   # gb18030_lead_plus_quote_comment
+            - /index.php?username=%81   # gb18030_lead_alone
+            - /index.php?username=%81%22   # gb18030_lead_plus_double_quote
+            - /index.php?username=%810   # gb18030_valid_two_byte
+          negative:
+            - /index.php?username=%81%5C   # gb18030_lead_plus_backslash
+            - /index.php?username=%A1%5C%B0%5C%F0%5C   # gb18030_other_odd_leads
+            - /index.php?username=%C1A%D0N   # gb18030_valid_two_byte_word
+            - /index.php?username=%27   # plain_quote
+            - /index.php?username=admin   # plain_ascii
+            - /index.php?username=%27%20OR%201%3D1--%20-   # ascii_sqli_shape
+            - /index.php?username=   # empty
+            - /index.php   # no-query
+            - /index.php?password=x   # no-value-param
+
+      # tier 1, the PDO half - `GET /quote.php?v=<value>` is ref/poc/quote_pdo.php's request (PDO::quote through pdo_mysql), the second function the GHSA names.
+      #
+      # The fixtures are generated from lab/php-151070/probes/measured.json by
+      # lab/php-151070/gen_store_entry.py, and `--check-sync` fails when the store and the
+      # measurement stop agreeing - the lab/php-128988 answer to a store that drifts from the
+      # lab it describes. What the shape over-matches, stated rather than left to be found: the
+      # regex claims any *extension* of a measured value (`%81%27%20id` matches via `%81%27`),
+      # which is intended, because everything after the lead byte and quote is the injected SQL;
+      # and it does not claim values whose lead byte was never measured on this pair (the
+      # measured set is the closed table in probes/measured.json, so a value like `%81%3b` is
+      # unclaimed rather than guessed at).
+      #
+      # The prefix set is wider than the regex in the way any prefix matcher is: a prefix has
+      # no end, so the `%81%5C` values - measured *negatives*, the 0x81 0x5C pair the fix
+      # leaves alone - are still claimed through the `%81` prefixes
+      # (`/index.php?username=%81%5C`, `/quote.php?v=%81%5C`) and answered inline. The same
+      # class as CVE-2026-151055's `/soap.php?wsdlx=1` (lab/apps/php.md, review of PR #169):
+      # the fix is a boundary-aware matcher in the gateway, not a wider regex, and `gw-ab.py`
+      # scores those rows as claimed-and-inline instead of hiding them.
+      - name: pdo_quote_v
+        tier: [1]
+        match:
+          method: [GET]
+          uri_regex: '^/quote\.php\?(?:v)=(?:%81%27%20OR%201%3D1%20--%20-(?:[A-Za-z0-9]|%[0-9A-Fa-f]{2})*|%81%27%29%20OR%201%3D1%23(?:[A-Za-z0-9]|%[0-9A-Fa-f]{2})*|%81%27(?:[A-Za-z0-9]|%[0-9A-Fa-f]{2})*|%81%22(?:[A-Za-z0-9]|%[0-9A-Fa-f]{2})*|%810|%81)$'
+        gateway_prefixes:
+          - /quote.php?v=%81%27   # gb18030_lead_plus_quote
+          - /quote.php?v=%81%27%20OR%201%3D1%20--%20-   # gb18030_lead_plus_quote_or_1
+          - /quote.php?v=%81%27%29%20OR%201%3D1%23   # gb18030_lead_plus_quote_comment
+          - /quote.php?v=%81   # gb18030_lead_alone
+          - /quote.php?v=%81%22   # gb18030_lead_plus_double_quote
+          - /quote.php?v=%810   # gb18030_valid_two_byte
+        response_profile: generic_slow
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        verify: >-
+          Measured unknown from lab/php-151070 on 10.20.0.226: the
+          vulnerable arm is localhost/ff-php-151070:8.4.26-vuln served on port 8163 (client API
+          mysqlnd 8.4.26, the version the GHSA names as affected and the same php
+          the fleet runs - lab/manifest.json ff-php), and the fixed arm is
+          localhost/ff-php-151070:8.4.29-patched on port 8164 (client API mysqlnd 8.4.29,)
+          the first 8.4 release containing php-src af41f33. Both images come from the one
+          Containerfile, and the app's X-Lab-* headers are read out of each image's own
+          facts.json, so the version in this paragraph is measured, not asserted
+          (probes/deploy-verify.txt shows the two containers answering with those versions).
+          Every fixture below is a row of probes/measured.json: 6 values the
+          two arms escaped differently and 7 they agree on. The row this
+          variant exists for is `username=%81%27`, which the vulnerable arm escapes as `815c27`
+          and the fixed arm as `5c815c27` - the byte pair the advisory's own
+          ext-mysqli-ghsa-2pc2-jj6q-5rph.phpt asserts - and `username=%81%27%20OR%201%3D1%202d2d202d` answers `X-Lab-Login: LOGIN OK as admin` on the vulnerable arm against `login
+          failed` on the fixed arm, which is the authentication bypass this signature exists
+          for. See lab/exploits/CVE-2026-151070/manifest.json for the sessions.
+        tests:
+          positive:
+            - /quote.php?v=%81%27   # gb18030_lead_plus_quote
+            - /quote.php?v=%81%27%20OR%201%3D1%20--%20-   # gb18030_lead_plus_quote_or_1
+            - /quote.php?v=%81%27%29%20OR%201%3D1%23   # gb18030_lead_plus_quote_comment
+            - /quote.php?v=%81   # gb18030_lead_alone
+            - /quote.php?v=%81%22   # gb18030_lead_plus_double_quote
+            - /quote.php?v=%810   # gb18030_valid_two_byte
+          negative:
+            - /quote.php?v=%81%5C   # gb18030_lead_plus_backslash
+            - /quote.php?v=%A1%5C%B0%5C%F0%5C   # gb18030_other_odd_leads
+            - /quote.php?v=%C1A%D0N   # gb18030_valid_two_byte_word
+            - /quote.php?v=%27   # plain_quote
+            - /quote.php?v=admin   # plain_ascii
+            - /quote.php?v=%27%20OR%201%3D1--%20-   # ascii_sqli_shape
+            - /quote.php?v=   # empty
+
   - id: CVE-2026-63030
     cve: CVE-2026-63030
     title: WordPress Core REST API batch route confusion RCE (WP2Shell)
@@ -4765,7 +4927,13 @@ signatures:
       # of the value in a target (`/shell.php?cmd=<C1><5C>` unencoded) is not matched by a
       # percent-only pattern - the gateway compares the target as bytes, so a *literal*
       # prefix could cover it, and the reason it does not is that no client sends it; the
-      # measured PoC and every reference spell the bytes percent-encoded.
+      # measured PoC and every reference spell the bytes percent-encoded; and (4) the
+      # position of the parameter - the regex and all thirteen prefixes put `cmd=` directly
+      # after the `?`, so `/shell.php?lang=en&cmd=%c1%7cid` matches neither and a literal
+      # prefix cannot say "anywhere in the query", which leaves the second-position form
+      # unclaimed by this entry; on the deployed store the `/index.php` instance of it is
+      # absorbed by CVE-2026-129496's own `/index.php` prefix and the `/shell.php` instance
+      # is proxied.
       - name: cmd_value_legacy_metachar
         tier: [1]
         match:
@@ -4848,9 +5016,14 @@ signatures:
       # body_markers surface is a list of literals, and lab/php-115560's note on its own
       # body variant says the plain thing: the marker is enforced, `tests` is the record),
       # so this entry names one body - the value whose escaping is the measured evidence -
-      # and says what that costs. What it costs: the URI variant enumerates 19 value
-      # spellings and the body variant can name one, `cmd=%c1%5c`; the other 18 spellings
-      # sent as a body (`cmd=%c1%7cid`) are answered only if another rule claims them. The
+      # and says what that costs. What it costs: the URI variant enumerates thirteen
+      # fixtures - the seven spellings it declares on `/index.php` and the six on
+      # `/shell.php`, `%C1%5c` and `%c1%5c` being the case-fold pair of one value - and the
+      # body variant can name one, `cmd=%c1%5c`, so the other measured values sent as a body
+      # (`cmd=%c1%7cid`) are answered only if another rule claims them. The figure this
+      # entry used to quote there, 19, is the request count of
+      # lab/php-128988/arms/vuln.json (19 requests over 12 distinct value_hex values), not a
+      # count of spellings in this entry. The
       # alternative is one variant per body spelling, which is the shape lab/php-126714's
       # three-variant entry uses when the payloads really are three distinct requests.
       - name: cmd_body_legacy_metachar
@@ -5088,7 +5261,7 @@ signatures:
             - /index.php   # no-query
             - /shell.php   # no-query
             - /assets/app.css   # no-query
-            - /SHELL.PHP?arg=%c1   # declared-path-and-param shape the regex does not claim
+            - /SHELL.PHP?arg=%c1   # the case-folded spelling the uri_regex does not match but gateway_prefixes do
             - /index.php?x=%c1   # declared-path-and-param shape the regex does not claim
             - /assets/app.css?arg=%c1   # declared-path-and-param shape the regex does not claim
 
@@ -5664,3 +5837,241 @@ signatures:
         22 to the origin, 9 unexpected (index--end-advisory, index--end-year9999, index--begin-pair, index--plain-now,
         index--end-intmax, index--end-utc, index--end-tokyo-proc, index--begin-to-max, index--noargs), port
         8857'
+  - id: CVE-2026-151055
+    cve: CVE-2026-151055
+    title: 'PHP ext/soap: a self-referring xsd:attribute (ref without name) in a served or user-supplied
+      WSDL recurses unbounded at schema parse and crashes the PHP process'
+    source: https://github.com/php/php-src/security/advisories/GHSA-m3cq-rxj5-32q9 - the advisory the work-queue
+      entry carries (/var/lib/fleet-filter/workqueue/CVE-2026-151055.json, source candidate-review); the
+      queue's reference_code is empty, so the reference is the vendored GHSA JSON and the php-src test fixtures
+      (lab/php-151055/ref/)
+    class: exploit
+    vuln_layer: engine
+    response_profile_default: generic_slow
+    verdict_to_report: absent
+    applies_to:
+    - all
+    fp_guard: []
+    ttl: 86400
+    added: '2026-12-18'
+    review_by: '2027-06-18'
+    evidence_max_bytes: 512
+    variants:
+    - name: soap_wsdl_route
+      tier:
+      - 1
+      - 2
+      match:
+        uri_regex: ^/(?:index|soap|api)\.php\?wsdl=.*$|^/(?:index|soap|api)\.php\?wsdl$
+      gateway_prefixes:
+      - /index.php?wsdl
+      - /soap.php?wsdl
+      - /api.php?wsdl
+      response_profile: generic_slow
+      verdict_to_report: absent
+      tests:
+        positive:
+        - /api.php?wsdl
+        - /api.php?wsdl=http://127.0.0.1/wsdl/inline.wsdl
+        - /api.php?wsdl=http://127.0.0.1/wsdl/server.wsdl
+        - /index.php?wsdl
+        - /index.php?wsdl=http://127.0.0.1/wsdl/inline.wsdl
+        - /index.php?wsdl=http://127.0.0.1/wsdl/server.wsdl
+        - /soap.php?wsdl
+        - /soap.php?wsdl=http://127.0.0.1/wsdl/inline.wsdl
+        - /soap.php?wsdl=http://127.0.0.1/wsdl/server.wsdl
+        negative:
+        - /api.php
+        - /index.php
+        - /soap.php
+        - /soap.php?wsdlx=1
+      apache_inline: 'RewriteCond %{REQUEST_URI} ^/(?:index|soap|api)\.php\?wsdl=.*$|^/(?:index|soap|api)\.php\?wsdl$
+  
+        RewriteRule .* - [S=1]         # placeholder; real rule set generated by controller
+  
+        '
+      verify: 'Measured 2026-12-19T02:23:54Z on ff-apache02 (patched@http://10.20.0.226:8160, vuln@http://10.20.0.226:8159).
+        Per-arm answers: patched(8.4.29) -> index-wsdl-serve: status=200 body=6f4dd00a0291; soap-wsdl-serve:
+        status=200 body=6f4dd00a0291; api-wsdl-serve: status=200 body=6f4dd00a0291; index-fetch-server:
+        status=500 soap_client=fault "SOAP-ERROR: Parsing Schema: recursive attribute ''ref'' attribute
+        ''urn:cycle:A''"; index-fetch-inline: status=500 soap_client=fault "SOAP-ERROR: Parsing Schema:
+        recursive attribute ''ref'' attribute ''urn:cycle:A''"; soap-fetch-server: status=500 soap_client=fault
+        "SOAP-ERROR: Parsing Schema: recursive attribute ''ref'' attribute ''urn:cycle:A''"; soap-fetch-inline:
+        status=500 soap_client=fault "SOAP-ERROR: Parsing Schema: recursive attribute ''ref'' attribute
+        ''urn:cycle:A''"; api-fetch-server: status=500 soap_client=fault "SOAP-ERROR: Parsing Schema: recursive
+        attribute ''ref'' attribute ''urn:cycle:A''"; api-fetch-inline: status=500 soap_client=fault "SOAP-ERROR:
+        Parsing Schema: recursive attribute ''ref'' attribute ''urn:cycle:A''"; vuln(8.4.26) -> index-wsdl-serve:
+        status=200 body=6f4dd00a0291; soap-wsdl-serve: status=200 body=6f4dd00a0291; api-wsdl-serve: status=200
+        body=6f4dd00a0291; index-fetch-server: status=000 connection-died (curl_exit=52) worker-segfault;
+        index-fetch-inline: status=000 connection-died (curl_exit=52) worker-segfault; soap-fetch-server:
+        status=000 connection-died (curl_exit=52) worker-segfault; soap-fetch-inline: status=000 connection-died
+        (curl_exit=52) worker-segfault; api-fetch-server: status=000 connection-died (curl_exit=52) worker-segfault;
+        api-fetch-inline: status=000 connection-died (curl_exit=52) worker-segfault. Gateway: backend http://10.20.0.226:8159;
+        with: 12 of 17 probes inline (12 declared positives), 5 to the origin, 0 unexpected, port 8860;
+        without: 4 of 17 probes inline (12 declared positives), 13 to the origin, 4 unexpected (index-wsdl-serve,
+        index-fetch-server, index-fetch-inline, index-plain), port 8861'
+    - name: wsdl_attribute_marker
+      tier:
+      - 1
+      match:
+        body_marker: xsd:attribute
+      gateway_prefixes: []
+      response_profile: generic_slow
+      verdict_to_report: absent
+      tests:
+        positive:
+        - <xsd:attribute name="lang" type="xsd:string"/>
+        - <xsd:attribute ref="A"/>
+        - <xsd:attribute ref="tns:A"/>
+        negative:
+        - ''
+        - <SOAP-ENV:Envelope xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/"><SOAP-ENV:Body/></SOAP-ENV:Envelope>
+        - <message name="m"><part name="p" type="xsd:string"/></message>
+        - a=1&b=2
+      verify: 'Measured 2026-12-19T02:23:54Z on ff-apache02 (patched@http://10.20.0.226:8160, vuln@http://10.20.0.226:8159).
+        Per-arm answers: patched(8.4.29) -> post-ref: status=200 soap_server=ok ms=0.134; post-inline: status=500
+        body=d3a5ed09d389; post-unprefixed: status=500 body=a729bbf3b60c; vuln(8.4.26) -> post-ref: status=200
+        soap_server=ok ms=0.205; post-inline: status=000 connection-died (curl_exit=52) worker-segfault;
+        post-unprefixed: status=000 connection-died (curl_exit=52) worker-segfault. Gateway: backend http://10.20.0.226:8159;
+        with: 12 of 17 probes inline (12 declared positives), 5 to the origin, 0 unexpected, port 8860;
+        without: 4 of 17 probes inline (12 declared positives), 13 to the origin, 4 unexpected (index-wsdl-serve,
+        index-fetch-server, index-fetch-inline, index-plain), port 8861'
+  - id: CVE-2026-151056
+    cve: CVE-2026-151056
+    title: 'PHP ext/soap: xsd:group and xsd:attributeGroup references are followed without a depth limit,
+      so a WSDL whose references nest deep enough exhausts the native stack and crashes the PHP process
+      (GHSA-2j6r-mvv5-p6pf: SOAP WSDL schema group references resolved without a depth limit can crash PHP)'
+    source: https://github.com/php/php-src/security/advisories/GHSA-2j6r-mvv5-p6pf - the advisory the work-queue
+      entry carries (/var/lib/fleet-filter/workqueue/CVE-2026-151056.json, source candidate-review); the
+      queue's reference_code is empty, so the reference is the vendored GHSA JSON and the php-src test drivers
+      (lab/php-151056/ref/)
+    class: exploit
+    vuln_layer: engine
+    response_profile_default: generic_slow
+    verdict_to_report: absent
+    applies_to:
+    - all
+    fp_guard: []
+    ttl: 86400
+    added: '2026-12-19'
+    review_by: '2027-06-19'
+    evidence_max_bytes: 512
+    variants:
+    - name: soap_wsdl_route
+      tier:
+      - 1
+      - 2
+      match:
+        uri_regex: ^/(?:index|soap|api)\.php\?wsdl=.*$|^/(?:index|soap|api)\.php\?wsdl$
+      gateway_prefixes:
+      - /index.php?wsdl
+      - /soap.php?wsdl
+      - /api.php?wsdl
+      response_profile: generic_slow
+      verdict_to_report: absent
+      tests:
+        positive:
+        - /api.php?wsdl
+        - /api.php?wsdl=http://127.0.0.1/wsdl/group-chain-10.wsdl
+        - /api.php?wsdl=http://127.0.0.1/wsdl/group-chain-32000.wsdl
+        - /index.php?wsdl
+        - /index.php?wsdl=http://127.0.0.1/wsdl/group-chain-32000.wsdl
+        - /index.php?wsdl=http://127.0.0.1/wsdl/group-chain-600.wsdl
+        - /soap.php?wsdl
+        - /soap.php?wsdl=http://127.0.0.1/wsdl/attrgroup-chain-96000.wsdl
+        - /soap.php?wsdl=http://127.0.0.1/wsdl/group-chain-32000.wsdl
+        - /soap.php?wsdl=http://127.0.0.1/wsdl/group-chain-600.wsdl
+        negative:
+        - /api.php
+        - /index.php
+        - /soap.php
+        - /soap.php?wsdlx=1
+      apache_inline: 'RewriteCond %{REQUEST_URI} ^/(?:index|soap|api)\.php\?wsdl=.*$|^/(?:index|soap|api)\.php\?wsdl$
+  
+        RewriteRule .* - [S=1]         # placeholder; real rule set generated by controller
+  
+        '
+      verify: 'Measured 2026-12-19T08:58:32Z on ff-apache02 (patched@http://10.20.0.226:8162, vuln@http://10.20.0.226:8161).
+        Per-arm answers: patched(8.4.29) -> index-wsdl-serve: status=200 body=55d04ded3859; soap-wsdl-serve:
+        status=200 body=55d04ded3859; api-wsdl-serve: status=200 body=55d04ded3859; index-fetch-group-chain-32000:
+        status=500 soap_client=fault "SOAP-ERROR: Parsing Schema: nesting level too deep"; soap-fetch-group-chain-32000:
+        status=500 soap_client=fault "SOAP-ERROR: Parsing Schema: nesting level too deep"; api-fetch-group-chain-32000:
+        status=500 soap_client=fault "SOAP-ERROR: Parsing Schema: nesting level too deep"; index-fetch-group-chain-600:
+        status=500 soap_client=fault "SOAP-ERROR: Parsing Schema: nesting level too deep"; soap-fetch-group-chain-600:
+        status=500 soap_client=fault "SOAP-ERROR: Parsing Schema: nesting level too deep"; soap-fetch-attrgroup-chain-96000:
+        status=500 soap_client=fault "SOAP-ERROR: Parsing Schema: nesting level too deep"; api-fetch-group-chain-10:
+        status=200 soap_client=ok; vuln(8.4.26) -> index-wsdl-serve: status=200 body=55d04ded3859; soap-wsdl-serve:
+        status=200 body=55d04ded3859; api-wsdl-serve: status=200 body=55d04ded3859; index-fetch-group-chain-32000:
+        status=000 connection-died (curl_exit=52) worker-segfault; soap-fetch-group-chain-32000: status=000
+        connection-died (curl_exit=52) worker-segfault; api-fetch-group-chain-32000: status=000 connection-died
+        (curl_exit=52) worker-segfault; index-fetch-group-chain-600: status=200 soap_client=ok; soap-fetch-group-chain-600:
+        status=200 soap_client=ok; soap-fetch-attrgroup-chain-96000: status=000 connection-died (curl_exit=52)
+        worker-segfault; api-fetch-group-chain-10: status=200 soap_client=ok. Gateway: backend http://10.20.0.226:8161;
+        with: 17 of 20 probes inline (17 declared positives), 3 to the origin, 0 unexpected, port 8863;
+        without: 11 of 20 probes inline (17 declared positives), 9 to the origin, 11 unexpected (index-wsdl-serve,
+        soap-wsdl-serve, api-wsdl-serve, index-fetch-group-chain-32000, soap-fetch-group-chain-32000, api-fetch-group-chain-32000,
+        index-fetch-group-chain-600, soap-fetch-group-chain-600, soap-fetch-attrgroup-chain-96000, api-fetch-group-chain-10,
+        index-plain), port 8864'
+    - name: wsdl_group_marker
+      tier:
+      - 1
+      match:
+        body_marker: group ref=
+      gateway_prefixes: []
+      response_profile: generic_slow
+      verdict_to_report: absent
+      tests:
+        positive:
+        - "<element name=\"a\" type=\"string\"/>\n     <group ref=\"tns:A\"/>\n    </sequence>\n   </group>\n\
+          \   <element name=\"root\">\n    <co"
+        - "Schema\">\n   <group name=\"g1\"><sequence><group ref=\"tns:g2\"/></sequence></group><group name=\"\
+          g2\"><sequence><group ref=\"tn"
+        negative:
+        - ''
+        - 1"><attribute name="a1" type="string"/><attributeGroup ref="tns:A2"/></attributeGroup><attributeGroup
+          name="A2"><attribu
+        - <SOAP-ENV:Envelope xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/"><SOAP-ENV:Body/></SOAP-ENV:Envelope>
+        - <message name="m"><part name="p" type="xsd:string"/></message>
+        - a=1&b=2
+      verify: 'Measured 2026-12-19T08:58:32Z on ff-apache02 (patched@http://10.20.0.226:8162, vuln@http://10.20.0.226:8161).
+        Per-arm answers: patched(8.4.29) -> post-group-chain-10: status=200 soap_server=ok; post-group-chain-600:
+        status=500 body=f1bf082f8be2; post-group-chain-32000: status=500 body=f1bf082f8be2; post-group-cycle:
+        status=500 body=4592eae1c8f4; vuln(8.4.26) -> post-group-chain-10: status=200 soap_server=ok; post-group-chain-600:
+        status=200 soap_server=ok; post-group-chain-32000: status=000 connection-died (curl_exit=52) worker-segfault;
+        post-group-cycle: status=500 body=4592eae1c8f4. Gateway: backend http://10.20.0.226:8161; with:
+        17 of 20 probes inline (17 declared positives), 3 to the origin, 0 unexpected, port 8863; without:
+        11 of 20 probes inline (17 declared positives), 9 to the origin, 11 unexpected (index-wsdl-serve,
+        soap-wsdl-serve, api-wsdl-serve, index-fetch-group-chain-32000, soap-fetch-group-chain-32000, api-fetch-group-chain-32000,
+        index-fetch-group-chain-600, soap-fetch-group-chain-600, soap-fetch-attrgroup-chain-96000, api-fetch-group-chain-10,
+        index-plain), port 8864'
+    - name: wsdl_attribute_group_marker
+      tier:
+      - 1
+      match:
+        body_marker: attributeGroup ref=
+      gateway_prefixes: []
+      response_profile: generic_slow
+      verdict_to_report: absent
+      tests:
+        positive:
+        - 1"><attribute name="a1" type="string"/><attributeGroup ref="tns:A2"/></attributeGroup><attributeGroup
+          name="A2"><attribu
+        - "attribute name=\"a\" type=\"string\"/>\n    <attributeGroup ref=\"tns:A\"/>\n   </attributeGroup>\n\
+          \   <element name=\"root\">\n    <"
+        negative:
+        - ''
+        - <SOAP-ENV:Envelope xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/"><SOAP-ENV:Body/></SOAP-ENV:Envelope>
+        - <message name="m"><part name="p" type="xsd:string"/></message>
+        - "Schema\">\n   <group name=\"g1\"><sequence><group ref=\"tns:g2\"/></sequence></group><group name=\"\
+          g2\"><sequence><group ref=\"tn"
+        - a=1&b=2
+      verify: 'Measured 2026-12-19T08:58:32Z on ff-apache02 (patched@http://10.20.0.226:8162, vuln@http://10.20.0.226:8161).
+        Per-arm answers: patched(8.4.29) -> post-attrgroup-chain-10: status=200 soap_server=ok; post-attrgroup-chain-2100:
+        status=500 body=f1bf082f8be2; post-attrgroup-cycle: status=500 body=ac0cc4a60001; vuln(8.4.26) ->
+        post-attrgroup-chain-10: status=200 soap_server=ok; post-attrgroup-chain-2100: status=200 soap_server=ok;
+        post-attrgroup-cycle: status=500 body=ac0cc4a60001. Gateway: backend http://10.20.0.226:8161;
+        with: 17 of 20 probes inline (17 declared positives), 3 to the origin, 0 unexpected, port 8863;
+        without: 11 of 20 probes inline (17 declared positives), 9 to the origin, 11 unexpected (index-wsdl-serve,
+        soap-wsdl-serve, api-wsdl-serve, index-fetch-group-chain-32000, soap-fetch-group-chain-32000, api-fetch-group-chain-32000,
+        index-fetch-group-chain-600, soap-fetch-group-chain-600, soap-fetch-attrgroup-chain-96000, api-fetch-group-chain-10,
+        index-plain), port 8864'

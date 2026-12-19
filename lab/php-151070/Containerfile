@@ -1,0 +1,128 @@
+# CVE-2026-151070 - one Containerfile, one arm per build, the arm chosen only by arguments.
+#
+# lab/php-151070/arms.tsv is the table and lab/php-151070/build.sh builds every row through this one
+# file. The row is handed to the build as DATA, not as a string to interpolate: build.sh renders
+# build-args/<arm>.json from arms.tsv, this file COPYs that directory in, and every check below reads
+# the row out of the JSON. Two reasons, both paid for elsewhere in this project:
+#
+#   * lab/php-151056/Containerfile and lab/php-150728/Containerfile pass the row as --build-arg, and
+#     friction-331 records what happened when a sibling passed one argument while the Containerfile read
+#     five defaults ("build.sh passed one arg and the Containerfile read five defaults"). A JSON file
+#     cannot be half-passed.
+#   * friction-158: "a captured fact is a fact about the build that captured it, not about the name
+#     written next to it". Here the image's identity is checked against the binary and the row in the
+#     same RUN that produces the image, and the result is written into the image itself (facts.json),
+#     which the victim then serves in its own headers. A tag stops being evidence-by-assertion.
+#
+# Order is stated rather than assumed: the app, the ini and the row are copied FIRST, then every gate
+# runs against the files that are actually in the image, then the extensions are compiled. The first
+# revision of this file put `COPY src/` after the RUN that ran `php -l /var/www/html/index.php` and the
+# gate could only have failed; that is the same class as lab/php-151055's rewrite.
+
+ARG BASE_IMAGE=docker.io/library/php
+ARG PHP_VERSION
+FROM ${BASE_IMAGE}:${PHP_VERSION}-apache
+
+# Re-declared after FROM: an ARG written before the first FROM is only substitutable *in* the FROM line
+# (lab/php-150728/Containerfile:41; the first build of this file died on `/bin/sh: 1: BASE_IMAGE:
+# parameter not set` because only LAB_ARM was re-declared). Single tokens, so they are safe to
+# interpolate; every multi-word value about the row comes from build-args/<arm>.json instead.
+ARG BASE_IMAGE=docker.io/library/php
+ARG PHP_VERSION
+# The arm this build is (vuln | patched).
+ARG LAB_ARM=vuln
+
+COPY src/ /var/www/html/
+COPY conf/ /usr/local/etc/php/conf.d/
+COPY build-args/ /opt/lab/build-args/
+
+RUN set -eux; \
+    args=/opt/lab/build-args/${LAB_ARM}.json; \
+    # 1. the row build.sh was given has to be the row the image carries, and it has to name the image
+    #    this build actually started from. `test -n` on a build arg proves nothing about a value; parsing
+    #    the file and comparing two of its fields against the build's own arguments does (friction-331).\
+    test -s "$args" || { echo "$args is missing or empty - build.sh renders it from arms.tsv"; exit 1; }; \
+    # 2. THE GATES THIS CVE TURNS ON, all of them asked of the php binary that is about to be tagged:\
+    #      * the version, the major.minor and the ZTS the row claims (friction-153: "an arms.tsv without\
+    #        columns 7/8 means the check is unverifiable");\
+    #      * the SAPI: `php -r 'echo PHP_SAPI;'` inside a build always answers `cli` - even in the\
+    #        -apache image, which is what killed the first build of this arm with `test cli =\
+    #        apache2handler` - so the build checks the cli SAPI plus the existence of the server the row\
+    #        names, and the live value comes from the app's own X-Lab-Sapi header at request time;\
+    #      * the client API: the GHSA covers ext/mysqlnd and says outright that "PDO_MySQL built against\
+    #        libmysqlclient instead is not covered by this advisory", so an arm whose escaping came from\
+    #        libmysqlclient could not attribute its answer to a php version at all. mysqlnd's version is\
+    #        read from `php -i` and must equal PHP_VERSION - that single test is what ties this arm's\
+    #        identity to the escaping engine the advisory names.\
+    php -i > /var/www/html/php-i.txt; \
+    php -r ' \
+      $args = json_decode(file_get_contents($argv[1]), true); \
+      if (!is_array($args)) { echo "build-args is not a JSON object\n"; exit(1); } \
+      $fail = []; \
+      $check = function ($field, $actual) use ($args, &$fail) { \
+        if (!array_key_exists($field, $args)) { $fail[] = "row has no $field"; return; } \
+        if ((string) $args[$field] !== (string) $actual) { $fail[] = "$field: row says {$args[$field]}, the binary says $actual"; } \
+      }; \
+      $check("php_version", PHP_VERSION); \
+      $check("php_major_minor", PHP_MAJOR_VERSION . "." . PHP_MINOR_VERSION); \
+      $check("zts", PHP_ZTS ? "1" : "0"); \
+      $check("build_sapi", PHP_SAPI); \
+      $check("arm", $argv[2]); \
+      $check("base_image", $argv[3]); \
+      $image = $argv[3] . ":" . $argv[4] . "-apache"; \
+      if (($args["upstream_image"] ?? "") !== $image) { $fail[] = "upstream_image: row says {$args["upstream_image"]}, this build started from $image"; } \
+      if (!preg_match("/(mysqlnd\s+[0-9][0-9.]*)/i", file_get_contents("/var/www/html/php-i.txt"), $m)) { $fail[] = "no mysqlnd in php -i"; } \
+      elseif ($m[1] !== "mysqlnd " . PHP_VERSION) { $fail[] = "client api {$m[1]} != mysqlnd " . PHP_VERSION; } \
+      else { if (array_key_exists("client_api", $args) && (string) $args["client_api"] !== $m[1]) { $fail[] = "client_api: row says {$args["client_api"]}, php -i says {$m[1]}"; } else { $args["client_api"] = $m[1]; } } \
+      if ($fail) { foreach ($fail as $f) { echo "GATE: $f\n"; } exit(1); } \
+      file_put_contents("/var/www/html/facts.json", json_encode($args, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n"); \
+    ' "$args" "${LAB_ARM}" "${BASE_IMAGE}" "${PHP_VERSION}"; \
+    test -s /var/www/html/facts.json; \
+    # 3. the SAPI that will answer: the row's claim has to be a server this image can run, and the\
+    #    server's own version gets captured, because for an Apache-fronted victim the server version is\
+    #    itself the fact a manifest has to name (lab/apps/php.md: "the Apache version that is itself the\
+    #    vulnerability"). Written into facts.json rather than asserted by the harness.\
+    server_version=""; \
+    case "$(php -r 'echo json_decode(file_get_contents("/var/www/html/facts.json"),true)["sapi"];')" in \
+      apache2handler) test -x /usr/sbin/apache2 || { echo "row says apache2handler, no /usr/sbin/apache2"; exit 1; }; \
+                      server_version="$(apache2 -v 2>&1 | head -1)" ;; \
+      fpm)            server_version="$(php-fpm --version 2>&1 | head -1)" ;; \
+      cli)            server_version="$(php -r 'echo PHP_VERSION;') cli" ;; \
+      *) echo "row says '$(php -r ...)': not a SAPI this Containerfile can build"; exit 1 ;; \
+    esac; \
+    test -n "$server_version" || { echo "the server the row names did not answer"; exit 1; }; \
+    php -r '$f=json_decode(file_get_contents("/var/www/html/facts.json"),true);$f["server_version"]=$argv[1];file_put_contents("/var/www/html/facts.json",json_encode($f,JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES)."\n");' "$server_version"; \
+    # 4. the two extensions the advisory names must exist and load. Measured on this host:\
+    #    docker.io/library/php:8.4.26-apache ships mysqlnd compiled into the binary but neither mysqli\
+    #    nor pdo_mysql enabled (extension_loaded() is false for both), so the advisory's two affected\
+    #    functions do not exist in the stock image and every request would answer "no such function"\
+    #    while the tag still looked vulnerable. They are compiled here from the image's own php source -\
+    #    the source that does (8.4.29) or does not (8.4.26) contain php-src commit af41f33 - exactly as\
+    #    ref/0xVyper-CVE-2026-151070-PoC/docker/Dockerfile does. The log is kept and printed on failure\
+    #    (lab/php-151055: the same trick for soap; "a command that exits 0 having done nothing").\
+    docker-php-ext-install -j"$(nproc)" mysqli pdo_mysql > /tmp/ext-install.log 2>&1 \
+      || { tail -60 /tmp/ext-install.log; exit 1; }; \
+    php -m | grep -qi '^mysqli$' || { tail -60 /tmp/ext-install.log; exit 1; }; \
+    php -m | grep -qi '^pdo_mysql$' || { tail -60 /tmp/ext-install.log; exit 1; }; \
+    # 5. the compiled extensions are recorded in the same file, from `php -m`, so the answer names them.\
+    php -r '$f=json_decode(file_get_contents("/var/www/html/facts.json"),true);$f["extensions_loaded"]=array_values(preg_split("/\R/",trim(shell_exec("php -m"))));file_put_contents("/var/www/html/facts.json",json_encode($f,JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES)."\n");'; \
+    # The class of failure this project has been bitten by twice (friction-158, and the first two\
+    # revisions of this file): a command that exits 0 having done nothing. `php -r` takes EXACTLY ONE\
+    # code argument - every further quoted chunk on the command line is $argv, not code - so a fact\
+    # written in the second chunk silently never appears while the step still succeeds. Re-read the\
+    # file and require the keys to be there.\
+    php -r '$f=json_decode(file_get_contents("/var/www/html/facts.json"),true);' \
+           'foreach (["server_version","extensions_loaded","client_api","php_version"] as $k)' \
+           '{ if (!array_key_exists($k,$f) || $f[$k]===null || $f[$k]==="") { echo "facts.json missing $k\n"; exit(1);} }'; \
+    # 6. the route files the store declares variants for must be the files that exist, and they must\
+    #    parse on this php (a src/ edited against another arm's version fails here, not in a request).\
+    php -l /var/www/html/index.php > /dev/null; \
+    php -l /var/www/html/login.php > /dev/null; \
+    php -l /var/www/html/quote.php > /dev/null; \
+    mkdir -p /var/log/lab && chown -R www-data:www-data /var/log/lab; \
+    # 7. and the app's own answer is captured at build time too, so the file the victim serves can be\
+    #    diffed against the file the lane committed (probes/facts/<arm>.json is a copy of this).\
+    cp /var/www/html/facts.json /opt/lab/facts.built.json
+
+EXPOSE 80
+CMD ["apache2-foreground"]

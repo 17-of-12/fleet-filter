@@ -300,6 +300,58 @@ class AGateRunIsRememberedPerTree(PublishedTree):
                       "TTL=0 did not disable the reuse of a cached pass")
         self.assertEqual(2, len(self.gate_runs()), out)
 
+    def test_a_cached_pass_older_than_the_ttl_is_not_reused(self):
+        """A pass the TTL has outlived stops answering, so the same tree is gated again.
+
+        The case above sets `FLEET_FILTER_EXPORT_GATE_CACHE_TTL=0`, which the lookup short-circuits on
+        (`n > 0`) and therefore never reaches the age comparison `now - $4 <= n`; every other case
+        queries the default TTL against a stamp seconds old. This row is the one that exercises the
+        comparison for real: a real TTL, a real stamp, an age past the bound - and, in the second
+        half, a row with no usable stamp at all, which is what the `$4 + 0 > 0` guard exists to reject.
+        """
+        code, out = self.publish(self.export_one, BRANCH_ONE, "publish the first gated export")
+        self.assertEqual(0, code, out)
+        self.assertEqual(1, len(self.gate_runs()), out)
+
+        expired = "pass %s %s 1000000000\n" % tuple(self.cache_rows()[0].split()[1:3])
+        with open(os.path.join(self.state, "export-gate.cache"), "w", encoding="utf-8") as handle:
+            handle.write(expired)
+
+        code, out = self.publish(self.export_one, BRANCH_TWO, "republish once the pass has expired")
+        self.assertEqual(0, code, out)
+        self.assertIn("gate: bin/check.sh --all in %s" % self.worktree, out,
+                      "an expired pass was reused in place of gating the tree")
+        self.assertNotIn("not re-run", out, "the run still called an expired pass a reuse")
+        self.assertEqual(2, len(self.gate_runs()), out)
+        rows = self.cache_rows()
+        self.assertEqual(1, len(rows), "the expired row survived the rewrite: %r" % rows)
+        self.assertTrue(rows[0].startswith("pass %s %s" % (self.tree_of(BRANCH_TWO),
+                                                           remote_git_out(self.remote, "rev-parse",
+                                                                          "refs/heads/" + BRANCH_TWO))),
+                        "the fresh pass does not name the tree and commit just gated: %r" % rows)
+
+    def test_a_cached_pass_with_an_unusable_timestamp_is_not_reused(self):
+        """A row whose timestamp field is empty is a miss, not an answer of "0 seconds old".
+
+        `gate_cache_lookup` refuses a row unless `$4 + 0 > 0`; with 0 as the epoch the row's age is
+        the whole clock, so the TTL rejects it too - but a row that is merely malformed must not be
+        read as a pass, because the gate's memory is the only thing standing between a re-gate and a
+        push.
+        """
+        code, out = self.publish(self.export_one, BRANCH_ONE, "publish the first gated export")
+        self.assertEqual(0, code, out)
+        self.assertEqual(1, len(self.gate_runs()), out)
+
+        row = "pass %s %s\n" % tuple(self.cache_rows()[0].split()[1:3])
+        with open(os.path.join(self.state, "export-gate.cache"), "w", encoding="utf-8") as handle:
+            handle.write(row)
+
+        code, out = self.publish(self.export_one, BRANCH_TWO, "republish with a malformed row")
+        self.assertEqual(0, code, out)
+        self.assertEqual(2, len(self.gate_runs()), out)
+        self.assertIn("gate: bin/check.sh --all in %s" % self.worktree, out,
+                      "a malformed cache row stood in for a gate")
+
     def test_a_published_tree_gated_once_and_pushed_reports_nothing_to_publish(self):
         """The ordinary repeat still exits before the gate, so the cache is not what silences it.
 
