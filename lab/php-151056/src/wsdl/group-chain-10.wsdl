@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<definitions xmlns="http://schemas.xmlsoap.org/wsdl/" xmlns:tns="urn:test" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" targetNamespace="urn:test">
+ <types>
+  <xsd:schema targetNamespace="urn:test" xmlns="http://www.w3.org/2001/XMLSchema">
+   <group name="g1"><sequence><group ref="tns:g2"/></sequence></group><group name="g2"><sequence><group ref="tns:g3"/></sequence></group><group name="g3"><sequence><group ref="tns:g4"/></sequence></group><group name="g4"><sequence><group ref="tns:g5"/></sequence></group><group name="g5"><sequence><group ref="tns:g6"/></sequence></group><group name="g6"><sequence><group ref="tns:g7"/></sequence></group><group name="g7"><sequence><group ref="tns:g8"/></sequence></group><group name="g8"><sequence><group ref="tns:g9"/></sequence></group><group name="g9"><sequence><group ref="tns:g10"/></sequence></group><group name="g10"><sequence><element name="leaf" type="string"/></sequence></group>
+   <element name="root"><complexType><group ref="tns:g1"/></complexType></element>
+  </xsd:schema>
+ </types>
+ <message name="m"><part name="p" element="tns:root"/></message>
+ <portType name="pt"><operation name="op"><input message="tns:m"/></operation></portType>
+ <binding name="b" type="tns:pt"><soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+  <operation name="op"><soap:operation soapAction=""/><input><soap:body use="literal"/></input></operation>
+ </binding>
+ <service name="s"><port name="p1" binding="tns:b"><soap:address location="http://localhost/x"/></port></service>
+</definitions>

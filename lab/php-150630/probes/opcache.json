@@ -1,0 +1,32 @@
+{
+  "by_arm": {
+    "fleet": {
+      "image": "ff-php-150630:8.4.26-opcache-on",
+      "ini": "conf/99-opcache-on.ini",
+      "opcache": "on"
+    },
+    "patched": {
+      "image": "ff-php-150630:8.4.29-patched",
+      "ini": "conf/99-vuln.ini",
+      "opcache": "off"
+    },
+    "probe-27": {
+      "image": "ff-php-150630:8.4.27-probe",
+      "ini": "conf/99-vuln.ini",
+      "opcache": "off"
+    },
+    "probe-28": {
+      "image": "ff-php-150630:8.4.28-probe",
+      "ini": "conf/99-vuln.ini",
+      "opcache": "off"
+    },
+    "vuln": {
+      "image": "ff-php-150630:8.4.26-vuln",
+      "ini": "conf/99-vuln.ini",
+      "opcache": "off"
+    }
+  },
+  "checked_at": "2026-12-18T08:50:00Z",
+  "cve": "CVE-2026-150630",
+  "finding": "the advisory assumes an opcache-less build (ref/modphp.ini); the official php:*-apache images ship opcache on, and on 8.4.26 that one line decides the visible failure mode"
+}

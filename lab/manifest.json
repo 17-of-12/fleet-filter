@@ -110,6 +110,46 @@
      ]
     },
     {
+     "container": "ff-fpm-150387-vuln",
+     "image": "localhost/ff-fpm-150387:8.4.26-vuln",
+     "version": "8.4.26",
+     "cve": "CVE-2026-150387",
+     "ports": [
+      9000
+     ],
+     "note": "the vulnerable pool of lab/fpm-150387: php:8.4.26-fpm, on ff-fpmnet (the lane's Containerfile is one file with ARG PHP_VERSION/ARM, so the two arms differ by the base image tag and nothing else). 8.4.26 is inside the advisory's 8.4.* < 8.4.29 range; the page this image ships is the file the CVE is in - sha256 e198a42dbf19655d9ec3f93ad74f09538b7fe8211ec7d1b5f13bec2f4569ea14, copied into web/vuln/status.html.sha by deploy.sh. The pool also answers the three settings the advisory assumes: pm.status_path is set here because the stock image ships it commented out (ff-fpm measured `pm.status_path => no value`)"
+    },
+    {
+     "container": "ff-fpm-front-150387-vuln",
+     "image": "docker.io/library/nginx:alpine",
+     "version": "alpine",
+     "cve": "CVE-2026-150387",
+     "ports": [
+      8145
+     ],
+     "note": "the front of the vulnerable arm - the address the ledger's victim field names and the address the gateway fronts. nginx/conf.d from nginx/vuln.conf: `location = /status` (SCRIPT_FILENAME /status) and `location ~ \\.php$` (SCRIPT_FILENAME /var/www/html$fastcgi_script_name) both to ff-fpm-150387-vuln:9000, and /usr/share/nginx/html bind-mounted from web/vuln so the arm serves the status page the image shipped"
+    },
+    {
+     "container": "ff-fpm-150387-patched",
+     "image": "localhost/ff-fpm-150387:8.4.29-patched",
+     "version": "8.4.29",
+     "cve": "CVE-2026-150387",
+     "ports": [
+      9000
+     ],
+     "note": "the fixed pool of the same lane: php:8.4.29-fpm, the release the advisory names. ref/fix-8.4.26-to-8.4.29.diff is the diff between the two status pages (innerHTML -> textContent), which is why the lane ships two images rather than one image and a written claim"
+    },
+    {
+     "container": "ff-fpm-front-150387-patched",
+     "image": "docker.io/library/nginx:alpine",
+     "version": "alpine",
+     "cve": "CVE-2026-150387",
+     "ports": [
+      8146
+     ],
+     "note": "the front of the fixed arm; the A/B the ledger needs is these two pages rendered from the same plant request, so the difference the A/B shows is the difference the release made"
+    },
+    {
      "container": "ff-fpm-front",
      "image": "docker.io/library/nginx:alpine",
      "version": "alpine",

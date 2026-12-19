@@ -1,0 +1,75 @@
+# CVE-2026-150728 victim images - see README.md in this directory.
+#
+# One file, four arms, two build args (the version and the ini) and nothing else, which is the
+# fleet's pattern for a CVE with more than two arms (lab/php-150630/Containerfile,
+# lab/php-129496/Containerfile): when two arms differ by an argument alone, a difference in their
+# answers is a fact about that argument.
+#
+#   8.4.26 + use_strict_mode=1   the vulnerable arm, and the version the fleet itself runs
+#                                (lab/manifest.json: ff-php is docker.io/library/php:8.4.26-apache).
+#                                GHSA-8mvj-9vcm-2r68 covers `>= 8.4.0, < 8.4.29`.
+#   8.4.29 + use_strict_mode=1   the fixed arm, the release that carries the patch
+#                                (ref/GHSA-8mvj-9vcm-2r68.patch), so vuln vs patched differs by the
+#                                fix and nothing else.
+#   8.4.26 + use_strict_mode=0   the `fleet` arm. The advisory's own first words are "with
+#                                session.use_strict_mode enabled, which is not the default", and 0 is
+#                                what the image ships and what ff-php runs. Building the same version
+#                                without that line is what turns the sentence into a measurement:
+#                                probes/fleet.json is the answer the fleet would give, and it is the
+#                                answer the patched arm gives, which is the shape of the fix.
+#   8.4.28 + use_strict_mode=1   an in-range probe, the version directly below the fix.
+#                                lab/apps/php.md's rule is that the affected range gets measured
+#                                rather than quoted; PR #164's review of lab/php-150630 flagged a
+#                                lane that quoted its own range. The image is already on the host, so
+#                                the measurement costs one build line.
+#
+# THE `php -r 'echo PHP_VERSION'` CHECK IS NOT DECORATION. friction-158: lab/php-150185 built an
+# image tagged 8.0.32 whose `php -v` reported 8.0.31, and every measurement that lane made described
+# a build other than the one its entry named. A tag is a claim; the version string the binary prints
+# is the measurement, so the build now fails instead of the ledger. (Checked 2026-12-18 on
+# ff-apache02 before this file was written: the three tags used here print 8.4.26, 8.4.28, 8.4.29.)
+#
+# THE `php -i | grep 99-lab.ini` LINE IS ALSO NOT DECORATION. `COPY conf/x.ini ...` succeeds when the
+# file exists in the build context; whether PHP parses it is a second question (lab/php-126714's
+# "configured is not the same as works" wall, and lab/apps/php.md's php-fpm entry: an ini under
+# /usr/local/etc/php/conf.d is read by the CLI too, so the CLI is the cheapest way to prove the file
+# landed before trusting a request to it).
+
+ARG PHP_VERSION=8.4.26
+FROM docker.io/library/php:${PHP_VERSION}-apache
+
+# Re-declared after FROM: an ARG declared before the first FROM is only substitutable in the FROM
+# line itself, so a RUN below would otherwise see an empty value and `test "" = ""` would pass
+# without having checked anything.
+ARG PHP_VERSION
+ARG LAB_INI=conf/99-strict-on.ini
+COPY ${LAB_INI} /usr/local/etc/php/conf.d/99-lab.ini
+COPY conf/apache-lab.conf /etc/apache2/conf-enabled/lab-includes.conf
+# Over the image's own vhost, for the one line in it this lane needs (see the file's header). The
+# image's file is a symlink into sites-available; COPY replaces the symlink with a regular file, which
+# is what `a2ensite` would have written anyway.
+COPY conf/000-default.conf /etc/apache2/sites-enabled/000-default.conf
+
+RUN set -eux; \
+    test "$(php -r 'echo PHP_VERSION;')" = "${PHP_VERSION}"; \
+    test "$(php -r 'echo ini_get("session.save_path");')" = "/var/www/html/sessions"; \
+    php -i 2>/dev/null | grep -E '99-lab\.ini'; \
+    apache2ctl -M 2>/dev/null | grep -E 'php_module'; \
+    apache2ctl configtest 2>&1 | grep -Ei 'Syntax OK|ServerRoot|server.crt'; \
+    test -f /etc/apache2/conf-enabled/lab-includes.conf; \
+    grep -q 'CustomLog ${APACHE_LOG_DIR}/access.log fleetlab' /etc/apache2/sites-enabled/000-default.conf
+
+# The application: src/index.php (the request surface, and the reference test's own app - see its
+# header) and src/cli-probe.php (the upstream fix's three .phpt bodies, runnable one per process, so
+# the reference test itself can be executed on both arms; see ref/SOURCE).
+COPY src/ /var/www/html/
+RUN rm -f /var/www/html/index.html
+
+# The file conf/*.ini points error_log at. If www-data cannot write it PHP falls back to the SAPI log
+# and the victim-side artefact the manifest quotes is simply missing, so it is created here rather
+# than trusted (lab/php-126714 again).
+RUN touch /var/log/php-error.log \
+ && chown www-data:www-data /var/log/php-error.log \
+ && chmod 644 /var/log/php-error.log
+
+# Keep the base image's CMD (`apache2-foreground`).

@@ -28,12 +28,20 @@ set -euo pipefail
 
 HOST="${FF_PHP_HOST:-10.20.0.226}"                       # ff-apache02, by address (lab/apps/php.md:
 SSH="ssh -n -o StrictHostKeyChecking=no -o ConnectTimeout=10 ${HOST}"   # the name does not resolve here)
+SSHPIPE="ssh -o StrictHostKeyChecking=no -o ConnectTimeout=10 ${HOST}"  # the same ssh, unprefixed, for pipes
 # `-n` on the loop's ssh is not decoration: without it ssh reads the loop's own stdin and eats the
 # rest of the here-string, so the first iteration runs and the loop ends with exit 0 - one container
 # started out of three, and nothing in the output says so. That is the failure mode this project's
 # ledger calls a command that "exits 0 having done nothing"; the sibling's lab/php-128988/deploy.sh
 # avoids it by looping over a `for spec in ...` list (a list, not stdin) and this lane, using
 # `while read`, has to say `-n`.
+# The half this file used to leave unstated, and the half lab/fpm-150387 lost a build on once it was
+# copied out of here (friction-157): the same `-n` cannot be reused wherever ssh is *given* input, and
+# `-n` means "read stdin from /dev/null", so `tar -cf - . | ssh -n host 'tar -xf -'` hands the archive
+# to /dev/null and the remote tar answers "This does not look like a tar archive" having extracted
+# nothing. Both forms are named from here on - `${SSH}` for commands, `${SSHPIPE}` for pipes - which
+# is what tests/unit/test_lab_deploy.py now pins for every lane, so the rule is not re-derived next
+# time this script is copied.
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REMOTE="${REMOTE_DIR:-/tmp/lane-150185}"
 ARMS="${ARMS:-all}"
@@ -43,11 +51,11 @@ ARM_TABLE="$(cd "${HERE}" && ./gen_store_entry.py --dump-arms)"
 
 build() {
   echo "[deploy] syncing ${HERE} -> ${HOST}:${REMOTE}"
-  ssh -o StrictHostKeyChecking=no "${HOST}" "mkdir -p ${REMOTE}"
+  ${SSH} "mkdir -p ${REMOTE}"
   # `tar | tar` and not scp: the lane is a directory of small files including the probe tables, and
   # the sibling lane hit a wall copying a *quoted* path (`lab/php-128988/deploy.sh` records it as the
   # short-name/ quoting wall). One pipe, no globbing, no quoting to get wrong.
-  tar -C "${HERE}" -cf - . | ssh -o StrictHostKeyChecking=no "${HOST}" "rm -rf ${REMOTE} && mkdir -p ${REMOTE} && tar -xf - -C ${REMOTE}"
+  tar -C "${HERE}" -cf - . | ${SSHPIPE} "rm -rf ${REMOTE} && mkdir -p ${REMOTE} && tar -xf - -C ${REMOTE}"
 
   while IFS=$'\t' read -r role upstream local _container _port; do
     [ "${ARMS}" = "all" ] || [ "${ARMS}" = "${role}" ] || continue

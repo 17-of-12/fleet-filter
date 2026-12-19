@@ -1,0 +1,20 @@
+AH00558: apache2: Could not reliably determine the server's fully qualified domain name, using 10.88.9.164. Set the 'ServerName' directive globally to suppress this message
+AH00558: apache2: Could not reliably determine the server's fully qualified domain name, using 10.88.9.164. Set the 'ServerName' directive globally to suppress this message
+[Fri Dec 18 08:49:43.065142 2026] [mpm_prefork:notice] [pid 1:tid 1] AH00163: Apache/2.4.72 (Debian) PHP/8.4.29 configured -- resuming normal operations
+[Fri Dec 18 08:49:43.065246 2026] [core:notice] [pid 1:tid 1] AH00094: Command line: 'apache2 -D FOREGROUND'
+10.88.0.1 - - [18/Dec/2026:08:49:43 +0000] "GET /index.php HTTP/1.1" 200 210 "-" "curl/7.88.1"
+10.20.0.226 - - [18/Dec/2026:08:49:52 +0000] "GET /index.php HTTP/1.1" 200 210 "-" "curl/7.88.1"
+10.20.0.226 - - [18/Dec/2026:08:49:52 +0000] "POST /index.php HTTP/1.1" 200 210 "-" "curl/7.88.1"
+10.20.0.226 - - [18/Dec/2026:08:49:52 +0000] "POST /index.php HTTP/1.1" 200 210 "-" "curl/7.88.1"
+10.20.0.226 - - [18/Dec/2026:08:49:52 +0000] "POST /index.php HTTP/1.1" 200 210 "-" "curl/7.88.1"
+[Fri Dec 18 08:49:52.660822 2026] [include:error] [pid 12:tid 12] [client 10.20.0.226:50328] AH01349: unknown parameter "echoback" to tag config in /var/www/html/index.shtml
+10.20.0.226 - - [18/Dec/2026:08:49:52 +0000] "GET /index.shtml HTTP/1.1" 200 2587 "-" "curl/7.88.1"
+10.20.0.226 - - [18/Dec/2026:08:49:52 +0000] "GET /fatal.php HTTP/1.1" 500 211 "-" "curl/7.88.1"
+10.20.0.226 - - [18/Dec/2026:08:49:52 +0000] "GET /index.html HTTP/1.1" 404 478 "-" "curl/7.88.1"
+10.20.0.226 - - [18/Dec/2026:08:49:52 +0000] "GET /INDEX.PHP HTTP/1.1" 404 478 "-" "curl/7.88.1"
+10.20.0.226 - - [18/Dec/2026:08:49:52 +0000] "GET /index.php/ HTTP/1.1" 200 210 "-" "curl/7.88.1"
+10.20.0.226 - - [18/Dec/2026:08:49:52 +0000] "GET / HTTP/1.1" 200 210 "-" "curl/7.88.1"
+[Fri Dec 18 08:49:52.691060 2026] [php:error] [pid 13:tid 13] [client 10.20.0.226:50384] script '/var/www/html/wp-login.php' not found or unable to stat
+10.20.0.226 - - [18/Dec/2026:08:49:52 +0000] "GET /wp-login.php HTTP/1.1" 404 478 "-" "curl/7.88.1"
+10.20.0.226 - - [18/Dec/2026:08:49:52 +0000] "HEAD / HTTP/1.1" 200 177 "-" "curl/7.88.1"
+
