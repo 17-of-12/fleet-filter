@@ -551,6 +551,60 @@ is `lab/php-151056/deploy-verify.txt` and the manifest's `deployment` block; the
 (`X-Powered-By: PHP/8.4.26`, `X-Lab-App: php-151056`), which is what separates "the gateway answered" from
 "the origin is down".
 
+### Review (PR #169, packet `tmp/review-169`) - what the adversarial pass found and what it cost
+
+The release published as PR #17-of-12/fleet-filter#169 (export commit `59e04a4`, private head
+`cb03dfb3`) and was reviewed adversarially, then every finding was re-measured before anything was
+changed. Four findings, all confirmed, and the fixes they forced:
+
+- **a fixture the enforcement contradicts** (`/soap.php?wsdlx=1`). The variant declares it negative and
+  the gateway claims it: `match_detection` is `target.starts_with(prefix)` over the folded target with
+  no parameter boundary, and the serve form's target *is* `/soap.php?wsdl`, so no literal prefix
+  separates the two. Measured on a gateway built from this tree and run on the shipped policy: the
+  request answers 404 with `X-Fleet-Filter-Deception: exploit-probe` and spools
+  `prefix:/soap.php?wsdl`. No gate can see the direction - `bin/render-gateway-detection.py` only
+  checks prefix -> positive - and the class is store-wide: 399 fixtures sit on variants that declare
+  prefixes, 86 of them are strings a declared prefix claims, and all 86 are refused by the variant's
+  own regex, across 19 of the 34 entries. CVE-2026-151055 admits this in a generator comment; this
+  lane's generator had the same fixture with no comment and the manifest said nothing, so the
+  admission now lives in `next` (the fix is a boundary-aware matcher in the gateway, not a wider regex).
+- **a number no builder printed** - "34 live variants, deduped from 40 across 18 CVEs" in
+  `deploy-verify.txt`. The store the same line quotes renders as 34 entries / 82 variants (46 enforced,
+  14 by body marker, 4 unsupported, 16 log-only, 2 disabled) with 230 prefixes, 12 body markers and 7
+  shapes; 34 is the entry count. Correction 1, and the skill's "quote a size from the builder, not from
+  the previous draft" wall hit a second time in the same lane.
+- **a claim stronger than its own corroboration** - "the vuln arm's five segfaults". The capture flags
+  five rows `crashed` and the container's log gained three segfault lines for that run (20 before, 23
+  after, pids 37/39/41 within 0.33 ms), and `poc.py:33-36` makes that ledger the corroboration for a
+  claimed crash, so three crashes are corroborated and two rest on `curl_exit=52` alone. Correction 2;
+  the note now states it at the strength the ledger supports. A `crashed:true` row is a curl-exit
+  inference - quote the ledger next to it.
+- **fetch spellings the folded target hides** - `GET /soap.php/x?wsdl=<deep>`, `GET /%73oap.php?wsdl=<deep>`
+  and `GET /soap.php?x=1&wsdl=<deep>` each reach the `isset($_GET['wsdl'])` branch and each ends the
+  worker (curl 52), while matching neither prefix nor regex (the fold decodes no percent-escapes and a
+  query matches a prefix only when it starts with `wsdl`), so the gateway proxies them, takes the 502 the
+  dead child leaves behind and records no claim; a GET has no body for the marker variants either. The
+  sibling documents the `?x=1&wsdl=` half; the path-info and percent-encoded halves are now in `next`.
+
+Four walls from the release plumbing itself, all general to this repo rather than to php:
+`bin/check.sh --all` resolves the repository to lint through `$FLEET_FILTER_REPO` (`bin/commit-lint.py:79`),
+so in a worktree session it grades the primary checkout's history instead of the branch under release -
+the gate that certified this lane passed while the branch's own `feat(lane)` subject (91 characters,
+limit 72) was unexamined, and went red the moment main moved onto it (friction-169; the remedy is the
+repo's own, precedent `69095652`: raise `.commit-lint-baseline`, which this lane now does);
+`bin/release-cve.sh --open-only` runs the public publish in the foreground and that publish's own export
+gate takes ~11 minutes, so wrapping it in `timeout 1500` kills the run *after* the merge has already
+landed and the PR has to be opened afterwards with `bin/publish-public.sh --worktree tmp/public-clone
+--token-file /var/lib/fleet-filter/installation-token --pr --branch release/cve-... --message ...`
+(run detached, poll the log); and `bin/review-packet.sh` is a program with its own shebang - running it
+through `.venv/bin/python`, as the venv habit suggests, is a SyntaxError; and the same run needs
+`FLEET_FILTER_CLONE` set to `<repository>/tmp/public-clone`, because
+`bin/review-packet.sh` derives the public clone from the repo root it was asked about
+(`bin/review-packet.sh:119,125`) - point `FLEET_FILTER_REPO` at a worktree (friction-169's fix) and the
+cloned tree moves to a path that never exists, the packet loses its `public clone:` row and
+`tests/unit/test_review_packet.py` fails with "the published head ... names no private commit"
+(friction-170).
+
 ## Verification
 
 - The request that proves it: run the PoC and show it working (`uid=33` is the apache user).

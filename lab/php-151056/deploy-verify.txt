@@ -3,8 +3,14 @@
 # backend: http://10.20.0.226:8161 (ff-php-151056-vuln, PHP 8.4.26 - this lane's own arm)
 # policy_sha256: 812012d16997d8142ebdf86798875c6bc9fec3d4055a7a188b2cc82ec10fa34b
 # gateway sha256: 9bb484daa452bf34bef34b8c94d69cfd7b3bec99348147d471e535943a85c5d2, version 0.1.0
-# policy: 34 live variants, deduped from 40 across 18 CVEs (the store at 0c60dd30, rendered while the
-#           branch tip was still 044c7da7, before the rebase onto main; this lane included)
+# policy: 34 store entries / 82 variants - 46 enforced, 14 by body marker, 4 unsupported, 16 log-only,
+#           2 disabled; 230 prefixes, 12 body markers, 7 shapes (the store at 0c60dd30, store_sha256
+#           c12cd7d7cb503a92117a81dffd8467e3f14f3e3cdcfe2f9e87eb1d76484a1c87, rendered while the branch
+#           tip was still 044c7da7, before the rebase onto main; this lane included). The first draft of
+#           this line said "34 live variants, deduped from 40 across 18 CVEs": 34 is the store's entry
+#           count, not a variant count, and no rendering of that store yields 40 or 18 - the numbers now
+#           come from the render header the skill tells you to quote, and the change is recorded with
+#           bin/correction.py after review of PR #169.
 # verified_utc: 2026-12-19T11:17:34Z (a 202602 patch-month stamp; the host clock, not 2025)
 # verified_by: agent
 #
