@@ -72,13 +72,17 @@ Verification probes (fresh source address per request, per the quarantine-keying
     The second answer reads source=memo because the first made 127.0.0.31 a quarantined subject -
     the same map/memo distinction lab/php-150739's deploy-verify records for its listener.
 
-  POST /soap.php (body = src/wsdl/ref.wsdl, the crashing WSDL) from 127.0.0.33
+  POST /soap.php (body = src/wsdl/ref.wsdl - the benign control of the POST set) from 127.0.0.33
     HTTP/1.1 404 Not Found  ...  X-Fleet-Filter-Deception: exploit-probe;drip_ms=2550;chunks=52
     -> spooled 1797649265-127.0.0.33-body_xsd_attribute.json (claim_key body:xsd:attribute).
-    This is the counterfactual in the flesh: the same bytes answered `curl: (52) Empty reply from
-    server` + `child pid exit signal Segmentation fault (11)` when sent direct (poc run
-    20261219T022354Z, arm vuln), and through the listener they never reach the engine - the
-    gateway answers and the 8.4.26 worker that would have died stays alive.
+    The first version of this file called ref.wsdl "the crashing WSDL" and quoted the (52)
+    counterfactual for these bytes; measured, ref.wsdl constructs cleanly on both arms (post-ref:
+    200, X-Lab-Soap-Server: ok) - the `curl: (52)` + `child pid exit signal Segmentation fault (11)`
+    rows belong to post-inline, post-server, post-unprefixed and post-xsd-import (poc run
+    20261219T022354Z, arm vuln). What this probe legitimately shows is the marker variant claiming
+    a POST at a route the uri_regex prefix set cannot reach; the crash the gateway prevented at
+    that route is the one recorded in the poc run for the same route with a crashing body
+    (corrected via PR #168 review).
 
   GET / (benign control) from 127.0.0.32
     HTTP/1.1 200 OK

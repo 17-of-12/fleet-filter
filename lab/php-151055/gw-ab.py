@@ -133,8 +133,8 @@ def sha256(text: str) -> str:
 def slug(text: str) -> str:
     """Filesystem-safe name for a request, keeping a digest whenever the name loses information.
 
-    Body files are named by probe id: this entry's rows share paths (`/index.php?until=` appears three
-    times with three different values), so naming by path would overwrite two of the three.
+    Body files are named by probe id: this entry's rows share paths (five POSTs all go to
+    `/soap.php`, three GETs share `/soap.php?wsdl` shapes), so naming by path would overwrite.
     """
     flat = re.sub(r"[^A-Za-z0-9._-]", "_", text)
     if flat == text and len(text) <= 80:
@@ -408,18 +408,16 @@ def arm_run(name: str, port: int, render_args: list[str], backend: str, run_dir:
 def verdict(with_arm: dict, without_arm: dict) -> str:
     r"""`match` when the `with` arm answered inline exactly the requests this entry covers.
 
-    `gen_store_entry.control_stopped_it` is the ledger's rule, but its fallback compares the `with` arm's
-    `inline` count against its `declared_positive` count - written for entries whose fixtures and enforced
-    set are the same population (a header-value entry: 9 positives, 9 inline, lab/php-150728). This entry
-    cannot have that equality: the store declares 23 positive fixtures and the prefixes it declares cover
-    29 requests, because a prefix ending at `?until=` also matches the values the `uri_regex` refuses (the
-    six `*-plain-now` rows). The rule used here is the one that asks the right question - every
-    prefix-covered request answered inline and nothing else did - and the value is *written into*
-    measured.json, which `control_stopped_it` reads before it applies its own fallback, so the ledger
-    states this verdict rather than a second, wrong one.
-
-    The `without` arm never changes the verdict: this entry is excluded from that policy, so everything it
-    answers inline there comes from sibling entries and is reported as overlap.
+    `gen_store_entry.control_stopped_it` is the ledger's rule; it prefers a `control_stopped_it`
+    value already present in measured.json and otherwise compares the `with` arm's `inline` count
+    against `declared_positive`. For this lane the equality holds as measured (12 of 17 probes
+    inline, exactly the 12 declared positives - the five remainder rows are the documented
+    blind-spot set), and this function implements the stricter question directly: every
+    enforced-by-this-entry row answered inline and nothing else did, scored against the whole
+    request set so an unexpected claim (here: the sibling 150630's `index-*` rows on the
+    `without` arm) shows up as a note instead of silently moving the verdict. The `without` arm
+    never changes the verdict: this entry is excluded from that policy, so everything it answers
+    inline there comes from sibling entries and is reported as overlap.
     """
     if with_arm["mismatches"]:
         return "partial"

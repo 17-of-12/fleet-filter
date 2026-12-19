@@ -441,9 +441,11 @@ container log - the lane counts the segfault lines before and after every batch 
 official capture) because the *response* alone cannot name the cause; the patched arm answers the same
 bytes with `HTTP/1.1 500` and the fix's exact words, `SOAP-ERROR: Parsing Schema: recursive attribute
 'ref' attribute 'urn:cycle:A'`, which the store records as the patched arm's body_sha256
-(d3a5ed09...). The app (`src/index.php`) prints its id in one header line before constructing anything,
-so a request that kills the worker still reports which route attempted it - the 150739 lesson about
-answering before the call, reused.
+(d3a5ed09...). The app (`src/index.php`) prints its id in one header line before constructing
+anything, which is what makes the *answering* rows parseable by poc.py's `-D -` capture (the
+150739 header contract); a request that kills the worker answers nothing at all - the headers die
+in PHP's buffer with the child - and is identified by curl's `000`/`(52)` against the probe table
+plus the container's segfault line, not by any header.
 
 The signature pair (uri_regex over the six `index|soap|api.php[?]wsdl[=url]` spellings plus the
 literal body marker `xsd:attribute`) has a documented blind spot the harness measures instead of

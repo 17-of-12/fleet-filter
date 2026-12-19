@@ -14,9 +14,11 @@ instead of restating any of it.
 What is measured and what is asserted
 -------------------------------------
 The fixture set is not this lane's invention. php-src ships `ext/soap/tests/GHSA-m3cq-rxj5-32q9/` -
-nine WSDL/XSD fixtures plus three `.phpt` drivers - and this lane vendors all of it into `ref/`
-and serves the same bytes from the victim image (`src/wsdl/`), so every request in `PROBES` carries
-document content upstream itself pairs with this GHSA. `poc.py capture` replays the table on both
+nine WSDL/XSD fixtures (the three `.phpt` drivers are not vendored) - and this lane vendors the
+schema documents in `ref/` and serves five of them from the victim image (`src/wsdl/`) as the
+`PROBES` bodies, so every recorded request carries document content upstream itself pairs with this
+GHSA; the four vendored documents the table never exercises are named in `next` rather than implied.
+`poc.py capture` replays the table on both
 arms and writes `measured.json`; the store entry's `verify:` text is generated from that file, so a
 re-recorded run moves the sentence with the data instead of leaving prose to rot beside it
 (friction-105: a command quoted as the source of a number has to print it).
@@ -84,8 +86,10 @@ WSDL_ROLES = {
     "server.wsdl": "the crash fixture reached through an xsd:import of cycle.xsd: the WSDL looks like "
                    "an ordinary RPC document, and the poison is one import away (what upstream ships "
                    "as the server-side test)",
-    "cycle.xsd": "the imported schema itself: declares attribute name=A and ref=urn:cycle:A on the "
-                  "same attribute - the self-reference the fix's message names",
+    "cycle.xsd": "the imported schema itself, as vendored: targetNamespace urn:cycle whose only "
+                  "member is <xsd:attribute ref=\"undeclared:A\"/> - the ref-to-an-attribute-name "
+                  "form the fix's message names; the wsdl fixtures import it and the crash comes "
+                  "from resolving it, so it is exercised through them, never posted itself",
     "ref.wsdl": "the ONLY upstream fixture that constructs cleanly on the vulnerable arm (its eight "
                 "named attributes are fine; it is the benign control of the POST set)",
     "unprefixed.wsdl": "crash fixture: ref without the xmlns prefix in the schema form",
@@ -243,7 +247,8 @@ def variant(name: str) -> dict:
     else:
         positives = sorted({_marker_line(r["body_file"]) for r in rows if r.get("body_file")})
     negatives = sorted({request_url(r) for r in PROBES
-                        if name not in r["variants"] and r["method"] == "GET"})
+                        if name not in r["variants"] and r["method"] == "GET"}
+                       | (set() if name != V_ROUTE else {"/soap.php?wsdlx=1"}))
     if name == V_ROUTE:
         match = {"uri_regex": URI_REGEX_ROUTE}
         inline = ("RewriteCond %%{REQUEST_URI} %s\nRewriteRule .* - [S=1]"
@@ -322,10 +327,13 @@ One: the crash fixture set ships *paired with the GHSA* inside php-src
 (`ext/soap/tests/GHSA-m3cq-rxj5-32q9/`), and this lane serves those exact bytes rather than
 hand-writing a WSDL. An earlier hand-written set on this branch died twice on style issues (a
 missing wsdl-namespace import: "no usable schema"; a namespace-URI-as-transport string: "no
-usable binding") that the vendored set cannot have - and every one of the nine documents behaves
-on the two arms exactly as upstream's three .phpt drivers say it should: eight of them crash the
-8.4.26 arm and on 8.4.29 answer the `recursive attribute` faultstring; the ninth (ref.wsdl)
-constructs cleanly on both. That pairing is what makes the patched arm's answer itself evidence:
+usable binding") that the vendored set cannot have - and the five documents the table exercises
+behave on the two arms as the fix says they should: the four carrying the self-reference (inline
+directly; server, unprefixed and xsd-import through the cycle.xsd they import) crash the 8.4.26
+arm and answer the `recursive attribute` faultstring on 8.4.29, and the fifth (ref.wsdl) constructs
+cleanly on both. The four vendored documents with no recorded row (xsd-include, xsd-redefine,
+wsdl-import-wsdl, wsdl-import-xsd) are named in `next` rather than implied, and the `.phpt` drivers
+themselves are not vendored. That pairing is what makes the patched arm's answer itself evidence:
 the fix names the attribute (`'ref' attribute 'urn:cycle:A'`) that only the vendored bytes carry.
 
 Two: the app's own "normal" WSDL is not normal on the vulnerable arm. server.wsdl - a plain RPC
@@ -371,6 +379,12 @@ NEXT = [
     "with no soap extension (measured at lane start - the Containerfile compiles it with "
     "docker-php-ext-install), so this entry's real exposure is SOAP-enabled deployments; a per-host "
     "applies_to (the shape lab/dotnet-142748 uses) is the way to narrow the fleet-wide claim.",
+    "query strings that do not start with wsdl (GET /soap.php?x=1&wsdl=inline.wsdl) match neither "
+    "the uri_regex nor a gateway prefix, and their bodies carry no marker either, so they evade "
+    "both variants - the sibling CVE-2026-150739 lane documents the same &script= gap rather than "
+    "widening a regex into lab/fpm-150387's correction-1 mistake; the vendored set's four "
+    "unexercised documents (xsd-include, xsd-redefine, wsdl-import-wsdl, wsdl-import-xsd) are "
+    "inputs on disk, not rows in the table.",
 ]
 
 RELATED = {
@@ -616,7 +630,8 @@ def _arm_role(role: str) -> str:
     return {
         "vuln": "primary - in range (8.4.* before 8.4.29) and the version the fleet runs, so the "
                 "entry names the fleet's own engine rather than a built stand-in; its crash-on-load "
-                "behaviour matches php-src's .phpt drivers 8-for-8 on the vendored fixture set",
+                "behaviour matches the fix's expectations on every document the table exercises "
+                "(four POST bodies and six fetch URLs die, ref.wsdl and the app pages answer)",
         "patched": "control arm - the release the advisory names as the fix, same Containerfile, "
                    "same ini, same app; answers every PoC request with the fix's own faultstring "
                    "(%s), which is the fingerprint that ties the bytes to this CVE" % FIX_FINGERPRINT,
@@ -700,7 +715,9 @@ def _verification(data: dict) -> dict:
         "evidence_effect": "data/lab/poc-runs/%s (lab/php-151055/poc.py capture, probes/*.json)"
                            % (_run_dir(data) or "the run recorded in measured.json"),
         "evidence_control": "data/lab/poc-runs/%s (lab/php-151055/gw-ab.py arms.json: the with/without "
-                            "pair rendered from one commit)" % _run_dir(data),
+                            "pair rendered from one commit)"
+                            % ((ab.get("run") or "").replace("data/lab/poc-runs/", "")
+                               or (_run_dir(data) or "the run recorded in measured.json")),
     }
 
 
