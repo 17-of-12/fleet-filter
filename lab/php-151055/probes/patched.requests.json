@@ -1,0 +1,519 @@
+[
+  {
+    "app": {
+      "headers": {
+        "X-Lab-App": "php-151055",
+        "X-Lab-Route": "wsdl-serve",
+        "X-Lab-Script": "index.php"
+      }
+    },
+    "body_preview": "<?xml version=\"1.0\"?>\n<definitions xmlns=\"http://schemas.xmlsoap.org/wsdl/\" xmlns:soap=\"http://schemas.xmlsoap.org/wsdl/soap/\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:tns=\"urn:ref\" targetNamespace=\"urn:ref\">\n <types>\n  <xsd:schema targetNamespace=\"urn:ref\">\n   <xsd:attribute name=\"lang\" type=\"xsd:string\"/>\n   <xsd:attributeGroup name=\"g\">\n    <xsd:attribute ref=\"tns:lang\"/>\n   </xsd:attributeGroup>\n   <xsd:complexType name=\"first\">\n    <xsd:attribute ref=\"tns:lang\"/>\n   </xsd:complexType>\n   <xsd:complexType name=\"second\">\n    <xsd:attribute ref=\"tns:lang\"/>\n   </xsd:complexType>\n   <xsd:complexType name=\"grouped\">\n    <xsd:attributeGroup ref=\"tns:g\"/>\n   </xsd:complexType>\n  </xsd:schema>\n </types>\n <message name=\"m\"><part name=\"p\" type=\"tns:first\"/></message>\n <portType name=\"pt\"><operation name=\"op\"><input message=\"tns:m\"/></operation></portType>\n <binding name=\"b\" type=\"tns:pt\">\n  <soap:binding style=\"rpc\" transport=\"http://schemas.xmlsoap.org/soap/http\"/>\n  <operation name=\"op\">\n   <soap:operation soapAction=\"op\"/>\n   <input><soap:body use=\"literal\" namespace=\"urn:ref\"/></input>\n  </operation>\n </binding>\n <service name=\"s\"><port name=\"p\" binding=\"tns:b\"><soap:address location=\"http://localhost/\"/></port></service>\n</definitions>\n\n",
+    "body_sha256": "6f4dd00a0291db8cc03e240aefef974909774917545fdb9c370a590742a234ca",
+    "bytes": 1267,
+    "curl_exit": "0",
+    "headers": {
+      "Content-Length": "1266",
+      "Content-Type": "text/xml; charset=utf-8",
+      "Date": "Sat, 19 Dec 2026 02:23:54 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "Vary": "Accept-Encoding",
+      "X-Lab-Api": "1",
+      "X-Lab-App": "php-151055",
+      "X-Lab-Route": "wsdl-serve",
+      "X-Lab-Script": "index.php",
+      "X-Lab-Wsdl-Sha256": "d0f734a2bef3d2be51c091bcd8b532e475ee3138bcfce6088259d1b721790e6c",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "index-wsdl-serve",
+    "status": 200,
+    "status_line": "HTTP/1.1 200 OK",
+    "url": "http://10.20.0.226:8160/index.php?wsdl"
+  },
+  {
+    "app": {
+      "headers": {
+        "X-Lab-App": "php-151055",
+        "X-Lab-Route": "wsdl-serve",
+        "X-Lab-Script": "soap.php"
+      }
+    },
+    "body_preview": "<?xml version=\"1.0\"?>\n<definitions xmlns=\"http://schemas.xmlsoap.org/wsdl/\" xmlns:soap=\"http://schemas.xmlsoap.org/wsdl/soap/\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:tns=\"urn:ref\" targetNamespace=\"urn:ref\">\n <types>\n  <xsd:schema targetNamespace=\"urn:ref\">\n   <xsd:attribute name=\"lang\" type=\"xsd:string\"/>\n   <xsd:attributeGroup name=\"g\">\n    <xsd:attribute ref=\"tns:lang\"/>\n   </xsd:attributeGroup>\n   <xsd:complexType name=\"first\">\n    <xsd:attribute ref=\"tns:lang\"/>\n   </xsd:complexType>\n   <xsd:complexType name=\"second\">\n    <xsd:attribute ref=\"tns:lang\"/>\n   </xsd:complexType>\n   <xsd:complexType name=\"grouped\">\n    <xsd:attributeGroup ref=\"tns:g\"/>\n   </xsd:complexType>\n  </xsd:schema>\n </types>\n <message name=\"m\"><part name=\"p\" type=\"tns:first\"/></message>\n <portType name=\"pt\"><operation name=\"op\"><input message=\"tns:m\"/></operation></portType>\n <binding name=\"b\" type=\"tns:pt\">\n  <soap:binding style=\"rpc\" transport=\"http://schemas.xmlsoap.org/soap/http\"/>\n  <operation name=\"op\">\n   <soap:operation soapAction=\"op\"/>\n   <input><soap:body use=\"literal\" namespace=\"urn:ref\"/></input>\n  </operation>\n </binding>\n <service name=\"s\"><port name=\"p\" binding=\"tns:b\"><soap:address location=\"http://localhost/\"/></port></service>\n</definitions>\n\n",
+    "body_sha256": "6f4dd00a0291db8cc03e240aefef974909774917545fdb9c370a590742a234ca",
+    "bytes": 1267,
+    "curl_exit": "0",
+    "headers": {
+      "Content-Length": "1266",
+      "Content-Type": "text/xml; charset=utf-8",
+      "Date": "Sat, 19 Dec 2026 02:23:54 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "Vary": "Accept-Encoding",
+      "X-Lab-Api": "1",
+      "X-Lab-App": "php-151055",
+      "X-Lab-Route": "wsdl-serve",
+      "X-Lab-Script": "soap.php",
+      "X-Lab-Wsdl-Sha256": "d0f734a2bef3d2be51c091bcd8b532e475ee3138bcfce6088259d1b721790e6c",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "soap-wsdl-serve",
+    "status": 200,
+    "status_line": "HTTP/1.1 200 OK",
+    "url": "http://10.20.0.226:8160/soap.php?wsdl"
+  },
+  {
+    "app": {
+      "headers": {
+        "X-Lab-App": "php-151055",
+        "X-Lab-Route": "wsdl-serve",
+        "X-Lab-Script": "api.php"
+      }
+    },
+    "body_preview": "<?xml version=\"1.0\"?>\n<definitions xmlns=\"http://schemas.xmlsoap.org/wsdl/\" xmlns:soap=\"http://schemas.xmlsoap.org/wsdl/soap/\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:tns=\"urn:ref\" targetNamespace=\"urn:ref\">\n <types>\n  <xsd:schema targetNamespace=\"urn:ref\">\n   <xsd:attribute name=\"lang\" type=\"xsd:string\"/>\n   <xsd:attributeGroup name=\"g\">\n    <xsd:attribute ref=\"tns:lang\"/>\n   </xsd:attributeGroup>\n   <xsd:complexType name=\"first\">\n    <xsd:attribute ref=\"tns:lang\"/>\n   </xsd:complexType>\n   <xsd:complexType name=\"second\">\n    <xsd:attribute ref=\"tns:lang\"/>\n   </xsd:complexType>\n   <xsd:complexType name=\"grouped\">\n    <xsd:attributeGroup ref=\"tns:g\"/>\n   </xsd:complexType>\n  </xsd:schema>\n </types>\n <message name=\"m\"><part name=\"p\" type=\"tns:first\"/></message>\n <portType name=\"pt\"><operation name=\"op\"><input message=\"tns:m\"/></operation></portType>\n <binding name=\"b\" type=\"tns:pt\">\n  <soap:binding style=\"rpc\" transport=\"http://schemas.xmlsoap.org/soap/http\"/>\n  <operation name=\"op\">\n   <soap:operation soapAction=\"op\"/>\n   <input><soap:body use=\"literal\" namespace=\"urn:ref\"/></input>\n  </operation>\n </binding>\n <service name=\"s\"><port name=\"p\" binding=\"tns:b\"><soap:address location=\"http://localhost/\"/></port></service>\n</definitions>\n\n",
+    "body_sha256": "6f4dd00a0291db8cc03e240aefef974909774917545fdb9c370a590742a234ca",
+    "bytes": 1267,
+    "curl_exit": "0",
+    "headers": {
+      "Content-Length": "1266",
+      "Content-Type": "text/xml; charset=utf-8",
+      "Date": "Sat, 19 Dec 2026 02:23:54 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "Vary": "Accept-Encoding",
+      "X-Lab-Api": "1",
+      "X-Lab-App": "php-151055",
+      "X-Lab-Route": "wsdl-serve",
+      "X-Lab-Script": "api.php",
+      "X-Lab-Wsdl-Sha256": "d0f734a2bef3d2be51c091bcd8b532e475ee3138bcfce6088259d1b721790e6c",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "api-wsdl-serve",
+    "status": 200,
+    "status_line": "HTTP/1.1 200 OK",
+    "url": "http://10.20.0.226:8160/api.php?wsdl"
+  },
+  {
+    "app": {
+      "app": "php-151055",
+      "client_class": "SoapFault",
+      "client_fault": "SOAP-ERROR: Parsing Schema: recursive attribute 'ref' attribute 'urn:cycle:A'",
+      "headers": {
+        "X-Lab-App": "php-151055",
+        "X-Lab-Route": "wsdl-fetch",
+        "X-Lab-Script": "index.php",
+        "X-Lab-Wsdl": "http://127.0.0.1/wsdl/server.wsdl"
+      },
+      "route": "wsdl-fetch",
+      "soap_client": "fault",
+      "wsdl": "http://127.0.0.1/wsdl/server.wsdl"
+    },
+    "body_preview": "{\n    \"app\": \"php-151055\",\n    \"route\": \"wsdl-fetch\",\n    \"wsdl\": \"http://127.0.0.1/wsdl/server.wsdl\",\n    \"soap_client\": \"fault\",\n    \"client_class\": \"SoapFault\",\n    \"client_fault\": \"SOAP-ERROR: Parsing Schema: recursive attribute 'ref' attribute 'urn:cycle:A'\"\n}\n\n",
+    "body_sha256": "7a422253f8aced0a5071ccbca5530e17ec9f8fe19fe6685789b7e180e6bfec12",
+    "bytes": 267,
+    "curl_exit": "0",
+    "headers": {
+      "Connection": "close",
+      "Content-Length": "266",
+      "Content-Type": "application/json",
+      "Date": "Sat, 19 Dec 2026 02:23:54 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "X-Lab-Api": "1",
+      "X-Lab-App": "php-151055",
+      "X-Lab-Route": "wsdl-fetch",
+      "X-Lab-Script": "index.php",
+      "X-Lab-Soap-Fault": "SOAP-ERROR: Parsing Schema: recursive attribute 'ref' attribute 'urn:cycle:A'",
+      "X-Lab-Wsdl": "http://127.0.0.1/wsdl/server.wsdl",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "index-fetch-server",
+    "status": 500,
+    "status_line": "HTTP/1.1 500 Internal Server Error",
+    "url": "http://10.20.0.226:8160/index.php?wsdl=http://127.0.0.1/wsdl/server.wsdl"
+  },
+  {
+    "app": {
+      "app": "php-151055",
+      "client_class": "SoapFault",
+      "client_fault": "SOAP-ERROR: Parsing Schema: recursive attribute 'ref' attribute 'urn:cycle:A'",
+      "headers": {
+        "X-Lab-App": "php-151055",
+        "X-Lab-Route": "wsdl-fetch",
+        "X-Lab-Script": "index.php",
+        "X-Lab-Wsdl": "http://127.0.0.1/wsdl/inline.wsdl"
+      },
+      "route": "wsdl-fetch",
+      "soap_client": "fault",
+      "wsdl": "http://127.0.0.1/wsdl/inline.wsdl"
+    },
+    "body_preview": "{\n    \"app\": \"php-151055\",\n    \"route\": \"wsdl-fetch\",\n    \"wsdl\": \"http://127.0.0.1/wsdl/inline.wsdl\",\n    \"soap_client\": \"fault\",\n    \"client_class\": \"SoapFault\",\n    \"client_fault\": \"SOAP-ERROR: Parsing Schema: recursive attribute 'ref' attribute 'urn:cycle:A'\"\n}\n\n",
+    "body_sha256": "d443b4b1e9c6aea5c2d5ecaaffeb67e3f00ab75d5688de45ebb7c302ad431f7b",
+    "bytes": 267,
+    "curl_exit": "0",
+    "headers": {
+      "Connection": "close",
+      "Content-Length": "266",
+      "Content-Type": "application/json",
+      "Date": "Sat, 19 Dec 2026 02:23:54 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "X-Lab-Api": "1",
+      "X-Lab-App": "php-151055",
+      "X-Lab-Route": "wsdl-fetch",
+      "X-Lab-Script": "index.php",
+      "X-Lab-Soap-Fault": "SOAP-ERROR: Parsing Schema: recursive attribute 'ref' attribute 'urn:cycle:A'",
+      "X-Lab-Wsdl": "http://127.0.0.1/wsdl/inline.wsdl",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "index-fetch-inline",
+    "status": 500,
+    "status_line": "HTTP/1.1 500 Internal Server Error",
+    "url": "http://10.20.0.226:8160/index.php?wsdl=http://127.0.0.1/wsdl/inline.wsdl"
+  },
+  {
+    "app": {
+      "app": "php-151055",
+      "client_class": "SoapFault",
+      "client_fault": "SOAP-ERROR: Parsing Schema: recursive attribute 'ref' attribute 'urn:cycle:A'",
+      "headers": {
+        "X-Lab-App": "php-151055",
+        "X-Lab-Route": "wsdl-fetch",
+        "X-Lab-Script": "soap.php",
+        "X-Lab-Wsdl": "http://127.0.0.1/wsdl/server.wsdl"
+      },
+      "route": "wsdl-fetch",
+      "soap_client": "fault",
+      "wsdl": "http://127.0.0.1/wsdl/server.wsdl"
+    },
+    "body_preview": "{\n    \"app\": \"php-151055\",\n    \"route\": \"wsdl-fetch\",\n    \"wsdl\": \"http://127.0.0.1/wsdl/server.wsdl\",\n    \"soap_client\": \"fault\",\n    \"client_class\": \"SoapFault\",\n    \"client_fault\": \"SOAP-ERROR: Parsing Schema: recursive attribute 'ref' attribute 'urn:cycle:A'\"\n}\n\n",
+    "body_sha256": "7a422253f8aced0a5071ccbca5530e17ec9f8fe19fe6685789b7e180e6bfec12",
+    "bytes": 267,
+    "curl_exit": "0",
+    "headers": {
+      "Connection": "close",
+      "Content-Length": "266",
+      "Content-Type": "application/json",
+      "Date": "Sat, 19 Dec 2026 02:23:54 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "X-Lab-Api": "1",
+      "X-Lab-App": "php-151055",
+      "X-Lab-Route": "wsdl-fetch",
+      "X-Lab-Script": "soap.php",
+      "X-Lab-Soap-Fault": "SOAP-ERROR: Parsing Schema: recursive attribute 'ref' attribute 'urn:cycle:A'",
+      "X-Lab-Wsdl": "http://127.0.0.1/wsdl/server.wsdl",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "soap-fetch-server",
+    "status": 500,
+    "status_line": "HTTP/1.1 500 Internal Server Error",
+    "url": "http://10.20.0.226:8160/soap.php?wsdl=http://127.0.0.1/wsdl/server.wsdl"
+  },
+  {
+    "app": {
+      "app": "php-151055",
+      "client_class": "SoapFault",
+      "client_fault": "SOAP-ERROR: Parsing Schema: recursive attribute 'ref' attribute 'urn:cycle:A'",
+      "headers": {
+        "X-Lab-App": "php-151055",
+        "X-Lab-Route": "wsdl-fetch",
+        "X-Lab-Script": "soap.php",
+        "X-Lab-Wsdl": "http://127.0.0.1/wsdl/inline.wsdl"
+      },
+      "route": "wsdl-fetch",
+      "soap_client": "fault",
+      "wsdl": "http://127.0.0.1/wsdl/inline.wsdl"
+    },
+    "body_preview": "{\n    \"app\": \"php-151055\",\n    \"route\": \"wsdl-fetch\",\n    \"wsdl\": \"http://127.0.0.1/wsdl/inline.wsdl\",\n    \"soap_client\": \"fault\",\n    \"client_class\": \"SoapFault\",\n    \"client_fault\": \"SOAP-ERROR: Parsing Schema: recursive attribute 'ref' attribute 'urn:cycle:A'\"\n}\n\n",
+    "body_sha256": "d443b4b1e9c6aea5c2d5ecaaffeb67e3f00ab75d5688de45ebb7c302ad431f7b",
+    "bytes": 267,
+    "curl_exit": "0",
+    "headers": {
+      "Connection": "close",
+      "Content-Length": "266",
+      "Content-Type": "application/json",
+      "Date": "Sat, 19 Dec 2026 02:23:54 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "X-Lab-Api": "1",
+      "X-Lab-App": "php-151055",
+      "X-Lab-Route": "wsdl-fetch",
+      "X-Lab-Script": "soap.php",
+      "X-Lab-Soap-Fault": "SOAP-ERROR: Parsing Schema: recursive attribute 'ref' attribute 'urn:cycle:A'",
+      "X-Lab-Wsdl": "http://127.0.0.1/wsdl/inline.wsdl",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "soap-fetch-inline",
+    "status": 500,
+    "status_line": "HTTP/1.1 500 Internal Server Error",
+    "url": "http://10.20.0.226:8160/soap.php?wsdl=http://127.0.0.1/wsdl/inline.wsdl"
+  },
+  {
+    "app": {
+      "app": "php-151055",
+      "client_class": "SoapFault",
+      "client_fault": "SOAP-ERROR: Parsing Schema: recursive attribute 'ref' attribute 'urn:cycle:A'",
+      "headers": {
+        "X-Lab-App": "php-151055",
+        "X-Lab-Route": "wsdl-fetch",
+        "X-Lab-Script": "api.php",
+        "X-Lab-Wsdl": "http://127.0.0.1/wsdl/server.wsdl"
+      },
+      "route": "wsdl-fetch",
+      "soap_client": "fault",
+      "wsdl": "http://127.0.0.1/wsdl/server.wsdl"
+    },
+    "body_preview": "{\n    \"app\": \"php-151055\",\n    \"route\": \"wsdl-fetch\",\n    \"wsdl\": \"http://127.0.0.1/wsdl/server.wsdl\",\n    \"soap_client\": \"fault\",\n    \"client_class\": \"SoapFault\",\n    \"client_fault\": \"SOAP-ERROR: Parsing Schema: recursive attribute 'ref' attribute 'urn:cycle:A'\"\n}\n\n",
+    "body_sha256": "7a422253f8aced0a5071ccbca5530e17ec9f8fe19fe6685789b7e180e6bfec12",
+    "bytes": 267,
+    "curl_exit": "0",
+    "headers": {
+      "Connection": "close",
+      "Content-Length": "266",
+      "Content-Type": "application/json",
+      "Date": "Sat, 19 Dec 2026 02:23:54 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "X-Lab-Api": "1",
+      "X-Lab-App": "php-151055",
+      "X-Lab-Route": "wsdl-fetch",
+      "X-Lab-Script": "api.php",
+      "X-Lab-Soap-Fault": "SOAP-ERROR: Parsing Schema: recursive attribute 'ref' attribute 'urn:cycle:A'",
+      "X-Lab-Wsdl": "http://127.0.0.1/wsdl/server.wsdl",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "api-fetch-server",
+    "status": 500,
+    "status_line": "HTTP/1.1 500 Internal Server Error",
+    "url": "http://10.20.0.226:8160/api.php?wsdl=http://127.0.0.1/wsdl/server.wsdl"
+  },
+  {
+    "app": {
+      "app": "php-151055",
+      "client_class": "SoapFault",
+      "client_fault": "SOAP-ERROR: Parsing Schema: recursive attribute 'ref' attribute 'urn:cycle:A'",
+      "headers": {
+        "X-Lab-App": "php-151055",
+        "X-Lab-Route": "wsdl-fetch",
+        "X-Lab-Script": "api.php",
+        "X-Lab-Wsdl": "http://127.0.0.1/wsdl/inline.wsdl"
+      },
+      "route": "wsdl-fetch",
+      "soap_client": "fault",
+      "wsdl": "http://127.0.0.1/wsdl/inline.wsdl"
+    },
+    "body_preview": "{\n    \"app\": \"php-151055\",\n    \"route\": \"wsdl-fetch\",\n    \"wsdl\": \"http://127.0.0.1/wsdl/inline.wsdl\",\n    \"soap_client\": \"fault\",\n    \"client_class\": \"SoapFault\",\n    \"client_fault\": \"SOAP-ERROR: Parsing Schema: recursive attribute 'ref' attribute 'urn:cycle:A'\"\n}\n\n",
+    "body_sha256": "d443b4b1e9c6aea5c2d5ecaaffeb67e3f00ab75d5688de45ebb7c302ad431f7b",
+    "bytes": 267,
+    "curl_exit": "0",
+    "headers": {
+      "Connection": "close",
+      "Content-Length": "266",
+      "Content-Type": "application/json",
+      "Date": "Sat, 19 Dec 2026 02:23:54 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "X-Lab-Api": "1",
+      "X-Lab-App": "php-151055",
+      "X-Lab-Route": "wsdl-fetch",
+      "X-Lab-Script": "api.php",
+      "X-Lab-Soap-Fault": "SOAP-ERROR: Parsing Schema: recursive attribute 'ref' attribute 'urn:cycle:A'",
+      "X-Lab-Wsdl": "http://127.0.0.1/wsdl/inline.wsdl",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "api-fetch-inline",
+    "status": 500,
+    "status_line": "HTTP/1.1 500 Internal Server Error",
+    "url": "http://10.20.0.226:8160/api.php?wsdl=http://127.0.0.1/wsdl/inline.wsdl"
+  },
+  {
+    "app": {
+      "app": "php-151055",
+      "body_bytes": 1266,
+      "body_sha256": "d0f734a2bef3d2be51c091bcd8b532e475ee3138bcfce6088259d1b721790e6c",
+      "headers": {
+        "X-Lab-App": "php-151055",
+        "X-Lab-Body-Sha256": "d0f734a2bef3d2be51c091bcd8b532e475ee3138bcfce6088259d1b721790e6c",
+        "X-Lab-Route": "wsdl-validate",
+        "X-Lab-Script": "soap.php",
+        "X-Lab-Soap-Server": "ok"
+      },
+      "route": "wsdl-validate",
+      "server_ms": 0.134,
+      "server_tmp": "/tmp/labpost-d0f734a2bef3d2be.wsdl",
+      "soap_server": "ok"
+    },
+    "body_preview": "{\n    \"app\": \"php-151055\",\n    \"route\": \"wsdl-validate\",\n    \"body_bytes\": 1266,\n    \"body_sha256\": \"d0f734a2bef3d2be51c091bcd8b532e475ee3138bcfce6088259d1b721790e6c\",\n    \"soap_server\": \"ok\",\n    \"server_ms\": 0.134,\n    \"server_tmp\": \"/tmp/labpost-d0f734a2bef3d2be.wsdl\"\n}\n\n",
+    "body_sha256": "a101df520217925352151a4e20296e8d8abf9a5859dcbbadd9ae0d1ed4a83d7a",
+    "bytes": 275,
+    "curl_exit": "0",
+    "headers": {
+      "Content-Length": "274",
+      "Content-Type": "application/json",
+      "Date": "Sat, 19 Dec 2026 02:23:54 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "X-Lab-Api": "1",
+      "X-Lab-App": "php-151055",
+      "X-Lab-Body-Bytes": "1266",
+      "X-Lab-Body-Sha256": "d0f734a2bef3d2be51c091bcd8b532e475ee3138bcfce6088259d1b721790e6c",
+      "X-Lab-Route": "wsdl-validate",
+      "X-Lab-Script": "soap.php",
+      "X-Lab-Soap-Server": "ok",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "post-ref",
+    "status": 200,
+    "status_line": "HTTP/1.1 200 OK",
+    "url": "http://10.20.0.226:8160/soap.php"
+  },
+  {
+    "body_preview": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<SOAP-ENV:Envelope xmlns:SOAP-ENV=\"http://schemas.xmlsoap.org/soap/envelope/\"><SOAP-ENV:Body><SOAP-ENV:Fault><faultcode>WSDL</faultcode><faultstring>SOAP-ERROR: Parsing Schema: recursive attribute 'ref' attribute 'urn:cycle:A'</faultstring></SOAP-ENV:Fault></SOAP-ENV:Body></SOAP-ENV:Envelope>\n\n",
+    "body_sha256": "d3a5ed09d3895131654c10796c179b0d6e20610f36d4f2fedf5977e82eb5df0b",
+    "bytes": 334,
+    "curl_exit": "0",
+    "headers": {
+      "Connection": "close",
+      "Content-Length": "333",
+      "Content-Type": "text/xml; charset=utf-8",
+      "Date": "Sat, 19 Dec 2026 02:23:54 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "post-server",
+    "status": 500,
+    "status_line": "HTTP/1.1 500 Internal Server Error",
+    "url": "http://10.20.0.226:8160/soap.php"
+  },
+  {
+    "body_preview": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<SOAP-ENV:Envelope xmlns:SOAP-ENV=\"http://schemas.xmlsoap.org/soap/envelope/\"><SOAP-ENV:Body><SOAP-ENV:Fault><faultcode>WSDL</faultcode><faultstring>SOAP-ERROR: Parsing Schema: recursive attribute 'ref' attribute 'urn:cycle:A'</faultstring></SOAP-ENV:Fault></SOAP-ENV:Body></SOAP-ENV:Envelope>\n\n",
+    "body_sha256": "d3a5ed09d3895131654c10796c179b0d6e20610f36d4f2fedf5977e82eb5df0b",
+    "bytes": 334,
+    "curl_exit": "0",
+    "headers": {
+      "Connection": "close",
+      "Content-Length": "333",
+      "Content-Type": "text/xml; charset=utf-8",
+      "Date": "Sat, 19 Dec 2026 02:23:54 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "post-inline",
+    "status": 500,
+    "status_line": "HTTP/1.1 500 Internal Server Error",
+    "url": "http://10.20.0.226:8160/soap.php"
+  },
+  {
+    "body_preview": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<SOAP-ENV:Envelope xmlns:SOAP-ENV=\"http://schemas.xmlsoap.org/soap/envelope/\"><SOAP-ENV:Body><SOAP-ENV:Fault><faultcode>WSDL</faultcode><faultstring>SOAP-ERROR: Parsing Schema: recursive attribute 'ref' attribute ':A'</faultstring></SOAP-ENV:Fault></SOAP-ENV:Body></SOAP-ENV:Envelope>\n\n",
+    "body_sha256": "a729bbf3b60ca3dcb735ce618144a84ce8a338cfec296d9afa5f6aa36c84c6a7",
+    "bytes": 325,
+    "curl_exit": "0",
+    "headers": {
+      "Connection": "close",
+      "Content-Length": "324",
+      "Content-Type": "text/xml; charset=utf-8",
+      "Date": "Sat, 19 Dec 2026 02:23:54 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "post-unprefixed",
+    "status": 500,
+    "status_line": "HTTP/1.1 500 Internal Server Error",
+    "url": "http://10.20.0.226:8160/soap.php"
+  },
+  {
+    "body_preview": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<SOAP-ENV:Envelope xmlns:SOAP-ENV=\"http://schemas.xmlsoap.org/soap/envelope/\"><SOAP-ENV:Body><SOAP-ENV:Fault><faultcode>WSDL</faultcode><faultstring>SOAP-ERROR: Parsing Schema: recursive attribute 'ref' attribute 'urn:cycle:A'</faultstring></SOAP-ENV:Fault></SOAP-ENV:Body></SOAP-ENV:Envelope>\n\n",
+    "body_sha256": "d3a5ed09d3895131654c10796c179b0d6e20610f36d4f2fedf5977e82eb5df0b",
+    "bytes": 334,
+    "curl_exit": "0",
+    "headers": {
+      "Connection": "close",
+      "Content-Length": "333",
+      "Content-Type": "text/xml; charset=utf-8",
+      "Date": "Sat, 19 Dec 2026 02:23:54 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "post-xsd-import",
+    "status": 500,
+    "status_line": "HTTP/1.1 500 Internal Server Error",
+    "url": "http://10.20.0.226:8160/soap.php"
+  },
+  {
+    "app": {
+      "headers": {
+        "X-Lab-App": "php-151055",
+        "X-Lab-Route": "app-page",
+        "X-Lab-Script": "index.php"
+      }
+    },
+    "body_preview": "php-151055 - SOAP endpoint\nroutes: GET <route>?wsdl=<url> (fetch), GET <route>?wsdl (serve), POST <route> (validate body), GET <route> (this page)\nroutes-existing: index.php, soap.php, api.php\n\n",
+    "body_sha256": "d9f8995ffbe4055e8a8a0c7ceebaf03031126744f4fb4c55b5514712040fc0b8",
+    "bytes": 194,
+    "curl_exit": "0",
+    "headers": {
+      "Content-Length": "193",
+      "Content-Type": "text/plain; charset=utf-8",
+      "Date": "Sat, 19 Dec 2026 02:23:54 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "Vary": "Accept-Encoding",
+      "X-Lab-Api": "1",
+      "X-Lab-App": "php-151055",
+      "X-Lab-Route": "app-page",
+      "X-Lab-Script": "index.php",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "index-plain",
+    "status": 200,
+    "status_line": "HTTP/1.1 200 OK",
+    "url": "http://10.20.0.226:8160/index.php"
+  },
+  {
+    "app": {
+      "headers": {
+        "X-Lab-App": "php-151055",
+        "X-Lab-Route": "app-page",
+        "X-Lab-Script": "soap.php"
+      }
+    },
+    "body_preview": "php-151055 - SOAP endpoint\nroutes: GET <route>?wsdl=<url> (fetch), GET <route>?wsdl (serve), POST <route> (validate body), GET <route> (this page)\nroutes-existing: index.php, soap.php, api.php\n\n",
+    "body_sha256": "d9f8995ffbe4055e8a8a0c7ceebaf03031126744f4fb4c55b5514712040fc0b8",
+    "bytes": 194,
+    "curl_exit": "0",
+    "headers": {
+      "Content-Length": "193",
+      "Content-Type": "text/plain; charset=utf-8",
+      "Date": "Sat, 19 Dec 2026 02:23:54 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "Vary": "Accept-Encoding",
+      "X-Lab-Api": "1",
+      "X-Lab-App": "php-151055",
+      "X-Lab-Route": "app-page",
+      "X-Lab-Script": "soap.php",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "soap-plain",
+    "status": 200,
+    "status_line": "HTTP/1.1 200 OK",
+    "url": "http://10.20.0.226:8160/soap.php"
+  },
+  {
+    "app": {
+      "headers": {
+        "X-Lab-App": "php-151055",
+        "X-Lab-Route": "app-page",
+        "X-Lab-Script": "api.php"
+      }
+    },
+    "body_preview": "php-151055 - SOAP endpoint\nroutes: GET <route>?wsdl=<url> (fetch), GET <route>?wsdl (serve), POST <route> (validate body), GET <route> (this page)\nroutes-existing: index.php, soap.php, api.php\n\n",
+    "body_sha256": "d9f8995ffbe4055e8a8a0c7ceebaf03031126744f4fb4c55b5514712040fc0b8",
+    "bytes": 194,
+    "curl_exit": "0",
+    "headers": {
+      "Content-Length": "193",
+      "Content-Type": "text/plain; charset=utf-8",
+      "Date": "Sat, 19 Dec 2026 02:23:54 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "Vary": "Accept-Encoding",
+      "X-Lab-Api": "1",
+      "X-Lab-App": "php-151055",
+      "X-Lab-Route": "app-page",
+      "X-Lab-Script": "api.php",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "api-plain",
+    "status": 200,
+    "status_line": "HTTP/1.1 200 OK",
+    "url": "http://10.20.0.226:8160/api.php"
+  }
+]
