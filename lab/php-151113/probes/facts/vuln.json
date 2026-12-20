@@ -1,0 +1,19 @@
+{
+    "arm": "vuln",
+    "base_image": "docker.io/library/php",
+    "build_sapi": "cli",
+    "container": "ff-php-151113-vuln",
+    "cve": "CVE-2026-151113",
+    "error_document": "/err.php",
+    "image_source_note": "image-derived from docker.io/library/php:8.4.26-apache, the php the fleet itself runs (lab/manifest.json ff-php) and inside the GHSA range 8.4.* < 8.4.29; the vulnerable code is sapi/apache2handler's php_handler() re-entering for a nested request, which 8.4.26 still does",
+    "lane": "lab/php-151113",
+    "local_image": "localhost/ff-php-151113:8.4.26-vuln",
+    "php_major_minor": "8.4",
+    "php_version": "8.4.26",
+    "port": "8165",
+    "sapi": "apache2handler",
+    "upstream_image": "docker.io/library/php:8.4.26-apache",
+    "version": "8.4.26",
+    "zts": "0",
+    "server_version": "Server version: Apache/2.4.69 (Debian)"
+}

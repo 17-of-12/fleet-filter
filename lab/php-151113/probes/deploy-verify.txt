@@ -1,0 +1,135 @@
+# CVE-2026-151113 deploy verification, 2026-12-20T03:52:05Z on 10.20.0.226
+# images built by build.sh and the containers arms.tsv names them into:
+#   vuln      localhost/ff-php-151113:8.4.26-vuln -> :8165 (ff-php-151113-vuln)
+#   patched   localhost/ff-php-151113:8.4.29-patched -> :8166 (ff-php-151113-patched)
+#   mit       localhost/ff-php-151113:8.4.26-mit -> :8167 (ff-php-151113-mit)
+# --- vuln: ff-php-151113-vuln on 10.20.0.226:8165
+#   HTTP/1.1 200 OK
+#   Date: Sun, 20 Dec 2026 03:52:05 GMT
+#   Server: Apache/2.4.69 (Debian)
+#   X-Powered-By: PHP/8.4.26
+#   X-Lab-App: php-151113
+#   X-Lab-Script: index.php
+#   X-Lab-Route: /index.php
+#   X-Lab-PHP: 8.4.26
+#   X-Lab-Sapi: apache2handler
+#   X-Lab-Arm: vuln
+#   X-Lab-Server-Version: Server version: Apache/2.4.69 (Debian)
+#   X-Lab-Error-Document: /err.php
+#   X-Lab-Method: GET
+#   X-Lab-Protocol: HTTP/1.1
+#   X-Lab-Content-Type: -
+#   X-Lab-Content-Length: -
+#   X-Lab-Transfer-Encoding: -
+#   X-Lab-Redirect-Status: -
+#   X-Lab-Post-Keys: -
+#   X-Lab-File-Names: -
+#   Vary: Accept-Encoding
+#   Content-Length: 387
+#   Content-Type: text/html; charset=UTF-8
+#   
+#   {
+#       "method": "GET",
+#       "protocol": "HTTP/1.1",
+#       "uri": "/index.php",
+#       "script": "/index.php",
+#       "content_type": "-",
+#       "content_length": "-",
+#       "transfer_encoding": "-",
+#       "redirect_status": "-",
+#       "post_keys": "-",
+#       "file_names": "-",
+#       "app": "php-151113",
+#       "php_version": "8.4.26",
+#       "sapi": "apache2handler",
+#       "arm": "vuln",
+#       "request_us": 1212
+#   }
+#   verified: php 8.4.26, sapi apache2handler, arm vuln, ErrorDocument 400 /err.php
+# --- patched: ff-php-151113-patched on 10.20.0.226:8166
+#   HTTP/1.1 200 OK
+#   Date: Sun, 20 Dec 2026 03:52:05 GMT
+#   Server: Apache/2.4.72 (Debian)
+#   X-Powered-By: PHP/8.4.29
+#   X-Lab-App: php-151113
+#   X-Lab-Script: index.php
+#   X-Lab-Route: /index.php
+#   X-Lab-PHP: 8.4.29
+#   X-Lab-Sapi: apache2handler
+#   X-Lab-Arm: patched
+#   X-Lab-Server-Version: Server version: Apache/2.4.72 (Debian)
+#   X-Lab-Error-Document: /err.php
+#   X-Lab-Method: GET
+#   X-Lab-Protocol: HTTP/1.1
+#   X-Lab-Content-Type: -
+#   X-Lab-Content-Length: -
+#   X-Lab-Transfer-Encoding: -
+#   X-Lab-Redirect-Status: -
+#   X-Lab-Post-Keys: -
+#   X-Lab-File-Names: -
+#   Vary: Accept-Encoding
+#   Content-Length: 389
+#   Content-Type: text/html; charset=UTF-8
+#   
+#   {
+#       "method": "GET",
+#       "protocol": "HTTP/1.1",
+#       "uri": "/index.php",
+#       "script": "/index.php",
+#       "content_type": "-",
+#       "content_length": "-",
+#       "transfer_encoding": "-",
+#       "redirect_status": "-",
+#       "post_keys": "-",
+#       "file_names": "-",
+#       "app": "php-151113",
+#       "php_version": "8.4.29",
+#       "sapi": "apache2handler",
+#       "arm": "patched",
+#       "request_us": 952
+#   }
+#   verified: php 8.4.29, sapi apache2handler, arm patched, ErrorDocument 400 /err.php
+# --- mit: ff-php-151113-mit on 10.20.0.226:8167
+#   HTTP/1.1 200 OK
+#   Date: Sun, 20 Dec 2026 03:52:05 GMT
+#   Server: Apache/2.4.69 (Debian)
+#   X-Powered-By: PHP/8.4.26
+#   X-Lab-App: php-151113
+#   X-Lab-Script: index.php
+#   X-Lab-Route: /index.php
+#   X-Lab-PHP: 8.4.26
+#   X-Lab-Sapi: apache2handler
+#   X-Lab-Arm: mit
+#   X-Lab-Server-Version: Server version: Apache/2.4.69 (Debian)
+#   X-Lab-Error-Document: default
+#   X-Lab-Method: GET
+#   X-Lab-Protocol: HTTP/1.1
+#   X-Lab-Content-Type: -
+#   X-Lab-Content-Length: -
+#   X-Lab-Transfer-Encoding: -
+#   X-Lab-Redirect-Status: -
+#   X-Lab-Post-Keys: -
+#   X-Lab-File-Names: -
+#   Vary: Accept-Encoding
+#   Content-Length: 386
+#   Content-Type: text/html; charset=UTF-8
+#   
+#   {
+#       "method": "GET",
+#       "protocol": "HTTP/1.1",
+#       "uri": "/index.php",
+#       "script": "/index.php",
+#       "content_type": "-",
+#       "content_length": "-",
+#       "transfer_encoding": "-",
+#       "redirect_status": "-",
+#       "post_keys": "-",
+#       "file_names": "-",
+#       "app": "php-151113",
+#       "php_version": "8.4.26",
+#       "sapi": "apache2handler",
+#       "arm": "mit",
+#       "request_us": 1152
+#   }
+#   verified: php 8.4.26, sapi apache2handler, arm mit, ErrorDocument 400 default
+# --- GET /err.php on :vuln

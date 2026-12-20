@@ -1,0 +1,86 @@
+{
+  "attrgroup-chain-10.wsdl": {
+    "bytes": 2016,
+    "sha256": "37e96e90ee060d730b3a30a5bc540f013c37c499bc3de680a180dd919336dbb2",
+    "source": "ref/GHSA-2j6r-mvv5-p6pf-attrgroup.phpt",
+    "upstream_case": "server(10)"
+  },
+  "attrgroup-chain-2000.wsdl": {
+    "bytes": 233602,
+    "sha256": "8f48d7597112558ddfd6f71663a052fede3a53cbd02392a4f7d8171b721ff16a",
+    "source": "ref/GHSA-2j6r-mvv5-p6pf-attrgroup.phpt",
+    "upstream_case": "server(2000)"
+  },
+  "attrgroup-chain-2100.wsdl": {
+    "bytes": 245402,
+    "sha256": "00a69985a6918ce89bc9fea84928ada9725afa6dfc66c2a79bcd2f22d762d33e",
+    "source": "ref/GHSA-2j6r-mvv5-p6pf-attrgroup.phpt",
+    "upstream_case": "server(2100)"
+  },
+  "attrgroup-chain-96000.wsdl": {
+    "bytes": 11583605,
+    "sha256": "1e3703457a8ba70e02ca779359800b717b42f6e835bdbf671811d66ad816ff2f",
+    "source": "ref/GHSA-2j6r-mvv5-p6pf-attrgroup.phpt [generator], lane size",
+    "upstream_case": "server(96000)"
+  },
+  "attrgroup-cycle.wsdl": {
+    "bytes": 1220,
+    "sha256": "f4f3737ffe7b66c226c3f8d8634ede007b73a306db889a77071161bbfb83e0c3",
+    "source": "ref/schema-selfref-attrgroup.phpt",
+    "upstream_case": "the driver's $wsdl string"
+  },
+  "group-chain-10.wsdl": {
+    "bytes": 1631,
+    "sha256": "8fd95e31576ed3947d310a2bbef6f958a265745100f989c0b2c95ceb06fa059b",
+    "source": "ref/GHSA-2j6r-mvv5-p6pf.phpt (ext/soap/tests/GHSA-2j6r-mvv5-p6pf.phpt, php-src PHP-8.4)",
+    "upstream_case": "chain(10)"
+  },
+  "group-chain-1000-rev.wsdl": {
+    "bytes": 71745,
+    "sha256": "ea9e9c106e57d4214f86db3c4f45607a02f23dba3287678e96e45db147db85ae",
+    "source": "ref/GHSA-2j6r-mvv5-p6pf.phpt (ext/soap/tests/GHSA-2j6r-mvv5-p6pf.phpt, php-src PHP-8.4)",
+    "upstream_case": "chain(1000, reverse: true)"
+  },
+  "group-chain-32000.wsdl": {
+    "bytes": 2378747,
+    "sha256": "ca380cf70534cb868fc8295891f4cb2f3fd576329a4606d1ae04a2341d4f7920",
+    "source": "ref/GHSA-2j6r-mvv5-p6pf.phpt (ext/soap/tests/GHSA-2j6r-mvv5-p6pf.phpt, php-src PHP-8.4) [generator], lane size",
+    "upstream_case": "chain(32000)"
+  },
+  "group-chain-500.wsdl": {
+    "bytes": 36243,
+    "sha256": "e523421f9c39034336549cba17968a71a94b5f8d9b0b365eb574f7edf03d20f5",
+    "source": "ref/GHSA-2j6r-mvv5-p6pf.phpt (ext/soap/tests/GHSA-2j6r-mvv5-p6pf.phpt, php-src PHP-8.4)",
+    "upstream_case": "chain(500)"
+  },
+  "group-chain-600-rev.wsdl": {
+    "bytes": 43343,
+    "sha256": "716829965f4f1d1609a6109c278669c117920d26249e2ed979ea9988ce1199fe",
+    "source": "ref/GHSA-2j6r-mvv5-p6pf.phpt (ext/soap/tests/GHSA-2j6r-mvv5-p6pf.phpt, php-src PHP-8.4)",
+    "upstream_case": "chain(600, reverse: true)"
+  },
+  "group-chain-600.wsdl": {
+    "bytes": 43343,
+    "sha256": "b4b220c8a39e62fae9950878675b28841912d3d26f2520fb69b76df3452d4c59",
+    "source": "ref/GHSA-2j6r-mvv5-p6pf.phpt (ext/soap/tests/GHSA-2j6r-mvv5-p6pf.phpt, php-src PHP-8.4)",
+    "upstream_case": "chain(600)"
+  },
+  "group-chain-63x30.wsdl": {
+    "bytes": 43655,
+    "sha256": "d96f105761c61761d7c3f73f78ca278c88bdb6b77d684aa13b7e23df713cbc90",
+    "source": "ref/GHSA-2j6r-mvv5-p6pf.phpt (ext/soap/tests/GHSA-2j6r-mvv5-p6pf.phpt, php-src PHP-8.4)",
+    "upstream_case": "chain(63, sequences: 30)"
+  },
+  "group-cycle.wsdl": {
+    "bytes": 1215,
+    "sha256": "5d027fcc10a4ec61d52f842ef069a0b04266cb8cf612e5770147fbda611c0cac",
+    "source": "ref/schema-selfref-group.phpt",
+    "upstream_case": "the driver's $wsdl string"
+  },
+  "group-siblings-5000.wsdl": {
+    "bytes": 428821,
+    "sha256": "f49e094dfd025b9230dd9b9562b843139bc77cecbd569f687b0e9ce8c257da08",
+    "source": "ref/GHSA-2j6r-mvv5-p6pf.phpt (ext/soap/tests/GHSA-2j6r-mvv5-p6pf.phpt, php-src PHP-8.4)",
+    "upstream_case": "siblings(5000)"
+  }
+}

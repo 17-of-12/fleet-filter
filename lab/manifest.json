@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "updated": "2026-12-10",
+ "updated": "2026-12-20",
  "hosts": [
   {
    "name": "ff-apache01",
@@ -573,7 +573,7 @@
      "ports": [
       8137
      ],
-     "note": "Added 2026-12-14 from the same Containerfile with ARM=patched (digest sha256:59e94638b51ac06a82727e49ad590a8dd6fa53eeaa7ba3f45f3887371d134af7): the same 1.01ALB12 build with api_page quoted before interpolation (the arm spec's one differing field; PR #140 dropped the ^[A-Za-z0-9_.-]{1,64}$ validator and the X-Ncc2-Api-Validation header this note advertised — app/ncc2.py implements neither), so the same 58 routes answer and no command runs (`echo 'x;id' >> ...`, empty stdout, no `uid=` line in the log). The device is End of Support and no fixed firmware exists, so this arm is the mitigation twin rather than a release - the fact the CVE-2026-151073 ledger entry states rather than leaves to be inferred."
+     "note": "Added 2026-12-14 from the same Containerfile with ARM=patched (digest sha256:59e94638b51ac06a82727e49ad590a8dd6fa53eeaa7ba3f45f3887371d134af7): the same 1.01ALB12 build with api_page quoted before interpolation (the arm spec's one differing field; PR #140 dropped the ^[A-Za-z0-9_.-]{1,64}$ validator and the X-Ncc2-Api-Validation header this note advertised \u2014 app/ncc2.py implements neither), so the same 58 routes answer and no command runs (`echo 'x;id' >> ...`, empty stdout, no `uid=` line in the log). The device is End of Support and no fixed firmware exists, so this arm is the mitigation twin rather than a release - the fact the CVE-2026-151073 ledger entry states rather than leaves to be inferred."
     },
     {
      "container": "ff-asaftd-131524-vuln",
@@ -624,6 +624,46 @@
       8144
      ],
      "note": "same version without thread safety - the image family this fleet ships (php:8.4.26-apache is NTS), and the control that turns the advisory's \"ZTS builds only\" from an inference into a measurement"
+    },
+    {
+     "container": "ff-php-151070-vuln",
+     "image": "localhost/ff-php-151070:8.4.26-vuln",
+     "version": "8.4.26-vuln",
+     "cve": "CVE-2026-151070",
+     "ports": [
+      8163
+     ],
+     "note": "the vulnerable arm of the CVE-2026-151070 lane: php:8.4.26-apache, the version the fleet itself runs and inside GHSA-2pc2-jj6q-5rph's affected range (8.4.0-8.4.28); built from lab/php-151070/Containerfile with mysqli and pdo_mysql compiled in, because the stock image ships neither and the advisory's two affected functions need them"
+    },
+    {
+     "container": "ff-php-151070-patched",
+     "image": "localhost/ff-php-151070:8.4.29-patched",
+     "version": "8.4.29-patched",
+     "cve": "CVE-2026-151070",
+     "ports": [
+      8164
+     ],
+     "note": "the fixed arm of the same lane: php:8.4.29-apache, the first 8.4 release containing php-src af41f33, built from the same Containerfile so the only difference between the two containers is the PHP build"
+    },
+    {
+     "container": "ff-pingam-133146-vuln",
+     "image": "localhost/ff-pingam-133146:8.1.1-vuln",
+     "version": "8.1.1",
+     "cve": "CVE-2026-133146",
+     "ports": [
+      8168
+     ],
+     "note": "Added 2026-12-20 from lab/pingam-133146/provision.sh (image id 0d27db8093f9, digest sha256:6ac558054c49243709aa09775aae10be0a3f2a6f895eb9af9ef7614ce61a02ac). The Ping Access Manager self-service registration surface for CVE-2026-133146 (unauthenticated registration of a reserved username, CVSS 9.5, KEV 2026-12-17): app/amserver.py, whose route table and arm answers are generated from the store entry by lab/pingam-133146/build-vhost.py, so `POST /am/json/realms/root/selfservice/userRegistration?_action=submitRequirements` with userName=amadmin answers `state: existing-identity-registered` and the identity read then lists amadmin to the same anonymous caller - the escalation the advisory describes. Ping ships no container image for PingAM (the product runs on a VM/appliance), so this is a built victim the way ff-apim-139934, ff-dlink-131073 and ff-iis-145705 are; the 8.1.1 tag is the last release the affected range names, and the arm's answer set - not a vendor byte - is the evidence. 8168 is this CVE's vulnerable port (8169 is its patched twin; 8165 is CVE-2026-151113, 8163 is CVE-2026-151070, 8160/8161 are CVE-2026-150739, 8158/8159 CVE-2026-150728). lab/apps/pingam.md records what the emulation proves and what it does not."
+    },
+    {
+     "container": "ff-pingam-133146-patched",
+     "image": "localhost/ff-pingam-133146:8.1.2-patched",
+     "version": "8.1.2",
+     "cve": "CVE-2026-133146",
+     "ports": [
+      8169
+     ],
+     "note": "Added from the same Containerfile with ARM=patched (image id e9c26a18ebb5, digest sha256:5ca113840348bd298374ad39c468b02f7109bcc68ad45381fe39634ef4a9df7c): one field of the arm spec differs - `reserved_name_check: true` - so the same 53 routes answer and the reserved-name submission is refused `400 The user name amadmin is reserved.`. The advisory's record has no fixed_version (reference.fixed_version is null in vuln_scan.raw.json), so `8.1.2` is an inferred version string carrying a quoted behaviour, and the CVE-2026-133146 ledger entry says so instead of implying a release."
     }
    ]
   },

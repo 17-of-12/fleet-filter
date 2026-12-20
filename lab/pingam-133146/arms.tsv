@@ -1,0 +1,11 @@
+# role	product	version	image	container	port	host	ip	base_image	server	version_note
+# One row per arm, read by lab/pingam-133146/provision.sh (which builds and starts these containers),
+# by lab/pingam-133146/build-vhost.py (which records them in the arm specs) and by
+# lab/pingam-133146/gen_store_entry.py (which records them in the ledger manifest). It exists so the
+# three cannot disagree about a port or an image tag - the class friction-159 is about (a lane whose
+# artefacts describe different victims) and the reason lab/php-151113 ships the same file.
+# The port pair continues the ff-apache02 allocation in lab/manifest.json: 8165 and 8167 belong to
+# CVE-2026-151113 (deployed and recorded there), 8166 is CVE-2026-151070's; 8168/8169 are the next
+# free pair and this file is what reserves them.
+vuln	Ping Access Manager	8.1.1	localhost/ff-pingam-133146:8.1.1-vuln	ff-pingam-133146-vuln	8168	ff-apache02	10.20.0.226	docker.io/library/python:3.12-alpine	PingAM 8.1.1 amserver (self-service registration journey)	the last release of the affected 8.1 line: the reference's affected range is 8.1.0-8.1.1 and `reference.fixed_version` is null, so this arm is the newest affected build the record names
+patched	Ping Access Manager	8.1.2-patched	localhost/ff-pingam-133146:8.1.2-patched	ff-pingam-133146-patched	8169	ff-apache02	10.20.0.226	docker.io/library/python:3.12-alpine	PingAM 8.1.1 amserver with the reserved-name check applied	INFERRED version string - no 8.1.2 release is documented (`fixed_version` is null; the "7.5.4" note the reference carries belongs to a PingIDM advisory per NVD, which is the trap the reference's own README documents). The image is the vuln arm's build with the vendor's reserved-name rule applied, so the string labels the fix rather than claiming a release.

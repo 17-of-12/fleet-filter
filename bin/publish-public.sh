@@ -76,6 +76,13 @@ VIA_PR=0
 BRANCH=""
 # The export gate, on by default; --no-gate is the flag form of FLEET_FILTER_EXPORT_GATE=0 (154).
 GATE="${FLEET_FILTER_EXPORT_GATE:-1}"
+# The variable is documented two-value (`1 | 0`) and the script compared it with `[ "$GATE" = 1 ]`, so
+# every other value - `on`, `true`, a stray space - fell into the else branch and shipped the tree
+# ungated with one line on stderr. A documented switch refuses its third value (friction-154).
+case "$GATE" in
+    1|0) ;;
+    *) echo "publish-public: FLEET_FILTER_EXPORT_GATE must be 1 or 0, got '$GATE'" >&2; exit 1 ;;
+esac
 
 die() { echo "publish-public: $*" >&2; exit 1; }
 note() { echo "publish-public: $*" >&2; }

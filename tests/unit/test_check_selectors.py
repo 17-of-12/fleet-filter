@@ -78,6 +78,26 @@ def write_exec(path, text):
     path.chmod(0o755)
 
 
+def ledger_stub(name):
+    """The source of one stub ledger step: it records that it ran - and `commit-lint.py` records what it was told.
+
+    The argv half exists for friction-158. The gate's defect was not that it ran the commit linter, it
+    was that it ran it without saying which checkout to lint, so a stub that notes only its own name
+    cannot go red when the argument disappears. `cargo` is stubbed the same way for the same reason
+    (CARGO_MARKER).
+    """
+    source = ('#!/usr/bin/env python3\n"""A stub ledger step that records that it ran."""\n'
+              'import os\n'
+              'with open(os.environ["LEDGER_LOG"], "a") as handle:\n'
+              '    handle.write("%s\\n")\n' % name)
+    if name == "commit-lint.py":
+        source += ('import sys\n'
+                   'if os.environ.get("COMMIT_LINT_ARGS"):\n'
+                   '    with open(os.environ["COMMIT_LINT_ARGS"], "a") as handle:\n'
+                   '        handle.write(" ".join(sys.argv[1:]) + "\\n")\n')
+    return source
+
+
 def build_checkout(root):
     """A throwaway checkout holding the real check.sh, a stub venv, stub cargo, and stub ledger steps.
 
@@ -101,11 +121,7 @@ def build_checkout(root):
                '#!/usr/bin/env python3\n"""A stub that stands in for the coherence check."""\n'
                'print("coherence: stub")\n')
     for name in LEDGER_SCRIPTS:
-        write_exec(root / "bin" / name,
-                   '#!/usr/bin/env python3\n"""A stub ledger step that records that it ran."""\n'
-                   'import os\n'
-                   'with open(os.environ["LEDGER_LOG"], "a") as handle:\n'
-                   '    handle.write("%s\\n")\n' % name)
+        write_exec(root / "bin" / name, ledger_stub(name))
     write_exec(root / "bin" / "rehearse-failures.sh",
                '#!/bin/sh\nprintf "%s\\n" rehearse-failures.sh >> "$LEDGER_LOG"\nexit 0\n')
     tools = root / "stub-path"
@@ -132,6 +148,7 @@ def run_check(root, *args, **overrides):
     env["PATH"] = "%s:%s" % (root / "stub-path", env.get("PATH", "/usr/bin:/bin"))
     env["LEDGER_LOG"] = str(root / "ledger.log")
     env["CARGO_MARKER"] = str(root / "cargo.log")
+    env["COMMIT_LINT_ARGS"] = str(root / "commit-lint.args")
     # The fixture must not share the real gate's cargo target directory: with the lock now mandatory, a
     # concurrent gate would make the --rust case wait up to LOCK_WAIT and the suite time out at 300 s.
     # A private target dir and a short wait keep the case hermetic and fast.
@@ -185,6 +202,25 @@ class Selection(unittest.TestCase):
             self.assertIn(name, ran, "--python did not run %s; log: %s" % (name, ran))
         self.assertIn("rehearse-failures.sh", ran)
         self.assertIn("ledger: exploit coverage claims", result.stdout)
+
+    def test_the_git_step_lints_the_checkout_the_script_is_running_in(self):
+        """friction-158: the git step passes `--repo "$REPO_ROOT"`; $FLEET_FILTER_REPO is not its answer.
+
+        The gate derived its own root from the script's path and then let bin/commit-lint.py answer
+        "which repository" from the environment, so a lane worktree's gate linted the main checkout's
+        history and printed a verdict about commits the branch had nothing to do with - a 74-character
+        subject passed, and the lanes after it failed on somebody else's history. Here the fixture's
+        `FLEET_FILTER_REPO` deliberately names a different tree, so the recorded argv is the only place
+        the two answers can be told apart.
+        """
+        checkout = self.root / "checkout"
+        result = run_check(checkout, "--python", FLEET_FILTER_REPO=str(self.root / "some-other-tree"))
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        args_file = checkout / "commit-lint.args"
+        self.assertTrue(args_file.exists(),
+                        "the git step ran commit-lint.py without recording its arguments: " + result.stdout)
+        self.assertEqual(["--repo %s" % checkout], args_file.read_text().splitlines(),
+                         "commit-lint.py was pointed at a checkout other than the tree check.sh is in")
 
     def test_a_broken_doc_link_fails_the_python_lane_only(self):
         """The defect as reported: a failing doc step is a Python failure, never a Rust one."""

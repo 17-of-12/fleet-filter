@@ -31,6 +31,12 @@ Design notes
   that it would.
 * **`--replay` re-sends the recorded request spec**, not the current code's idea of a probe list - a
   replay that regenerates its input is a new experiment.
+* **The runbook's flag names are part of the interface.** `--probe-file` and `--victims` are accepted
+  as aliases for `--probes` and `--victim` (friction-155: a lane's first recording attempt died on
+  `unrecognized arguments: --probe-file ...` and the retry, with the argument dropped, recorded the
+  built-in matrix instead of the lane's probe list). `session.json` now also carries `probes_source` -
+  the file the rows came from, or `built-in matrix` - so that second failure is visible in the record
+  instead of only in the row list. See `build_parser()`.
 * **Two claim counters, because the spool is a queue this script empties.** `claims_recorded` counts the
   claims the session captured in its own `spool/`; `claims_in_spool` is what the live spool still held at
   the last snapshot. A single counter over the live spool reported 0 for a session that had filed 13 -
@@ -429,8 +435,22 @@ def tally_line(rows, spool, victim_log, drains):
                len(drains), mismatched or "none"))
 
 
+def probes_source(args):
+    """Name the probe list whose rows a session holds, so the record cannot be silent about it.
+
+    Friction-155. `--probes ""` and "the caller meant the defaults" produced the same file, so a run
+    that lost the probes argument recorded the built-in Apache matrix and still looked complete -
+    13 rows, five groups, none of them the variants the lane was sent to exercise. The path, the
+    replayed session, or the literal `built-in matrix` is now recorded, which is the only way to tell
+    the two apart after the rows are written.
+    """
+    if args.replay:
+        return os.path.abspath(args.replay)
+    return args.probes or "built-in matrix"
+
+
 def manifest(args, session_dir):
-    """Record what produced this session: commit, policy, store, tool versions, hosts."""
+    """Record what produced this session: commit, policy, store, which probe list, tool versions, hosts."""
     def git(*argv):
         """Run a git command in the repo and return its stdout, or "" when it fails."""
         code, out, _ = run(["git", "-C", REPO_ROOT] + list(argv))
@@ -438,6 +458,7 @@ def manifest(args, session_dir):
 
     info = {
         "recorded_at": now(), "name": args.name, "url": args.url, "victim": args.victim,
+        "probes_source": probes_source(args),
         "git_head": git("rev-parse", "HEAD"), "git_short": git("rev-parse", "--short", "HEAD"),
         "git_dirty": bool(git("status", "--porcelain")),
         "policy_path": args.policy, "policy_sha256": "", "store_sha256": "",
@@ -462,16 +483,30 @@ def manifest(args, session_dir):
     return info
 
 
-def main(argv=None):
-    """Record one session, or replay a recorded one against a different URL."""
+def build_parser():
+    """The argument parser, including the flag names the runbooks have actually been printed with.
+
+    Friction-155. `lab/apps/php.md` told workers to pass `--probe-file` and `--victims`; the script
+    accepted `--probes` and `--victim`, so the first recording attempt of CVE-2026-128988 ended with
+    `error: unrecognized arguments: --probe-file lab/php-128988/session-probes.json` and exit 2, and
+    the retry - which dropped the word it could not spell - recorded the built-in matrix. A command
+    copied out of a runbook has to run, so the runbook names are aliases on the same two destinations
+    and `--probes`/`--victim` stay canonical (every other app doc and the usage block above use them).
+    `--containers` is deliberately not added: it names nothing this script takes, because the manifest
+    reads the victim's own containers over ssh. The parser is a function so the tests can parse the
+    runbook's command line without recording a session (friction-25: the script had no tests at all).
+    """
     parser = argparse.ArgumentParser(description="Record a gateway-in-front session")
     parser.add_argument("--name", default="")
-    parser.add_argument("--probes", default="",
-                        help="JSON file with the probe list; the default matrix is for the Apache "
+    parser.add_argument("--probes", "--probe-file", default="",
+                        help="JSON file with the probe list; also accepted as --probe-file, the name "
+                             "the app runbooks printed. The default matrix is for the Apache "
                              "victims, and a different target (WordPress) needs its own experiment "
                              "without editing this script")
     parser.add_argument("--url", default="https://127.0.0.1:8443")
-    parser.add_argument("--victim", default="")
+    parser.add_argument("--victim", "--victims", default="",
+                        help="user@host:/vhost/dir of the victim; also accepted as --victims, the "
+                             "name the app runbooks printed")
     parser.add_argument("--no-victim-log", action="store_true",
                         help="the target has no access log we can read (a container serving from "
                              "stdout); skip the victim slice instead of pretending it is empty")
@@ -491,7 +526,12 @@ def main(argv=None):
                         help="with --replay: delete the map first, because a replay inherits the "
                              "quarantine state the previous run left behind and a comparison that "
                              "starts from a different state is not a comparison")
-    args = parser.parse_args(argv)
+    return parser
+
+
+def main(argv=None):
+    """Record one session, or replay a recorded one against a different URL."""
+    args = build_parser().parse_args(argv)
 
     if args.replay:
         return replay(args)
@@ -549,6 +589,7 @@ def main(argv=None):
         json.dump(info, handle, indent=2, sort_keys=True)
 
     print("session: %s" % session_dir)
+    print("probes: %s" % info["probes_source"])
     print("%3s %-9s %-6s %-32s %5s %7s %8s %s"
           % ("seq", "group", "src", "path", "stat", "seconds", "bytes", "deception"))
     for row in rows:
