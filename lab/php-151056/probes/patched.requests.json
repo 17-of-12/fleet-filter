@@ -1,0 +1,617 @@
+[
+  {
+    "app": {
+      "headers": {
+        "X-Lab-App": "php-151056",
+        "X-Lab-Route": "wsdl-serve",
+        "X-Lab-Script": "index.php"
+      }
+    },
+    "body_preview": "<?xml version=\"1.0\"?>\n<definitions xmlns=\"http://schemas.xmlsoap.org/wsdl/\" xmlns:tns=\"urn:test\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:soap=\"http://schemas.xmlsoap.org/wsdl/soap/\" targetNamespace=\"urn:test\">\n <types>\n  <xsd:schema targetNamespace=\"urn:test\" xmlns=\"http://www.w3.org/2001/XMLSchema\">\n   <group name=\"g1\"><sequence><group ref=\"tns:g2\"/></sequence></group><group name=\"g2\"><sequence><group ref=\"tns:g3\"/></sequence></group><group name=\"g3\"><sequence><group ref=\"tns:g4\"/></sequence></group><group name=\"g4\"><sequence><group ref=\"tns:g5\"/></sequence></group><group name=\"g5\"><sequence><group ref=\"tns:g6\"/></sequence></group><group name=\"g6\"><sequence><group ref=\"tns:g7\"/></sequence></group><group name=\"g7\"><sequence><group ref=\"tns:g8\"/></sequence></group><group name=\"g8\"><sequence><group ref=\"tns:g9\"/></sequence></group><group name=\"g9\"><sequence><group ref=\"tns:g10\"/></sequence></group><group name=\"g10\"><sequence><element name=\"leaf\" type=\"string\"/></sequence></group>\n   <element name=\"root\"><complexType><group ref=\"tns:g1\"/></complexType></element>\n  </xsd:schema>\n </types>\n <message name=\"m\"><part name=\"p\" element=\"tns:root\"/></message>\n <portType name=\"pt\"><operation name=\"op\"><input message=\"tns:m\"/></operation></portType>\n <binding name=\"b\" type=\"tns:pt\"><soap:binding style=\"document\" transport=\"http://schemas.xmlsoap.org/soap/http\"/>\n  <operation name=\"op\"><soap:operation soapAction=\"\"/><input><soap:body use=\"literal\"/></input></operation>\n </binding>\n <service name=\"s\"><port name=\"p1\" binding=\"tns:b\"><soap:address location=\"http://localhost/x\"/></port></service>\n</definitions>\n",
+    "body_sha256": "55d04ded385945a73a35d9b1c55bc4ec89b42718a06129e990dcfd9b49d9fd24",
+    "bytes": 1632,
+    "curl_exit": "0",
+    "headers": {
+      "Content-Length": "1631",
+      "Content-Type": "text/xml; charset=utf-8",
+      "Date": "Sat, 19 Dec 2026 08:58:31 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "Vary": "Accept-Encoding",
+      "X-Lab-Api": "1",
+      "X-Lab-App": "php-151056",
+      "X-Lab-Route": "wsdl-serve",
+      "X-Lab-Script": "index.php",
+      "X-Lab-Wsdl-File": "group-chain-10.wsdl",
+      "X-Lab-Wsdl-Sha256": "8fd95e31576ed3947d310a2bbef6f958a265745100f989c0b2c95ceb06fa059b",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "index-wsdl-serve",
+    "status": 200,
+    "status_line": "HTTP/1.1 200 OK",
+    "url": "http://10.20.0.226:8162/index.php?wsdl"
+  },
+  {
+    "app": {
+      "headers": {
+        "X-Lab-App": "php-151056",
+        "X-Lab-Route": "wsdl-serve",
+        "X-Lab-Script": "soap.php"
+      }
+    },
+    "body_preview": "<?xml version=\"1.0\"?>\n<definitions xmlns=\"http://schemas.xmlsoap.org/wsdl/\" xmlns:tns=\"urn:test\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:soap=\"http://schemas.xmlsoap.org/wsdl/soap/\" targetNamespace=\"urn:test\">\n <types>\n  <xsd:schema targetNamespace=\"urn:test\" xmlns=\"http://www.w3.org/2001/XMLSchema\">\n   <group name=\"g1\"><sequence><group ref=\"tns:g2\"/></sequence></group><group name=\"g2\"><sequence><group ref=\"tns:g3\"/></sequence></group><group name=\"g3\"><sequence><group ref=\"tns:g4\"/></sequence></group><group name=\"g4\"><sequence><group ref=\"tns:g5\"/></sequence></group><group name=\"g5\"><sequence><group ref=\"tns:g6\"/></sequence></group><group name=\"g6\"><sequence><group ref=\"tns:g7\"/></sequence></group><group name=\"g7\"><sequence><group ref=\"tns:g8\"/></sequence></group><group name=\"g8\"><sequence><group ref=\"tns:g9\"/></sequence></group><group name=\"g9\"><sequence><group ref=\"tns:g10\"/></sequence></group><group name=\"g10\"><sequence><element name=\"leaf\" type=\"string\"/></sequence></group>\n   <element name=\"root\"><complexType><group ref=\"tns:g1\"/></complexType></element>\n  </xsd:schema>\n </types>\n <message name=\"m\"><part name=\"p\" element=\"tns:root\"/></message>\n <portType name=\"pt\"><operation name=\"op\"><input message=\"tns:m\"/></operation></portType>\n <binding name=\"b\" type=\"tns:pt\"><soap:binding style=\"document\" transport=\"http://schemas.xmlsoap.org/soap/http\"/>\n  <operation name=\"op\"><soap:operation soapAction=\"\"/><input><soap:body use=\"literal\"/></input></operation>\n </binding>\n <service name=\"s\"><port name=\"p1\" binding=\"tns:b\"><soap:address location=\"http://localhost/x\"/></port></service>\n</definitions>\n",
+    "body_sha256": "55d04ded385945a73a35d9b1c55bc4ec89b42718a06129e990dcfd9b49d9fd24",
+    "bytes": 1632,
+    "curl_exit": "0",
+    "headers": {
+      "Content-Length": "1631",
+      "Content-Type": "text/xml; charset=utf-8",
+      "Date": "Sat, 19 Dec 2026 08:58:31 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "Vary": "Accept-Encoding",
+      "X-Lab-Api": "1",
+      "X-Lab-App": "php-151056",
+      "X-Lab-Route": "wsdl-serve",
+      "X-Lab-Script": "soap.php",
+      "X-Lab-Wsdl-File": "group-chain-10.wsdl",
+      "X-Lab-Wsdl-Sha256": "8fd95e31576ed3947d310a2bbef6f958a265745100f989c0b2c95ceb06fa059b",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "soap-wsdl-serve",
+    "status": 200,
+    "status_line": "HTTP/1.1 200 OK",
+    "url": "http://10.20.0.226:8162/soap.php?wsdl"
+  },
+  {
+    "app": {
+      "headers": {
+        "X-Lab-App": "php-151056",
+        "X-Lab-Route": "wsdl-serve",
+        "X-Lab-Script": "api.php"
+      }
+    },
+    "body_preview": "<?xml version=\"1.0\"?>\n<definitions xmlns=\"http://schemas.xmlsoap.org/wsdl/\" xmlns:tns=\"urn:test\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns:soap=\"http://schemas.xmlsoap.org/wsdl/soap/\" targetNamespace=\"urn:test\">\n <types>\n  <xsd:schema targetNamespace=\"urn:test\" xmlns=\"http://www.w3.org/2001/XMLSchema\">\n   <group name=\"g1\"><sequence><group ref=\"tns:g2\"/></sequence></group><group name=\"g2\"><sequence><group ref=\"tns:g3\"/></sequence></group><group name=\"g3\"><sequence><group ref=\"tns:g4\"/></sequence></group><group name=\"g4\"><sequence><group ref=\"tns:g5\"/></sequence></group><group name=\"g5\"><sequence><group ref=\"tns:g6\"/></sequence></group><group name=\"g6\"><sequence><group ref=\"tns:g7\"/></sequence></group><group name=\"g7\"><sequence><group ref=\"tns:g8\"/></sequence></group><group name=\"g8\"><sequence><group ref=\"tns:g9\"/></sequence></group><group name=\"g9\"><sequence><group ref=\"tns:g10\"/></sequence></group><group name=\"g10\"><sequence><element name=\"leaf\" type=\"string\"/></sequence></group>\n   <element name=\"root\"><complexType><group ref=\"tns:g1\"/></complexType></element>\n  </xsd:schema>\n </types>\n <message name=\"m\"><part name=\"p\" element=\"tns:root\"/></message>\n <portType name=\"pt\"><operation name=\"op\"><input message=\"tns:m\"/></operation></portType>\n <binding name=\"b\" type=\"tns:pt\"><soap:binding style=\"document\" transport=\"http://schemas.xmlsoap.org/soap/http\"/>\n  <operation name=\"op\"><soap:operation soapAction=\"\"/><input><soap:body use=\"literal\"/></input></operation>\n </binding>\n <service name=\"s\"><port name=\"p1\" binding=\"tns:b\"><soap:address location=\"http://localhost/x\"/></port></service>\n</definitions>\n",
+    "body_sha256": "55d04ded385945a73a35d9b1c55bc4ec89b42718a06129e990dcfd9b49d9fd24",
+    "bytes": 1632,
+    "curl_exit": "0",
+    "headers": {
+      "Content-Length": "1631",
+      "Content-Type": "text/xml; charset=utf-8",
+      "Date": "Sat, 19 Dec 2026 08:58:31 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "Vary": "Accept-Encoding",
+      "X-Lab-Api": "1",
+      "X-Lab-App": "php-151056",
+      "X-Lab-Route": "wsdl-serve",
+      "X-Lab-Script": "api.php",
+      "X-Lab-Wsdl-File": "group-chain-10.wsdl",
+      "X-Lab-Wsdl-Sha256": "8fd95e31576ed3947d310a2bbef6f958a265745100f989c0b2c95ceb06fa059b",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "api-wsdl-serve",
+    "status": 200,
+    "status_line": "HTTP/1.1 200 OK",
+    "url": "http://10.20.0.226:8162/api.php?wsdl"
+  },
+  {
+    "app": {
+      "app": "php-151056",
+      "client_class": "SoapFault",
+      "client_fault": "SOAP-ERROR: Parsing Schema: nesting level too deep",
+      "headers": {
+        "X-Lab-App": "php-151056",
+        "X-Lab-Route": "wsdl-fetch",
+        "X-Lab-Script": "index.php",
+        "X-Lab-Wsdl": "http://127.0.0.1/wsdl/group-chain-32000.wsdl"
+      },
+      "route": "wsdl-fetch",
+      "soap_client": "fault",
+      "wsdl": "http://127.0.0.1/wsdl/group-chain-32000.wsdl"
+    },
+    "body_preview": "{\n    \"app\": \"php-151056\",\n    \"route\": \"wsdl-fetch\",\n    \"wsdl\": \"http://127.0.0.1/wsdl/group-chain-32000.wsdl\",\n    \"soap_client\": \"fault\",\n    \"client_class\": \"SoapFault\",\n    \"client_fault\": \"SOAP-ERROR: Parsing Schema: nesting level too deep\"\n}\n\n",
+    "body_sha256": "38a3a2134b77b07e2fb6df6e428d2edd26ae5fa35ec87308cce46370eb0d21b2",
+    "bytes": 251,
+    "curl_exit": "0",
+    "headers": {
+      "Connection": "close",
+      "Content-Length": "250",
+      "Content-Type": "application/json",
+      "Date": "Sat, 19 Dec 2026 08:58:31 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "X-Lab-Api": "1",
+      "X-Lab-App": "php-151056",
+      "X-Lab-Route": "wsdl-fetch",
+      "X-Lab-Script": "index.php",
+      "X-Lab-Soap-Fault": "SOAP-ERROR: Parsing Schema: nesting level too deep",
+      "X-Lab-Wsdl": "http://127.0.0.1/wsdl/group-chain-32000.wsdl",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "index-fetch-group-chain-32000",
+    "status": 500,
+    "status_line": "HTTP/1.1 500 Internal Server Error",
+    "url": "http://10.20.0.226:8162/index.php?wsdl=http://127.0.0.1/wsdl/group-chain-32000.wsdl"
+  },
+  {
+    "app": {
+      "app": "php-151056",
+      "client_class": "SoapFault",
+      "client_fault": "SOAP-ERROR: Parsing Schema: nesting level too deep",
+      "headers": {
+        "X-Lab-App": "php-151056",
+        "X-Lab-Route": "wsdl-fetch",
+        "X-Lab-Script": "soap.php",
+        "X-Lab-Wsdl": "http://127.0.0.1/wsdl/group-chain-32000.wsdl"
+      },
+      "route": "wsdl-fetch",
+      "soap_client": "fault",
+      "wsdl": "http://127.0.0.1/wsdl/group-chain-32000.wsdl"
+    },
+    "body_preview": "{\n    \"app\": \"php-151056\",\n    \"route\": \"wsdl-fetch\",\n    \"wsdl\": \"http://127.0.0.1/wsdl/group-chain-32000.wsdl\",\n    \"soap_client\": \"fault\",\n    \"client_class\": \"SoapFault\",\n    \"client_fault\": \"SOAP-ERROR: Parsing Schema: nesting level too deep\"\n}\n\n",
+    "body_sha256": "38a3a2134b77b07e2fb6df6e428d2edd26ae5fa35ec87308cce46370eb0d21b2",
+    "bytes": 251,
+    "curl_exit": "0",
+    "headers": {
+      "Connection": "close",
+      "Content-Length": "250",
+      "Content-Type": "application/json",
+      "Date": "Sat, 19 Dec 2026 08:58:31 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "X-Lab-Api": "1",
+      "X-Lab-App": "php-151056",
+      "X-Lab-Route": "wsdl-fetch",
+      "X-Lab-Script": "soap.php",
+      "X-Lab-Soap-Fault": "SOAP-ERROR: Parsing Schema: nesting level too deep",
+      "X-Lab-Wsdl": "http://127.0.0.1/wsdl/group-chain-32000.wsdl",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "soap-fetch-group-chain-32000",
+    "status": 500,
+    "status_line": "HTTP/1.1 500 Internal Server Error",
+    "url": "http://10.20.0.226:8162/soap.php?wsdl=http://127.0.0.1/wsdl/group-chain-32000.wsdl"
+  },
+  {
+    "app": {
+      "app": "php-151056",
+      "client_class": "SoapFault",
+      "client_fault": "SOAP-ERROR: Parsing Schema: nesting level too deep",
+      "headers": {
+        "X-Lab-App": "php-151056",
+        "X-Lab-Route": "wsdl-fetch",
+        "X-Lab-Script": "api.php",
+        "X-Lab-Wsdl": "http://127.0.0.1/wsdl/group-chain-32000.wsdl"
+      },
+      "route": "wsdl-fetch",
+      "soap_client": "fault",
+      "wsdl": "http://127.0.0.1/wsdl/group-chain-32000.wsdl"
+    },
+    "body_preview": "{\n    \"app\": \"php-151056\",\n    \"route\": \"wsdl-fetch\",\n    \"wsdl\": \"http://127.0.0.1/wsdl/group-chain-32000.wsdl\",\n    \"soap_client\": \"fault\",\n    \"client_class\": \"SoapFault\",\n    \"client_fault\": \"SOAP-ERROR: Parsing Schema: nesting level too deep\"\n}\n\n",
+    "body_sha256": "38a3a2134b77b07e2fb6df6e428d2edd26ae5fa35ec87308cce46370eb0d21b2",
+    "bytes": 251,
+    "curl_exit": "0",
+    "headers": {
+      "Connection": "close",
+      "Content-Length": "250",
+      "Content-Type": "application/json",
+      "Date": "Sat, 19 Dec 2026 08:58:31 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "X-Lab-Api": "1",
+      "X-Lab-App": "php-151056",
+      "X-Lab-Route": "wsdl-fetch",
+      "X-Lab-Script": "api.php",
+      "X-Lab-Soap-Fault": "SOAP-ERROR: Parsing Schema: nesting level too deep",
+      "X-Lab-Wsdl": "http://127.0.0.1/wsdl/group-chain-32000.wsdl",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "api-fetch-group-chain-32000",
+    "status": 500,
+    "status_line": "HTTP/1.1 500 Internal Server Error",
+    "url": "http://10.20.0.226:8162/api.php?wsdl=http://127.0.0.1/wsdl/group-chain-32000.wsdl"
+  },
+  {
+    "app": {
+      "app": "php-151056",
+      "client_class": "SoapFault",
+      "client_fault": "SOAP-ERROR: Parsing Schema: nesting level too deep",
+      "headers": {
+        "X-Lab-App": "php-151056",
+        "X-Lab-Route": "wsdl-fetch",
+        "X-Lab-Script": "index.php",
+        "X-Lab-Wsdl": "http://127.0.0.1/wsdl/group-chain-600.wsdl"
+      },
+      "route": "wsdl-fetch",
+      "soap_client": "fault",
+      "wsdl": "http://127.0.0.1/wsdl/group-chain-600.wsdl"
+    },
+    "body_preview": "{\n    \"app\": \"php-151056\",\n    \"route\": \"wsdl-fetch\",\n    \"wsdl\": \"http://127.0.0.1/wsdl/group-chain-600.wsdl\",\n    \"soap_client\": \"fault\",\n    \"client_class\": \"SoapFault\",\n    \"client_fault\": \"SOAP-ERROR: Parsing Schema: nesting level too deep\"\n}\n\n",
+    "body_sha256": "6f65aeef837773af136b4d56b2a01a7ebadb55c0696d1608e94661780f26c748",
+    "bytes": 249,
+    "curl_exit": "0",
+    "headers": {
+      "Connection": "close",
+      "Content-Length": "248",
+      "Content-Type": "application/json",
+      "Date": "Sat, 19 Dec 2026 08:58:31 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "X-Lab-Api": "1",
+      "X-Lab-App": "php-151056",
+      "X-Lab-Route": "wsdl-fetch",
+      "X-Lab-Script": "index.php",
+      "X-Lab-Soap-Fault": "SOAP-ERROR: Parsing Schema: nesting level too deep",
+      "X-Lab-Wsdl": "http://127.0.0.1/wsdl/group-chain-600.wsdl",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "index-fetch-group-chain-600",
+    "status": 500,
+    "status_line": "HTTP/1.1 500 Internal Server Error",
+    "url": "http://10.20.0.226:8162/index.php?wsdl=http://127.0.0.1/wsdl/group-chain-600.wsdl"
+  },
+  {
+    "app": {
+      "app": "php-151056",
+      "client_class": "SoapFault",
+      "client_fault": "SOAP-ERROR: Parsing Schema: nesting level too deep",
+      "headers": {
+        "X-Lab-App": "php-151056",
+        "X-Lab-Route": "wsdl-fetch",
+        "X-Lab-Script": "soap.php",
+        "X-Lab-Wsdl": "http://127.0.0.1/wsdl/group-chain-600.wsdl"
+      },
+      "route": "wsdl-fetch",
+      "soap_client": "fault",
+      "wsdl": "http://127.0.0.1/wsdl/group-chain-600.wsdl"
+    },
+    "body_preview": "{\n    \"app\": \"php-151056\",\n    \"route\": \"wsdl-fetch\",\n    \"wsdl\": \"http://127.0.0.1/wsdl/group-chain-600.wsdl\",\n    \"soap_client\": \"fault\",\n    \"client_class\": \"SoapFault\",\n    \"client_fault\": \"SOAP-ERROR: Parsing Schema: nesting level too deep\"\n}\n\n",
+    "body_sha256": "6f65aeef837773af136b4d56b2a01a7ebadb55c0696d1608e94661780f26c748",
+    "bytes": 249,
+    "curl_exit": "0",
+    "headers": {
+      "Connection": "close",
+      "Content-Length": "248",
+      "Content-Type": "application/json",
+      "Date": "Sat, 19 Dec 2026 08:58:31 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "X-Lab-Api": "1",
+      "X-Lab-App": "php-151056",
+      "X-Lab-Route": "wsdl-fetch",
+      "X-Lab-Script": "soap.php",
+      "X-Lab-Soap-Fault": "SOAP-ERROR: Parsing Schema: nesting level too deep",
+      "X-Lab-Wsdl": "http://127.0.0.1/wsdl/group-chain-600.wsdl",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "soap-fetch-group-chain-600",
+    "status": 500,
+    "status_line": "HTTP/1.1 500 Internal Server Error",
+    "url": "http://10.20.0.226:8162/soap.php?wsdl=http://127.0.0.1/wsdl/group-chain-600.wsdl"
+  },
+  {
+    "app": {
+      "app": "php-151056",
+      "client_class": "SoapFault",
+      "client_fault": "SOAP-ERROR: Parsing Schema: nesting level too deep",
+      "headers": {
+        "X-Lab-App": "php-151056",
+        "X-Lab-Route": "wsdl-fetch",
+        "X-Lab-Script": "soap.php",
+        "X-Lab-Wsdl": "http://127.0.0.1/wsdl/attrgroup-chain-96000.wsdl"
+      },
+      "route": "wsdl-fetch",
+      "soap_client": "fault",
+      "wsdl": "http://127.0.0.1/wsdl/attrgroup-chain-96000.wsdl"
+    },
+    "body_preview": "{\n    \"app\": \"php-151056\",\n    \"route\": \"wsdl-fetch\",\n    \"wsdl\": \"http://127.0.0.1/wsdl/attrgroup-chain-96000.wsdl\",\n    \"soap_client\": \"fault\",\n    \"client_class\": \"SoapFault\",\n    \"client_fault\": \"SOAP-ERROR: Parsing Schema: nesting level too deep\"\n}\n\n",
+    "body_sha256": "d4dd094f2cbe8d17b49f5c2d364e0082c470f54f857b0a545c8c86b2a6eff70f",
+    "bytes": 255,
+    "curl_exit": "0",
+    "headers": {
+      "Connection": "close",
+      "Content-Length": "254",
+      "Content-Type": "application/json",
+      "Date": "Sat, 19 Dec 2026 08:58:31 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "X-Lab-Api": "1",
+      "X-Lab-App": "php-151056",
+      "X-Lab-Route": "wsdl-fetch",
+      "X-Lab-Script": "soap.php",
+      "X-Lab-Soap-Fault": "SOAP-ERROR: Parsing Schema: nesting level too deep",
+      "X-Lab-Wsdl": "http://127.0.0.1/wsdl/attrgroup-chain-96000.wsdl",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "soap-fetch-attrgroup-chain-96000",
+    "status": 500,
+    "status_line": "HTTP/1.1 500 Internal Server Error",
+    "url": "http://10.20.0.226:8162/soap.php?wsdl=http://127.0.0.1/wsdl/attrgroup-chain-96000.wsdl"
+  },
+  {
+    "app": {
+      "app": "php-151056",
+      "client_ms": 22.346,
+      "headers": {
+        "X-Lab-App": "php-151056",
+        "X-Lab-Route": "wsdl-fetch",
+        "X-Lab-Script": "api.php",
+        "X-Lab-Soap-Client": "ok",
+        "X-Lab-Wsdl": "http://127.0.0.1/wsdl/group-chain-10.wsdl"
+      },
+      "route": "wsdl-fetch",
+      "soap_client": "ok",
+      "wsdl": "http://127.0.0.1/wsdl/group-chain-10.wsdl"
+    },
+    "body_preview": "{\n    \"app\": \"php-151056\",\n    \"route\": \"wsdl-fetch\",\n    \"wsdl\": \"http://127.0.0.1/wsdl/group-chain-10.wsdl\",\n    \"soap_client\": \"ok\",\n    \"client_ms\": 22.346\n}\n\n",
+    "body_sha256": "72e5fe952a385aa3a7a5f275e56347c7d3e98841f4bef0ae3a420b46f4dc5e43",
+    "bytes": 163,
+    "curl_exit": "0",
+    "headers": {
+      "Content-Length": "162",
+      "Content-Type": "application/json",
+      "Date": "Sat, 19 Dec 2026 08:58:32 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "X-Lab-Api": "1",
+      "X-Lab-App": "php-151056",
+      "X-Lab-Route": "wsdl-fetch",
+      "X-Lab-Script": "api.php",
+      "X-Lab-Soap-Client": "ok",
+      "X-Lab-Wsdl": "http://127.0.0.1/wsdl/group-chain-10.wsdl",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "api-fetch-group-chain-10",
+    "status": 200,
+    "status_line": "HTTP/1.1 200 OK",
+    "url": "http://10.20.0.226:8162/api.php?wsdl=http://127.0.0.1/wsdl/group-chain-10.wsdl"
+  },
+  {
+    "app": {
+      "app": "php-151056",
+      "body_bytes": 1631,
+      "body_sha256": "8fd95e31576ed3947d310a2bbef6f958a265745100f989c0b2c95ceb06fa059b",
+      "headers": {
+        "X-Lab-App": "php-151056",
+        "X-Lab-Body-Sha256": "8fd95e31576ed3947d310a2bbef6f958a265745100f989c0b2c95ceb06fa059b",
+        "X-Lab-Route": "wsdl-validate",
+        "X-Lab-Script": "soap.php",
+        "X-Lab-Soap-Server": "ok"
+      },
+      "route": "wsdl-validate",
+      "server_ms": 18.576,
+      "server_tmp": "/tmp/labpost-8fd95e31576ed394.wsdl",
+      "soap_server": "ok"
+    },
+    "body_preview": "{\n    \"app\": \"php-151056\",\n    \"route\": \"wsdl-validate\",\n    \"body_bytes\": 1631,\n    \"body_sha256\": \"8fd95e31576ed3947d310a2bbef6f958a265745100f989c0b2c95ceb06fa059b\",\n    \"soap_server\": \"ok\",\n    \"server_ms\": 18.576,\n    \"server_tmp\": \"/tmp/labpost-8fd95e31576ed394.wsdl\"\n}\n\n",
+    "body_sha256": "857e56d2d55d2f2e29982129f5a9e87f611bf0ada7a9474494f3657f262eb7df",
+    "bytes": 276,
+    "curl_exit": "0",
+    "headers": {
+      "Content-Length": "275",
+      "Content-Type": "application/json",
+      "Date": "Sat, 19 Dec 2026 08:58:32 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "X-Lab-Api": "1",
+      "X-Lab-App": "php-151056",
+      "X-Lab-Body-Bytes": "1631",
+      "X-Lab-Body-Sha256": "8fd95e31576ed3947d310a2bbef6f958a265745100f989c0b2c95ceb06fa059b",
+      "X-Lab-Route": "wsdl-validate",
+      "X-Lab-Script": "soap.php",
+      "X-Lab-Soap-Server": "ok",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "post-group-chain-10",
+    "status": 200,
+    "status_line": "HTTP/1.1 200 OK",
+    "url": "http://10.20.0.226:8162/soap.php"
+  },
+  {
+    "body_preview": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<SOAP-ENV:Envelope xmlns:SOAP-ENV=\"http://schemas.xmlsoap.org/soap/envelope/\"><SOAP-ENV:Body><SOAP-ENV:Fault><faultcode>WSDL</faultcode><faultstring>SOAP-ERROR: Parsing Schema: nesting level too deep</faultstring></SOAP-ENV:Fault></SOAP-ENV:Body></SOAP-ENV:Envelope>\n\n",
+    "body_sha256": "f1bf082f8be27f72bb828e38813d805206aba50b9b20ca6b17fbc05cb8da7cf8",
+    "bytes": 307,
+    "curl_exit": "0",
+    "headers": {
+      "Connection": "close",
+      "Content-Length": "306",
+      "Content-Type": "text/xml; charset=utf-8",
+      "Date": "Sat, 19 Dec 2026 08:58:32 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "post-group-chain-600",
+    "status": 500,
+    "status_line": "HTTP/1.1 500 Internal Server Error",
+    "url": "http://10.20.0.226:8162/soap.php"
+  },
+  {
+    "body_preview": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<SOAP-ENV:Envelope xmlns:SOAP-ENV=\"http://schemas.xmlsoap.org/soap/envelope/\"><SOAP-ENV:Body><SOAP-ENV:Fault><faultcode>WSDL</faultcode><faultstring>SOAP-ERROR: Parsing Schema: nesting level too deep</faultstring></SOAP-ENV:Fault></SOAP-ENV:Body></SOAP-ENV:Envelope>\n\n",
+    "body_sha256": "f1bf082f8be27f72bb828e38813d805206aba50b9b20ca6b17fbc05cb8da7cf8",
+    "bytes": 307,
+    "curl_exit": "0",
+    "headers": {
+      "Connection": "close",
+      "Content-Length": "306",
+      "Content-Type": "text/xml; charset=utf-8",
+      "Date": "Sat, 19 Dec 2026 08:58:32 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "post-group-chain-32000",
+    "status": 500,
+    "status_line": "HTTP/1.1 500 Internal Server Error",
+    "url": "http://10.20.0.226:8162/soap.php"
+  },
+  {
+    "body_preview": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<SOAP-ENV:Envelope xmlns:SOAP-ENV=\"http://schemas.xmlsoap.org/soap/envelope/\"><SOAP-ENV:Body><SOAP-ENV:Fault><faultcode>WSDL</faultcode><faultstring>SOAP-ERROR: Parsing Schema: recursive group 'ref' attribute 'urn:test:A'</faultstring></SOAP-ENV:Fault></SOAP-ENV:Body></SOAP-ENV:Envelope>\n\n",
+    "body_sha256": "4592eae1c8f49aae7d20e7c24f102935628b4e529196b7d4408cc8490560064f",
+    "bytes": 329,
+    "curl_exit": "0",
+    "headers": {
+      "Connection": "close",
+      "Content-Length": "328",
+      "Content-Type": "text/xml; charset=utf-8",
+      "Date": "Sat, 19 Dec 2026 08:58:32 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "post-group-cycle",
+    "status": 500,
+    "status_line": "HTTP/1.1 500 Internal Server Error",
+    "url": "http://10.20.0.226:8162/soap.php"
+  },
+  {
+    "app": {
+      "app": "php-151056",
+      "body_bytes": 2016,
+      "body_sha256": "37e96e90ee060d730b3a30a5bc540f013c37c499bc3de680a180dd919336dbb2",
+      "headers": {
+        "X-Lab-App": "php-151056",
+        "X-Lab-Body-Sha256": "37e96e90ee060d730b3a30a5bc540f013c37c499bc3de680a180dd919336dbb2",
+        "X-Lab-Route": "wsdl-validate",
+        "X-Lab-Script": "soap.php",
+        "X-Lab-Soap-Server": "ok"
+      },
+      "route": "wsdl-validate",
+      "server_ms": 0.338,
+      "server_tmp": "/tmp/labpost-37e96e90ee060d73.wsdl",
+      "soap_server": "ok"
+    },
+    "body_preview": "{\n    \"app\": \"php-151056\",\n    \"route\": \"wsdl-validate\",\n    \"body_bytes\": 2016,\n    \"body_sha256\": \"37e96e90ee060d730b3a30a5bc540f013c37c499bc3de680a180dd919336dbb2\",\n    \"soap_server\": \"ok\",\n    \"server_ms\": 0.338,\n    \"server_tmp\": \"/tmp/labpost-37e96e90ee060d73.wsdl\"\n}\n\n",
+    "body_sha256": "994069f9739863e768f42a11da667ba1969b0667033167ffae80b049f73bbdf4",
+    "bytes": 275,
+    "curl_exit": "0",
+    "headers": {
+      "Content-Length": "274",
+      "Content-Type": "application/json",
+      "Date": "Sat, 19 Dec 2026 08:58:32 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "X-Lab-Api": "1",
+      "X-Lab-App": "php-151056",
+      "X-Lab-Body-Bytes": "2016",
+      "X-Lab-Body-Sha256": "37e96e90ee060d730b3a30a5bc540f013c37c499bc3de680a180dd919336dbb2",
+      "X-Lab-Route": "wsdl-validate",
+      "X-Lab-Script": "soap.php",
+      "X-Lab-Soap-Server": "ok",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "post-attrgroup-chain-10",
+    "status": 200,
+    "status_line": "HTTP/1.1 200 OK",
+    "url": "http://10.20.0.226:8162/soap.php"
+  },
+  {
+    "body_preview": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<SOAP-ENV:Envelope xmlns:SOAP-ENV=\"http://schemas.xmlsoap.org/soap/envelope/\"><SOAP-ENV:Body><SOAP-ENV:Fault><faultcode>WSDL</faultcode><faultstring>SOAP-ERROR: Parsing Schema: nesting level too deep</faultstring></SOAP-ENV:Fault></SOAP-ENV:Body></SOAP-ENV:Envelope>\n\n",
+    "body_sha256": "f1bf082f8be27f72bb828e38813d805206aba50b9b20ca6b17fbc05cb8da7cf8",
+    "bytes": 307,
+    "curl_exit": "0",
+    "headers": {
+      "Connection": "close",
+      "Content-Length": "306",
+      "Content-Type": "text/xml; charset=utf-8",
+      "Date": "Sat, 19 Dec 2026 08:58:32 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "post-attrgroup-chain-2100",
+    "status": 500,
+    "status_line": "HTTP/1.1 500 Internal Server Error",
+    "url": "http://10.20.0.226:8162/soap.php"
+  },
+  {
+    "body_preview": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<SOAP-ENV:Envelope xmlns:SOAP-ENV=\"http://schemas.xmlsoap.org/soap/envelope/\"><SOAP-ENV:Body><SOAP-ENV:Fault><faultcode>WSDL</faultcode><faultstring>SOAP-ERROR: Parsing Schema: recursive attributeGroup 'ref' attribute 'urn:test:A'</faultstring></SOAP-ENV:Fault></SOAP-ENV:Body></SOAP-ENV:Envelope>\n\n",
+    "body_sha256": "ac0cc4a60001b9273c85b688f685959e5ddf0ff5e229fa0d3aae261175f47bec",
+    "bytes": 338,
+    "curl_exit": "0",
+    "headers": {
+      "Connection": "close",
+      "Content-Length": "337",
+      "Content-Type": "text/xml; charset=utf-8",
+      "Date": "Sat, 19 Dec 2026 08:58:32 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "post-attrgroup-cycle",
+    "status": 500,
+    "status_line": "HTTP/1.1 500 Internal Server Error",
+    "url": "http://10.20.0.226:8162/soap.php"
+  },
+  {
+    "app": {
+      "headers": {
+        "X-Lab-App": "php-151056",
+        "X-Lab-Route": "app-page",
+        "X-Lab-Script": "index.php"
+      }
+    },
+    "body_preview": "php-151056 - SOAP endpoint\nroutes: GET <route>?wsdl=<url> (fetch), GET <route>?wsdl (serve), POST <route> (validate body), GET <route> (this page)\nroutes-existing: index.php, soap.php, api.php\nserved-wsdl: group-chain-10.wsdl\n\n",
+    "body_sha256": "2c70fe70468746c1ee71acb4746e1126f1d19574dc7a71b79947072b4e56be35",
+    "bytes": 227,
+    "curl_exit": "0",
+    "headers": {
+      "Content-Length": "226",
+      "Content-Type": "text/plain; charset=utf-8",
+      "Date": "Sat, 19 Dec 2026 08:58:32 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "Vary": "Accept-Encoding",
+      "X-Lab-Api": "1",
+      "X-Lab-App": "php-151056",
+      "X-Lab-Route": "app-page",
+      "X-Lab-Script": "index.php",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "index-plain",
+    "status": 200,
+    "status_line": "HTTP/1.1 200 OK",
+    "url": "http://10.20.0.226:8162/index.php"
+  },
+  {
+    "app": {
+      "headers": {
+        "X-Lab-App": "php-151056",
+        "X-Lab-Route": "app-page",
+        "X-Lab-Script": "soap.php"
+      }
+    },
+    "body_preview": "php-151056 - SOAP endpoint\nroutes: GET <route>?wsdl=<url> (fetch), GET <route>?wsdl (serve), POST <route> (validate body), GET <route> (this page)\nroutes-existing: index.php, soap.php, api.php\nserved-wsdl: group-chain-10.wsdl\n\n",
+    "body_sha256": "2c70fe70468746c1ee71acb4746e1126f1d19574dc7a71b79947072b4e56be35",
+    "bytes": 227,
+    "curl_exit": "0",
+    "headers": {
+      "Content-Length": "226",
+      "Content-Type": "text/plain; charset=utf-8",
+      "Date": "Sat, 19 Dec 2026 08:58:32 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "Vary": "Accept-Encoding",
+      "X-Lab-Api": "1",
+      "X-Lab-App": "php-151056",
+      "X-Lab-Route": "app-page",
+      "X-Lab-Script": "soap.php",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "soap-plain",
+    "status": 200,
+    "status_line": "HTTP/1.1 200 OK",
+    "url": "http://10.20.0.226:8162/soap.php"
+  },
+  {
+    "app": {
+      "headers": {
+        "X-Lab-App": "php-151056",
+        "X-Lab-Route": "app-page",
+        "X-Lab-Script": "api.php"
+      }
+    },
+    "body_preview": "php-151056 - SOAP endpoint\nroutes: GET <route>?wsdl=<url> (fetch), GET <route>?wsdl (serve), POST <route> (validate body), GET <route> (this page)\nroutes-existing: index.php, soap.php, api.php\nserved-wsdl: group-chain-10.wsdl\n\n",
+    "body_sha256": "2c70fe70468746c1ee71acb4746e1126f1d19574dc7a71b79947072b4e56be35",
+    "bytes": 227,
+    "curl_exit": "0",
+    "headers": {
+      "Content-Length": "226",
+      "Content-Type": "text/plain; charset=utf-8",
+      "Date": "Sat, 19 Dec 2026 08:58:32 GMT",
+      "Server": "Apache/2.4.72 (Debian)",
+      "Vary": "Accept-Encoding",
+      "X-Lab-Api": "1",
+      "X-Lab-App": "php-151056",
+      "X-Lab-Route": "app-page",
+      "X-Lab-Script": "api.php",
+      "X-Powered-By": "PHP/8.4.29"
+    },
+    "id": "api-plain",
+    "status": 200,
+    "status_line": "HTTP/1.1 200 OK",
+    "url": "http://10.20.0.226:8162/api.php"
+  }
+]

@@ -28,6 +28,11 @@ What is pinned here
   readable log stored ssh's error text as the log and reported every proxied row as a mismatch. The
   same class pins `wire_check()`'s three answers (served, answered inline, absent) and the empty-log
   answer, and pins the docstring's `--victim` example against the path the repo actually uses.
+* the command line the runbooks print is the command line the script accepts: `--probe-file` and
+  `--victims` parse to the same destinations as `--probes` and `--victim`, `--containers` is refused
+  because the script has never taken it, and `session.json` says which probe list its rows came from -
+  friction-155, a lane whose first recording attempt died in argparse and whose retry, with the probes
+  argument dropped, recorded the built-in matrix and looked full (the `ArgumentNames` class).
 
 Runs under Python 3.6+ with no third-party modules; the module is loaded by path because its file name
 carries a hyphen.
@@ -410,6 +415,93 @@ class VictimLog(unittest.TestCase):
         for path in documented:
             self.assertTrue(os.path.isfile(os.path.join(ROOT, path)),
                             "the usage block documents --probes %s, the repo has no such file" % path)
+
+
+class ArgumentNames(unittest.TestCase):
+    """The flag names the script publishes, and the ones the runbooks were printed with.
+
+    Friction-155, from CVE-2026-128988. `lab/apps/php.md` and the lane notes told the worker to pass
+    `--probe-file`, `--victims` and `--containers`; the script defines `--probes` and `--victim` and no
+    third container flag, so the first recording attempt ended with::
+
+        $ python3 bin/lab-session.py --name x --probe-file lab/php-128988/session-probes.json
+        lab-session.py: error: unrecognized arguments: --probe-file lab/php-128988/session-probes.json
+        [exit 2]
+
+    and the retry - which dropped the argument it could not spell - recorded the built-in Apache probe
+    matrix instead of the lane's own list, so the session looked complete while saying nothing about the
+    variants it was sent to exercise, and nothing in the record could tell the two apart. Two
+    separable defects, two pins: the accepted names (`build_parser`), and the provenance the record now
+    carries (`probes_source`).
+    """
+
+    VICTIM = "operator@10.20.0.226:/var/lib/ff-httpd/2.4.49"
+    PROBES = "lab/php-128988/session-probes.json"
+
+    def parse(self, *argv):
+        """Parse argv with the script's own parser - the object that raised the error, not a copy of it."""
+        return LAB.build_parser().parse_args(list(argv))
+
+    def test_the_runbook_names_reach_the_same_destinations_as_the_canonical_ones(self):
+        """`--probe-file`/`--victims` fill `args.probes`/`args.victim`; renaming them would break every
+        other doc, so they are aliases and both spellings have to keep working."""
+        aliased = self.parse("--name", "x", "--probe-file", self.PROBES, "--victims", self.VICTIM)
+        canonical = self.parse("--name", "x", "--probes", self.PROBES, "--victim", self.VICTIM)
+
+        self.assertEqual(aliased.probes, canonical.probes)
+        self.assertEqual(aliased.victim, canonical.victim)
+        self.assertEqual(aliased.name, canonical.name)
+
+    def test_the_command_the_record_reproduces_parses_at_all(self):
+        """The recorded repro, verbatim: it used to exit 2 before it created anything."""
+        args = self.parse("--name", "x", "--probe-file", self.PROBES)
+
+        self.assertEqual(args.probes, self.PROBES)
+        self.assertEqual(args.url, "https://127.0.0.1:8443", "the other defaults are untouched")
+        self.assertFalse(args.drain)
+
+    def test_containers_is_refused_because_the_script_has_never_taken_it(self):
+        """`--containers` is not an alias of anything: the manifest reads the victim's containers over
+        ssh itself. Pinning the refusal is what stops the name being invented a third time."""
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            with self.assertRaises(SystemExit) as raised:
+                self.parse("--name", "x", "--containers", "ff-php-128988-vuln")
+
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn("--containers", err.getvalue())
+
+    def test_probes_source_names_whose_list_the_rows_came_from(self):
+        """`--probes ""` used to be indistinguishable from "the defaults" once the session was written."""
+        def namespace(**over):
+            """A parsed-style namespace with the two fields the helper reads, defaults elsewhere."""
+            base = {"replay": "", "probes": ""}
+            base.update(over)
+            return argparse.Namespace(**base)
+
+        self.assertEqual(LAB.probes_source(namespace()), "built-in matrix")
+        self.assertEqual(LAB.probes_source(namespace(probes=self.PROBES)), self.PROBES)
+        self.assertEqual(LAB.probes_source(namespace(replay="data/lab/sessions/x")),
+                         os.path.abspath("data/lab/sessions/x"),
+                         "a replay's rows come from the session it replayed, not from --probes")
+
+    def test_the_manifest_carries_the_provenance_the_console_prints(self):
+        """One source for both: the line printed and the `session.json` field are the same value.
+
+        The recording path is the only one that can fall back to the matrix silently, so the fallback is
+        asserted here rather than inferred from the source text - `manifest()` reads no live gateway.
+        """
+        workdir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, workdir, True)
+        args = self.parse("--name", "provenance-check", "--url", "http://127.0.0.1:1", "--no-victim-log")
+
+        info = LAB.manifest(args, workdir)
+
+        self.assertEqual(info["probes_source"], "built-in matrix")
+        self.assertEqual(info["name"], "provenance-check")
+        with open(os.path.join(ROOT, "bin", "lab-session.py")) as handle:
+            main_body = handle.read().split("def main(argv=None):", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn('print("probes: %s" % info["probes_source"])', main_body,
+                      "the console has to print the field, not recompose it")
 
 
 if __name__ == "__main__":

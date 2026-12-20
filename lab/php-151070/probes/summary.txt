@@ -1,0 +1,31 @@
+# CVE-2026-151070 measured escaping - vuln (8.4.26) vs patched (8.4.29)
+#
+probe/route                       differs  vuln esc       patched esc    input
+gb18030_lead_plus_quote mysqli    YES      815c27         5c815c27       8127
+gb18030_lead_plus_quote pdo       YES      27815c2727     275c815c2727   8127
+gb18030_lead_plus_quote_or_1 mysqli YES      815c27204f5220313d31202d2d202d 5c815c27204f5220313d31202d2d202d 8127204f5220313d31202d2d202d
+gb18030_lead_plus_quote_or_1 pdo  YES      27815c27204f5220313d31202d2d202d27 275c815c27204f5220313d31202d2d202d27 8127204f5220313d31202d2d202d
+gb18030_lead_plus_quote_comment mysqli YES      815c2729204f5220313d3123 5c815c2729204f5220313d3123 812729204f5220313d3123
+gb18030_lead_plus_quote_comment pdo YES      27815c2729204f5220313d312327 275c815c2729204f5220313d312327 812729204f5220313d3123
+gb18030_lead_plus_backslash mysqli no       815c           815c           815c
+gb18030_lead_plus_backslash pdo   no       27815c27       27815c27       815c
+gb18030_lead_alone mysqli         YES      81             5c81           81
+gb18030_lead_alone pdo            YES      278127         275c8127       81
+gb18030_lead_plus_double_quote mysqli YES      815c22         5c815c22       8122
+gb18030_lead_plus_double_quote pdo YES      27815c2227     275c815c2227   8122
+gb18030_other_odd_leads mysqli    no       a15cb05cf05c   a15cb05cf05c   a15cb05cf05c
+gb18030_other_odd_leads pdo       no       27a15cb05cf05c27 27a15cb05cf05c27 a15cb05cf05c
+gb18030_valid_two_byte mysqli     YES      8130           5c8130         8130
+gb18030_valid_two_byte pdo        YES      27813027       275c813027     8130
+gb18030_valid_two_byte_word mysqli no       c141d04e       c141d04e       c141d04e
+gb18030_valid_two_byte_word pdo   no       27c141d04e27   27c141d04e27   c141d04e
+plain_quote mysqli                no       5c27           5c27           27
+plain_quote pdo                   no       275c2727       275c2727       27
+plain_ascii mysqli                no       61646d696e     61646d696e     61646d696e
+plain_ascii pdo                   no       2761646d696e27 2761646d696e27 61646d696e
+ascii_sqli_shape mysqli           no       5c27204f5220313d312d2d202d 5c27204f5220313d312d2d202d 27204f5220313d312d2d202d
+ascii_sqli_shape pdo              no       275c27204f5220313d312d2d202d27 275c27204f5220313d312d2d202d27 27204f5220313d312d2d202d
+empty mysqli                      no                                     
+empty pdo                         no       2727           2727           
+#
+# 12 value/route pairs differ; 14 agree
