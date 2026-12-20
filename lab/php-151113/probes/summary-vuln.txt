@@ -1,0 +1,19 @@
+# CVE-2026-151113 vuln :8165 php 8.4.26 (Server version: Apache/2.4.69 (Debian)), ErrorDocument 400 /err.php
+# crash ledger before: {'zend_mm_heap_corrupted': 4, 'child_exit_abort': 4, 'child_exit_segfault': 0, 'child_exit_any': 4, 'log_bytes': 1681}
+# crash ledger after:  {'zend_mm_heap_corrupted': 12, 'child_exit_abort': 11, 'child_exit_segfault': 0, 'child_exit_any': 11, 'log_bytes': 3321}
+# get/index.php                                t1 -> 200 answered       HTTP/1.1 200 OK
+# post_content_length/index.php                t1 -> 200 answered       HTTP/1.1 200 OK
+# post_chunked_no_content_type/index.php       t1 -> 200 answered       HTTP/1.1 200 OK
+# post_chunked_multipart/index.php             t1 -> 200 answered       HTTP/1.1 200 OK
+# post_malformed_framing/index.php             t1 ->   - empty-reply    
+# post_malformed_framing/index.php             t2 ->   - empty-reply    
+# post_malformed_framing/index.php             t3 ->   - empty-reply    
+# post_valid_then_bad_chunk/index.php          t1 ->   - crash          
+# get/err.php                                  t1 -> 200 answered       HTTP/1.1 200 OK
+# post_content_length/err.php                  t1 -> 200 answered       HTTP/1.1 200 OK
+# post_chunked_no_content_type/err.php         t1 -> 200 answered       HTTP/1.1 200 OK
+# post_chunked_multipart/err.php               t1 -> 200 answered       HTTP/1.1 200 OK
+# post_malformed_framing/err.php               t1 ->   - empty-reply    
+# post_malformed_framing/err.php               t2 ->   - empty-reply    
+# post_malformed_framing/err.php               t3 ->   - empty-reply    
+# post_valid_then_bad_chunk/err.php            t1 ->   - crash          

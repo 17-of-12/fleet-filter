@@ -407,8 +407,11 @@ def main(argv=None) -> int:
         "generated_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "backend": backend,
         "note": ("Both arms front the same origin (%s, the arm `arms.tsv` marks `vuln`). `with` renders "
-                 "the store with this entry, `without` renders it with this entry excluded; every other "
-                 "entry is present in both, so the two arms differ by exactly the entry under review. "
+                 "the store with this entry alone (--only: this entry and nothing else), so an inline "
+                 "answer in that arm can only be this entry's; `without` renders it with this entry "
+                 "excluded and the store's other enforced entries in place, so entries the two arms do "
+                 "not share can surface as without-arm mismatches - the four benign /index.php rows "
+                 "answered inline by the sibling `prefix:/index.php` rule are recorded as such. "
                  "The request table is the one the entry's fixtures are generated from, replayed whole."
                  % backend),
         "arms": arms,

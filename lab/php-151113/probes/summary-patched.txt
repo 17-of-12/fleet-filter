@@ -1,0 +1,19 @@
+# CVE-2026-151113 patched :8166 php 8.4.29 (Server version: Apache/2.4.72 (Debian)), ErrorDocument 400 /err.php
+# crash ledger before: {'zend_mm_heap_corrupted': 0, 'child_exit_abort': 0, 'child_exit_segfault': 0, 'child_exit_any': 0, 'log_bytes': 892}
+# crash ledger after:  {'zend_mm_heap_corrupted': 0, 'child_exit_abort': 0, 'child_exit_segfault': 0, 'child_exit_any': 0, 'log_bytes': 2318}
+# get/index.php                                t1 -> 200 answered       HTTP/1.1 200 OK
+# post_content_length/index.php                t1 -> 200 answered       HTTP/1.1 200 OK
+# post_chunked_no_content_type/index.php       t1 -> 200 answered       HTTP/1.1 200 OK
+# post_chunked_multipart/index.php             t1 -> 200 answered       HTTP/1.1 200 OK
+# post_malformed_framing/index.php             t1 -> 400 answered       HTTP/1.1 400 Bad Request
+# post_malformed_framing/index.php             t2 -> 400 answered       HTTP/1.1 400 Bad Request
+# post_malformed_framing/index.php             t3 -> 400 answered       HTTP/1.1 400 Bad Request
+# post_valid_then_bad_chunk/index.php          t1 -> 400 clean400       HTTP/1.1 400 Bad Request
+# get/err.php                                  t1 -> 200 answered       HTTP/1.1 200 OK
+# post_content_length/err.php                  t1 -> 200 answered       HTTP/1.1 200 OK
+# post_chunked_no_content_type/err.php         t1 -> 200 answered       HTTP/1.1 200 OK
+# post_chunked_multipart/err.php               t1 -> 200 answered       HTTP/1.1 200 OK
+# post_malformed_framing/err.php               t1 -> 400 answered       HTTP/1.1 400 Bad Request
+# post_malformed_framing/err.php               t2 -> 400 answered       HTTP/1.1 400 Bad Request
+# post_malformed_framing/err.php               t3 -> 400 answered       HTTP/1.1 400 Bad Request
+# post_valid_then_bad_chunk/err.php            t1 -> 400 clean400       HTTP/1.1 400 Bad Request

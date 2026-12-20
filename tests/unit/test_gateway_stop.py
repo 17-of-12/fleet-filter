@@ -103,6 +103,28 @@ class GatewayStopTest(unittest.TestCase):
                 proc.kill()
             proc.wait()
 
+    def test_a_process_owned_by_another_user_is_stopped(self):
+        """friction-162: a root-owned pid is stoppable, and a refused signal is not "survived SIGKILL".
+
+        `kill` may signal a process only if the caller owns it, so the old
+        `kill -TERM "$pid" 2>/dev/null || true` swallowed EPERM, waited out the timeout, failed the
+        SIGKILL the same way, and reported a live process as having survived it (measured 2026-12-20:
+        exit 1, "pid 3473629 survived SIGKILL", the root `sleep 30` still running). The script now
+        signals with `sudo -n` whenever the owner is not the caller, which is the case every
+        root-owned transient unit leaves behind.
+        """
+        if subprocess.run(["sudo", "-n", "true"], capture_output=True).returncode != 0:
+            self.skipTest("no passwordless sudo here, so no process can be owned by someone else")
+        spawned = subprocess.Popen(["sudo", "-n", "bash", "-c", 'echo "$BASHPID"; exec sleep 30'],
+                                   stdout=subprocess.PIPE, text=True)
+        # bash names its own pid before it becomes `sleep`, and that is the process to stop: the sudo
+        # wrapper is a different pid, and signalling it would not prove the child was reachable.
+        pid = int(spawned.stdout.readline().strip())
+        done = self.run_stop("--pid", str(pid), "--timeout", "5")
+        spawned.wait(timeout=30)              # reap the wrapper, or /proc keeps a zombie of it
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(gone(pid), "the root-owned pid survived the stop")
+
 
 if __name__ == "__main__":
     unittest.main()

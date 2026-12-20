@@ -14,10 +14,10 @@ instead of restating any of it.
 What is measured and what is asserted
 -------------------------------------
 The fixture set is not this lane's invention. php-src ships `ext/soap/tests/GHSA-m3cq-rxj5-32q9/` -
-nine WSDL/XSD fixtures (the three `.phpt` drivers are not vendored) - and this lane vendors the
-schema documents in `ref/` and serves five of them from the victim image (`src/wsdl/`) as the
-`PROBES` bodies, so every recorded request carries document content upstream itself pairs with this
-GHSA; the four vendored documents the table never exercises are named in `next` rather than implied.
+ten WSDL/XSD schema documents, and no `.phpt` drivers - and this lane vendors the schema documents
+in `ref/` and serves them from the victim image (`src/wsdl/`), five of them as the `PROBES` bodies,
+so every recorded request carries document content upstream itself pairs with this GHSA; the four
+vendored documents the table never exercises are named in `next` rather than implied.
 `poc.py capture` replays the table on both
 arms and writes `measured.json`; the store entry's `verify:` text is generated from that file, so a
 re-recorded run moves the sentence with the data instead of leaving prose to rot beside it
@@ -27,6 +27,16 @@ The one thing here that is asserted rather than measured is the *set of routes*.
 the WSDL-parse path of ext/soap and no application, so - like lab/php-150739, not like
 lab/php-129474 whose paths came out of the reference PoC - the paths are this lane's construction
 (the three files in `src/`) plus the upstream fixture bodies as POST payloads, and `SCOPE` says so.
+
+What the variants claim and what the listener enforces differ in three documented directions, and
+corrections[5] records why all three are now named here instead of in one file: the prefixes cover
+/index.php and /api.php that CVE-2026-150630 also claims; the `xsd:attribute` marker cannot see a
+schema the WSDL *imports*, so `POST /soap.php @server.wsdl` is an unclaimed row rather than a false
+negative; and a prefix has no end, so `/soap.php?wsdlx=1` - matched by neither `uri_regex`
+alternative and listed as a negative - is still claimed through `/soap.php?wsdl` and answered inline.
+The third of these used to be promised by the comment at `variant()`'s `prefixes` line without being
+written down anywhere; the honest fix is a boundary-aware matcher in the gateway, not a wider regex
+(lab/fpm-150387's correction-1 is what widening one does).
 
 Run it
 ------
@@ -302,7 +312,7 @@ soap.php, api.php) sharing one router and one Containerfile parameterised by `AR
 arms.tsv pins vuln 8.4.26 on :8159 and patched 8.4.29 on :8160 on ff-apache02, built from the same
 Dockerfile with the same conf/99-lab.ini, so a difference between their answers is the PHP version
 and nothing else. The WSDL documents are not this lane's writing: `ref/` vendors php-src's own
-`ext/soap/tests/GHSA-m3cq-rxj5-32q9/` fixture set (nine documents + three .phpt drivers) and the
+`ext/soap/tests/GHSA-m3cq-rxj5-32q9/` fixture set (ten schema documents, no .phpt drivers) and the
 image serves those exact bytes from /var/www/html/wsdl (and stages a copy in /tmp so relative
 `xsd:import schemaLocation=` references resolve the way upstream laid them out). The two variants
 are the two surfaces the candidate-review decision named - the SOAP/WSDL entry paths (one uri_regex
@@ -337,10 +347,14 @@ themselves are not vendored. That pairing is what makes the patched arm's answer
 the fix names the attribute (`'ref' attribute 'urn:cycle:A'`) that only the vendored bytes carry.
 
 Two: the app's own "normal" WSDL is not normal on the vulnerable arm. server.wsdl - a plain RPC
-document - imports cycle.xsd, so serving or POSTing the *endpoint's own WSDL* ends the 8.4.26
-worker, and the crash follows the document for as long as it is served (the GHSA's own note that a
-crashing WSDL never lands in the WSDL cache). This is why the entry's shape leads with the served
-route: a vulnerable endpoint does not need an attacker to send a WSDL, it may already serve one.
+document - imports cycle.xsd, so POSTing it ends the 8.4.26 worker (post-server: the connection dies
+on 8.4.26, the fix's faultstring on 8.4.29) and the same bytes fetched through each route are three
+of the six measured fetch rows. What the lane never measured is server.wsdl *served*: every ?wsdl
+serve row it has serves ref.wsdl and answers 200 on both arms, so "serving the endpoint's own WSDL"
+is the shipped-app scenario this entry is priced for, not a measured row (corrections[5] keeps the
+two apart), and the GHSA's note that a crashing WSDL never lands in the WSDL cache is why the crash
+would follow the document for as long as it is served. This is why the entry's shape leads with the
+served route: a vulnerable endpoint does not need an attacker to send a WSDL, it may already serve one.
 The cost is named too: after this entry, the honest `GET /soap.php?wsdl` on any server whose
 document contains the shape gets a deception response instead of the WSDL.
 
@@ -385,6 +399,12 @@ NEXT = [
     "widening a regex into lab/fpm-150387's correction-1 mistake; the vendored set's four "
     "unexercised documents (xsd-include, xsd-redefine, wsdl-import-wsdl, wsdl-import-xsd) are "
     "inputs on disk, not rows in the table.",
+    "the `/soap.php?wsdlx=1` fixture: it matches neither `uri_regex` alternative and is a listed "
+    "negative, yet the `/soap.php?wsdl` prefix claims it, because a prefix has no end - so a benign "
+    "`GET /soap.php?wsdlx=1` is answered inline instead of proxied. It is a fixture line, not a row "
+    "in gw-ab.py's table, so no recorded run measures it; the fix is a boundary-aware matcher in the "
+    "gateway rather than a wider regex, the same class lab/php-150739 documents for its `%81%5C` "
+    "rows and the third divergence the manifest's `control` now counts.",
 ]
 
 RELATED = {
@@ -408,9 +428,10 @@ REFERENCE_CODE = [
     "GHSA's own JSON (ref/GHSA-m3cq-rxj5-32q9.json) and the php-src test fixtures beside it"
     % (REFERENCE_ADVISORY, CVE),
     "%s - php-src's own test fixtures for this GHSA, vendored into ref/ and served by the victim "
-    "image (src/wsdl/); the three .phpt drivers are the reference answers this lane's two arms "
-    "reproduce 1:1 (8 crash + 1 construct on the vuln arm, 8 fix-faultstrings + 1 construct on the "
-    "patched arm)" % UPSTREAM_TESTS,
+    "image (src/wsdl/); the .phpt drivers themselves are not vendored (corrections[4]), so the "
+    "reference answers this lane reproduces are the five documents the table exercises - four crash "
+    "the 8.4.26 arm and answer the fix's `recursive attribute` faultstring on 8.4.29, and ref.wsdl "
+    "constructs cleanly on both" % UPSTREAM_TESTS,
     "lab/php-151055/src/index.php - the victim's router, and the reference implementation of the "
     "request shapes: the ?wsdl serve form, the ?wsdl=<url> SoapClient form, the POST-body SoapServer "
     "form, all with the X-Lab-* headers that make each arm's answer inspectable",
@@ -533,13 +554,17 @@ def manifest(data: dict | None = None) -> dict:
         "layer": "engine",
         "signatures": ["%s:%s" % (CVE, v["name"]) for v in variants()],
         "source": REFERENCE_ADVISORY,
-        # The queue record carries no cvss and no cwe field; the GHSA JSON (vendored at
-        # ref/GHSA-m3cq-rxj5-32q9.json) carries severity "medium" with cvss_score null, and NVD's
-        # copy is queried at gen time into ref/ when it exists. The field states what the sources
-        # publish instead of inventing a score.
-        "cvss": "GHSA severity medium (GitHub publishes no numeric CVSS for this GHSA - "
-                "cvss_score null in ref/GHSA-m3cq-rxj5-32q9.json); NVD publication pending at lane "
-                "start",
+        # The queue record carries no cvss and no cwe field. The GHSA JSON (vendored at
+        # ref/GHSA-m3cq-rxj5-32q9.json) publishes severity "medium" *and* a numeric CVSS:4.0 - score
+        # 6.9, vector CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N, under
+        # cvss_severities.cvss_v4 - while its cvss and cvss_v3 fields are null; this field used to
+        # say GitHub publishes no numeric CVSS at all, which the file it cites refutes
+        # (corrections[5]). NVD's copy is queried at gen time into ref/ when it exists. The field
+        # states what the sources publish instead of inventing a score.
+        "cvss": "GHSA severity medium, CVSS 6.9 "
+                "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N "
+                "(ref/GHSA-m3cq-rxj5-32q9.json cvss_severities.cvss_v4; the advisory's cvss and "
+                "cvss_v3 fields are null); NVD publication pending at lane start",
         "cwes": ["CWE-674"],  # uncontrolled recursion - the mechanism the fix message names
         "affected": "PHP ext-soap >= 8.4.0 < 8.4.29 per the advisory's own package list (vendored); "
                     "the lane measured the 8.4 branch (8.4.26 vs 8.4.29) because 8.4.26 is what the "
@@ -550,9 +575,11 @@ def manifest(data: dict | None = None) -> dict:
                    "of the three routes' ?wsdl serve or fetch forms (three gateway prefixes, one "
                    "uri_regex over both shapes); variant %s answers any POST whose body carries the "
                    "literal `xsd:attribute`. What the variants claim and what the listener enforces "
-                   "differ in two documented directions (module docstring + `next`): the prefixes "
-                   "cover the two routes /index.php and /api.php that 150630 also claims, and the "
-                   "marker cannot see an imported schema (server.wsdl's body). What they do answer, "
+                   "differ in three documented directions (module docstring + `next`): the prefixes "
+                   "cover the two routes /index.php and /api.php that 150630 also claims; the "
+                   "marker cannot see an imported schema (server.wsdl's body); and a prefix has no "
+                   "end, so the listed negative /soap.php?wsdlx=1 is still claimed through "
+                   "/soap.php?wsdl and answered inline. What they do answer, "
                    "they answer before the engine parses the schema - which is the whole effect of "
                    "the CVE: the request stops ending the worker, whether it came as a served "
                    "document, a fetched URL, or a POST body that names itself."

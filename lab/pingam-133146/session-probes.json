@@ -1,0 +1,70 @@
+[
+  {
+    "group": "baseline",
+    "source": "127.0.0.5",
+    "method": "GET",
+    "path": "/",
+    "ua": "curl/8.18.0",
+    "note": "the origin itself, from an address with no prior claim: GET / is the PingAM login redirect (302 to /am/ui-login/), claimed by no entry, so it is proxied and the vulnerable arm answers. Sent first so it cannot be an answer from the quarantine memo."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.9",
+    "method": "POST",
+    "path": "/am/json/realms/root/selfservice/userRegistration?_action=submitRequirements",
+    "ua": "curl/8.18.0",
+    "headers": [
+      "Content-Type: application/json"
+    ],
+    "data": "{\"type\":\"selfRegistration\",\"userName\":\"amadmin\",\"userPassword\":\"Passw0rd!\",\"mail\":\"amadmin@example.com\"}",
+    "note": "CVE-2026-133146 self_service_user_registration_submission, the request the advisory is about: the modern realm-scoped spelling, registering the reserved name `amadmin`. The gateway answers it from the signature instead of forwarding to the 8.1.1 amserver that would have created the identity."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.9",
+    "method": "POST",
+    "path": "/am/json/selfservice/userRegistration?_action=submitRequirements",
+    "ua": "curl/8.18.0",
+    "headers": [
+      "Content-Type: application/json"
+    ],
+    "data": "{\"type\":\"selfRegistration\",\"userName\":\"admin\",\"userPassword\":\"Passw0rd!\",\"mail\":\"admin@example.com\"}",
+    "note": "the same variant on the backwards-compatible /am/json/selfservice spelling (the store declares every mount prefix the product answers, because the gateway matches the path it is given and cannot normalise the mount)."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.9",
+    "method": "POST",
+    "path": "/json/realms/root/selfservice/userRegistration?_action=submitRequirements",
+    "ua": "curl/8.18.0",
+    "headers": [
+      "Content-Type: application/json"
+    ],
+    "data": "{\"type\":\"selfRegistration\",\"userName\":\"ff-lab-normal\",\"userPassword\":\"Passw0rd!\",\"mail\":\"ff-lab-normal@example.com\"}",
+    "note": "the third mount spelling (`/json/realms/root/...`) with a non-reserved name: the entry claims the route, not the payload, so a plain username is answered the same way."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.9",
+    "method": "GET",
+    "path": "/am/json/realms/root/selfservice/userRegistration",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-133146 self_service_user_registration_requirements: the GET that fetches the registration form's requirements, the other half of the same unauthenticated surface."
+  },
+  {
+    "group": "after",
+    "source": "127.0.0.9",
+    "method": "GET",
+    "path": "/am/json/realms/root/users",
+    "ua": "curl/8.18.0",
+    "note": "the identity read that shows the escalation's result, from the same source: not declared by this entry, so the answer is the origin's 200 (the user list), which is what keeps the four rows above from being read as 'everything on this host is answered by the entry'."
+  },
+  {
+    "group": "baseline",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/",
+    "ua": "curl/8.18.0",
+    "note": "a second clean address after 127.0.0.9 has its claims: proxied and answered by the arm, so the entry's inline answers are shown to be per-request, not a blanket refusal."
+  }
+]

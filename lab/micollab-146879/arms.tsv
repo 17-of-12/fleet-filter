@@ -1,0 +1,14 @@
+role	product	version	image	container	port	host	ip	base_image	server	version_note
+# One row per arm, read by lab/micollab-146879/provision.sh (which builds and starts these
+# containers), by lab/micollab-146879/build-vhost.py and lab/micollab-146879/gen_store_entry.py
+# (which record them in the arm specs and the ledger manifest). It exists so the three cannot
+# disagree about a port or an image tag - the class friction-159 is about, and the reason
+# lab/pingam-133146 and lab/php-151113 ship the same file.
+# The port pair continues the ff-apache02 allocation in lab/manifest.json: 8168/8169 are
+# CVE-2026-133146's, 8165/8167 CVE-2026-151113's, 8166 CVE-2026-151070's, and 8199 is a
+# loopback-only php victim; 8170/8171 are the next free pair and this file is what reserves them.
+# Mitel ships no container image for MiCollab (the product is an appliance/VM install), so both
+# images are built locally from lab/micollab-146879/Containerfile - the pattern lab/manifest.json
+# records for pan-os, acronis, apim, spse, dotnet, iis, dlink, asaftd and pingam.
+vuln	Mitel MiCollab (AWV)	10.3.0.18	localhost/ff-micollab-146879:10.3.0.18-vuln	ff-micollab-146879-vuln	8170	ff-apache02	10.20.0.226	docker.io/library/python:3.12-alpine	MiCollab AWV awvserver (conference service API)	NVD's affected range is `MiCollab from 0 up to 10.3 HF1 (10.3.0.105)` and the description names `MiCollab through 10.3 (10.3.0.18)`, so this arm carries the newest build the record names as vulnerable; MISA-2026-0015 rev 3.0 (2026-12-17) repeats the same affected set and adds MiVoice Business Solution Virtual Instance R2.1.0.9-5.
+patched	Mitel MiCollab (AWV)	10.3.0.105	localhost/ff-micollab-146879:10.3.0.105-patched	ff-micollab-146879-patched	8171	ff-apache02	10.20.0.226	docker.io/library/python:3.12-alpine	MiCollab AWV awvserver, embedded credential no longer accepted	The fixed build named by the advisory (`10.3 HF1`), so this version is quoted from the record rather than inferred - unlike lab/pingam-133146's patched arm, whose `8.1.2` had no documented release. The image is the vuln arm's build with the vendored fix applied as data: `credentials.embedded_accepted: false`, nothing else differs (see lab/apps/micollab.md).

@@ -1,0 +1,8 @@
+{
+  "benign_control": true,
+  "benign_control_note": "Two layers, because \"the control answered\" has to mean it answered the exploit and not the site. (1) The victim pair answers the same route set on both arms: the 12 registration POST spellings, the 4 requirements GET spellings, the two identity reads (`/am/json/realms/root/users` with and without `?_queryFilter=*`), the login page and `/` all answer from app/arms/<arm>.json, and the patched arm's answers differ from the vulnerable arm's only where the fix differs - the reserved-name submission. Recorded in lab/pingam-133146/probes/{vuln,patched}.json. (2) In the A/B, the with-arm still proxies 21 of its 29 probes (the entry's negative fixtures and the app's own surface, class `am-error`/`am-requirements`/`app-page`/`login-redirect`) and answers inline only the declarations, mismatch [] - a rule that answered everything inline would show the same positive count while breaking the site.",
+  "effect_absent_through_control": true,
+  "effect_observed": true,
+  "evidence": "data/lab/poc-runs/CVE-2026-133146-20261220T114547Z (exploit-vuln.txt, exploit-patched.txt, arms.json, run-command.txt) and data/lab/sessions/cve-2026-133146-reload-20261220T114547Z - the live listener's session on the policy rendered from this store entry (sha256 5ec4c939a3ea9f24ac6049b25b0b5be535d22dc50206d5fd349254e163d5fe47)",
+  "evidence_control": null
+}

@@ -1,0 +1,71 @@
+# CVE-2026-151056 gateway deployment and live verification
+# host: operator-Venus-series, listener: 127.0.0.1:8806
+# backend: http://10.20.0.226:8161 (ff-php-151056-vuln, PHP 8.4.26 - this lane's own arm)
+# policy_sha256: 812012d16997d8142ebdf86798875c6bc9fec3d4055a7a188b2cc82ec10fa34b
+# gateway sha256: 9bb484daa452bf34bef34b8c94d69cfd7b3bec99348147d471e535943a85c5d2, version 0.1.0
+# policy: 34 store entries / 82 variants - 46 enforced, 14 by body marker, 4 unsupported, 16 log-only,
+#           2 disabled; 230 prefixes, 12 body markers, 7 shapes (the store at 0c60dd30, store_sha256
+#           c12cd7d7cb503a92117a81dffd8467e3f14f3e3cdcfe2f9e87eb1d76484a1c87, rendered while the branch
+#           tip was still 044c7da7, before the rebase onto main; this lane included). The first draft of
+#           this line said "34 live variants, deduped from 40 across 18 CVEs": 34 is the store's entry
+#           count, not a variant count, and no rendering of that store yields 40 or 18 - the numbers now
+#           come from the render header the skill tells you to quote, and the change is recorded with
+#           bin/correction.py after review of PR #169.
+# verified_utc: 2026-12-19T11:17:34Z (a 202602 patch-month stamp; the host clock, not 2025)
+# verified_by: agent
+#
+# Render, start, and reload - all three from this worktree, ffd --policy
+# pointing at the render rather than a hand-written file:
+#   SHA=$(git rev-parse HEAD)
+#   .venv/bin/python bin/render-topology.py --topology behind-lb-plain --host build01.lab \
+#     --backend http://10.20.0.226:8161 --trusted-proxy 127.0.0.1/32 --bind 127.0.0.1:8806 \
+#     --spool-dir var/deploy/spool --map var/deploy/quarantine.map --source-commit "$SHA" \
+#     --out var/deploy/policy.toml
+#   sudo -n systemd-run --unit=fleet-filter-gateway --working-directory="$PWD" \
+#     --property=User=operator --property=StandardOutput=append:"$PWD/var/deploy/gateway.log" \
+#     --property=StandardError=append:"$PWD/var/deploy/gateway.log" \
+#     ~/.cache/fleet-filter-gateway/target/release/fleet-filter-gateway --policy "$PWD/var/deploy/policy.toml"
+#   systemctl is-active -> active; ss -ltnp -> 127.0.0.1:8806 pid 1196274 (fleet-filter-ga)
+#   bin/gateway-reload.sh --pid var/deploy/gateway.pid --log var/deploy/gateway.log
+#     -> "gateway-reload: sent SIGHUP"
+#     -> "gateway-reload: confirmed: policy reload: unchanged (policy
+#         version=behind-lb-plain-build01.lab mode=serve posture=standard
+#         bind=127.0.0.1:8806 backend=http://10.20.0.226:8161 tls=no alpn=http/1.1
+#         on_quarantined=inline deception=inline(...) sha256=812012d16997d8142ebdf86798875c6bc9fec3d4055a7a188b2cc82ec10fa34b)"
+#   that sha256 equals sha256sum var/deploy/policy.toml, so the policy the process confirmed is this render and
+#   nothing else; the `body=` detection line names this entry's two markers (group ref= and attributeGroup ref=)
+#   next to CVE-2026-151055's xsd:attribute and CVE-2026-150630's PHP_SESSION_UPLOAD_PROGRESS.
+#
+# Five live probes, each from a fresh loopback source (the gateway keys quarantine by source address, so a
+# source used once is memo-tarpitted afterwards - reusing one proves nothing about the rule being verified):
+#   127.0.0.41 GET  /api.php?wsdl                         -> 404, Server: fleet-filter-gateway 0.1.0,
+#        X-Fleet-Filter-Class: normal;source=fallback, X-Fleet-Filter-Deception: exploit-probe;drip_ms=2550;
+#        chunks=52; spooled 1797678938-127.0.0.41-prefix__api.php_wsdl.json (claim prefix:/api.php?wsdl)
+#   127.0.0.42 POST /index.php  body=group-chain-10.wsdl  -> same inline 404; spooled
+#        1797678951-127.0.0.42-prefix__index.php.json (claim prefix:/index.php - CVE-2026-150630's path owns
+#        the route, so one claim is recorded for the request and it is the prefix, not this entry's marker)
+#   127.0.0.42 GET  /soap.php?wsdl                        -> 404 with X-Fleet-Filter-Class: tarpitted;
+#        source=memo: the second request from a claimed source is answered from the quarantine map, which is
+#        the other half of "the control fires" and is invisible if you only ever send one request per source
+#   127.0.0.43 GET  /                                     -> 200, Server: Apache/2.4.69 (Debian),
+#        X-Powered-By: PHP/8.4.26, X-Lab-App: php-151056, X-Lab-Route: app-page, no deception header: the
+#        benign control is proxied and answered by the very arm the crash was measured on (the 8.4.26 arm),
+#        so "the 404s above came from the gateway" and "the origin is reachable and is the vulnerable PHP" are
+#        both shown by the same listener
+#   127.0.0.44 POST /soap.php?x=1 body=group-chain-10.wsdl -> same inline 404; spooled
+#        1797678992-127.0.0.44-body_group_ref_.json with claim_key body:group ref=. This is the probe that
+#        attributes the block to THIS entry and not to the sibling: /soap.php?x=1 is a route neither
+#        CVE-2026-151055's uri_regex (which requires ?wsdl=...) nor CVE-2026-150630's path set declares, so
+#        151055's own 151055 deploy-verify.txt lists exactly this request shape as one that "matches neither
+#        the regex nor a prefix and its body carries no marker either, so it evades both variants". With this
+#        entry's wsdl_group_marker in the store, the same request is now claimed on the body alone.
+#
+# Walls in this deployment step, all recorded where they happened:
+#   - the additive `bin/gateway-reload.sh` (no --log) exits 1 "no reload confirmation within 15s" here, even
+#     though the SIGHUP landed and the log line exists, because a systemd-run unit with
+#     StandardOutput=append:FILE puts the reload line in the file and the script's journal mode only reads the
+#     journal; filed as friction-168, and the --pid/--log form is what a transient unit needs (the same reason
+#     151055's record carries the --pid form).
+#   - the transient unit could not be started from the 151055 worktree's path: it was already "inactive", so
+#     `systemctl kill` had no main process; `systemctl cat` shows no unit file, which is what the addendum's
+#     `sudo -n systemd-run` step is for.

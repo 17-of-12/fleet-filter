@@ -1,0 +1,19 @@
+# CVE-2026-151056 - every container this lane builds and starts, one row per arm.
+#
+# The table is read by deploy.sh (build + run), by gen_store_entry.py (the store entry's `verify:`
+# line and the manifest's victim list) and by poc.py (the URL each arm is probed at). Ports
+# continue the ff-apache02 sequence: lab/php-151055 took 8159/8160 and this lane takes the next
+# pair, 8161/8162, both verified free with a /dev/tcp probe on 2026-12-19 before the file was
+# written. One lane per CVE, one port pair per lane, is what keeps a container from being
+# attributed to two CVEs at once (lab/apps/php.md).
+#
+# `|` separates the fields, not `:` - lab/apps/php.md: a deploy.sh that splits a container spec on
+# `:` turns `localhost/ff-php-151056:8.4.26-vuln` into `localhost/ff-php-151056`, podman asks a
+# registry for an image that is not there, and the loop still exits 0 (the failure mode this
+# project's friction ledger exists for).
+#
+# The row order is the column-name row plus the arms; deploy.sh drops the comment block and the
+# column-name row by name, so a comment can never be read as an arm.
+role|version|upstream_image|local_image|container|port|note
+vuln|8.4.26|docker.io/library/php:8.4.26-apache|localhost/ff-php-151056:8.4.26-vuln|ff-php-151056-vuln|8161|in range (GHSA-2j6r-mvv5-p6pf fixes the unbounded xsd:group / xsd:attributeGroup resolution in 8.4.29) AND the version the fleet actually runs (config/estate.yaml running: ["8.4.26"]) - the primary victim; ext-soap compiled from the image's own php-src because the official image does not ship it, and the build asserts this arm answers `ok` to group-chain-600.wsdl while 8.4.29 answers `nesting level too deep` (measured in probes/cli-fixture-matrix-8.4.26.txt before the image existed)
+patched|8.4.29|docker.io/library/php:8.4.29-apache|localhost/ff-php-151056:8.4.29-patched|ff-php-151056-patched|8162|the release the advisory names as the fix, same Containerfile, same ini, same app - the fix side of the pair; the SoapFault text the fix added (`Parsing Schema: nesting level too deep`) is this arm's fingerprint on every over-deep WSDL and the string the manifest quotes as the CVE's own fix message
