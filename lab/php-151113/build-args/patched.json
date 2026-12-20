@@ -1,0 +1,18 @@
+{
+  "arm": "patched",
+  "base_image": "docker.io/library/php",
+  "build_sapi": "cli",
+  "container": "ff-php-151113-patched",
+  "cve": "CVE-2026-151113",
+  "error_document": "/err.php",
+  "image_source_note": "image-derived from docker.io/library/php:8.4.29-apache, the first 8.4 release containing the fix (GHSA-6mvj-rw88-vq2q fixed_versions 8.2.37/8.3.38/8.4.29/8.5.14/8.6.1), so the difference between this arm and the vulnerable one is the fix and nothing else",
+  "lane": "lab/php-151113",
+  "local_image": "localhost/ff-php-151113:8.4.29-patched",
+  "php_major_minor": "8.4",
+  "php_version": "8.4.29",
+  "port": "8166",
+  "sapi": "apache2handler",
+  "upstream_image": "docker.io/library/php:8.4.29-apache",
+  "version": "8.4.29",
+  "zts": "0"
+}

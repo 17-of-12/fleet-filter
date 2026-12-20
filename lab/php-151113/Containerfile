@@ -1,0 +1,117 @@
+# CVE-2026-151113 - one Containerfile, one arm per build, the arm chosen only by arguments.
+#
+#   8.4.26 + `ErrorDocument 400 /err.php`   the vulnerable arm (and the fleet's own php)
+#   8.4.29 + `ErrorDocument 400 /err.php`   the arm the fix came from
+#   8.4.26 + `ErrorDocument 400 default`    the workaround on the vulnerable build: a static error
+#                                           page, so no PHP request is ever nested inside the parked
+#                                           multipart request
+#
+# lab/php-151113/arms.tsv is the table and build.sh renders it into build-args/<arm>.json, which this
+# file COPYs in and reads back - the lab/php-151070 pattern and the reason is friction-331 ("build.sh
+# passed one arg and the Containerfile read five defaults"): a JSON file cannot be half-passed, and
+# every value the build reports is checked against the binary or the file it is claimed to describe
+# (friction-158: "a captured fact is a fact about the build that captured it, not about the name
+# written next to it").
+#
+# WHAT THIS CVE MAKES THE BUILD CHECK THAT A PLAIN php IMAGE BUILD WOULD NOT
+#
+#   1. the php version, major.minor and ZTS the row claims, from the binary that is about to be
+#      tagged - because the GHSA's range (8.2.37 / 8.3.38 / 8.4.29 / 8.5.14 / 8.6.1) is the claim;
+#   2. the Apache config line the advisory assumes and the base image does not ship:
+#      `ErrorDocument 400 <value>`. For this CVE that line is the second half of the vulnerability -
+#      a nested PHP request for the error document runs while the outer request is still inside the
+#      rfc1867 parser - so the build greps the value out of the conf file it installed and refuses the
+#      image if it is not the value the row declares. `apache2ctl configtest` then proves the file the
+#      image ships is valid Apache syntax rather than a file that exists (lab/apps/php.md: record the
+#      preconditions the advisory assumes and the image did not ship);
+#   3. the server that will answer: `apache2 -v` is captured into facts.json, because for an
+#      Apache-fronted victim the server version is itself a fact the manifest has to name;
+#   4. every route file the store declares variants for must exist and must parse on this php;
+#   5. `php -r` takes EXACTLY ONE code argument - further quoted chunks are $argv, not code - so
+#      after each fact is written the file is re-read and the keys required (friction-158, the class of
+#      "a command that exits 0 having done nothing" that has bitten this project twice).
+#
+# The MPM needs no pin: php:*-apache ships mpm_prefork, the only MPM that can load mod_php, and this
+# CVE's trigger does not depend on which worker answers (unlike lab/php-129496, which pinned one
+# worker to force "the first request of a fresh worker").
+
+ARG BASE_IMAGE=docker.io/library/php
+ARG PHP_VERSION
+FROM ${BASE_IMAGE}:${PHP_VERSION}-apache
+
+# Re-declared after FROM: an ARG written before the first FROM is only substitutable *in* the FROM
+# line (lab/php-150728/Containerfile:41 - the first build of that file died on
+# `/bin/sh: 1: BASE_IMAGE: parameter not set`). Single tokens only; every multi-word value comes from
+# build-args/<arm>.json.
+ARG BASE_IMAGE=docker.io/library/php
+ARG PHP_VERSION
+# The arm this build is (vuln | patched | mit).
+ARG LAB_ARM=vuln
+
+# Order is stated rather than assumed: the app, the Apache conf and the row are copied FIRST, then
+# every gate runs against the files that are actually in the image (lab/php-151070: an earlier
+# revision ran a gate before its own COPY and the check could only have failed).
+COPY src/ /var/www/html/
+COPY build-args/ /opt/lab/build-args/
+COPY conf/ /opt/lab/conf/
+
+RUN set -eux; \
+    args=/opt/lab/build-args/${LAB_ARM}.json; \
+    confsrc=/opt/lab/conf/${LAB_ARM}.conf; \
+    test -s "$args"  || { echo "$args is missing - build.sh renders it from arms.tsv"; exit 1; }; \
+    test -s "$confsrc" || { echo "$confsrc is missing - the arm's Apache config is not in the tree"; exit 1; }; \
+    # 1. install the arm's Apache config, then read the ErrorDocument value back OUT OF THE INSTALLED
+    #    FILE and require it to be the value the row declares. The alternative - trusting the filename
+    #    - is how a lane ships a "mitigated" arm that still runs the PHP error document (or a
+    #    vulnerable arm that silently lost the directive and so cannot crash).
+    cp "$confsrc" /etc/apache2/conf-enabled/lab-151113.conf; \
+    test -s /etc/apache2/conf-enabled/lab-151113.conf; \
+    # 2. the php identity gate, asked of the binary the image is built from.\
+    php -i > /opt/lab/php-i.txt; \
+    php -r ' \
+      $args = json_decode(file_get_contents($argv[1]), true); \
+      if (!is_array($args)) { echo "build-args is not a JSON object\n"; exit(1); } \
+      $fail = []; \
+      $check = function ($field, $actual) use ($args, &$fail) { \
+        if (!array_key_exists($field, $args)) { $fail[] = "row has no $field"; return; } \
+        if ((string) $args[$field] !== (string) $actual) { $fail[] = "$field: row says {$args[$field]}, the binary says $actual"; } \
+      }; \
+      $check("php_version", PHP_VERSION); \
+      $check("php_major_minor", PHP_MAJOR_VERSION . "." . PHP_MINOR_VERSION); \
+      $check("zts", PHP_ZTS ? "1" : "0"); \
+      $check("build_sapi", PHP_SAPI); \
+      $check("arm", $argv[2]); \
+      $check("base_image", $argv[3]); \
+      $image = $argv[3] . ":" . $argv[4] . "-apache"; \
+      if (($args["upstream_image"] ?? "") !== $image) { $fail[] = "upstream_image: row says {$args["upstream_image"]}, this build started from $image"; } \
+      if ($fail) { foreach ($fail as $f) { echo "GATE: $f\n"; } exit(1); } \
+      file_put_contents("/var/www/html/facts.json", json_encode($args, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n"); \
+    ' "$args" "${LAB_ARM}" "${BASE_IMAGE}" "${PHP_VERSION}"; \
+    test -s /var/www/html/facts.json; \
+    # 3. the installed Apache line must be the line the row named (grep the installed file, not the
+    #    build arg), and the whole config must still parse.\
+    edoc="$(php -r '$f=json_decode(file_get_contents($argv[1]),true); echo $f["error_document"];' /var/www/html/facts.json)"; \
+    test -n "$edoc" || { echo "facts.json has an empty error_document"; exit 1; }; \
+    grep -qx "ErrorDocument 400 ${edoc}" /etc/apache2/conf-enabled/lab-151113.conf \
+      || { echo "installed conf does not contain 'ErrorDocument 400 ${edoc}':"; cat /etc/apache2/conf-enabled/lab-151113.conf; exit 1; }; \
+    apache2ctl configtest 2>&1 | tee /opt/lab/configtest.txt; \
+    grep -q "Syntax OK" /opt/lab/configtest.txt || exit 1; \
+    # 4. the server that will answer, captured rather than asserted (lab/apps/php.md: the Apache\n
+    #    version is itself a fact a manifest has to name).\
+    server_version="$(apache2 -v 2>&1 | head -1)"; \
+    test -n "$server_version" || { echo "apache2 -v answered nothing"; exit 1; }; \
+    php -r '$f=json_decode(file_get_contents("/var/www/html/facts.json"),true);$f["server_version"]=$argv[1];file_put_contents("/var/www/html/facts.json",json_encode($f,JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES)."\n");' "$server_version"; \
+    # 5. every route file the store declares must parse on this php (a src/ edited against the other\n
+    #    arm's version fails here rather than in a request).\
+    php -l /var/www/html/index.php > /dev/null; \
+    php -l /var/www/html/err.php > /dev/null; \
+    # 6. re-read facts.json and require every key the lane cites, the way lab/php-151070 does.\
+    php -r '$f=json_decode(file_get_contents("/var/www/html/facts.json"),true);foreach(["php_version","php_major_minor","sapi","build_sapi","zts","arm","upstream_image","local_image","error_document","server_version"] as $k){if(($f[$k]??"")===""){echo "facts.json missing $k\n";exit(1);}}'; \
+    # 7. Apache needs a sticky /tmp and the app's log must be writable by www-data (lab/php-151055:\n
+    #    a /tmp that a COPY made 0755 turned a crash bug into "no crash, lost headers").\
+    chmod 1777 /tmp; \
+    mkdir -p /var/log/lab && chown -R www-data:www-data /var/log/lab; \
+    cp /var/www/html/facts.json /opt/lab/facts.built.json
+
+EXPOSE 80
+CMD ["apache2-foreground"]

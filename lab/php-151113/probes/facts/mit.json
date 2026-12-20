@@ -1,0 +1,19 @@
+{
+    "arm": "mit",
+    "base_image": "docker.io/library/php",
+    "build_sapi": "cli",
+    "container": "ff-php-151113-mit",
+    "cve": "CVE-2026-151113",
+    "error_document": "default",
+    "image_source_note": "same base image and same php as the vuln arm, rebuilt with the GHSA's workaround instead of the fix: \"use static ErrorDocument responses instead of PHP-backed handlers\"",
+    "lane": "lab/php-151113",
+    "local_image": "localhost/ff-php-151113:8.4.26-mit",
+    "php_major_minor": "8.4",
+    "php_version": "8.4.26",
+    "port": "8167",
+    "sapi": "apache2handler",
+    "upstream_image": "docker.io/library/php:8.4.26-apache",
+    "version": "8.4.26",
+    "zts": "0",
+    "server_version": "Server version: Apache/2.4.69 (Debian)"
+}

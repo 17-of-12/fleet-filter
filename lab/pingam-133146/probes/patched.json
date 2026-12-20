@@ -1,0 +1,60 @@
+{
+ "arm": "patched",
+ "cve": "CVE-2026-133146",
+ "steps": [
+  {
+   "body": null,
+   "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "body_text": "{\"requirements\":{\"name\":{\"required\":true,\"reserved\":[\"anonymous\",\"jane.doe\",\"AMAdmin\",\"demo\",\"amadmin\"],\"type\":\"string\"},\"userPassword\":{\"policy\":{\"minLength\":6,\"numCategories\":3,\"uniqueChars\":6},\"required\":true,\"type\":\"string\"}},\"tag\":\"initial\",\"type\":\"userDetails\"}",
+   "bytes": 267,
+   "headers": {
+    "Content-Length": "267",
+    "Content-Type": "application/json",
+    "Date": "Sun, 20 Dec 2026 11:46:47 GMT",
+    "Server": "PingAM 8.1.1 amserver with the reserved-name check applied"
+   },
+   "label": "requirements",
+   "method": "GET",
+   "request": "/am/json/realms/root/selfservice/userRegistration",
+   "sha256": "973512b64b3933d54aa2edcfe50d73ed6d25a418c9c4d9560880bfe1df2f419f",
+   "status": 200
+  },
+  {
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"amadmin\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Probe\"],\"givenname\":[\"Lab\"]},\"mail\":[\"lab@fleet-filter.invalid\"]}",
+   "body_sha256": "502e617b0f7adc4486cbe33e4480473581fa1c0624af5a19469cf1b946dd1b32",
+   "body_text": "{\"code\":400,\"message\":\"The user name amadmin is reserved.\",\"reason\":\"Bad Request\"}",
+   "bytes": 82,
+   "headers": {
+    "Content-Length": "82",
+    "Content-Type": "application/json",
+    "Date": "Sun, 20 Dec 2026 11:46:47 GMT",
+    "Server": "PingAM 8.1.1 amserver with the reserved-name check applied"
+   },
+   "label": "submit-reserved-name",
+   "method": "POST",
+   "request": "/am/json/realms/root/selfservice/userRegistration?_action=submitRequirements",
+   "sha256": "98b9129b1662b6351c809168b3b6326a41d777a1e297934dacb8031d1876d6f5",
+   "status": 400
+  },
+  {
+   "body": null,
+   "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "body_text": "{\"pagedResultsCookie\":null,\"remainingPagedResults\":-1,\"result\":[{\"_id\":\"00000000-0000-4000-8000-000000000001\",\"privileged\":true,\"userName\":\"amadmin\"},{\"_id\":\"00000000-0000-4000-8000-000000000002\",\"privileged\":false,\"userName\":\"jane.doe\"},{\"_id\":\"903b92a6-f253-5766-b96a-db184463ad93\",\"privileged\":true,\"userName\":\"admin\"},{\"_id\":\"80f0af9e-3ccd-549d-8edd-645f1ca86def\",\"privileged\":false,\"userName\":\"ff-lab-normal\"}],\"resultCount\":4,\"totalPagedResultsPolicy\":\"NONE\"}",
+   "bytes": 465,
+   "headers": {
+    "Content-Length": "465",
+    "Content-Type": "application/json",
+    "Date": "Sun, 20 Dec 2026 11:46:47 GMT",
+    "Server": "PingAM 8.1.1 amserver with the reserved-name check applied"
+   },
+   "label": "read-users",
+   "method": "GET",
+   "request": "/am/json/realms/root/users?_queryFilter=*",
+   "sha256": "75fa50c5a2fa4be9dc367553aec044056edf88f0e2748d713f7a9a571c6f5b54",
+   "status": 200
+  }
+ ],
+ "target": "http://10.20.0.226:8169",
+ "verdict": "NOT-VULNERABLE",
+ "why": "the endpoint refused `amadmin` with 400 `The user name amadmin is reserved.` and the identity read still lists it as unregistered to the caller: this is the fixed behaviour"
+}

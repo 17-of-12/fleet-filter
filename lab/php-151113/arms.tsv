@@ -1,0 +1,30 @@
+# CVE-2026-151113 - every arm this lane builds, and the only place arms and ports are declared.
+#
+# Schema (lab/php-151070/arms.tsv: role, version, upstream_image, local_tag, container, port,
+# php_major_minor, sapi, zts, image_source_note) plus one column this CVE needs and that lane did
+# not have: `error_document`.
+#
+#   error_document  the value of Apache's `ErrorDocument 400` in this arm's config, which the
+#                   Containerfile writes to /etc/apache2/conf-enabled/lab-151113.conf and then
+#                   greps back out of the file it installed, so the row and the image cannot drift.
+#                   This column exists because for this CVE the Apache line IS half of the
+#                   vulnerability: GHSA-6mvj-rw88-vq2q's root cause is `php_handler()` re-entering and
+#                   running a nested PHP request for a *PHP-backed* ErrorDocument 400 while the outer
+#                   request is still inside the rfc1867 multipart parser. An arm without a PHP-backed
+#                   error document cannot show the bug however the request is shaped, so a lane that
+#                   declared only "8.4.26-apache" would be measuring a configuration, not a version
+#                   (lab/apps/php.md: "record the preconditions the advisory assumes and the image
+#                   does not ship").
+#
+# Both 8.4 arms are image-derived from docker.io/library/php, so `source_sha256` stays empty and
+# image_source_note says so (lab/apps/php.md: "A source-built php needs php_src_sha256; an
+# image-derived one should set image_source_note and leave it empty"). The third arm is the same
+# image as the vulnerable one, rebuilt with a different Apache line, so `vuln` and `mit` share a
+# local_tag prefix and a php_version and differ only in column 11.
+#
+role	version	upstream_image	local_tag	container	port	php_major_minor	sapi	zts	image_source_note	error_document
+# (the header row above is uncommented on purpose: `grep -v "^#"` keeps it and `tail -n +2`
+# consumes it, which is how lab/php-151070 and lab/php-150739 avoid eating the first arm.)
+vuln	8.4.26	docker.io/library/php:8.4.26-apache	localhost/ff-php-151113:8.4.26-vuln	ff-php-151113-vuln	8165	8.4	apache2handler	0	image-derived from docker.io/library/php:8.4.26-apache, the php the fleet itself runs (lab/manifest.json ff-php) and inside the GHSA range 8.4.* < 8.4.29; the vulnerable code is sapi/apache2handler's php_handler() re-entering for a nested request, which 8.4.26 still does	/err.php
+patched	8.4.29	docker.io/library/php:8.4.29-apache	localhost/ff-php-151113:8.4.29-patched	ff-php-151113-patched	8166	8.4	apache2handler	0	image-derived from docker.io/library/php:8.4.29-apache, the first 8.4 release containing the fix (GHSA-6mvj-rw88-vq2q fixed_versions 8.2.37/8.3.38/8.4.29/8.5.14/8.6.1), so the difference between this arm and the vulnerable one is the fix and nothing else	/err.php
+mit	8.4.26	docker.io/library/php:8.4.26-apache	localhost/ff-php-151113:8.4.26-mit	ff-php-151113-mit	8167	8.4	apache2handler	0	same base image and same php as the vuln arm, rebuilt with the GHSA's workaround instead of the fix: "use static ErrorDocument responses instead of PHP-backed handlers"	default

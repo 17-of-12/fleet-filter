@@ -1,0 +1,6 @@
+{
+  "at": "2026-12-20T11:45:47Z",
+  "host": "operator-Venus-series (this host), listener 127.0.0.1:8806, topology behind-lb-plain, backend http://10.20.0.226:8168 (ff-pingam-133146-vuln)",
+  "reload_confirmed": "bin/render-topology.py --topology behind-lb-plain --host build01.lab --backend http://10.20.0.226:8168 --trusted-proxy 127.0.0.1/32 --bind 127.0.0.1:8806 --spool-dir var/deploy/spool --map var/deploy/quarantine.map --source-commit 13b8ee78 --out var/deploy/policy.toml rendered policy sha256 5ec4c939a3ea9f24ac6049b25b0b5be535d22dc50206d5fd349254e163d5fe47; bin/gateway-reload.sh --pid var/deploy/gateway.pid --log var/deploy/gateway.log confirmed: \"policy reload ok: policy version=behind-lb-plain-build01.lab mode=serve posture=standard bind=127.0.0.1:8806 backend=http://10.20.0.226:8168 tls=no alpn=http/1.1 on_quarantined=inline deception=inline(detected=exploit-probe,quarantined=generic,drips=32) sha256=7424eae5221bffec18f45bb61114060002254f9be762d0e9992f1c6c953d9fe3 -> ...sha256=5ec4c939a3ea9f24ac6049b25b0b5be535d22dc50206d5fd349254e163d5fe47\"",
+  "verified_by": "data/lab/sessions/cve-2026-133146-reload-20261220T114547Z"
+}

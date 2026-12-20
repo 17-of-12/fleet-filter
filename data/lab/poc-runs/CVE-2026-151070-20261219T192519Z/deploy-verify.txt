@@ -1,0 +1,69 @@
+# CVE-2026-151070 deploy verification, 2026-12-19T19:25:18Z on 10.20.0.226
+# gb18030 offered by the server (the precondition the reference's login.php dies on without it):
+#   gb18030/gb18030_chinese_ci
+#   gb18030/gb18030_bin
+#   gb18030/gb18030_unicode_520_ci
+# tables the reference's schema.sql created:
+#   users
+# --- vuln: ff-php-151070-vuln on 10.20.0.226:8163
+#   HTTP/1.1 200 OK
+#   Date: Sat, 19 Dec 2026 19:25:19 GMT
+#   Server: Apache/2.4.69 (Debian)
+#   X-Powered-By: PHP/8.4.26
+#   X-Lab-App: php-151070
+#   X-Lab-Script: /index.php
+#   X-Lab-Route: mysqli
+#   X-Lab-Mode: mysqli
+#   X-Lab-PHP: 8.4.26
+#   X-Lab-Sapi: apache2handler
+#   X-Lab-Sapi-Declared: apache2handler
+#   X-Lab-Sapi-Build: cli
+#   X-Lab-Server-Version: Server version: Apache/2.4.69 (Debian)
+#   X-Lab-Zts: 0
+#   X-Lab-Client-Api: mysqlnd 8.4.26
+#   X-Lab-Charset: gb18030
+#   X-Lab-Value-Param: username
+#   X-Lab-Value-Hex: 70726f6265
+#   X-Lab-Esc-Mode: mysqli_real_escape_string
+#   X-Lab-Esc: 70726f6265
+#   X-Lab-Conn-Charset: gb18030/gb18030/gb18030
+#   X-Lab-Charset-Applied: yes
+#   X-Lab-Oracle: 0
+#   X-Lab-Oracle-Columns: v
+#   X-Lab-Login: login failed
+#   X-Lab-Login-Rows: 0
+#   Content-Length: 740
+#   Content-Type: application/json; charset=ascii
+#   
+#   verified: php 8.4.26 / sapi apache2handler matches probes/facts/vuln.json
+# --- patched: ff-php-151070-patched on 10.20.0.226:8164
+#   HTTP/1.1 200 OK
+#   Date: Sat, 19 Dec 2026 19:25:19 GMT
+#   Server: Apache/2.4.72 (Debian)
+#   X-Powered-By: PHP/8.4.29
+#   X-Lab-App: php-151070
+#   X-Lab-Script: /index.php
+#   X-Lab-Route: mysqli
+#   X-Lab-Mode: mysqli
+#   X-Lab-PHP: 8.4.29
+#   X-Lab-Sapi: apache2handler
+#   X-Lab-Sapi-Declared: apache2handler
+#   X-Lab-Sapi-Build: cli
+#   X-Lab-Server-Version: Server version: Apache/2.4.72 (Debian)
+#   X-Lab-Zts: 0
+#   X-Lab-Client-Api: mysqlnd 8.4.29
+#   X-Lab-Charset: gb18030
+#   X-Lab-Value-Param: username
+#   X-Lab-Value-Hex: 70726f6265
+#   X-Lab-Esc-Mode: mysqli_real_escape_string
+#   X-Lab-Esc: 70726f6265
+#   X-Lab-Conn-Charset: gb18030/gb18030/gb18030
+#   X-Lab-Charset-Applied: yes
+#   X-Lab-Oracle: 0
+#   X-Lab-Oracle-Columns: v
+#   X-Lab-Login: login failed
+#   X-Lab-Login-Rows: 0
+#   Content-Length: 740
+#   Content-Type: application/json; charset=ascii
+#   
+#   verified: php 8.4.29 / sapi apache2handler matches probes/facts/patched.json

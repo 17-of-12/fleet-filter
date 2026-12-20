@@ -37,4 +37,8 @@ exclude = [".venv", "gateway", "archive", "tmp"]
 # github.com/Attack-Phantom/php-cve-2026-150630-150691-repro) ships `import json, base64,
 # ... sys, time, os` on one line and imports two names it never uses; reflowing or pruning it
 # to satisfy E401/F401 would break the hash that is the whole point of vendoring it.
-"lab/*/ref/*.py" = ["E401", "E501", "F401"]
+# E741 added for CVE-2026-151113: lab/php-151113/ref/1dayexploit-exploit.py writes
+# `for l in f`, and renaming `l` to `line` in a vendored file changes the bytes the manifest
+# records (sha256 5e45a5dfab6992180905f3830d8fefd7bd5a62c55fa7d52a090a82d27d7ddb6a) for a
+# naming rule, which is the same trade the two paragraphs above already make.
+"lab/*/ref/*.py" = ["E401", "E501", "E741", "F401"]
