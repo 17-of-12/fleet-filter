@@ -1,0 +1,345 @@
+{
+  "advisory": "MISA-2026-0015",
+  "app": "app/awvserver.py",
+  "app_sha256": "01a5da67d45456b1f01a2b14cb48e8feeeee27e5e43c6bb40532ebece34e9106",
+  "arm": "vuln",
+  "auth_failure": {
+    "body": "{\"error\":\"Authorization failed\",\"statusCode\":401}\n",
+    "content_type": "application/json",
+    "status": 401,
+    "www_authenticate": "Basic realm=\"MiCollab AWV\""
+  },
+  "base_image": "docker.io/library/python:3.12-alpine",
+  "build": "python:3.12-alpine running app/awvserver.py --arm vuln: the pre-fix behaviour, in which the AWV service account's embedded credential (`mitel:mitel`) authenticates every request that presents it, so the conference collection comes back for a caller that never authenticated. The image's only content beyond the server is the generated table this file renders.",
+  "component": "Audio, Web and Video Conferencing (AWV)",
+  "container": "ff-micollab-146879-vuln",
+  "credentials": {
+    "deployment_basic": "Basic YXd2c3ZjOktmN1FtMnhS",
+    "deployment_password": "Kf7Qm2xR",
+    "deployment_user": "awvsvc",
+    "embedded_accepted": true,
+    "embedded_basic": "Basic bWl0ZWw6bWl0ZWw=",
+    "embedded_password": "mitel",
+    "embedded_user": "mitel"
+  },
+  "cve": "CVE-2026-146879",
+  "generated_by": "lab/micollab-146879/build-vhost.py",
+  "host": "ff-apache02",
+  "image": "localhost/ff-micollab-146879:10.3.0.18-vuln",
+  "ip": "10.20.0.226",
+  "not_found": {
+    "body": "<!DOCTYPE html><html><head><title>404 - Not Found</title></head><body><h1>Http Error 404 - The resource cannot be found.</h1></body></html>\n",
+    "content_type": "text/html"
+  },
+  "pages": {
+    "/MCA/": {
+      "body": "{\"application\":\"MiCollab AWV\",\"account\":\"@@ACCOUNT@@\",\"conferences\":[{\"conferenceId\":\"4471\",\"title\":\"Weekly product review\",\"host\":\"awvsvc\",\"modality\":\"audio-web\"}]}\n",
+      "content_type": "application/json",
+      "public": false,
+      "serves_account": true,
+      "status": 200
+    },
+    "/MCA/Conferences": {
+      "body": "{\"application\":\"MiCollab AWV\",\"account\":\"@@ACCOUNT@@\",\"count\":2,\"conferences\":[{\"conferenceId\":\"4471\",\"title\":\"Weekly product review\",\"host\":\"awvsvc\",\"modality\":\"audio-web\"},{\"conferenceId\":\"4488\",\"title\":\"Architecture review\",\"host\":\"awvsvc\",\"modality\":\"video\"}]}\n",
+      "content_type": "application/json",
+      "public": false,
+      "serves_account": true,
+      "status": 200
+    },
+    "/MCA/Join": {
+      "body": "<!DOCTYPE html><html><head><title>MiCollab AWV - Join a conference</title></head><body><h1>Join a conference</h1><p>Enter a conference code.</p></body></html>\n",
+      "content_type": "text/html",
+      "public": true,
+      "status": 200
+    },
+    "/MCA/Welcome": {
+      "body": "<!DOCTYPE html><html><head><title>MiCollab AWV - Welcome</title></head><body><h1>Welcome</h1><p>Sign in or join a conference.</p></body></html>\n",
+      "content_type": "text/html",
+      "public": true,
+      "status": 200
+    },
+    "/mca/": {
+      "body": "{\"application\":\"MiCollab AWV\",\"account\":\"@@ACCOUNT@@\",\"conferences\":[{\"conferenceId\":\"4471\",\"title\":\"Weekly product review\",\"host\":\"awvsvc\",\"modality\":\"audio-web\"}]}\n",
+      "content_type": "application/json",
+      "public": false,
+      "serves_account": true,
+      "status": 200
+    },
+    "/mca/Conferences": {
+      "body": "{\"application\":\"MiCollab AWV\",\"account\":\"@@ACCOUNT@@\",\"count\":2,\"conferences\":[{\"conferenceId\":\"4471\",\"title\":\"Weekly product review\",\"host\":\"awvsvc\",\"modality\":\"audio-web\"},{\"conferenceId\":\"4488\",\"title\":\"Architecture review\",\"host\":\"awvsvc\",\"modality\":\"video\"}]}\n",
+      "content_type": "application/json",
+      "public": false,
+      "serves_account": true,
+      "status": 200
+    },
+    "/mca/Join": {
+      "body": "<!DOCTYPE html><html><head><title>MiCollab AWV - Join a conference</title></head><body><h1>Join a conference</h1><p>Enter a conference code.</p></body></html>\n",
+      "content_type": "text/html",
+      "public": true,
+      "status": 200
+    },
+    "/mca/Welcome": {
+      "body": "<!DOCTYPE html><html><head><title>MiCollab AWV - Welcome</title></head><body><h1>Welcome</h1><p>Sign in or join a conference.</p></body></html>\n",
+      "content_type": "text/html",
+      "public": true,
+      "status": 200
+    }
+  },
+  "port": "8170",
+  "product": "Mitel MiCollab",
+  "redirects": {
+    "/": "/mca/"
+  },
+  "routes": [
+    {
+      "group": "positive",
+      "headers": {
+        "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+      },
+      "method": "GET",
+      "request": "/MCA/",
+      "response_body_sha256": "ce0f65435bc4ee93f233e1cec9781eebe72472a8f9ef7ec0a20c5e05216e41ad",
+      "response_sha256": "146987bb13896c81f6fffe56954d3355c27e87f8984c03ba759708a92bfaa981",
+      "response_status": 200,
+      "variant": "awv_conference_pages"
+    },
+    {
+      "group": "positive",
+      "headers": {
+        "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+      },
+      "method": "GET",
+      "request": "/MCA/Conferences",
+      "response_body_sha256": "89eb0e355749508c7d8465b3780c1ad472b55ace389bcd8578e5fef8d42d91c0",
+      "response_sha256": "1036db81cae3ed5d0977a761938e5499969a4a643b667417e8fc3974aadccceb",
+      "response_status": 200,
+      "variant": "awv_conference_pages"
+    },
+    {
+      "group": "positive",
+      "headers": {
+        "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+      },
+      "method": "GET",
+      "request": "/MCA/Join",
+      "response_body_sha256": "47a2c057698fe3fbe589f7fb19561bf977da63e3740f100ca3e540cd21216bd4",
+      "response_sha256": "32ffabfc084ff2cef84fcbbb17b1606d9f279cc21bb639769fdfb28e66ce902c",
+      "response_status": 200,
+      "variant": "awv_conference_pages"
+    },
+    {
+      "group": "positive",
+      "headers": {
+        "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+      },
+      "method": "GET",
+      "request": "/MCA/Welcome",
+      "response_body_sha256": "dcf4bd8d328f2f2da78599870c503bd9f96c7126c0e051c414ef15f8860cbd82",
+      "response_sha256": "37e5ebe8ffaea00f7338bcefeb1e72355a2dcea1c372bb8c8d624b88a5653832",
+      "response_status": 200,
+      "variant": "awv_conference_pages"
+    },
+    {
+      "group": "positive",
+      "headers": {
+        "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+      },
+      "method": "GET",
+      "request": "/mca/",
+      "response_body_sha256": "ce0f65435bc4ee93f233e1cec9781eebe72472a8f9ef7ec0a20c5e05216e41ad",
+      "response_sha256": "146987bb13896c81f6fffe56954d3355c27e87f8984c03ba759708a92bfaa981",
+      "response_status": 200,
+      "variant": "awv_conference_pages"
+    },
+    {
+      "group": "positive",
+      "headers": {
+        "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+      },
+      "method": "GET",
+      "request": "/mca/Conferences",
+      "response_body_sha256": "89eb0e355749508c7d8465b3780c1ad472b55ace389bcd8578e5fef8d42d91c0",
+      "response_sha256": "1036db81cae3ed5d0977a761938e5499969a4a643b667417e8fc3974aadccceb",
+      "response_status": 200,
+      "variant": "awv_conference_pages"
+    },
+    {
+      "group": "positive",
+      "headers": {
+        "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+      },
+      "method": "GET",
+      "request": "/mca/Join",
+      "response_body_sha256": "47a2c057698fe3fbe589f7fb19561bf977da63e3740f100ca3e540cd21216bd4",
+      "response_sha256": "32ffabfc084ff2cef84fcbbb17b1606d9f279cc21bb639769fdfb28e66ce902c",
+      "response_status": 200,
+      "variant": "awv_conference_pages"
+    },
+    {
+      "group": "positive",
+      "headers": {
+        "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+      },
+      "method": "GET",
+      "request": "/mca/Welcome",
+      "response_body_sha256": "dcf4bd8d328f2f2da78599870c503bd9f96c7126c0e051c414ef15f8860cbd82",
+      "response_sha256": "37e5ebe8ffaea00f7338bcefeb1e72355a2dcea1c372bb8c8d624b88a5653832",
+      "response_status": 200,
+      "variant": "awv_conference_pages"
+    },
+    {
+      "group": "positive",
+      "headers": {
+        "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+      },
+      "method": "GET",
+      "request": "/mca/Conferences",
+      "response_body_sha256": "89eb0e355749508c7d8465b3780c1ad472b55ace389bcd8578e5fef8d42d91c0",
+      "response_sha256": "1036db81cae3ed5d0977a761938e5499969a4a643b667417e8fc3974aadccceb",
+      "response_status": 200,
+      "variant": "awv_service_account_authorization"
+    },
+    {
+      "group": "positive",
+      "headers": {
+        "Authorization": "basic bWl0ZWw6bWl0ZWw="
+      },
+      "method": "GET",
+      "request": "/mca/Conferences",
+      "response_body_sha256": "38c4fec3a37568b4ba320739b73b38f1307389c495f2f2a5c260cfc497328623",
+      "response_sha256": "92495bbef5513b17a0a03bb34be10bfff04e6e4511a5664e25e3339dd3f61ff7",
+      "response_status": 401,
+      "variant": "awv_service_account_authorization"
+    },
+    {
+      "group": "negative",
+      "headers": {
+        "Authorization": "Basic bWl0ZWw6bWl0ZWw"
+      },
+      "method": "GET",
+      "request": "/mca/Conferences",
+      "response_body_sha256": "38c4fec3a37568b4ba320739b73b38f1307389c495f2f2a5c260cfc497328623",
+      "response_sha256": "92495bbef5513b17a0a03bb34be10bfff04e6e4511a5664e25e3339dd3f61ff7",
+      "response_status": 401,
+      "variant": "awv_service_account_authorization"
+    },
+    {
+      "group": "negative",
+      "headers": {
+        "Authorization": "Basic YW5vbnltb3VzOmFub255bW91cw=="
+      },
+      "method": "GET",
+      "request": "/mca/Conferences",
+      "response_body_sha256": "38c4fec3a37568b4ba320739b73b38f1307389c495f2f2a5c260cfc497328623",
+      "response_sha256": "92495bbef5513b17a0a03bb34be10bfff04e6e4511a5664e25e3339dd3f61ff7",
+      "response_status": 401,
+      "variant": "awv_service_account_authorization"
+    },
+    {
+      "group": "negative",
+      "headers": {
+        "Authorization": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
+      },
+      "method": "GET",
+      "request": "/mca/Conferences",
+      "response_body_sha256": "38c4fec3a37568b4ba320739b73b38f1307389c495f2f2a5c260cfc497328623",
+      "response_sha256": "92495bbef5513b17a0a03bb34be10bfff04e6e4511a5664e25e3339dd3f61ff7",
+      "response_status": 401,
+      "variant": "awv_service_account_authorization"
+    },
+    {
+      "group": "negative",
+      "headers": {
+        "Authorization": "Negotiate TlRMTVNTUAABAAAAl4II4gAAA"
+      },
+      "method": "GET",
+      "request": "/mca/Conferences",
+      "response_body_sha256": "38c4fec3a37568b4ba320739b73b38f1307389c495f2f2a5c260cfc497328623",
+      "response_sha256": "92495bbef5513b17a0a03bb34be10bfff04e6e4511a5664e25e3339dd3f61ff7",
+      "response_status": 401,
+      "variant": "awv_service_account_authorization"
+    },
+    {
+      "group": "negative",
+      "headers": {},
+      "method": "GET",
+      "request": "/mca",
+      "response_body_sha256": "fc9254529a0e72a9f676ee80365c21202c2629586f867a93f7a10ebe021396f0",
+      "response_sha256": "98acaa11815d0f74a9bb2fdfa7c53bd3001e8c757f2ca7abb0f4d36f93a500f1",
+      "response_status": 404,
+      "variant": "awv_conference_pages"
+    },
+    {
+      "group": "negative",
+      "headers": {},
+      "method": "GET",
+      "request": "/mca/Conferences.json",
+      "response_body_sha256": "fc9254529a0e72a9f676ee80365c21202c2629586f867a93f7a10ebe021396f0",
+      "response_sha256": "98acaa11815d0f74a9bb2fdfa7c53bd3001e8c757f2ca7abb0f4d36f93a500f1",
+      "response_status": 404,
+      "variant": "awv_conference_pages"
+    },
+    {
+      "group": "negative",
+      "headers": {},
+      "method": "GET",
+      "request": "/mca/Join/",
+      "response_body_sha256": "fc9254529a0e72a9f676ee80365c21202c2629586f867a93f7a10ebe021396f0",
+      "response_sha256": "98acaa11815d0f74a9bb2fdfa7c53bd3001e8c757f2ca7abb0f4d36f93a500f1",
+      "response_status": 404,
+      "variant": "awv_conference_pages"
+    },
+    {
+      "group": "negative",
+      "headers": {},
+      "method": "GET",
+      "request": "/Mca/",
+      "response_body_sha256": "fc9254529a0e72a9f676ee80365c21202c2629586f867a93f7a10ebe021396f0",
+      "response_sha256": "98acaa11815d0f74a9bb2fdfa7c53bd3001e8c757f2ca7abb0f4d36f93a500f1",
+      "response_status": 404,
+      "variant": "awv_conference_pages"
+    },
+    {
+      "group": "negative",
+      "headers": {},
+      "method": "GET",
+      "request": "/mca/assets/app.js",
+      "response_body_sha256": "fc9254529a0e72a9f676ee80365c21202c2629586f867a93f7a10ebe021396f0",
+      "response_sha256": "98acaa11815d0f74a9bb2fdfa7c53bd3001e8c757f2ca7abb0f4d36f93a500f1",
+      "response_status": 404,
+      "variant": "awv_conference_pages"
+    },
+    {
+      "group": "negative",
+      "headers": {},
+      "method": "GET",
+      "request": "/mcdir/",
+      "response_body_sha256": "fc9254529a0e72a9f676ee80365c21202c2629586f867a93f7a10ebe021396f0",
+      "response_sha256": "98acaa11815d0f74a9bb2fdfa7c53bd3001e8c757f2ca7abb0f4d36f93a500f1",
+      "response_status": 404,
+      "variant": "awv_conference_pages"
+    },
+    {
+      "group": "negative",
+      "headers": {},
+      "method": "GET",
+      "request": "/portal/",
+      "response_body_sha256": "fc9254529a0e72a9f676ee80365c21202c2629586f867a93f7a10ebe021396f0",
+      "response_sha256": "98acaa11815d0f74a9bb2fdfa7c53bd3001e8c757f2ca7abb0f4d36f93a500f1",
+      "response_status": 404,
+      "variant": "awv_conference_pages"
+    },
+    {
+      "group": "app",
+      "headers": {},
+      "method": "GET",
+      "request": "/",
+      "response_body_sha256": "485b7ac9a02c6920ec7da8fdf9ac0e7054cfbbb8f4cf20f73178c84ff8b1204f",
+      "response_sha256": "60e7539bd583e85b86f343bde7cb36c1ce4a7b5ec4dad3ed22b6656eddcb7d3b",
+      "response_status": 302,
+      "variant": "app_surface"
+    }
+  ],
+  "version": "10.3.0.18",
+  "version_note": "NVD's affected range is `MiCollab from 0 up to 10.3 HF1 (10.3.0.105)` and the description names `MiCollab through 10.3 (10.3.0.18)`, so this arm carries the newest build the record names as vulnerable; MISA-2026-0015 rev 3.0 (2026-12-17) repeats the same affected set and adds MiVoice Business Solution Virtual Instance R2.1.0.9-5."
+}

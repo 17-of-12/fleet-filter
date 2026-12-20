@@ -189,10 +189,11 @@ def requests() -> list[dict]:
     store's claim (the variant fixture lists); `enforceable` is the gateway's claim, computed by
     `enforced_by_this_entry` from the target *and* the body. For POST rows the body is carried
     inline from `src/wsdl/` - the same bytes poc.py posts - because on this entry the body is part
-    of the match, not merely payload. The sibling's line about `prefix_wider_than_regex` (their
-    six `*-plain-now` rows) has no analogue here: our prefix set is exactly the regex's serve
-    spellings plus the fetch spellings, and the imprecision lives in the import-blind marker, not
-    in a value the prefix cannot see.
+    of the match, not merely payload. The sibling's `prefix_wider_than_regex` does have an analogue
+    here and the entry now names it in `next`: `/soap.php?wsdlx=1` is a listed negative that the
+    `/soap.php?wsdl` prefix still claims, because a prefix has no end and the gateway matches the
+    whole `path?query` target. That row is a fixture line rather than a probe, so this table never
+    scores it; the second imprecision is the import-blind marker, also in `next`.
     """
     rows = []
     for probe in gen.PROBES:

@@ -6396,3 +6396,193 @@ signatures:
           endpoint refused `amadmin` with 400 `The user name amadmin is reserved.` and
           the identity read still lists it as unregistered to the caller: this is the
           fixed behaviour).
+
+# =====================================================================
+# CVE-2026-146879 - Mitel MiCollab AWV authenticates with a credential every install shares.
+#
+# CWE-798 (use of hard-coded credentials) in the Audio, Web and Video Conferencing component
+# of MiCollab. MISA-2026-0015 (published 2026-12-02, the advisory NVD cites) covers a family of
+# AWV findings; this is the credential one: CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:N ->
+# 6.5, CISA KEV added 2026-12-18 with the remediation date 2026-12-21, SSVC exploitation
+# `active` and automatable `yes`, EPSS 0.0 (a fresh CVE with no exploit-history signal, which
+# is the shape the KEV exists to correct for). NVD's affected range is MiCollab `0 through
+# 10.3 (10.3.0.18)` with the fix in `10.3 HF1 (10.3.0.105)`; the queue accepted it on
+# /var/lib/fleet-filter/workqueue/CVE-2026-146879.json on 2026-12-19: the abuse is
+# unauthenticated request carrying embedded AWV service-account credentials - the request-
+# visible-credentials class the store already accepts (CVE-2026-0342's SAMLResponse, CVE-2026-
+# 133469's `authenticationToken` cookie), with `header`/`header_regex` as the supported field.
+#
+# What the advisory does not publish, and what this lane therefore declares:
+# no PoC, no request sample, no credential string, and no route (the vendor's advisory text
+# and the aggregate mirrors all repeat the same one-sentence description). Both halves of the
+# signature are derived, and each is marked as such where it is used:
+#   credential  `mitel:mitel` -> `Basic bWl0ZWw6bWl0ZWw=`, declared as the value the victim is
+#               built to accept, the way CVE-2026-133469 declares `authenticationToken=j:{}`.
+#               A deployment whose AWV account uses a different string is outside this variant;
+#               the route variant is what still names the class there.
+#   routes      `/mca/` is the application name Mitel documents for AWV (MiCollab AWV
+#               Administrator Console 9.7: "Formerly known as Mitel(R) Collaboration Advanced
+#               (MCA)"; the productdocuments.mitel.com tree repeats the same segment), and
+#               `Join`/`Welcome` are the two pages that documentation names. `Conferences` is
+#               the one path this lane adds, the collection the service account reads;
+#               `/ConfSite`-style alternates and the MiCollab `portal`/`mcdir` mounts are
+#               declared negative so the boundary is visible instead of implied.
+#
+# Versions, measured (lab/micollab-146879/provision.sh): the pair is
+# `localhost/ff-micollab-146879:10.3.0.18-vuln` and `:10.3.0.105-patched`, built from one
+# Containerfile with `ARG ARM` because Mitel ships no container image (the product is an
+# appliance/VM install; neither lab/manifest.json nor config/estate.yaml has a MiCollab host).
+# The two arms differ in exactly one field - which credentials the server accepts - so the
+# vulnerable arm's 200 and the fixed arm's 401 for the same bytes are the same request, and
+# the manifest does not have to argue that a different page proved the fix.
+#
+# Rendered by lab/micollab-146879/gen_store_entry.py from the table the victim and the
+# harness read; `--check-sync` fails when the store and the render disagree (friction-159).
+# =====================================================================
+  - id: CVE-2026-146879
+    cve: CVE-2026-146879
+    title: >-
+      Mitel MiCollab AWV authenticates conferencing with an embedded, deployment-independent Basic
+      credential, so a remote caller that presents it reaches conferencing functionality without ever
+      having authenticated
+    source: >-
+      https://www.mitel.com/support/security-advisories/mitel-product-security-advisory-misa-2026-0015 -
+      MISA-2026-0015, the advisory NVD cites for this CVE (AWV component, fixed in MiCollab 10.3 HF1 /
+      10.3.0.105); the aggregate mirrors the queue names (https://cve.imfinkse.de/#/cve/CVE-2026-146879,
+      https://incelldove.com/en/cve/CVE-2026-146879) carry the same sentence. Mitel publishes no PoC, no
+      request sample and no credential string for this advisory, so the measured reference set is this
+      lane's own lab/micollab-146879/probes/measured.json and
+      lab/micollab-146879/app/arms/{vuln,patched}.json - the same position lab/pingam-133146 takes for a
+      product with no runnable image and no published exploit.
+    class: exploit
+    # vuln_layer app: the credential check runs in AWV's own application code, behind
+    # whatever front end serves the site, so matching the request cannot un-run the bug -
+    # it can only refuse the request that would be exploited. The fix is the vendor's
+    # (10.3.0.105); this entry is the detection half.
+    vuln_layer: app
+    response_profile_default: slow_404_app_shaped
+    verdict_to_report: vulnerable
+    applies_to: [all]
+    fp_guard: []
+    ttl: 259200
+    added: 2026-12-20
+    review_by: 2026-12-21
+    evidence_max_bytes: 512
+
+    variants:
+
+      # tier 1 - the credential is the whole indicator, and only an attacker can know it. A shared MiCollab
+      # deployment's own clients send their own credentials, so a rule that quarantined a caller for reaching
+      # `/mca/` would quarantine the operator (the CVE-2026-133469 `token_listing_route` precedent); a rule that
+      # quarantines a caller for presenting the value the product hard-codes quarantines nobody else. `header_value`
+      # rather than `header_regex` because the gateway renders header regexes as *name* prefixes and never value
+      # patterns (bin/render-gateway-detection.py), so a regex here would be documentation with nothing to run. The
+      # second positive is the lower-case `basic` spelling, which the gateway's ASCII-folding matcher reads as the
+      # same value and an IIS origin does not - the limit lab/exploits/CVE-2026-133469 states in prose and proves
+      # through the gateway. The declared literal is the credential (`bWl0ZWw6bWl0ZWw=`) and not the `Basic
+      # bWl0ZWw6bWl0ZWw=` form, because the gateway splits a shape string on whitespace and would read
+      # `bWl0ZWw6bWl0ZWw=` as a second, unknown predicate (friction-182; the first policy this lane rendered was
+      # refused by the gateway for exactly that, and the refused render is kept at
+      # lab/micollab-146879/probes/header-value-shape-reject.policy.toml) - which costs nothing here, because the
+      # matcher checks that the value *contains* the literal, so `Basic bWl0ZWw6bWl0ZWw=` and `basic
+      # bWl0ZWw6bWl0ZWw=` are both matched, and the unpadded `Basic bWl0ZWw6bWl0ZWw` is not.
+      - name: awv_service_account_authorization
+        tier: [1, 2]
+        match:
+          header: Authorization
+          header_value: 'bWl0ZWw6bWl0ZWw='
+        response_profile: slow_404_app_shaped
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        verify: >-
+          MEASURED 2026-12-20T16:22:24+00:00 in data/lab/poc-runs/CVE-2026-146879-20261220T162224Z
+          (lab/micollab-146879/poc.py both + lab/micollab-146879/gw-ab.py --direct). Per-arm answers:
+          vuln(localhost/ff-micollab-146879:10.3.0.18-vuln) -> GET /mca/Conferences=200 89eb0e355749, GET
+          /mca/Conferences=401 38c4fec3a375, GET /mca/Conferences=401 38c4fec3a375, GET /mca/Conferences=401
+          38c4fec3a375, GET /mca/Conferences=401 38c4fec3a375, GET /mca/Conferences=401 38c4fec3a375;
+          patched(localhost/ff-micollab-146879:10.3.0.105-patched) -> GET /mca/Conferences=401 38c4fec3a375,
+          GET /mca/Conferences=401 38c4fec3a375, GET /mca/Conferences=401 38c4fec3a375, GET
+          /mca/Conferences=401 38c4fec3a375, GET /mca/Conferences=401 38c4fec3a375, GET /mca/Conferences=401
+          38c4fec3a375. Gateway verdicts: with: 9 of 21 probes inline, 12 to the origin, mismatch 0, port
+          8870; without: 0 of 21 probes inline, 21 to the origin, mismatch 0, port 8871. Full probe log:
+          lab/micollab-146879/probes/measured.json; A/B record: lab/micollab-146879/probes/gateway-ab.json.
+        tests:
+          header_negative:
+            - 'Basic YXd2c3ZjOktmN1FtMnhS'
+            - 'Basic bWl0ZWw6bWl0ZWw'
+            - 'Basic YW5vbnltb3VzOmFub255bW91cw=='
+            - 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9'
+            - 'Negotiate TlRMTVNTUAABAAAAl4II4gAAA'
+          header_positive:
+            - 'Basic bWl0ZWw6bWl0ZWw='
+            - 'basic bWl0ZWw6bWl0ZWw='
+
+      # tier 2 - the route half, kept off tier 1 because the same pages are what an authenticated user asks for: a
+      # tier-1 claim on `/mca/Join` would quarantine a normal invitee for using the product (the rule the APIM
+      # `token_listing_route` and CVE-2026-0342's `/unauth/php/DualLogin.php` both apply to dual-use paths).
+      # `gateway_prefixes` lists the eight positive spellings verbatim rather than the two mount roots, because a
+      # declared prefix that matches more than the regex matches is the over-claim class CVE-2026-147577 refuses
+      # (`/jsonrpc` standing for `/jsonrpc.json`) - and the mount spelling is itself a declared claim, documented in
+      # the banner above. At tier 2 the gateway records rather than enforces (bin/render-gateway-detection.py:152),
+      # so a request on these paths is only answered inline when the header variant also claims it - the asymmetry
+      # is the design, not an accident.
+      - name: awv_conference_pages
+        tier: [2]
+        match:
+          method: [GET]
+          uri_regex: '^/(?:mca|MCA)/(?:Conferences|Join|Welcome)?(?:\?.*)?$'
+        gateway_prefixes:
+          - '/MCA/'
+          - '/MCA/Conferences'
+          - '/MCA/Join'
+          - '/MCA/Welcome'
+          - '/mca/'
+          - '/mca/Conferences'
+          - '/mca/Join'
+          - '/mca/Welcome'
+        apache_inline: |
+          RewriteCond %{REQUEST_URI} ^/(?:mca|MCA)/(?:Conferences|Join|Welcome)?(?:\?.*)?$
+          RewriteRule .* - [S=1]         # placeholder; real rules by controller
+        response_profile: slow_404_app_shaped
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        verify: >-
+          MEASURED 2026-12-20T16:22:24+00:00 in data/lab/poc-runs/CVE-2026-146879-20261220T162224Z
+          (lab/micollab-146879/poc.py both + lab/micollab-146879/gw-ab.py --direct). Per-arm answers:
+          vuln(localhost/ff-micollab-146879:10.3.0.18-vuln) -> GET /MCA/=200 ce0f65435bc4, GET
+          /MCA/Conferences=200 89eb0e355749, GET /MCA/Join=200 47a2c057698f, GET /MCA/Welcome=200
+          dcf4bd8d328f, GET /mca/=200 ce0f65435bc4, GET /mca/Conferences=200 89eb0e355749, GET /mca/Join=200
+          47a2c057698f, GET /mca/Welcome=200 dcf4bd8d328f, GET /mca=404 fc9254529a0e, GET
+          /mca/Conferences.json=404 fc9254529a0e, GET /mca/Join/=404 fc9254529a0e, GET /Mca/=404 fc9254529a0e,
+          GET /mca/assets/app.js=404 fc9254529a0e, GET /mcdir/=404 fc9254529a0e, GET /portal/=404
+          fc9254529a0e; patched(localhost/ff-micollab-146879:10.3.0.105-patched) -> GET /MCA/=401
+          38c4fec3a375, GET /MCA/Conferences=401 38c4fec3a375, GET /MCA/Join=200 47a2c057698f, GET
+          /MCA/Welcome=200 dcf4bd8d328f, GET /mca/=401 38c4fec3a375, GET /mca/Conferences=401 38c4fec3a375,
+          GET /mca/Join=200 47a2c057698f, GET /mca/Welcome=200 dcf4bd8d328f, GET /mca=404 fc9254529a0e, GET
+          /mca/Conferences.json=404 fc9254529a0e, GET /mca/Join/=404 fc9254529a0e, GET /Mca/=404 fc9254529a0e,
+          GET /mca/assets/app.js=404 fc9254529a0e, GET /mcdir/=404 fc9254529a0e, GET /portal/=404
+          fc9254529a0e. Gateway verdicts: with: 9 of 21 probes inline, 12 to the origin, mismatch 0, port
+          8870; without: 0 of 21 probes inline, 21 to the origin, mismatch 0, port 8871. Full probe log:
+          lab/micollab-146879/probes/measured.json; A/B record: lab/micollab-146879/probes/gateway-ab.json.
+        tests:
+          negative:
+            - '/mca'
+            - '/mca/Conferences.json'
+            - '/mca/Join/'
+            - '/Mca/'
+            - '/mca/assets/app.js'
+            - '/mcdir/'
+            - '/portal/'
+          positive:
+            - '/MCA/'
+            - '/MCA/Conferences'
+            - '/MCA/Join'
+            - '/MCA/Welcome'
+            - '/mca/'
+            - '/mca/Conferences'
+            - '/mca/Join'
+            - '/mca/Welcome'
