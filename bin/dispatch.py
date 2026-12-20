@@ -707,6 +707,34 @@ def push_private(repo=None, timeout=180, state=None):
             "exit": done.returncode, "detail": detail}
 
 
+def install_runtime(repo=None, timeout=600):
+    """Install the runtime scripts when an installed copy differs from the repository, else None.
+
+    The timers execute the /usr/local/sbin copies, so a committed fix is not live until
+    install-runtime.sh runs: on 2026-12-18 the reordered work order was committed and pushed, and the
+    next pass still ran the December 15 copy of this dispatcher, because nothing in the loop looks at
+    the installed files. `install-runtime.sh --check` is the comparison (exit 1 when any installed
+    file differs); the install itself is sudo installs and a daemon-reload, so it runs only when that
+    check fails - and this is asked at the end of every pass, so it runs once per change.
+    """
+    script = os.path.join(repo or repo_dir(), "bin", "install-runtime.sh")
+    if not os.path.exists(script):
+        return None
+    try:
+        check = subprocess.run(["bash", script, "--check"], capture_output=True, text=True,
+                               timeout=120)
+    except (OSError, subprocess.SubprocessError) as problem:
+        return {"status": "cannot-look", "detail": str(problem)}
+    if check.returncode == 0:
+        return None
+    try:
+        done = subprocess.run(["bash", script], capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as problem:
+        return {"status": "failed", "detail": "install-runtime.sh could not run: %s" % problem}
+    return {"status": "installed" if done.returncode == 0 else "failed",
+            "detail": _tail(done.stderr) or _tail(done.stdout)}
+
+
 def record_outcome(state, entry):
     """Append one row to the dispatch stream: what ran, for how long, and how it ended.
 
@@ -1378,6 +1406,9 @@ def main(argv=None):
     pushed = push_private(repo=repo, state=state)
     if pushed:
         print("dispatch: private remote %s (%s)" % (pushed["status"], pushed["detail"][:80]))
+    installed = install_runtime(repo=repo)
+    if installed:
+        print("dispatch: runtime %s (%s)" % (installed["status"], installed["detail"][:120]))
     print("dispatch: %s (%d item(s) recorded)" % (why, len(outcomes)))
     return code
 

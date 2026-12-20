@@ -171,6 +171,82 @@ class TheRange(unittest.TestCase):
         self.assertIn("git log HEAD..%s failed" % bogus, err.getvalue())
 
 
+class WhichCheckoutGetsLinted(unittest.TestCase):
+    """friction-158: `--repo` names the history; the environment no longer decides it.
+
+    bin/check.sh:395 derived its root from its own path and ran this file, which derived its repository
+    from $FLEET_FILTER_REPO. In a lane worktree those are two trees, so the gate published a verdict
+    about the main checkout while the branch it was gating went unread - a 74-character subject
+    (9001e6c8) passed the gate that exists to refuse it, and nothing edited inside the worktree could
+    fix the copy the gate read. Three tests, one per thing the fix had to keep: the flag outranks the
+    variable, the variable still answers when no flag is passed (the contract
+    bin/install-runtime.sh:60's installed copy at /usr/local/sbin/fleet-filter-commit-lint depends on,
+    and the half a fix that deleted the variable would have broken - friction-35's shape), and the three
+    checkout names move together rather than one of them still reading the old answer.
+    """
+
+    def scratch(self, subject):
+        """A throwaway repository holding exactly one commit, `subject`; returns its path."""
+        repo = tempfile.mkdtemp(prefix="commit-lint-scratch-")
+        self.addCleanup(subprocess.run, ["rm", "-rf", repo], stdout=subprocess.DEVNULL)
+        git = ["git", "-C", repo]
+        subprocess.run(git + ["init", "-q", "--initial-branch=main"], check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        with open(os.path.join(repo, "f"), "w") as handle:
+            handle.write("f")
+        subprocess.run(git + ["add", "f"], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(git + ["-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit",
+                              "-q", "-m", subject], check=True, stdout=subprocess.DEVNULL)
+        return repo
+
+    def run_lint(self, args, **env_overrides):
+        """Run the real bin/commit-lint.py the way a caller does, with the environment it hands it."""
+        return subprocess.run([sys.executable, os.path.join(ROOT, "bin", "commit-lint.py")] + args,
+                              capture_output=True, text=True, env=dict(os.environ, **env_overrides))
+
+    def test_the_flag_overrides_the_checkout_the_environment_names(self):
+        """The reported failure, run as the gate runs it: a clean tree cannot answer for a dirty one."""
+        dirty = self.scratch("Bad subject")  # refused on two counts: no prefix, and a capital
+        clean = self.scratch("chore: nothing to report")
+        done = self.run_lint(["--repo", dirty, "--range", "HEAD"], FLEET_FILTER_REPO=clean)
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn("Bad subject", done.stdout,
+                      "the tree named by FLEET_FILTER_REPO answered for the one passed to --repo")
+
+    def test_without_the_flag_the_environment_still_names_the_checkout(self):
+        """The conservative half: a precedence was added, the old answer was not removed.
+
+        The installed copy has no tree above it to ask, so $FLEET_FILTER_REPO is a contract the systemd
+        units rely on; a fix that fixed check.sh by deleting the fallback would have broken it silently.
+        """
+        dirty = self.scratch("Bad subject")
+        done = self.run_lint(["--range", "HEAD"], FLEET_FILTER_REPO=dirty)
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn("Bad subject", done.stdout)
+
+    def test_the_three_checkout_names_move_together(self):
+        """REPO, PUBLISHED_CLONE and BASELINE all follow the one answer - see `configure`.
+
+        Answering `--repo` for `log` alone would have left `--counts` measuring the environment's clone
+        and `baseline_range` reading the environment's baseline: the same defect with two thirds of its
+        surface left, which is what this file keeps being written against (friction-37).
+        """
+        dirty = self.scratch("Bad subject")
+        saved_clone = os.environ.pop("FLEET_FILTER_CLONE", None)
+        try:
+            module = load(self.scratch("chore: nothing to report"))
+            with contextlib.redirect_stdout(io.StringIO()):
+                module.main(["--repo", dirty, "--range", "HEAD"])
+        finally:
+            if saved_clone is None:
+                os.environ.pop("FLEET_FILTER_CLONE", None)
+            else:
+                os.environ["FLEET_FILTER_CLONE"] = saved_clone
+        self.assertEqual(module.REPO, dirty)
+        self.assertEqual(module.PUBLISHED_CLONE, os.path.join(dirty, "tmp", "public-clone"))
+        self.assertEqual(module.BASELINE, os.path.join(dirty, ".commit-lint-baseline"))
+
+
 class TheMergeCommitCIChecksOut(unittest.TestCase):
     """friction-50: the commit CI lints is the one nobody wrote.
 

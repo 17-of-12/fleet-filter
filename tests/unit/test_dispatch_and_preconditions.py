@@ -1691,5 +1691,40 @@ class TheRunbookEnablesTheDispatcher(unittest.TestCase):
                              "%s is retired by bin/install-runtime.sh" % timer)
 
 
+class RuntimeInstall(unittest.TestCase):
+    """A committed fix in bin/ is not live until the installed copy in /usr/local/sbin is replaced."""
+
+    def setUp(self):
+        """A scratch repository whose install-runtime.sh records installs and answers --check."""
+        self.state = scratch()
+        self.addCleanup(shutil.rmtree, str(self.state), True)
+        self.repo = fake_checkout(self.state, "exit 0\n")
+        self.log = Path(self.state) / "installs.log"
+        self.differs = Path(self.state) / "differs"
+        self.differs.write_text("1")
+        write_script(self.repo / "bin" / "install-runtime.sh", (
+            'if [ "${1:-}" = "--check" ]; then\n'
+            '  [ "$(cat %s)" = "1" ] && exit 1\n'
+            '  exit 0\n'
+            'fi\n'
+            'echo install >> %s\n'
+            'echo 0 > %s\n'
+            'exit 0\n' % (self.differs, self.log, self.differs)))
+
+    def test_install_runs_once_when_the_installed_copy_differs(self):
+        """--check answers the installed copy matches; the install happens only on a difference."""
+        first = DISPATCH.install_runtime(repo=str(self.repo))
+        self.assertEqual(first["status"], "installed")
+        self.assertEqual(self.log.read_text().splitlines(), ["install"])
+        self.assertIsNone(DISPATCH.install_runtime(repo=str(self.repo)))
+        self.assertEqual(self.log.read_text().splitlines(), ["install"],
+                         "a matching install was re-run")
+
+    def test_a_repository_without_the_installer_is_not_a_failure(self):
+        """The published tree carries no installer state; a checkout without it asks nothing."""
+        (self.repo / "bin" / "install-runtime.sh").unlink()
+        self.assertIsNone(DISPATCH.install_runtime(repo=str(self.repo)))
+
+
 if __name__ == "__main__":
     unittest.main()

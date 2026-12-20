@@ -1,0 +1,30 @@
+# CVE-2026-151070 - every arm this lane builds, and the only place arms and ports are declared.
+#
+# Schema (lab/php-150728/arms.tsv: role, version, upstream_image, local_tag, container, port,
+# php_major_minor, sapi, zts, image_source_note). The last four columns exist because image tags name
+# versions and nothing else verifies them (lab/php-151056/arms.tsv header, friction-158: "an image tag
+# names a version and nothing else verified it"), and they are used here the same way:
+#
+#   1. build.sh passes every column to the Containerfile as a build ARG;
+#   2. the Containerfile refuses the build unless the php binary answers the version, the SAPI and the
+#      ZTS the row claims, and unless the mysqlnd the binary reports is `mysqlnd <that version>` - the
+#      gate this CVE needs, because the advisory covers ext/mysqlnd and not libmysqlclient;
+#   3. the Containerfile writes the same values into the arm's own facts.json, the app answers its
+#      identity headers from that file, and the lane copies it to probes/facts/<role>.json - so the
+#      manifest's php_version comes from the measured artefact and not from a tag (friction-153);
+#   4. gen_store_entry.py renders the manifest's victim list from this table, so no port can be
+#      started without being declared (lab/fpm-150387's correction: two copies of a table, one of
+#      them older).
+#
+# Both arms are image-derived from docker.io/library/php. The fix is in php-src commit
+# af41f331a239ea5db1c2a2c0de2a37c876e81103 ("Fix GHSA-2pc2-jj6q-5rph: ext/mysqlnd partial gb18030
+# string escaping"), which is in the 8.4.29 binary and not in the 8.4.26 one, so the base image's
+# version IS the arm's source and source_sha256 stays empty with the note below saying so
+# (lab/apps/php.md: "A source-built php needs php_src_sha256; an image-derived one should set
+# image_source_note and leave it empty").
+#
+role	version	upstream_image	local_tag	container	port	php_major_minor	sapi	zts	image_source_note
+# (the header row above is uncommented on purpose: `grep -v "^#"` keeps it and `tail -n +2`
+# consumes it, which is how lab/php-150728 and lab/php-150739 avoid eating the first arm.)
+vuln	8.4.26	docker.io/library/php:8.4.26-apache	localhost/ff-php-151070:8.4.26-vuln	ff-php-151070-vuln	8163	8.4	apache2handler	0	image-derived from docker.io/library/php:8.4.26-apache; the advisory's fix (php-src af41f33) is not in this binary's ext/mysqlnd, and this is the same php version the fleet runs on ff-apache02 (lab/manifest.json ff-php), so the vulnerable arm is the fleet's own build
+patched	8.4.29	docker.io/library/php:8.4.29-apache	localhost/ff-php-151070:8.4.29-patched	ff-php-151070-patched	8164	8.4	apache2handler	0	image-derived from docker.io/library/php:8.4.29-apache, the first 8.4 release containing php-src af41f33 (work queue fixed_versions 8.2.37/8.3.38/8.4.29/8.5.14/8.6.1)

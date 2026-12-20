@@ -1,0 +1,252 @@
+{
+  "ghsa_id": "GHSA-2j6r-mvv5-p6pf",
+  "cve_id": "CVE-2026-151056",
+  "url": "https://api.github.com/repos/php/php-src/security-advisories/GHSA-2j6r-mvv5-p6pf",
+  "html_url": "https://github.com/php/php-src/security/advisories/GHSA-2j6r-mvv5-p6pf",
+  "summary": "SOAP WSDL schema group references resolved without a depth limit can crash PHP",
+  "description": "### Summary\n\nPHP's SOAP extension follows `xsd:group` and `xsd:attributeGroup` references in the schema of a WSDL document without a depth limit. A group that refers back to itself, or a sufficiently long chain of groups that refer to one another, makes the extension recurse until the native stack is exhausted and the PHP process is terminated. An attacker who controls a WSDL that an application loads with `SoapClient` or `SoapServer` can crash the process handling that request.\n\n### Details\n\nXML Schema lets a named group of elements or attributes be reused by reference. The SOAP extension reads the schema first and resolves these references in a second pass. To resolve a reference to an `xsd:group` it resolves the referenced group, which in turn resolves every reference that group contains. References to an `xsd:attributeGroup` are followed in the same recursive way. The depth of this recursion is not limited.\n\nA group that refers to itself, directly or through other groups, is followed without end. PHP 8.4.26, 8.5.11 and 8.6.0 detect such a cycle and reject the schema. PHP 8.2 and 8.3 did not receive that change and still crash.\n\nA chain of distinct groups, each referring to the next one, contains no cycle and is followed to its end on every version. With the default 8 MiB stack a chain of some tens of thousands of groups is enough, and fewer are needed where threads have smaller stacks. Every group in the chain can be declared at the top level of the schema, so the document stays only a few levels deep and the limits on XML nesting depth do not apply.\n\nThe order of the declarations can move the crash. If each group is declared before the one that refers to it, every reference is already resolved when it is followed and loading succeeds, but the resulting content model is as deep as the chain. Code that walks this model recursively then overflows the stack later, for example in `SoapClient::__getTypes()`.\n\nThe fix adds the cycle check to PHP 8.2 and 8.3. On all branches it limits both the recursion that resolves group and attribute group references and the depth of the resulting content model to 2048 levels. A schema that exceeds the limit is rejected with the error `Parsing Schema: nesting level too deep`, which `SoapClient` raises as a `SoapFault` and `SoapServer` returns as a SOAP fault. As a compatibility consequence, schemas with more than roughly 500 chained group references or 2000 chained attribute group references no longer load. Ordinary WSDL documents are far below these numbers.\n\nA top-level attribute declaration that refers to itself is a separate issue tracked as GHSA-m3cq-rxj5-32q9.\n\n### Impact\n\nExploitation requires an application that loads a WSDL whose content the attacker controls. That is the case for a malicious or compromised SOAP service whose WSDL the application consumes, for an attacker who can modify a WSDL fetched over plain HTTP in transit, and for an application that accepts a WSDL location from its users. In most cases the crash happens while the `SoapClient` or `SoapServer` object is constructed, before any SOAP call is made. It needs no credentials for the application itself.\n\nThe PHP process that loads the document is terminated and the request it was handling fails. Process managers such as PHP-FPM and Apache start a replacement worker. On thread-based deployments the other requests running in the same process fail as well. A WSDL that fails to load is never stored in the WSDL cache, so every request that loads it crashes for as long as the document is served. No memory corruption, confidentiality impact or integrity impact was observed.\n\n### Affected versions\n\nThe unbounded recursion has been present since support for group and attribute group references was added to the SOAP extension in PHP 5.0.0. This is based on code inspection. PHP 8.4.26 and later, 8.5.11 and later, and 8.6.0 already reject cyclic references and are affected only by long chains.\n\n### Mitigation\n\nUpgrade to the fixed release for your PHP branch when it becomes available. Until then, load WSDL documents only from sources you trust and do not pass a WSDL location supplied by users to `SoapClient` or `SoapServer`. Fetch remote WSDL documents and the schemas they import over HTTPS so that they cannot be replaced in transit. Keeping a reviewed local copy of a remote service's WSDL and its imported schemas, and loading that copy, removes the dependency on the remote document.\n\nNon-WSDL mode does not parse a schema and is not affected.",
+  "severity": "medium",
+  "author": null,
+  "publisher": {
+    "login": "bukka",
+    "id": 137594,
+    "node_id": "MDQ6VXNlcjEzNzU5NA==",
+    "avatar_url": "https://avatars.githubusercontent.com/u/137594?v=4",
+    "gravatar_id": "",
+    "url": "https://api.github.com/users/bukka",
+    "html_url": "https://github.com/bukka",
+    "followers_url": "https://api.github.com/users/bukka/followers",
+    "following_url": "https://api.github.com/users/bukka/following{/other_user}",
+    "gists_url": "https://api.github.com/users/bukka/gists{/gist_id}",
+    "starred_url": "https://api.github.com/users/bukka/starred{/owner}{/repo}",
+    "subscriptions_url": "https://api.github.com/users/bukka/subscriptions",
+    "organizations_url": "https://api.github.com/users/bukka/orgs",
+    "repos_url": "https://api.github.com/users/bukka/repos",
+    "events_url": "https://api.github.com/users/bukka/events{/privacy}",
+    "received_events_url": "https://api.github.com/users/bukka/received_events",
+    "type": "User",
+    "user_view_type": "public",
+    "site_admin": false
+  },
+  "identifiers": [
+    {
+      "value": "GHSA-2j6r-mvv5-p6pf",
+      "type": "GHSA"
+    },
+    {
+      "value": "CVE-2026-151056",
+      "type": "CVE"
+    }
+  ],
+  "state": "published",
+  "created_at": null,
+  "updated_at": "2026-12-17T14:13:16Z",
+  "published_at": "2026-12-17T14:13:16Z",
+  "closed_at": null,
+  "withdrawn_at": null,
+  "submission": null,
+  "vulnerabilities": [
+    {
+      "package": {
+        "ecosystem": "other",
+        "name": "ext-soap"
+      },
+      "vulnerable_version_range": "< 8.2.37",
+      "patched_versions": "8.2.37",
+      "vulnerable_functions": [
+
+      ]
+    },
+    {
+      "package": {
+        "ecosystem": "other",
+        "name": "ext-soap"
+      },
+      "vulnerable_version_range": ">= 8.3.0, < 8.3.38",
+      "patched_versions": "8.3.38",
+      "vulnerable_functions": [
+
+      ]
+    },
+    {
+      "package": {
+        "ecosystem": "other",
+        "name": "ext-soap"
+      },
+      "vulnerable_version_range": ">= 8.4.0, < 8.4.29",
+      "patched_versions": "8.4.29",
+      "vulnerable_functions": [
+
+      ]
+    },
+    {
+      "package": {
+        "ecosystem": "other",
+        "name": "ext-soap"
+      },
+      "vulnerable_version_range": ">= 8.5.0, < 8.5.14",
+      "patched_versions": "8.5.14",
+      "vulnerable_functions": [
+
+      ]
+    },
+    {
+      "package": {
+        "ecosystem": "other",
+        "name": "ext-soap"
+      },
+      "vulnerable_version_range": ">= 8.6.0, < 8.6.1",
+      "patched_versions": "8.6.1",
+      "vulnerable_functions": [
+
+      ]
+    }
+  ],
+  "cvss_severities": {
+    "cvss_v3": {
+      "vector_string": null,
+      "score": null
+    },
+    "cvss_v4": {
+      "vector_string": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N",
+      "score": 6.9
+    }
+  },
+  "cwes": [
+    {
+      "cwe_id": "CWE-674",
+      "name": "Uncontrolled Recursion"
+    }
+  ],
+  "cwe_ids": [
+    "CWE-674"
+  ],
+  "credits": [
+    {
+      "login": "bukka",
+      "type": "finder"
+    },
+    {
+      "login": "alexandre-daubois",
+      "type": "reporter"
+    },
+    {
+      "login": "iliaal",
+      "type": "remediation_developer"
+    },
+    {
+      "login": "Saku0512",
+      "type": "reporter"
+    }
+  ],
+  "credits_detailed": [
+    {
+      "user": {
+        "login": "bukka",
+        "id": 137594,
+        "node_id": "MDQ6VXNlcjEzNzU5NA==",
+        "avatar_url": "https://avatars.githubusercontent.com/u/137594?v=4",
+        "gravatar_id": "",
+        "url": "https://api.github.com/users/bukka",
+        "html_url": "https://github.com/bukka",
+        "followers_url": "https://api.github.com/users/bukka/followers",
+        "following_url": "https://api.github.com/users/bukka/following{/other_user}",
+        "gists_url": "https://api.github.com/users/bukka/gists{/gist_id}",
+        "starred_url": "https://api.github.com/users/bukka/starred{/owner}{/repo}",
+        "subscriptions_url": "https://api.github.com/users/bukka/subscriptions",
+        "organizations_url": "https://api.github.com/users/bukka/orgs",
+        "repos_url": "https://api.github.com/users/bukka/repos",
+        "events_url": "https://api.github.com/users/bukka/events{/privacy}",
+        "received_events_url": "https://api.github.com/users/bukka/received_events",
+        "type": "User",
+        "user_view_type": "public",
+        "site_admin": false
+      },
+      "type": "finder",
+      "state": "accepted"
+    },
+    {
+      "user": {
+        "login": "alexandre-daubois",
+        "id": 2144837,
+        "node_id": "MDQ6VXNlcjIxNDQ4Mzc=",
+        "avatar_url": "https://avatars.githubusercontent.com/u/2144837?v=4",
+        "gravatar_id": "",
+        "url": "https://api.github.com/users/alexandre-daubois",
+        "html_url": "https://github.com/alexandre-daubois",
+        "followers_url": "https://api.github.com/users/alexandre-daubois/followers",
+        "following_url": "https://api.github.com/users/alexandre-daubois/following{/other_user}",
+        "gists_url": "https://api.github.com/users/alexandre-daubois/gists{/gist_id}",
+        "starred_url": "https://api.github.com/users/alexandre-daubois/starred{/owner}{/repo}",
+        "subscriptions_url": "https://api.github.com/users/alexandre-daubois/subscriptions",
+        "organizations_url": "https://api.github.com/users/alexandre-daubois/orgs",
+        "repos_url": "https://api.github.com/users/alexandre-daubois/repos",
+        "events_url": "https://api.github.com/users/alexandre-daubois/events{/privacy}",
+        "received_events_url": "https://api.github.com/users/alexandre-daubois/received_events",
+        "type": "User",
+        "user_view_type": "public",
+        "site_admin": false
+      },
+      "type": "reporter",
+      "state": "accepted"
+    },
+    {
+      "user": {
+        "login": "iliaal",
+        "id": 158724,
+        "node_id": "MDQ6VXNlcjE1ODcyNA==",
+        "avatar_url": "https://avatars.githubusercontent.com/u/158724?v=4",
+        "gravatar_id": "",
+        "url": "https://api.github.com/users/iliaal",
+        "html_url": "https://github.com/iliaal",
+        "followers_url": "https://api.github.com/users/iliaal/followers",
+        "following_url": "https://api.github.com/users/iliaal/following{/other_user}",
+        "gists_url": "https://api.github.com/users/iliaal/gists{/gist_id}",
+        "starred_url": "https://api.github.com/users/iliaal/starred{/owner}{/repo}",
+        "subscriptions_url": "https://api.github.com/users/iliaal/subscriptions",
+        "organizations_url": "https://api.github.com/users/iliaal/orgs",
+        "repos_url": "https://api.github.com/users/iliaal/repos",
+        "events_url": "https://api.github.com/users/iliaal/events{/privacy}",
+        "received_events_url": "https://api.github.com/users/iliaal/received_events",
+        "type": "User",
+        "user_view_type": "public",
+        "site_admin": false
+      },
+      "type": "remediation_developer",
+      "state": "accepted"
+    },
+    {
+      "user": {
+        "login": "Saku0512",
+        "id": 133749072,
+        "node_id": "U_kgDOB_jZUA",
+        "avatar_url": "https://avatars.githubusercontent.com/u/133749072?v=4",
+        "gravatar_id": "",
+        "url": "https://api.github.com/users/Saku0512",
+        "html_url": "https://github.com/Saku0512",
+        "followers_url": "https://api.github.com/users/Saku0512/followers",
+        "following_url": "https://api.github.com/users/Saku0512/following{/other_user}",
+        "gists_url": "https://api.github.com/users/Saku0512/gists{/gist_id}",
+        "starred_url": "https://api.github.com/users/Saku0512/starred{/owner}{/repo}",
+        "subscriptions_url": "https://api.github.com/users/Saku0512/subscriptions",
+        "organizations_url": "https://api.github.com/users/Saku0512/orgs",
+        "repos_url": "https://api.github.com/users/Saku0512/repos",
+        "events_url": "https://api.github.com/users/Saku0512/events{/privacy}",
+        "received_events_url": "https://api.github.com/users/Saku0512/received_events",
+        "type": "User",
+        "user_view_type": "public",
+        "site_admin": false
+      },
+      "type": "reporter",
+      "state": "accepted"
+    }
+  ],
+  "collaborating_users": null,
+  "collaborating_teams": null,
+  "private_fork": null,
+  "comments": 1,
+  "cvss": {
+    "vector_string": null,
+    "score": null
+  }
+}

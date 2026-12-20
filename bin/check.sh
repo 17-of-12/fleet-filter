@@ -373,6 +373,15 @@ if [ "$DO_PYTHON" -eq 1 ] && [ "$LINT_ONLY" -eq 0 ] && [ -x "$REPO_ROOT/bin/expl
     if [ -x "$REPO_ROOT/bin/check-doc-links.py" ]; then
         run_step "docs: relative links resolve" "$VENV/bin/python" "$REPO_ROOT/bin/check-doc-links.py"
     fi
+    # Every lab generator's own comparison, run against the store it derives from. Friction-159: the
+    # CVE-2026-150387 entry shipped `%3cimg`/`%3csvg` payloads the lane had measured as non-executing,
+    # and every gate here stayed green because none of them ran a generator's `--check`/`--check-sync`;
+    # the entry and its generator disagreed for a day. Lanes whose drift is already known are declared
+    # in that tool with a written reason, the way commit-lint.py carries .commit-lint-baseline.
+    if [ -x "$REPO_ROOT/bin/store-sync.py" ]; then
+        run_step "lab: store entries match their generators" \
+            "$VENV/bin/python" "$REPO_ROOT/bin/store-sync.py" --repo "$REPO_ROOT"
+    fi
     if [ -x "$REPO_ROOT/bin/exploit-upstream.py" ]; then
         run_step "ledger: contributable upstream" "$VENV/bin/python" \
             "$REPO_ROOT/bin/exploit-upstream.py" --quiet
@@ -391,8 +400,12 @@ if [ "$DO_PYTHON" -eq 1 ] && [ "$LINT_ONLY" -eq 0 ] && [ -x "$REPO_ROOT/bin/expl
     # The commit convention, over the commits this branch adds. Existing history is not rewritten by a
     # new rule; a branch that adds a narrative subject is refused here.
     if [ -x "$REPO_ROOT/bin/commit-lint.py" ]; then
+        # --repo names the tree being gated with the same $REPO_ROOT every other step here uses.
+        # Without it the tool answered from $FLEET_FILTER_REPO, which in a lane worktree is the main
+        # checkout, so this step linted somebody else's history and never the branch under review
+        # (friction-158).
         run_step "git: commit subjects follow the convention" \
-            "$VENV/bin/python" "$REPO_ROOT/bin/commit-lint.py"
+            "$VENV/bin/python" "$REPO_ROOT/bin/commit-lint.py" --repo "$REPO_ROOT"
     fi
     if [ -x "$REPO_ROOT/bin/render-site-ticker.py" ]; then
         run_step "site: the coverage ticker matches the ledger" \

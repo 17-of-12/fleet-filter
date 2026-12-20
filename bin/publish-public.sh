@@ -76,6 +76,13 @@ VIA_PR=0
 BRANCH=""
 # The export gate, on by default; --no-gate is the flag form of FLEET_FILTER_EXPORT_GATE=0 (154).
 GATE="${FLEET_FILTER_EXPORT_GATE:-1}"
+# The variable is documented two-value (`1 | 0`) and the script compared it with `[ "$GATE" = 1 ]`, so
+# every other value - `on`, `true`, a stray space - fell into the else branch and shipped the tree
+# ungated with one line on stderr. A documented switch refuses its third value (friction-154).
+case "$GATE" in
+    1|0) ;;
+    *) echo "publish-public: FLEET_FILTER_EXPORT_GATE must be 1 or 0, got '$GATE'" >&2; exit 1 ;;
+esac
 
 die() { echo "publish-public: $*" >&2; exit 1; }
 note() { echo "publish-public: $*" >&2; }
@@ -88,7 +95,7 @@ note() { echo "publish-public: $*" >&2; }
 # calls bin/check.sh, bin/commit-lint.py and bin/export-public.py as commands - and parsing json in
 # bash is how a cache becomes a second, staler copy of the truth (friction-12's rule against a
 # hand-written duplicate of a format). Writes go through a temp file and `mv`, and a write that fails
-# is reported and survived rather than fatal: the rule bin/packet-tests.py:514 states for its cache -
+# is reported and survived rather than fatal: the rule bin/packet-tests.py:527 states for its cache -
 # a cache is not the product, so losing it costs the next run its time and nothing else. The whole file
 # is rewritten under the publish lock taken on fd 8 below, so two publishers cannot interleave in it.
 gate_cache_lookup() {  # CACHE TREE NOW TTL -> "<commit> <age_seconds>", or nothing

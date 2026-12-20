@@ -1,0 +1,18 @@
+# CVE-2026-150739 - every container this lane builds and starts, one row per arm.
+#
+# The table is read by deploy.sh (build + run), by gen_store_entry.py (the store entry's `verify:` line
+# and the manifest's victim list) and by poc.py (the URL each arm is probed at). Nothing else declares
+# a port: lab/fpm-150387's correction 1 is "two copies of a table, one of them older", and
+# lab/php-150630 and lab/php-150728 both rebuilt their lane around this file for that reason.
+#
+# `|` separates the fields, not `:` - lab/apps/php.md: a deploy.sh that splits a container spec on `:`
+# turns `localhost/ff-php-150739:8.4.26-vuln` into `localhost/ff-php-150739`, podman asks a registry
+# for an image that is not there, and the loop still exits 0.
+#
+# The row order is the column-name row plus the arms; deploy.sh drops the comment block and the
+# column-name row by name, so a comment can never be read as an arm (lab/php-150185's loop that ran
+# once per comment).
+role|version|upstream_image|local_image|container|port|note
+vuln|8.4.26|docker.io/library/php:8.4.26-apache|localhost/ff-php-150739:8.4.26-vuln|ff-php-150739-vuln|8156|in range (GHSA-2cjx-4p9f-p5vq: 8.4.* before 8.4.29) AND the version the fleet actually runs (config/estate.yaml running: ["8.4.26"]) - the primary victim
+patched|8.4.29|docker.io/library/php:8.4.29-apache|localhost/ff-php-150739:8.4.29-patched|ff-php-150739-patched|8157|the release the advisory names as the fix, same Containerfile, same ini, same app - the fix side of the pair
+probe-28|8.4.28|docker.io/library/php:8.4.28-apache|localhost/ff-php-150739:8.4.28-probe|ff-php-150739-probe-28|8158|in range, the last 8.4 release before the fix and the first that carries the hard memory limit the advisory blames (from 8.4.27); measured rather than quoted, per lab/apps/php.md's rule about affected ranges

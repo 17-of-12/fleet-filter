@@ -1,0 +1,17 @@
+PHP 8.4.26 (cli) (built: Oct 21 2026 00:31:19) (NTS)
+attrgroup-chain-10.wsdl|0|ok types=1 peak=2MB
+attrgroup-chain-2000.wsdl|0|ok types=1 peak=4MB
+attrgroup-chain-2100.wsdl|0|ok types=1 peak=4MB
+Segmentation fault
+attrgroup-chain-96000.wsdl|139|
+attrgroup-cycle.wsdl|0|fault: SOAP-ERROR: Parsing Schema: recursive attributeGroup 'ref' attribute 'urn:test:A'
+group-chain-10.wsdl|0|ok types=1 peak=2MB
+group-chain-1000-rev.wsdl|0|ok types=1 peak=2MB
+Segmentation fault
+group-chain-32000.wsdl|139|
+group-chain-500.wsdl|0|ok types=1 peak=2MB
+group-chain-600-rev.wsdl|0|ok types=1 peak=2MB
+group-chain-600.wsdl|0|ok types=1 peak=2MB
+group-chain-63x30.wsdl|0|ok types=1 peak=2MB
+group-cycle.wsdl|0|fault: SOAP-ERROR: Parsing Schema: recursive group 'ref' attribute 'urn:test:A'
+group-siblings-5000.wsdl|0|ok types=1 peak=10MB
