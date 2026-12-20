@@ -1,0 +1,41 @@
+# CVE-2026-150728 victim arms: one row per container the lane builds and runs.
+#
+#   role  version  upstream_reference  local_tag  container  port  lab_ini   (tab separated; this
+#   comment block is skipped by both readers - see the note below about the header row)
+#
+# The table is a file because two scripts read it: lab/php-150728/deploy.sh builds and starts these
+# rows, and lab/php-150728/gen_store_entry.py renders the store entry's `verify:` text and the
+# lab/exploits manifest's `victims` list from the same rows. Keeping the copy in one place is the fix
+# the project settled on after lab/fpm-150387's correction 1 (the generator, the PoC and the A/B each
+# held a copy of a table and one of them was older).
+#
+# HOW THE PORTS WERE CHOSEN. ff-apache02 publishes one port per container. Taken before this lane
+# (lab/manifest.json): 8091, 8095-8113, 8116-8146 and the lab/php-150630 set 8147-8151. 8152-8155
+# were confirmed free on 2026-12-18 with
+#   for p in 8152 8153 8154 8155; do (echo > /dev/tcp/127.0.0.1/$p) && echo taken; done
+# on the host - the check lab/php-150185/deploy.sh records doing for its own trio, because podman's
+# "port is already allocated" reads like a broken build script and is not one (lab/php-150630's note:
+# a computed port once collided with ff-apm-145717-patched).
+#
+# WHY FOUR CONTAINERS FOR A CVE WITH ONE PATCH. Two of them are the pair the entry is built on
+# (8.4.26 vulnerable, 8.4.29 fixed), both with conf/99-strict-on.ini, so their difference is the fix
+# and nothing else. The other two exist because two claims in the advisory are stated as conditions
+# and a vulnerable/fixed pair cannot test a condition:
+#
+#   - "with session.use_strict_mode enabled, which is not the default". The image default is 0, so
+#     the fleet's own ff-php does not have the oracle at all. The `fleet` row runs the same version
+#     with conf/99-strict-off.ini - one ini line from the vulnerable row - which is what turns that
+#     sentence into a measured row (probes/fleet.json) instead of a quotation, and which is also the
+#     reason the entry's applies_to is not a bare [all] (see the fp_guard note in the entry).
+#   - "8.4.* < 8.4.29". The row `probe-28` measures the version directly below the fix. PR #164's
+#     review of lab/php-150630 flagged a lane that quoted its affected range instead of measuring it;
+#     the image is already on the host, so measuring costs one row.
+#
+# Every version string here was checked against `php -r 'echo PHP_VERSION'` in the built image, not
+# only against the tag (friction-158: an image tagged 8.0.32 that reported 8.0.31). The Containerfile
+# fails the build when the two disagree, and probes/<arm>.json records `lab.php` per arm.
+role	version	upstream_reference	local_tag	container	port	lab_ini
+vuln	8.4.26	docker.io/library/php:8.4.26-apache	ff-php-150728:8.4.26-vuln	ff-php-150728-vuln	8152	conf/99-strict-on.ini
+patched	8.4.29	docker.io/library/php:8.4.29-apache	ff-php-150728:8.4.29-patched	ff-php-150728-patched	8153	conf/99-strict-on.ini
+fleet	8.4.26	docker.io/library/php:8.4.26-apache	ff-php-150728:8.4.26-strict-off	ff-php-150728-fleet	8154	conf/99-strict-off.ini
+probe-28	8.4.28	docker.io/library/php:8.4.28-apache	ff-php-150728:8.4.28-probe	ff-php-150728-probe-28	8155	conf/99-strict-on.ini

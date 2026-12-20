@@ -1,0 +1,18 @@
+AH00558: apache2: Could not reliably determine the server's fully qualified domain name, using 10.88.9.167. Set the 'ServerName' directive globally to suppress this message
+AH00558: apache2: Could not reliably determine the server's fully qualified domain name, using 10.88.9.167. Set the 'ServerName' directive globally to suppress this message
+[Fri Dec 18 08:49:48.939600 2026] [mpm_prefork:notice] [pid 1:tid 1] AH00163: Apache/2.4.71 (Debian) PHP/8.4.28 configured -- resuming normal operations
+[Fri Dec 18 08:49:48.939766 2026] [core:notice] [pid 1:tid 1] AH00094: Command line: 'apache2 -D FOREGROUND'
+[Fri Dec 18 08:49:49.941550 2026] [core:notice] [pid 1:tid 1] AH00052: child pid 12 exit signal Segmentation fault (11)
+[Fri Dec 18 08:49:58.350501 2026] [include:error] [pid 17:tid 17] [client 10.20.0.226:55284] AH01349: unknown parameter "echoback" to tag config in /var/www/html/index.shtml
+10.20.0.226 - - [18/Dec/2026:08:49:58 +0000] "GET /fatal.php HTTP/1.1" 500 211 "-" "curl/7.88.1"
+[Fri Dec 18 08:49:58.954127 2026] [core:notice] [pid 1:tid 1] AH00052: child pid 13 exit signal Segmentation fault (11)
+[Fri Dec 18 08:49:58.954152 2026] [core:notice] [pid 1:tid 1] AH00052: child pid 14 exit signal Segmentation fault (11)
+[Fri Dec 18 08:49:58.954156 2026] [core:notice] [pid 1:tid 1] AH00052: child pid 15 exit signal Segmentation fault (11)
+[Fri Dec 18 08:49:58.954160 2026] [core:notice] [pid 1:tid 1] AH00052: child pid 16 exit signal Segmentation fault (11)
+[Fri Dec 18 08:49:58.954164 2026] [core:notice] [pid 1:tid 1] AH00052: child pid 17 exit signal Segmentation fault (11)
+10.20.0.226 - - [18/Dec/2026:08:49:58 +0000] "GET /index.html HTTP/1.1" 404 478 "-" "curl/7.88.1"
+10.20.0.226 - - [18/Dec/2026:08:49:58 +0000] "GET /INDEX.PHP HTTP/1.1" 404 478 "-" "curl/7.88.1"
+[Fri Dec 18 08:49:59.956451 2026] [core:notice] [pid 1:tid 1] AH00052: child pid 40 exit signal Segmentation fault (11)
+[Fri Dec 18 08:49:59.967486 2026] [php:error] [pid 41:tid 41] [client 10.20.0.226:55330] script '/var/www/html/wp-login.php' not found or unable to stat
+10.20.0.226 - - [18/Dec/2026:08:49:59 +0000] "GET /wp-login.php HTTP/1.1" 404 478 "-" "curl/7.88.1"
+

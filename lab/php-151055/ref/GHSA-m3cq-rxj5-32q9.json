@@ -1,0 +1,281 @@
+{
+  "ghsa_id": "GHSA-m3cq-rxj5-32q9",
+  "cve_id": "CVE-2026-151055",
+  "url": "https://api.github.com/repos/php/php-src/security-advisories/GHSA-m3cq-rxj5-32q9",
+  "html_url": "https://github.com/php/php-src/security/advisories/GHSA-m3cq-rxj5-32q9",
+  "summary": "SOAP WSDL schema attribute that refers to itself can crash PHP",
+  "description": "### Summary\n\nPHP's SOAP extension can exhaust the native stack while loading a WSDL document. A schema attribute that is declared at the top level with a `ref` instead of a `name` is resolved against itself without end, and the PHP process is terminated. An attacker who controls a WSDL that an application loads with `SoapClient` or `SoapServer` can crash the process handling that request.\n\n### Details\n\nXML Schema lets a type reuse a globally declared attribute through `<xsd:attribute ref=\"...\"/>`. The SOAP extension records global attribute declarations while it reads the schema and resolves the references in a second pass, copying the name, type and default from the declaration that a reference points to. Before it copies them, it resolves the target declaration first.\n\nXML Schema does not allow `ref` on a top-level attribute declaration, but the extension accepts it and treats the referenced name as the name of the declaration:\n\n```xml\n<xsd:schema targetNamespace=\"urn:example\">\n  <xsd:attribute ref=\"tns:A\"/>\n</xsd:schema>\n```\n\nThe declaration is therefore stored under the same qualified name that it refers to. When the second pass looks the reference up, it finds the declaration itself and resolves it again. Nothing marks the declaration as being in progress, so the function calls itself until the stack is exhausted and the process receives `SIGSEGV`.\n\nThe declaration does not have to be used by any type, message or operation. It is reached in a schema that is embedded in the WSDL and in one that is pulled in through `xsd:import`, `xsd:include`, `xsd:redefine` or a WSDL `import`. A reference with an undeclared or missing prefix behaves the same way. The document is small and only a few levels deep, so the limits on XML nesting depth do not apply.\n\nThe fix records the attribute declarations that are being resolved and reports the error `Parsing Schema: recursive attribute 'ref' attribute` when a reference leads back to one of them. `SoapClient` raises it as a `SoapFault` and `SoapServer` answers with a SOAP fault. References from a type to a named global attribute are resolved as before.\n\n### Impact\n\nExploitation requires an application that loads a WSDL whose content the attacker controls. That is the case for a malicious or compromised SOAP service whose WSDL the application consumes, for an attacker who can modify a WSDL fetched over plain HTTP in transit, and for an application that accepts a WSDL location from its users. The crash happens while the `SoapClient` or `SoapServer` object is constructed, before any SOAP call is made, and needs no credentials for the application itself.\n\nThe PHP process that loads the document is terminated and the request it was handling fails. Process managers such as PHP-FPM and Apache start a replacement worker. On thread-based deployments the other requests running in the same process fail as well. A WSDL that fails to load is never stored in the WSDL cache, so every request that loads it crashes for as long as the document is served. No memory corruption, confidentiality impact or integrity impact was observed.\n\n### Affected versions\n\nThe self-referencing lookup has been possible since support for attribute references was added to the SOAP extension in PHP 5.0.0. This is based on code inspection.\n\n### Mitigation\n\nUpgrade to the fixed release for your PHP branch when it becomes available. Until then, load WSDL documents only from sources you trust and do not pass a WSDL location supplied by users to `SoapClient` or `SoapServer`. Fetch remote WSDL documents and the schemas they import over HTTPS so that they cannot be replaced in transit. Keeping a reviewed local copy of a remote service's WSDL and its imported schemas, and loading that copy, removes the dependency on the remote document.\n\nNon-WSDL mode does not parse a schema and is not affected.",
+  "severity": "medium",
+  "author": null,
+  "publisher": {
+    "login": "bukka",
+    "id": 137594,
+    "node_id": "MDQ6VXNlcjEzNzU5NA==",
+    "avatar_url": "https://avatars.githubusercontent.com/u/137594?v=4",
+    "gravatar_id": "",
+    "url": "https://api.github.com/users/bukka",
+    "html_url": "https://github.com/bukka",
+    "followers_url": "https://api.github.com/users/bukka/followers",
+    "following_url": "https://api.github.com/users/bukka/following{/other_user}",
+    "gists_url": "https://api.github.com/users/bukka/gists{/gist_id}",
+    "starred_url": "https://api.github.com/users/bukka/starred{/owner}{/repo}",
+    "subscriptions_url": "https://api.github.com/users/bukka/subscriptions",
+    "organizations_url": "https://api.github.com/users/bukka/orgs",
+    "repos_url": "https://api.github.com/users/bukka/repos",
+    "events_url": "https://api.github.com/users/bukka/events{/privacy}",
+    "received_events_url": "https://api.github.com/users/bukka/received_events",
+    "type": "User",
+    "user_view_type": "public",
+    "site_admin": false
+  },
+  "identifiers": [
+    {
+      "value": "GHSA-m3cq-rxj5-32q9",
+      "type": "GHSA"
+    },
+    {
+      "value": "CVE-2026-151055",
+      "type": "CVE"
+    }
+  ],
+  "state": "published",
+  "created_at": null,
+  "updated_at": "2026-12-17T14:13:43Z",
+  "published_at": "2026-12-17T14:13:43Z",
+  "closed_at": null,
+  "withdrawn_at": null,
+  "submission": null,
+  "vulnerabilities": [
+    {
+      "package": {
+        "ecosystem": "other",
+        "name": "ext-soap"
+      },
+      "vulnerable_version_range": "< 8.2.37",
+      "patched_versions": "8.2.37",
+      "vulnerable_functions": [
+
+      ]
+    },
+    {
+      "package": {
+        "ecosystem": "other",
+        "name": "ext-soap"
+      },
+      "vulnerable_version_range": ">= 8.3.0, < 8.3.38",
+      "patched_versions": "8.3.38",
+      "vulnerable_functions": [
+
+      ]
+    },
+    {
+      "package": {
+        "ecosystem": "other",
+        "name": "ext-soap"
+      },
+      "vulnerable_version_range": ">= 8.4.0, < 8.4.29",
+      "patched_versions": "8.4.29",
+      "vulnerable_functions": [
+
+      ]
+    },
+    {
+      "package": {
+        "ecosystem": "other",
+        "name": "ext-soap"
+      },
+      "vulnerable_version_range": ">= 8.5.0, < 8.5.14",
+      "patched_versions": "8.5.14",
+      "vulnerable_functions": [
+
+      ]
+    },
+    {
+      "package": {
+        "ecosystem": "other",
+        "name": "ext-soap"
+      },
+      "vulnerable_version_range": ">= 8.6.0, < 8.6.1",
+      "patched_versions": "8.6.1",
+      "vulnerable_functions": [
+
+      ]
+    }
+  ],
+  "cvss_severities": {
+    "cvss_v3": {
+      "vector_string": null,
+      "score": null
+    },
+    "cvss_v4": {
+      "vector_string": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N",
+      "score": 6.9
+    }
+  },
+  "cwes": [
+    {
+      "cwe_id": "CWE-674",
+      "name": "Uncontrolled Recursion"
+    }
+  ],
+  "cwe_ids": [
+    "CWE-674"
+  ],
+  "credits": [
+    {
+      "login": "kloylab",
+      "type": "reporter"
+    },
+    {
+      "login": "alexandre-daubois",
+      "type": "remediation_developer"
+    },
+    {
+      "login": "patapik",
+      "type": "reporter"
+    },
+    {
+      "login": "scofaild23",
+      "type": "reporter"
+    },
+    {
+      "login": "bukka",
+      "type": "remediation_reviewer"
+    }
+  ],
+  "credits_detailed": [
+    {
+      "user": {
+        "login": "kloylab",
+        "id": 348071938,
+        "node_id": "U_kgDOFL8oAg",
+        "avatar_url": "https://avatars.githubusercontent.com/u/348071938?v=4",
+        "gravatar_id": "",
+        "url": "https://api.github.com/users/kloylab",
+        "html_url": "https://github.com/kloylab",
+        "followers_url": "https://api.github.com/users/kloylab/followers",
+        "following_url": "https://api.github.com/users/kloylab/following{/other_user}",
+        "gists_url": "https://api.github.com/users/kloylab/gists{/gist_id}",
+        "starred_url": "https://api.github.com/users/kloylab/starred{/owner}{/repo}",
+        "subscriptions_url": "https://api.github.com/users/kloylab/subscriptions",
+        "organizations_url": "https://api.github.com/users/kloylab/orgs",
+        "repos_url": "https://api.github.com/users/kloylab/repos",
+        "events_url": "https://api.github.com/users/kloylab/events{/privacy}",
+        "received_events_url": "https://api.github.com/users/kloylab/received_events",
+        "type": "User",
+        "user_view_type": "public",
+        "site_admin": false
+      },
+      "type": "reporter",
+      "state": "accepted"
+    },
+    {
+      "user": {
+        "login": "alexandre-daubois",
+        "id": 2144837,
+        "node_id": "MDQ6VXNlcjIxNDQ4Mzc=",
+        "avatar_url": "https://avatars.githubusercontent.com/u/2144837?v=4",
+        "gravatar_id": "",
+        "url": "https://api.github.com/users/alexandre-daubois",
+        "html_url": "https://github.com/alexandre-daubois",
+        "followers_url": "https://api.github.com/users/alexandre-daubois/followers",
+        "following_url": "https://api.github.com/users/alexandre-daubois/following{/other_user}",
+        "gists_url": "https://api.github.com/users/alexandre-daubois/gists{/gist_id}",
+        "starred_url": "https://api.github.com/users/alexandre-daubois/starred{/owner}{/repo}",
+        "subscriptions_url": "https://api.github.com/users/alexandre-daubois/subscriptions",
+        "organizations_url": "https://api.github.com/users/alexandre-daubois/orgs",
+        "repos_url": "https://api.github.com/users/alexandre-daubois/repos",
+        "events_url": "https://api.github.com/users/alexandre-daubois/events{/privacy}",
+        "received_events_url": "https://api.github.com/users/alexandre-daubois/received_events",
+        "type": "User",
+        "user_view_type": "public",
+        "site_admin": false
+      },
+      "type": "remediation_developer",
+      "state": "accepted"
+    },
+    {
+      "user": {
+        "login": "patapik",
+        "id": 4691190,
+        "node_id": "MDQ6VXNlcjQ2OTExOTA=",
+        "avatar_url": "https://avatars.githubusercontent.com/u/4691190?v=4",
+        "gravatar_id": "",
+        "url": "https://api.github.com/users/patapik",
+        "html_url": "https://github.com/patapik",
+        "followers_url": "https://api.github.com/users/patapik/followers",
+        "following_url": "https://api.github.com/users/patapik/following{/other_user}",
+        "gists_url": "https://api.github.com/users/patapik/gists{/gist_id}",
+        "starred_url": "https://api.github.com/users/patapik/starred{/owner}{/repo}",
+        "subscriptions_url": "https://api.github.com/users/patapik/subscriptions",
+        "organizations_url": "https://api.github.com/users/patapik/orgs",
+        "repos_url": "https://api.github.com/users/patapik/repos",
+        "events_url": "https://api.github.com/users/patapik/events{/privacy}",
+        "received_events_url": "https://api.github.com/users/patapik/received_events",
+        "type": "User",
+        "user_view_type": "public",
+        "site_admin": false
+      },
+      "type": "reporter",
+      "state": "accepted"
+    },
+    {
+      "user": {
+        "login": "scofaild23",
+        "id": 268290449,
+        "node_id": "U_kgDOD_3JkQ",
+        "avatar_url": "https://avatars.githubusercontent.com/u/268290449?v=4",
+        "gravatar_id": "",
+        "url": "https://api.github.com/users/scofaild23",
+        "html_url": "https://github.com/scofaild23",
+        "followers_url": "https://api.github.com/users/scofaild23/followers",
+        "following_url": "https://api.github.com/users/scofaild23/following{/other_user}",
+        "gists_url": "https://api.github.com/users/scofaild23/gists{/gist_id}",
+        "starred_url": "https://api.github.com/users/scofaild23/starred{/owner}{/repo}",
+        "subscriptions_url": "https://api.github.com/users/scofaild23/subscriptions",
+        "organizations_url": "https://api.github.com/users/scofaild23/orgs",
+        "repos_url": "https://api.github.com/users/scofaild23/repos",
+        "events_url": "https://api.github.com/users/scofaild23/events{/privacy}",
+        "received_events_url": "https://api.github.com/users/scofaild23/received_events",
+        "type": "User",
+        "user_view_type": "public",
+        "site_admin": false
+      },
+      "type": "reporter",
+      "state": "accepted"
+    },
+    {
+      "user": {
+        "login": "bukka",
+        "id": 137594,
+        "node_id": "MDQ6VXNlcjEzNzU5NA==",
+        "avatar_url": "https://avatars.githubusercontent.com/u/137594?v=4",
+        "gravatar_id": "",
+        "url": "https://api.github.com/users/bukka",
+        "html_url": "https://github.com/bukka",
+        "followers_url": "https://api.github.com/users/bukka/followers",
+        "following_url": "https://api.github.com/users/bukka/following{/other_user}",
+        "gists_url": "https://api.github.com/users/bukka/gists{/gist_id}",
+        "starred_url": "https://api.github.com/users/bukka/starred{/owner}{/repo}",
+        "subscriptions_url": "https://api.github.com/users/bukka/subscriptions",
+        "organizations_url": "https://api.github.com/users/bukka/orgs",
+        "repos_url": "https://api.github.com/users/bukka/repos",
+        "events_url": "https://api.github.com/users/bukka/events{/privacy}",
+        "received_events_url": "https://api.github.com/users/bukka/received_events",
+        "type": "User",
+        "user_view_type": "public",
+        "site_admin": false
+      },
+      "type": "remediation_reviewer",
+      "state": "accepted"
+    }
+  ],
+  "collaborating_users": null,
+  "collaborating_teams": null,
+  "private_fork": null,
+  "comments": 1,
+  "cvss": {
+    "vector_string": null,
+    "score": null
+  }
+}

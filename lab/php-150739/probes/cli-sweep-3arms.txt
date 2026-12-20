@@ -1,0 +1,72 @@
+# CVE-2026-150739 - the same call, same arguments, on all three arms, run through each container's own
+# CLI (`podman exec <arm> php -d memory_limit=128M /tmp/t.php <tz> <begin> <end> <api>`).
+#
+# Why a CLI sweep when the lane's evidence is HTTP (probes/<arm>.json, data/lab/poc-runs/...):
+# the CLI numbers are the ones that carry no SAPI noise - no Apache, no response body, no curl - so the
+# difference they show is the engine's and nothing else's. The HTTP capture then has to reproduce them,
+# and where the two disagree the lane has a measurement problem rather than a conclusion. The columns
+# are `tz|begin|end|api|n|ms|peak_bytes` and, for a process that died, the engine's own words.
+#
+# Command (run on ff-apache02, 2026-12-18T16:2xZ, after ./deploy.sh built the three arms):
+#   for c in ff-php-150739-vuln ff-php-150739-probe-28 ff-php-150739-patched; do
+#     sudo -n podman cp /tmp/t150739.php $c:/tmp/t.php
+#     sudo -n podman exec $c php -d memory_limit=128M -d display_errors=Stdout /tmp/t.php <args>
+#   done
+# and /tmp/t150739.php is the seven-line timer whose body is quoted in src/index.php's lab_call().
+#
+# t150739.php source is the same measurement src/index.php makes (microtime + memory_get_peak_usage +
+# count + the catch), so a row here and a row in probes/<arm>.json are the same call made twice, once
+# with a request around it and once without.
+
+##### ff-php-150739-vuln localhost/ff-php-150739:8.4.26-vuln
+Europe/Berlin|100000000000000|100000000000000|method|n=1|125.5|2097152
+Europe/Berlin|9999999999999999|9999999999999999|method|n=1|12445.3|2097152
+ Fatal error: Allowed memory size of 134217728 bytes exhausted (tried to allocate 4096 bytes) in /tmp/t.php on line 4
+ Fatal error: Allowed memory size of 134217728 bytes exhausted (tried to allocate 4096 bytes) in /tmp/t.php on line 4
+Europe/Berlin|100000000000000|5000000000000|proc|n=1|6.4|2097152
+Europe/Berlin|0|2147483647|method|n=117|0.1|2097152
+Europe/Berlin|0|253402300799|method|n=16041|7.8|14680064
+UTC|0|5000000000000|method|n=1|0.0|2097152
+
+##### ff-php-150739-probe-28 localhost/ff-php-150739:8.4.28-probe
+Europe/Berlin|100000000000000|100000000000000|method|n=1|128.7|2097152
+Europe/Berlin|9999999999999999|9999999999999999|method|n=1|12499.6|2097152
+Hard memory limit of 268435456 bytes exhausted (tried to allocate 2097152 bytes) in /tmp/t.php on line 4
+Hard memory limit of 268435456 bytes exhausted (tried to allocate 2097152 bytes) in /tmp/t.php on line 4
+Europe/Berlin|100000000000000|5000000000000|proc|n=1|6.6|2097152
+Europe/Berlin|0|2147483647|method|n=117|0.1|2097152
+Europe/Berlin|0|253402300799|method|n=16041|10.8|14680064
+UTC|0|5000000000000|method|n=1|0.0|2097152
+
+##### ff-php-150739-patched localhost/ff-php-150739:8.4.29-patched
+Europe/Berlin|100000000000000|100000000000000|method|n=1|0.0|2097152
+Europe/Berlin|9999999999999999|9999999999999999|method|n=1|0.0|2097152
+ Fatal error: Allowed memory size of 134217728 bytes exhausted (tried to allocate 2097152 bytes) in /tmp/t.php on line 4
+ Fatal error: Allowed memory size of 134217728 bytes exhausted (tried to allocate 2097152 bytes) in /tmp/t.php on line 4
+Europe/Berlin|100000000000000|5000000000000|proc|n=1|0.0|2097152
+Europe/Berlin|0|2147483647|method|n=117|0.1|2097152
+Europe/Berlin|0|253402300799|method|n=16041|10.3|14680064
+UTC|0|5000000000000|method|n=1|0.0|2097152
+
+# What the eight rows per arm say, in the order they appear (the two `5000000000000` rows are the
+# `0 5000000000000 method` pair, shown once as the fatal and once via `proc`):
+#
+#   1. begin=end=1e14 (year 3 170 000) - the answer is one transition and costs 2 MB of nothing, and
+#      the cost is 125.5 ms on 8.4.26, 128.7 ms on 8.4.28, 0.0 ms on 8.4.29. The array cannot explain
+#      that: the only difference between the three engines is how far the loop walks.
+#   2. begin=end=1e16 - same shape, one entry, 12 445 ms on 8.4.26 (12 499 on 8.4.28) against 0.0 ms on
+#      8.4.29. One HTTP request holding a worker for twelve seconds, and PHP_INT_MAX is 2.3e11 years
+#      rather than 3.2e8 - the advisory's "hours or indefinitely", measured at a scale curl tolerates.
+#   3-4. begin=0, end=5e12, the advisory's own pair - 8.4.26 answers `Fatal error: Allowed memory size
+#      of 134217728 bytes exhausted (tried to allocate 4096 bytes)`; 8.4.28 answers `Hard memory limit
+#      of 268435456 bytes exhausted (tried to allocate 2097152 bytes)`, the message the *hard* limit
+#      added in 8.4.27 produces; 8.4.29 answers `Fatal error: ... (tried to allocate 2097152 bytes)`.
+#      Three versions, three different sentences for the same request, and the allocation size is the
+#      fingerprint of which engine answered (the fix allocates 2 MB chunks, the pre-fix engine 4 KB).
+#   5. begin=1e14, end=5e12 through the second function the advisory names - 6.4 ms on 8.4.26, 6.6 ms
+#      on 8.4.28, 0.0 ms on 8.4.29: `timezone_transitions_get()` is affected exactly as the method is.
+#   6-7. the two sane dates (2147483647 and 253402300799): n=117 / n=16 041 and the same peak on every
+#      arm, so the engine still answers normal requests identically and the entry is not changing what
+#      an application would have received.
+#   8. UTC with the attack payload - n=1, 0.0 ms on all three arms, the advisory's "time zones without a
+#      daylight saving rule ... are not affected either", measured.

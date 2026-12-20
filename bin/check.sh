@@ -391,8 +391,12 @@ if [ "$DO_PYTHON" -eq 1 ] && [ "$LINT_ONLY" -eq 0 ] && [ -x "$REPO_ROOT/bin/expl
     # The commit convention, over the commits this branch adds. Existing history is not rewritten by a
     # new rule; a branch that adds a narrative subject is refused here.
     if [ -x "$REPO_ROOT/bin/commit-lint.py" ]; then
+        # --repo names the tree being gated with the same $REPO_ROOT every other step here uses.
+        # Without it the tool answered from $FLEET_FILTER_REPO, which in a lane worktree is the main
+        # checkout, so this step linted somebody else's history and never the branch under review
+        # (friction-158).
         run_step "git: commit subjects follow the convention" \
-            "$VENV/bin/python" "$REPO_ROOT/bin/commit-lint.py"
+            "$VENV/bin/python" "$REPO_ROOT/bin/commit-lint.py" --repo "$REPO_ROOT"
     fi
     if [ -x "$REPO_ROOT/bin/render-site-ticker.py" ]; then
         run_step "site: the coverage ticker matches the ledger" \

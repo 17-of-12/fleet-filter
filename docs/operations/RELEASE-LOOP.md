@@ -207,9 +207,17 @@ The order is the operating rule, not a preference:
 
 1. items whose lifecycle record says `working` - a session was spawned and something has to finish what
    it started;
-2. queue items oldest first - the CVE that has waited longest is the one whose window is closing;
-3. review work if a pull request is eligible - a merge is the only step that turns finished work into
-   published work.
+2. review work if a pull request is eligible - a merge is the only step that turns finished work into
+   published work;
+3. the cadence lanes that are due - intake, triage, drift and friction are minutes each and they are
+   the loop's senses; a queue of worker sessions must not starve them;
+4. queue items oldest first - the CVE that has waited longest is the one whose window is closing.
+
+The queue is last because a worker session runs for hours and one queued item spends a whole pass.
+With the queue ahead of review and the cadence lanes, the ten CVEs of the 2026-12-17 PHP release day
+held every other lane off for nineteen hours: five pull requests sat unreviewed, the public tree fell
+thirty-three commits behind and intake, triage and friction never ran. A queued CVE now waits the
+minutes a review or a cadence lane takes; nothing else waits for the hours a worker session takes.
 
 The records and the queue are read through `bin/loop-state.py` and `bin/queue-item.py`, never by a
 second implementation of their rules, and an item whose record says `parked`, `rejected`, `released`,
@@ -404,6 +412,10 @@ demand and live one hour.
 
 `bin/install-runtime.sh` fails if an installed copy differs from the repository, because the timers
 execute the installed copies — installed runtime equals committed code only while that check passes.
+`--check` makes that comparison without installing, and the dispatcher calls it at the end of every
+pass: the install runs only when an installed file differs, so a committed fix reaches the timers on
+the pass after it lands instead of waiting for somebody to remember the install (2026-12-18: the
+work-order fix was in `bin/dispatch.py` while the next pass ran the December 15 installed copy).
 
 It does **not** enable anything. On a fresh host, enable the timers explicitly - and note which are not
 in the list: the six per-lane timers (`cve-worker`, `pr-review`, `publish-drift`, `candidate-intake`,

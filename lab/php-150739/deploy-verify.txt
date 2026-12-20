@@ -1,0 +1,207 @@
+CVE-2026-150739 - deployment verification on the live listener (2026-12-18T19:24:12Z)
+
+Host operator-Venus-series (build01.lab), listener 127.0.0.1:8806, policy
+var/deploy/policy.toml sha256 c2af4df3786f5a574daab532034773d0fe2c735e62e0151840c4ad59fb7e21e4,
+rendered by
+
+  bin/render-topology.py --topology behind-lb-plain --host build01.lab \
+    --backend http://10.20.0.226:8156 --trusted-proxy 127.0.0.1/32 --bind 127.0.0.1:8806 \
+    --spool-dir var/deploy/spool --map var/deploy/quarantine.map \
+    --source-commit 0cd2b6517bdaef24a3c5d71c8e61061326c88d5c --out var/deploy/policy.toml
+
+behind-lb-plain because that is the topology this host runs (the one CVE-2026-150728 and
+CVE-2026-150185 rendered for 8806); the backend is this lane's vulnerable arm, 8.4.26 on
+10.20.0.226:8156, so the origin behind the listener is the version the CVE names.
+
+The gateway process is the transient `fleet-filter-gateway.service` started with
+
+  sudo -n systemd-run --unit=fleet-filter-gateway.service --uid=operator \
+    --property=WorkingDirectory="$PWD" \
+    --property=StandardOutput=append:"$PWD/var/deploy/gateway.log" \
+    --property=StandardError=append:"$PWD/var/deploy/gateway.log" \
+    ~/.cache/fleet-filter-gateway/target/release/fleet-filter-gateway \
+    --policy "$PWD/var/deploy/policy.toml"
+
+WorkingDirectory is set because the policy's spool dir is relative (lab/apps/php.md friction-163):
+without it a systemd-started gateway spools to /var/deploy/spool and the claims never reach the
+worktree. journalctl -u fleet-filter-gateway.service shows
+
+  Dec 18 13:45:51 operator-Venus-series systemd[1]: Started fleet-filter-gateway.service -
+    [systemd-run] /home/operator/.cache/fleet-filter-gateway/target/release/fleet-filter-gateway
+    --policy <repository>/tmp/worktrees/CVE-2026-150739/var/deploy/policy.toml.
+
+and the line above it is the 150728 unit stopping at 10:41:46, so the listener now serves this
+worktree's policy. Two reloads are on the record, both from bin/gateway-reload.sh with --pid and
+--log (the --pid branch, because the unit runs as operator and the no-pid branch would go through
+`sudo -n systemctl kill`):
+
+  18:45:51Z  gateway-reload: sent SIGHUP
+             gateway-reload: confirmed: policy reload: unchanged (policy version=behind-lb-plain-
+             build01.lab mode=serve posture=standard bind=127.0.0.1:8806
+             backend=http://10.20.0.226:8156 tls=no alpn=http/1.1 on_quarantined=inline
+             deception=inline(detected=exploit-probe,quarantined=generic,drips=32)
+             sha256=aac8db5c2812065743f71250c250ac9a65a55586b39264ee423a8d54138e9177)
+
+             `unchanged` is what the script prints when the file equals the running policy; this was
+             the policy rendered from the store as committed in 549b7f2a.
+
+  19:23:11Z  gateway-reload: sent SIGHUP
+             gateway-reload: confirmed: policy reload ok: policy version=behind-lb-plain-build01.is.
+             example.edu mode=serve posture=standard bind=127.0.0.1:8806 backend=http://10.20.0.226:
+             8156 tls=no alpn=http/1.1 on_quarantined=inline deception=inline(detected=exploit-probe,
+             quarantined=generic,drips=32) sha256=aac8db5c2812065743f71250c250ac9a65a55586b39264ee
+             423a8d54138e9177 -> policy version=behind-lb-plain-build01.lab mode=serve
+             posture=standard bind=127.0.0.1:8806 backend=http://10.20.0.226:8156 tls=no
+             alpn=http/1.1 on_quarantined=inline deception=inline(detected=exploit-probe,
+             quarantined=generic,drips=32) sha256=c2af4df3786f5a574daab532034773d0fe2c735e62e01518
+             40c4ad59fb7e21e4
+
+             the old -> new pair, the new hash equal to `sha256sum var/deploy/policy.toml` today: this
+             is the reload that installed the entry after correction 3 (the ReDoS-gate rewrite of the
+             two uri_regex strings). A regex change moves the policy file because the policy records the
+             store hash, and it moves no gateway behaviour, because the gateway matches the declared
+             `gateway_prefixes`, which correction 3 left untouched.
+
+Two requests, one fresh source each, so the answer cannot belong to a previous probe:
+
+  $ curl -sS --interface 127.0.0.11 -D - -o /dev/null \
+      http://127.0.0.1:8806/timezone.php?until=5000000000000&tz=Europe/Berlin&fn=method
+  HTTP/1.1 404 Not Found
+  Server: fleet-filter-gateway 0.1.0
+  Content-Type: text/html; charset=UTF-8
+  X-Fleet-Filter-Class: normal;source=map
+  X-Fleet-Filter-Deception: exploit-probe;drip_ms=2550;chunks=52
+  Content-Length: 155
+  Date: Fri, 18 Dec 2026 19:24:09 GMT
+
+  the claim that request wrote, var/deploy/spool/1797621849-127.0.0.11-prefix__timezone.php_until_.json:
+  {"schema_version":1,"subject_ip":"127.0.0.11","verdict":"confirmed","source":"fleet-filter-gateway",
+   "author":"fleet-filter-gateway","claim_key":"prefix:/timezone.php?until=","observed_at":1797621849,
+   "evidence":{"method":"GET","path":"/timezone.php","protocol":"HTTP/1.1","request_id":"t1797621849-34"}}
+
+  $ curl -sS --interface 127.0.0.12 -D - -o /dev/null http://127.0.0.1:8806/timezone.php
+  HTTP/1.1 200 OK
+  Date: Fri, 18 Dec 2026 19:24:12 GMT
+  Server: Apache/2.4.69 (Debian)
+  X-Powered-By: PHP/8.4.26
+  X-Lab-App: php-150739
+  X-Lab-Api-Version: 1
+  X-Lab-Script: /timezone.php
+  X-Lab-Php: 8.4.26 apache2handler
+  X-Lab-Tz: Europe/Berlin
+  X-Lab-Since: default
+  X-Lab-Until: default
+  X-Lab-Fn: method
+  X-Lab-Memory-Limit: 128M
+  Content-Length: 906
+  Content-Type: application/json
+  X-Request-Id: t1797621852-35
+
+The second request is the negative control and it is the origin answering: `Server: Apache/2.4.69
+(Debian)`, `X-Powered-By: PHP/8.4.26`, the app's own `X-Lab-*` headers, and no
+`X-Fleet-Filter-Deception`, because `/timezone.php` without a query matches neither
+`/timezone.php?until=` nor `/timezone.php?since=`. The first carries exactly one of the values the
+entry claims (a 13-digit `until`) and the gateway answers it instead of the origin - the exploit
+request failing through the control, on the listener the fleet runs rather than on a lab port.
+
+Why the first answer belongs to this entry: `prefix:/timezone.php?until=` is declared by exactly one
+entry in controller/signatures/signatures.yaml - line 5498, inside the block opened at line 5465,
+`- id: CVE-2026-150739` - so the claim cannot be a sibling's. That is the same distinction
+lab/php-150728 draws for its own header rule: on a shared listener a *matched path* is not
+attribution, the claim_key is.
+
+The session and what it does not attribute: data/lab/sessions/cve-2026-150739-deploy (recorded
+18:47:42Z against store sha256 47e71ce768137e6ea6def89328890171747414a6d9f6368bd26e9e8254a3acfc,
+git_head 549b7f2a9ae3) replays 35 requests from sources 127.0.0.1/.3/.4 and filed 18 claims.
+Fifteen of the 18 name this entry's prefixes - ten from 127.0.0.3, both spellings on each of five
+routes (`/api/calendar.php`, `/api/time.php`, `/calendar.php`, `/datetime.php`, `/timezone.php`),
+and five from 127.0.0.4, the `?until=` spelling on each of the same five routes. Three read
+`prefix:/index.php`, a shorter prefix several sibling entries declare (CVE-2026-129496,
+CVE-2026-128988, CVE-2026-150185), for requests that also matched this entry's
+`/index.php?until=` and `/index.php?since=` - one from each source. Those two are answered inline
+but their claims go to the
+shorter prefix, so on a shared listener they are not attributable to this entry - the with/without
+A/B on ports 8856/8857 is the artifact that attributes them (29 inline in the `--only CVE-2026-150739`
+arm against 9 in the `--exclude` arm, and those nine are the rows siblings also cover).
+
+The tally used to read "ten of those name this entry's prefixes", which counted the 127.0.0.3 set and
+not the 127.0.0.4 set (correction 6). `ls data/lab/sessions/cve-2026-150739-deploy/spool | sed
+'s/^[0-9]*-//'` is the check: 11 files named `127.0.0.3-*`, 6 named `127.0.0.4-*`, 1 named
+`127.0.0.1-*`, of which the 15 above name a prefix this entry declares and 3 name `prefix:/index.php`
+only.
+
+Second render and reload - the store as corrected after PR #166 (2026-12-18T21:33:36Z)
+---------------------------------------------------------------------------------------
+
+Commit d3e8666a changed the entry's prose and one generated sentence (correction 6's engine-sweep
+line), no prefix and no fixture, so the policy's detection section moves only in the store hash it
+records. The listener was still rendered from the pre-correction commit, so it was re-rendered and
+reloaded from the new one - `bin/exploit-status.py` reads the policy the record names, and a record
+that names a stale file is not a record of this entry's policy.
+
+  $ .venv/bin/python bin/render-topology.py --topology behind-lb-plain --host build01.lab \
+      --backend http://10.20.0.226:8156 --trusted-proxy 127.0.0.1/32 --bind 127.0.0.1:8806 \
+      --spool-dir var/deploy/spool --map var/deploy/quarantine.map \
+      --source-commit d3e8666a31302175c0981f6befdffe8b7bfbc2c3 --out var/deploy/policy.toml
+  $ sha256sum var/deploy/policy.toml
+  3859fd047d427cf8bd320238333e577d72fef9b072d69217bca8584b0dc2f2e7  var/deploy/policy.toml
+
+  $ bin/gateway-reload.sh --pid var/deploy/gateway.pid --log var/deploy/gateway.log
+  gateway-reload: sent SIGHUP
+  gateway-reload: confirmed: policy reload ok: policy version=behind-lb-plain-build01.lab
+  mode=serve posture=standard bind=127.0.0.1:8806 backend=http://10.20.0.226:8156 tls=no
+  alpn=http/1.1 on_quarantined=inline
+  deception=inline(detected=exploit-probe,quarantined=generic,drips=32)
+  sha256=c2af4df3786f5a574daab532034773d0fe2c735e62e0151840c4ad59fb7e21e4 -> policy
+  version=behind-lb-plain-build01.lab ... sha256=3859fd047d427cf8bd320238333e577d72fef9b072d69217bca8584b0dc2f2e7
+
+  (the pair the earlier section records was answered from the policy rendered at 0cd2b651; this is the
+  same listener, 4083305, on the corrected file)
+
+The pair, from two addresses no earlier probe used:
+
+  $ curl -sS --interface 127.0.0.21 -D - -o /dev/null \
+      'http://127.0.0.1:8806/timezone.php?until=5000000000000&tz=Europe/Berlin&fn=method'
+  HTTP/1.1 404 Not Found
+  Server: fleet-filter-gateway 0.1.0
+  Content-Type: text/html; charset=UTF-8
+  X-Fleet-Filter-Class: normal;source=stale-map
+  X-Fleet-Filter-Deception: exploit-probe;drip_ms=2550;chunks=52
+  Content-Length: 155
+  Date: Fri, 18 Dec 2026 21:35:06 GMT
+
+  $ cat var/deploy/spool/1797629706-127.0.0.21-prefix__timezone.php_until_.json
+  {"schema_version":1,"subject_ip":"127.0.0.21","verdict":"confirmed",
+   "source":"fleet-filter-gateway","author":"fleet-filter-gateway",
+   "claim_key":"prefix:/timezone.php?until=","observed_at":1797629706,
+   "evidence":{"method":"GET","path":"/timezone.php","protocol":"HTTP/1.1","request_id":"t1797629706-36"}}
+
+  $ curl -sS --interface 127.0.0.22 -D - -o /dev/null 'http://127.0.0.1:8806/timezone.php'
+  HTTP/1.1 200 OK
+  Server: Apache/2.4.69 (Debian)
+  X-Powered-By: PHP/8.4.26
+  X-Lab-App: php-150739
+  X-Lab-Script: /timezone.php
+  X-Lab-Php: 8.4.26 apache2handler
+  X-Lab-Tz: Europe/Berlin
+  X-Lab-Since: default
+  X-Lab-Until: default
+
+The first is the exploit request answered by the entry and claimed by it
+(`prefix:/timezone.php?until=`, declared only by CVE-2026-150739); the second is the control and the
+origin answers it, with no `X-Fleet-Filter-*` header at all.
+
+One header changed between the two sections and it is worth the paragraph, because a record that
+quotes a header without explaining it is a record the next session has to re-derive. The 19:24 answer
+carried `X-Fleet-Filter-Class: normal;source=map`; this one carries `normal;source=stale-map`.
+`var/deploy/quarantine.map` is generated by the controller (its own header: "Generated by
+adaptive-tarpit at 2026-12-18T18:47:37Z") and lists 127.0.0.1, 127.0.0.3 and 127.0.0.4; the policy
+sets no `map_max_age`, so the gateway's default applies
+(`gateway/src/policy/mod.rs:48`: `DEFAULT_MAP_MAX_AGE_SECS = 3600`). A map older than that is not
+trusted: an address with no row in it stays `normal` and only the label changes
+(`gateway/src/classify.rs:369-372`), which is exactly the pair above - 127.0.0.21 has no row because
+the controller has not regenerated the map since the spool gained the new claim. The same line the
+reload logged, `map load failed (33 total): var/deploy/quarantine.map: No such file or directory`,
+predates this session (the log carries it from the first load onward, and the file is readable now by
+both the gateway's user and root), so it is a host-side map-pipeline observation rather than
+something this re-render introduced; the detection and the claim are not in question.

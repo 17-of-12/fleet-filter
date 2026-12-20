@@ -1,0 +1,18 @@
+{
+  "arm": "vuln",
+  "base_image": "docker.io/library/php",
+  "build_sapi": "cli",
+  "client_api": "mysqlnd 8.4.26",
+  "container": "ff-php-151070-vuln",
+  "cve": "CVE-2026-151070",
+  "image_source_note": "image-derived from docker.io/library/php:8.4.26-apache; the advisory's fix (php-src af41f33) is not in this binary's ext/mysqlnd, and this is the same php version the fleet runs on ff-apache02 (lab/manifest.json ff-php), so the vulnerable arm is the fleet's own build",
+  "lane": "lab/php-151070",
+  "local_image": "localhost/ff-php-151070:8.4.26-vuln",
+  "php_major_minor": "8.4",
+  "php_version": "8.4.26",
+  "port": "8163",
+  "sapi": "apache2handler",
+  "upstream_image": "docker.io/library/php:8.4.26-apache",
+  "version": "8.4.26",
+  "zts": "0"
+}

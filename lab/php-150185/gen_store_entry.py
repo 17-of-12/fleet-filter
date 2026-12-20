@@ -516,8 +516,20 @@ def entry_yaml() -> str:
         emit(f"            - {target}   # {value_label(target.split('=')[1].lstrip('/').replace('%',''))}")
     for target in [f"{p}" for p in ("/index.php", "/shell.php", "/assets/app.css")]:
         emit(f"            - {target}   # no-query")
-    for target in ["/SHELL.PHP?arg=%c1", "/index.php?x=%c1", "/assets/app.css?arg=%c1"]:
-        emit(f"            - {target}   # declared-path-and-param shape the regex does not claim")
+    # The three shape negatives, each with its own reason. `/SHELL.PHP?arg=%c1` is not a
+    # "the regex does not claim it" case in the same sense as the other two: the `uri_regex` is
+    # case-sensitive so it does not match that spelling, but the variant's `gateway_prefixes`
+    # above do carry `/shell.php?arg=%c1` and the gateway lowercases the path, so the entry does
+    # answer that request - arms.json counts it among the 13 rows that exist only with the entry,
+    # and the deployed session claims it (spool 1797543054-127.0.0.3-prefix__shell.php_arg__c1).
+    # One shared comment described all three as "the regex does not claim" and hid that (PR #162).
+    for target, note in (
+        ("/SHELL.PHP?arg=%c1",
+         "the case-folded spelling the uri_regex does not match but gateway_prefixes do"),
+        ("/index.php?x=%c1", "declared-path-and-param shape the regex does not claim"),
+        ("/assets/app.css?arg=%c1", "declared-path-and-param shape the regex does not claim"),
+    ):
+        emit(f"            - {target}   # {note}")
     emit("")
     emit("      # tier 2, the vhost's served surface, so the A/B and the deployed listener can say")
     emit("      # which entry answered a request to a page this victim really serves. Same shape as")

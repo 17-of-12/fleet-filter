@@ -1,0 +1,76 @@
+CVE-2026-150728 - deployment verification on the live listener (2026-12-18T14:15:47Z)
+
+Host operator-Venus-series, listener 127.0.0.1:8806, policy var/deploy/policy.toml
+sha256 220425e214cfae98e590ece8db1f4dc345e103de69eefbc33ca80cfeace49d75, rendered by
+
+  bin/render-topology.py --topology behind-lb-plain --host build01.lab \
+    --backend http://10.20.0.226:8152 --trusted-proxy 127.0.0.1/32 --bind 127.0.0.1:8806 \
+    --spool-dir var/deploy/spool --map var/deploy/quarantine.map \
+    --source-commit 3d103015e9df4eccd1e24c4b7755a7fab384583c --out var/deploy/policy.toml
+
+The gateway process is the transient `fleet-filter-gateway.service` started with
+
+  sudo -n systemd-run --collect --unit=fleet-filter-gateway \
+    --property=WorkingDirectory=$PWD \
+    ~/.cache/fleet-filter-gateway/target/release/fleet-filter-gateway \
+    --policy $PWD/var/deploy/policy.toml
+
+WorkingDirectory is set on purpose: the policy's spool dir is relative, so a systemd-started
+gateway with the default cwd spools to /var/deploy/spool instead of the worktree's (friction-163);
+setting it puts the claims where the manifest can commit them.
+
+`bin/gateway-reload.sh` (no --pid, so the `sudo -n systemctl kill --signal=HUP` branch) printed:
+
+  gateway-reload: sent SIGHUP
+  gateway-reload: confirmed: policy reload ok: policy version=behind-lb-plain-build01.lab
+    mode=serve posture=standard bind=127.0.0.1:8806 backend=http://10.20.0.226:8152 tls=no
+    alpn=http/1.1 on_quarantined=inline deception=inline(detected=exploit-probe,quarantined=generic,
+    drips=32) sha256=2f29e4e5e9a0a23d1629520651696188ea07fb112d236382b31a8b42a8560e38 -> policy
+    version=behind-lb-plain-build01.lab ... sha256=220425e214cfae98e590ece8db1f4dc345e103de
+    69eefbc33ca80cfeace49d75
+
+("reload ok" with an old -> new pair, not "unchanged": the running policy was rendered from the
+store before this branch's entry text was regenerated, so this is the reload that installed it.)
+
+Two requests, the same path, one with the payload's Cookie and one without. The path is not
+claimed by any other entry in the store, so an inline answer on the first can only come from this
+entry - that attribution is what the with/without A/B on 8854/8855 does per arm and what a shared
+listener cannot otherwise show:
+
+  $ curl -sS --interface 127.0.0.5 -D - -o /dev/null \
+      -H 'Cookie: PHPSESSID=x/../../index.php' http://127.0.0.1:8806/lab-check.txt
+  HTTP/1.1 404 Not Found
+  Server: fleet-filter-gateway 0.1.0
+  Content-Type: text/html; charset=UTF-8
+  X-Fleet-Filter-Class: normal;source=map
+  X-Fleet-Filter-Deception: exploit-probe;drip_ms=2550;chunks=52
+  Content-Length: 155
+  Date: Fri, 18 Dec 2026 14:15:08 GMT
+
+  $ curl -sS --interface 127.0.0.6 -D - -o /dev/null http://127.0.0.1:8806/lab-check.txt
+  HTTP/1.1 404 Not Found
+  Date: Fri, 18 Dec 2026 14:15:11 GMT
+  Server: Apache/2.4.69 (Debian)
+  Content-Length: 313
+  Content-Type: text/html; charset=iso-8859-1
+  X-Request-Id: t1797603311-18
+
+The first is answered by the gateway (Server: fleet-filter-gateway, no X-Request-Id, so the origin
+was never asked); the second is the origin's own 404 with no fleet-filter headers, which is the
+negative half. The claim the first one wrote:
+
+  var/deploy/spool/1797603308-127.0.0.5-shape_CVE-2026-150728_sid_x_traversal.json
+  {
+    "schema_version": 1,
+    "subject_ip": "127.0.0.5",
+    "verdict": "confirmed",
+    "source": "fleet-filter-gateway",
+    "author": "fleet-filter-gateway",
+    "claim_key": "shape:CVE-2026-150728:sid_x_traversal",
+    "observed_at": 1797603308,
+    "evidence": {"method": "GET", "path": "/lab-check.txt", "protocol": "HTTP/1.1",
+                 "request_id": "t1797603308-17"}
+  }
+
+The claim_key names this entry and this variant, which is the strongest thing a live listener can
+say about a rule: the gateway is telling us, in its own spool, which signature it matched.
