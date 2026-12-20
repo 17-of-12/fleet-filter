@@ -553,7 +553,7 @@ def manifest(data: dict | None = None) -> dict:
                                "/var/lib/fleet-filter/candidate-review/20261217T153837Z.log; the queue "
                                "record is /var/lib/fleet-filter/workqueue/%s.json and carried no "
                                "reference_code, so the reference here is the upstream patch and its three "
-                               ".phpt tests" % "%s.json" % CVE},
+                               ".phpt tests" % CVE},
         "reference_code": REFERENCE_CODE,
         "shape": SHAPE,
         "scope": SCOPE,
@@ -624,6 +624,18 @@ def _sessions(data: dict) -> list:
     return sessions
 
 
+def _bare_run_dir(value: str) -> str:
+    """Normalise a run-directory value to the name only, without the `data/lab/poc-runs/` prefix.
+
+    `poc.py capture` records `run_dir` as the full relative path while every caller of `_run_dir`
+    formats it as `data/lab/poc-runs/%s`; passing the value through verbatim published
+    `data/lab/poc-runs/data/lab/poc-runs/CVE-...` in PR #165's manifest (verified 63396606).
+    Stripping the prefix here keeps the fact single regardless of which shape measured.json carries.
+    """
+    prefix = "data/lab/poc-runs/"
+    return value[len(prefix):] if value.startswith(prefix) else value
+
+
 def _run_dir(data: dict) -> str:
     """The poc run directory a rendering should cite when the caller did not name one.
 
@@ -635,11 +647,11 @@ def _run_dir(data: dict) -> str:
     if not data:
         return ""
     if data.get("run_dir"):
-        return data["run_dir"]
+        return _bare_run_dir(data["run_dir"])
     runs = sorted(data.get("runs") or {})
     if runs:
-        return runs[-1]
-    return (data.get("gateway_ab") or {}).get("run", "")
+        return _bare_run_dir(runs[-1])
+    return _bare_run_dir((data.get("gateway_ab") or {}).get("run", ""))
 
 
 def gateway_ab_summary(ab: dict) -> str:

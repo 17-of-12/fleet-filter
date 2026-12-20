@@ -1,0 +1,67 @@
+# CVE-2026-133146 (Ping Access Manager / PingAM 7.0.0-8.1.1, unauthenticated self-service
+# registration of a reserved username) victim.
+#
+# Ping ships no container image for PingAM that can be run here (the product is delivered as an
+# installer plus an `amserver` webapp, and the fleet has no PingAM host - config/estate.yaml and
+# lab/manifest.json have neither), so this lane builds the same kind of synthetic victim
+# lab/apim-139934 and lab/dlink-151073 build for products with no runnable image: the HTTP surface
+# the advisory names, and the behaviour the CVE is about, in one Python file that is generated from
+# controller/signatures/signatures.yaml like everything else in the lane.
+#
+# One build arg separates the two images (the lab/iis-145705 and lab/dotnet-142748 pattern):
+#
+#   arms/vuln.json     reserved_name_check false - the registration endpoint answers any username,
+#                      including `amadmin`, which already exists in the realm: the account comes back
+#                      `existing-identity-registered` and the attacker's password is now set on it.
+#                      That is the CVE written as code, and `--execute` prints the answer.
+#   arms/patched.json  reserved_name_check true - the same app and the same route set, so the
+#                      username is refused with the AM error envelope (`"The user name amadmin is
+#                      reserved."`). No 8.1.2 release is documented (the queue's
+#                      `reference.fixed_version` is null), so this is a fix twin, not a release
+#                      image, and lab/exploits/CVE-2026-133146/manifest.json says so.
+#
+# Build context: lab/pingam-133146/tmp (assembled by provision.sh; `tmp/` is gitignored), which holds
+# this file plus app/{amserver.py,routes.json,arms/}.
+
+ARG BASE_IMAGE=docker.io/library/python:3.12-alpine
+FROM ${BASE_IMAGE}
+
+ARG ARM=vuln
+LABEL org.opencontainers.image.title="ff-pingam-133146-${ARM}" \
+      org.opencontainers.image.description="PingAM 8.1 self-service registration ${ARM} server for CVE-2026-133146 lab victim" \
+      ff.victim="ff-pingam-133146-${ARM}" \
+      ff.product="pingam-lab" \
+      ff.cve="CVE-2026-133146" \
+      ff.arm="${ARM}"
+
+COPY app /app
+
+# The checks baked into the image, the way lab/dotnet-142748's `nginx -t` line is: the victim's own
+# code re-answers every row its arm spec declares and the build fails if a byte moved
+# (lab/apim-139934's recorded failure mode - an answer table built apart from the program that served
+# it). Then each arm is held to its own file, so a vuln.json that grew the reserved-name check, or a
+# patched.json that lost it, fails the build rather than shipping a victim whose arms are swapped:
+# that is the one line worth reading twice, because the difference between "exploited" and
+# "not-vulnerable" in this lane is exactly one boolean.
+RUN set -eu; \
+    grep -q '"generated_by": "lab/pingam-133146/build-vhost.py"' /app/routes.json; \
+    python3 -c "import json,sys; d=json.load(open('/app/routes.json')); sys.exit(0 if d['cve']=='CVE-2026-133146' else 1)"; \
+    case "${ARM}" in \
+      vuln)   grep -q '"reserved_name_check": false' /app/arms/vuln.json; \
+              ! grep -q '"reserved_name_check": true' /app/arms/vuln.json; \
+              python3 /app/amserver.py --arm vuln --self-test > /dev/null; \
+              python3 /app/amserver.py --arm vuln --execute > /dev/null ;; \
+      patched) grep -q '"reserved_name_check": true' /app/arms/patched.json; \
+              ! grep -q '"reserved_name_check": false' /app/arms/patched.json; \
+              python3 /app/amserver.py --arm patched --self-test > /dev/null; \
+              python3 /app/amserver.py --arm patched --execute > /dev/null ;; \
+      *) exit 1 ;; \
+    esac
+
+# The arm is a build arg, so CMD has to read it back from the environment: an exec-form CMD would
+# freeze `--arm vuln` into both images and the patched container would serve the vulnerable spec
+# while its label claimed otherwise (the lab/apim-139934 bug class).
+ENV FF_ARM=${ARM}
+WORKDIR /app
+EXPOSE 8080
+CMD sh -c 'exec python3 /app/amserver.py --arm "$FF_ARM" --serve 8080'

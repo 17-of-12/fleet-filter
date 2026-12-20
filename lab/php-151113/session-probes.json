@@ -1,0 +1,64 @@
+[
+  {
+    "group": "baseline",
+    "source": "127.0.0.5",
+    "method": "GET",
+    "path": "/",
+    "ua": "curl/8.18.0",
+    "note": "the origin itself, from an address with no prior claim: GET / is claimed by no entry (the store refuses a bare \"/\" prefix), so it is proxied and the vulnerable arm answers - Server: Apache/2.4.69 (Debian), X-Powered-By: PHP/8.4.26, X-Lab-App: php-151113, X-Lab-Arm: vuln. Sent first so it cannot be an answer from the quarantine memo."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.9",
+    "method": "POST",
+    "path": "/err.php",
+    "ua": "curl/8.18.0",
+    "headers": ["Transfer-Encoding: chunked", "Content-Type: multipart/form-data; boundary=----LabBoundary"],
+    "data": "------LabBoundary\r\nContent-Disposition: form-data; name=\"f\"\r\n\r\nAAAA\r\n------LabBoundary--\r\n",
+    "note": "CVE-2026-151113 chunked_multipart_post, the route this lane built: POST /err.php with Transfer-Encoding: chunked and a multipart Content-Type. The gateway answers from the signature instead of forwarding to the 8.4.26 worker that the advisory says would die on the nested ErrorDocument request."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.9",
+    "method": "POST",
+    "path": "/index.php",
+    "ua": "curl/8.18.0",
+    "headers": ["Transfer-Encoding: chunked", "Content-Type: multipart/form-data; boundary=----LabBoundary"],
+    "data": "------LabBoundary\r\nContent-Disposition: form-data; name=\"f\"\r\n\r\nAAAA\r\n------LabBoundary--\r\n",
+    "note": "CVE-2026-151113 chunked_multipart_post on the second route the lane measured. The same bytes are answered origin-200 by the without-arm in data/lab/poc-runs/CVE-2026-151113-20261220T050255Z, which is the half of the comparison this session repeats against the deployed listener."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.9",
+    "method": "POST",
+    "path": "/err.php",
+    "ua": "curl/8.18.0",
+    "headers": ["Content-Type: multipart/form-data; boundary=----LabBoundary"],
+    "data": "------LabBoundary\r\nContent-Disposition: form-data; name=\"f\"\r\n\r\nAAAA\r\n------LabBoundary--\r\n",
+    "note": "CVE-2026-151113 static_error_document_only, the body-marker variant: the same multipart body with a Content-Length instead of a chunked framing. The marker is the fixture; the listener answers it inline, which is the answer the *patched* arm gives the same request for a different reason (the deferred ErrorDocument rather than a signature)."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.9",
+    "method": "GET",
+    "path": "/err.php",
+    "ua": "curl/8.18.0",
+    "note": "the negative of the shape on this route: GET /err.php is not method=POST, so nothing in this entry claims it. The answer is the origin's 200 (the error document served as a normal script), which is what keeps the two POST rows above from being read as 'everything on this route is answered by the entry'."
+  },
+  {
+    "group": "after",
+    "source": "127.0.0.9",
+    "method": "GET",
+    "path": "/index.php",
+    "ua": "curl/8.18.0",
+    "note": "the same source after its detections: /index.php is claimed by sibling entries (CVE-2026-151070 among them) so the answer is inline either way; recorded so the session shows what a quarantined source's benign path looks like next to the rows this entry owns."
+  },
+  {
+    "group": "baseline",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/",
+    "ua": "curl/8.18.0",
+    "note": "bystander, benign: a clean address still gets the origin's answer, so the rows above are attributed to their source and not to the listener being up for everyone."
+  }
+]

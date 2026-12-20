@@ -1,0 +1,24 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01//EN" "http://www.w3.org/TR/html4/strict.dtd">
+<html><head>
+<title>400 Bad Request</title>
+</head><body>
+<h1>Bad Request</h1>
+<p>Your browser sent a request that this server could not understand.<br />
+</p>
+<hr>
+<address>Apache/2.4.69 (Debian) Server at 10.20.0.226 Port 80</address>
+</body></html>
+{
+    "method": "POST",
+    "protocol": "HTTP/1.1",
+    "uri": "/err.php",
+    "script": "/err.php",
+    "content_type": "multipart/form-data; boundary=X",
+    "content_length": "-",
+    "transfer_encoding": "chunked",
+    "redirect_status": "-",
+    "app": "php-151113",
+    "role": "error_document",
+    "arm": "mit",
+    "request_us": 290
+}

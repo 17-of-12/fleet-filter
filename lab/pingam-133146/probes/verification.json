@@ -1,0 +1,12 @@
+{
+  "at": "2026-12-20T11:45:47Z",
+  "attempt_through_control": true,
+  "by": "agent",
+  "control_stopped_it": "match",
+  "direct_request_works": true,
+  "effect_via_proxy": true,
+  "evidence_control": "data/lab/poc-runs/CVE-2026-133146-20261220T114547Z/exploit-patched.txt - and the A/B arms it produced, policy sha256 with=7f1864d5231acbae574780fdfa6a8c95c542180cc672723d3ad9b4755ae18761 without=c461191d6e55c752cc6883c0086945b0437ff54043681e7a29fbd7dee11e5283",
+  "evidence_effect": "data/lab/poc-runs/CVE-2026-133146-20261220T114547Z/exploit-vuln.txt - the two-victim A/B of the same lane; this entry records the vuln arm's answer and the verdict EXPLOITED",
+  "exploit_works_without_control": "observed",
+  "method": "measured"
+}

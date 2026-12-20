@@ -1,0 +1,234 @@
+[
+ {
+  "group": "baseline",
+  "source": "127.0.0.5",
+  "method": "GET",
+  "path": "/",
+  "ua": "curl/8.18.0",
+  "note": "the origin itself, from an address with no prior claim: GET / is claimed by no entry, so it is proxied and the vulnerable arm answers (Server: Apache/2.4.69 (Debian), X-Powered-By: PHP/8.4.26, X-Lab-App: php-151070). Sent first so it cannot be an answer from the quarantine memo."
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "/index.php?username=%81%27",
+  "ua": "curl/8.18.0",
+  "note": "CVE-2026-151070 mysqli_login_username, a declared fixture: GET /index.php?username=%81%27. lab/php-151070/probes/ records what each arm answers for this value; through the listener the same request is answered from the signature instead of reaching the engine that would escape it. (gb18030_lead_plus_quote)"
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "/index.php?username=%81%27%20OR%201%3D1%20--%20-",
+  "ua": "curl/8.18.0",
+  "note": "CVE-2026-151070 mysqli_login_username, a declared fixture: GET /index.php?username=%81%27%20OR%201%3D1%20--%20-. lab/php-151070/probes/ records what each arm answers for this value; through the listener the same request is answered from the signature instead of reaching the engine that would escape it. (gb18030_lead_plus_quote_or_1)"
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "/index.php?username=%81%27%29%20OR%201%3D1%23",
+  "ua": "curl/8.18.0",
+  "note": "CVE-2026-151070 mysqli_login_username, a declared fixture: GET /index.php?username=%81%27%29%20OR%201%3D1%23. lab/php-151070/probes/ records what each arm answers for this value; through the listener the same request is answered from the signature instead of reaching the engine that would escape it. (gb18030_lead_plus_quote_comment)"
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "/index.php?username=%81",
+  "ua": "curl/8.18.0",
+  "note": "CVE-2026-151070 mysqli_login_username, a declared fixture: GET /index.php?username=%81. lab/php-151070/probes/ records what each arm answers for this value; through the listener the same request is answered from the signature instead of reaching the engine that would escape it. (gb18030_lead_alone)"
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "/index.php?username=%81%22",
+  "ua": "curl/8.18.0",
+  "note": "CVE-2026-151070 mysqli_login_username, a declared fixture: GET /index.php?username=%81%22. lab/php-151070/probes/ records what each arm answers for this value; through the listener the same request is answered from the signature instead of reaching the engine that would escape it. (gb18030_lead_plus_double_quote)"
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "/index.php?username=%810",
+  "ua": "curl/8.18.0",
+  "note": "CVE-2026-151070 mysqli_login_username, a declared fixture: GET /index.php?username=%810. lab/php-151070/probes/ records what each arm answers for this value; through the listener the same request is answered from the signature instead of reaching the engine that would escape it. (gb18030_valid_two_byte)"
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "/quote.php?v=%81%27",
+  "ua": "curl/8.18.0",
+  "note": "CVE-2026-151070 pdo_quote_v, a declared fixture: GET /quote.php?v=%81%27. lab/php-151070/probes/ records what each arm answers for this value; through the listener the same request is answered from the signature instead of reaching the engine that would escape it. (gb18030_lead_plus_quote)"
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "/quote.php?v=%81%27%20OR%201%3D1%20--%20-",
+  "ua": "curl/8.18.0",
+  "note": "CVE-2026-151070 pdo_quote_v, a declared fixture: GET /quote.php?v=%81%27%20OR%201%3D1%20--%20-. lab/php-151070/probes/ records what each arm answers for this value; through the listener the same request is answered from the signature instead of reaching the engine that would escape it. (gb18030_lead_plus_quote_or_1)"
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "/quote.php?v=%81%27%29%20OR%201%3D1%23",
+  "ua": "curl/8.18.0",
+  "note": "CVE-2026-151070 pdo_quote_v, a declared fixture: GET /quote.php?v=%81%27%29%20OR%201%3D1%23. lab/php-151070/probes/ records what each arm answers for this value; through the listener the same request is answered from the signature instead of reaching the engine that would escape it. (gb18030_lead_plus_quote_comment)"
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "/quote.php?v=%81",
+  "ua": "curl/8.18.0",
+  "note": "CVE-2026-151070 pdo_quote_v, a declared fixture: GET /quote.php?v=%81. lab/php-151070/probes/ records what each arm answers for this value; through the listener the same request is answered from the signature instead of reaching the engine that would escape it. (gb18030_lead_alone)"
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "/quote.php?v=%81%22",
+  "ua": "curl/8.18.0",
+  "note": "CVE-2026-151070 pdo_quote_v, a declared fixture: GET /quote.php?v=%81%22. lab/php-151070/probes/ records what each arm answers for this value; through the listener the same request is answered from the signature instead of reaching the engine that would escape it. (gb18030_lead_plus_double_quote)"
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.3",
+  "method": "GET",
+  "path": "/quote.php?v=%810",
+  "ua": "curl/8.18.0",
+  "note": "CVE-2026-151070 pdo_quote_v, a declared fixture: GET /quote.php?v=%810. lab/php-151070/probes/ records what each arm answers for this value; through the listener the same request is answered from the signature instead of reaching the engine that would escape it. (gb18030_valid_two_byte)"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.4",
+  "method": "GET",
+  "path": "/index.php?username=%81%5C",
+  "ua": "curl/8.18.0",
+  "note": "baseline from a bystander address: GET /index.php?username=%81%5C, a request this entry cannot match, so it reaches the origin (or a sibling's prefix) - the negative half of the claim, recorded alongside the positive ones (gb18030_lead_plus_backslash)"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.4",
+  "method": "GET",
+  "path": "/index.php?username=%A1%5C%B0%5C%F0%5C",
+  "ua": "curl/8.18.0",
+  "note": "baseline from a bystander address: GET /index.php?username=%A1%5C%B0%5C%F0%5C, a request this entry cannot match, so it reaches the origin (or a sibling's prefix) - the negative half of the claim, recorded alongside the positive ones (gb18030_other_odd_leads)"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.4",
+  "method": "GET",
+  "path": "/index.php?username=%C1A%D0N",
+  "ua": "curl/8.18.0",
+  "note": "baseline from a bystander address: GET /index.php?username=%C1A%D0N, a request this entry cannot match, so it reaches the origin (or a sibling's prefix) - the negative half of the claim, recorded alongside the positive ones (gb18030_valid_two_byte_word)"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.4",
+  "method": "GET",
+  "path": "/index.php?username=%27",
+  "ua": "curl/8.18.0",
+  "note": "baseline from a bystander address: GET /index.php?username=%27, a request this entry cannot match, so it reaches the origin (or a sibling's prefix) - the negative half of the claim, recorded alongside the positive ones (plain_quote)"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.4",
+  "method": "GET",
+  "path": "/index.php?username=admin",
+  "ua": "curl/8.18.0",
+  "note": "baseline from a bystander address: GET /index.php?username=admin, a request this entry cannot match, so it reaches the origin (or a sibling's prefix) - the negative half of the claim, recorded alongside the positive ones (plain_ascii)"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.4",
+  "method": "GET",
+  "path": "/index.php?username=%27%20OR%201%3D1--%20-",
+  "ua": "curl/8.18.0",
+  "note": "baseline from a bystander address: GET /index.php?username=%27%20OR%201%3D1--%20-, a request this entry cannot match, so it reaches the origin (or a sibling's prefix) - the negative half of the claim, recorded alongside the positive ones (ascii_sqli_shape)"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.4",
+  "method": "GET",
+  "path": "/index.php?username=",
+  "ua": "curl/8.18.0",
+  "note": "baseline from a bystander address: GET /index.php?username=, a request this entry cannot match, so it reaches the origin (or a sibling's prefix) - the negative half of the claim, recorded alongside the positive ones (empty)"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.4",
+  "method": "GET",
+  "path": "/index.php",
+  "ua": "curl/8.18.0",
+  "note": "baseline from a bystander address: GET /index.php, a request this entry cannot match, so it reaches the origin (or a sibling's prefix) - the negative half of the claim, recorded alongside the positive ones (no-query)"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.4",
+  "method": "GET",
+  "path": "/index.php?password=x",
+  "ua": "curl/8.18.0",
+  "note": "baseline from a bystander address: GET /index.php?password=x, a request this entry cannot match, so it reaches the origin (or a sibling's prefix) - the negative half of the claim, recorded alongside the positive ones (no-value-param)"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.4",
+  "method": "GET",
+  "path": "/quote.php?v=%81%5C",
+  "ua": "curl/8.18.0",
+  "note": "baseline from a bystander address: GET /quote.php?v=%81%5C, a request this entry cannot match, so it reaches the origin (or a sibling's prefix) - the negative half of the claim, recorded alongside the positive ones (gb18030_lead_plus_backslash)"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.4",
+  "method": "GET",
+  "path": "/quote.php?v=%A1%5C%B0%5C%F0%5C",
+  "ua": "curl/8.18.0",
+  "note": "baseline from a bystander address: GET /quote.php?v=%A1%5C%B0%5C%F0%5C, a request this entry cannot match, so it reaches the origin (or a sibling's prefix) - the negative half of the claim, recorded alongside the positive ones (gb18030_other_odd_leads)"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.4",
+  "method": "GET",
+  "path": "/quote.php?v=%C1A%D0N",
+  "ua": "curl/8.18.0",
+  "note": "baseline from a bystander address: GET /quote.php?v=%C1A%D0N, a request this entry cannot match, so it reaches the origin (or a sibling's prefix) - the negative half of the claim, recorded alongside the positive ones (gb18030_valid_two_byte_word)"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.4",
+  "method": "GET",
+  "path": "/quote.php?v=%27",
+  "ua": "curl/8.18.0",
+  "note": "baseline from a bystander address: GET /quote.php?v=%27, a request this entry cannot match, so it reaches the origin (or a sibling's prefix) - the negative half of the claim, recorded alongside the positive ones (plain_quote)"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.4",
+  "method": "GET",
+  "path": "/quote.php?v=admin",
+  "ua": "curl/8.18.0",
+  "note": "baseline from a bystander address: GET /quote.php?v=admin, a request this entry cannot match, so it reaches the origin (or a sibling's prefix) - the negative half of the claim, recorded alongside the positive ones (plain_ascii)"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.4",
+  "method": "GET",
+  "path": "/quote.php?v=%27%20OR%201%3D1--%20-",
+  "ua": "curl/8.18.0",
+  "note": "baseline from a bystander address: GET /quote.php?v=%27%20OR%201%3D1--%20-, a request this entry cannot match, so it reaches the origin (or a sibling's prefix) - the negative half of the claim, recorded alongside the positive ones (ascii_sqli_shape)"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.4",
+  "method": "GET",
+  "path": "/quote.php?v=",
+  "ua": "curl/8.18.0",
+  "note": "baseline from a bystander address: GET /quote.php?v=, a request this entry cannot match, so it reaches the origin (or a sibling's prefix) - the negative half of the claim, recorded alongside the positive ones (empty)"
+ }
+]

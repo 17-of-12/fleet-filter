@@ -9,6 +9,7 @@ variant the gateway cannot express instead of reporting it.
 
 from __future__ import print_function
 
+import hashlib
 import importlib.util
 import os
 import subprocess
@@ -176,6 +177,21 @@ missing = os.path.join(work, "nope.yaml")
 proc = subprocess.run([sys.executable, SCRIPT, "--store", missing, "--out", out],
                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 check(proc.returncode != 0, "a missing store path exits non-zero")
+
+
+# A signature edit changes the store's sha256, and every shipped topology policy embeds it in its
+# [detection] header. This file names the store, so it is one of the tests a session runs after
+# touching signatures.yaml; the drift itself is asserted in test_topologies.py, which does not name
+# the store - the 150185 review fix edited the store and left the shipped policies stale until the
+# whole gate ran (publish-drift failed on 2026-12-19). Checking the hash here makes the cheap sweep
+# catch it.
+store_digest = hashlib.sha256(open(STORE).read().encode("utf-8")).hexdigest()
+for topology in sorted(os.listdir(os.path.join(ROOT, "deploy", "topologies"))):
+    policy = os.path.join(ROOT, "deploy", "topologies", topology, "policy.toml")
+    if not os.path.exists(policy):
+        continue
+    check(("#   store_sha256: %s" % store_digest) in open(policy).read(),
+          "deploy/topologies/%s/policy.toml carries the current store_sha256 (re-render it)" % topology)
 
 
 if __name__ == "__main__":
