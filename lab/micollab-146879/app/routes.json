@@ -1,0 +1,189 @@
+{
+  "cve": "CVE-2026-146879",
+  "generated_by": "lab/micollab-146879/build-vhost.py",
+  "note": "Every request the signature entry declares, in one list, so the entry, the victim and the harness cannot drift (the rule lab/iis-145705 and lab/dotnet-142748 each recorded). lab/micollab-146879/gen_store_entry.py owns the list; build-vhost.py writes this file and both arm specs from it, asks app/awvserver.py what each row answers, and the Containerfile re-runs that check at build time. The `app_surface` row is the victim's own `/` redirect: not part of the signature, but the A/B needs a request the rule must leave proxied.",
+  "routes": [
+    {
+      "group": "positive",
+      "headers": {
+        "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+      },
+      "method": "GET",
+      "request": "/MCA/",
+      "variant": "awv_conference_pages"
+    },
+    {
+      "group": "positive",
+      "headers": {
+        "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+      },
+      "method": "GET",
+      "request": "/MCA/Conferences",
+      "variant": "awv_conference_pages"
+    },
+    {
+      "group": "positive",
+      "headers": {
+        "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+      },
+      "method": "GET",
+      "request": "/MCA/Join",
+      "variant": "awv_conference_pages"
+    },
+    {
+      "group": "positive",
+      "headers": {
+        "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+      },
+      "method": "GET",
+      "request": "/MCA/Welcome",
+      "variant": "awv_conference_pages"
+    },
+    {
+      "group": "positive",
+      "headers": {
+        "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+      },
+      "method": "GET",
+      "request": "/mca/",
+      "variant": "awv_conference_pages"
+    },
+    {
+      "group": "positive",
+      "headers": {
+        "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+      },
+      "method": "GET",
+      "request": "/mca/Conferences",
+      "variant": "awv_conference_pages"
+    },
+    {
+      "group": "positive",
+      "headers": {
+        "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+      },
+      "method": "GET",
+      "request": "/mca/Join",
+      "variant": "awv_conference_pages"
+    },
+    {
+      "group": "positive",
+      "headers": {
+        "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+      },
+      "method": "GET",
+      "request": "/mca/Welcome",
+      "variant": "awv_conference_pages"
+    },
+    {
+      "group": "positive",
+      "headers": {
+        "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+      },
+      "method": "GET",
+      "request": "/mca/Conferences",
+      "variant": "awv_service_account_authorization"
+    },
+    {
+      "group": "positive",
+      "headers": {
+        "Authorization": "basic bWl0ZWw6bWl0ZWw="
+      },
+      "method": "GET",
+      "request": "/mca/Conferences",
+      "variant": "awv_service_account_authorization"
+    },
+    {
+      "group": "negative",
+      "headers": {
+        "Authorization": "Basic bWl0ZWw6bWl0ZWw"
+      },
+      "method": "GET",
+      "request": "/mca/Conferences",
+      "variant": "awv_service_account_authorization"
+    },
+    {
+      "group": "negative",
+      "headers": {
+        "Authorization": "Basic YW5vbnltb3VzOmFub255bW91cw=="
+      },
+      "method": "GET",
+      "request": "/mca/Conferences",
+      "variant": "awv_service_account_authorization"
+    },
+    {
+      "group": "negative",
+      "headers": {
+        "Authorization": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
+      },
+      "method": "GET",
+      "request": "/mca/Conferences",
+      "variant": "awv_service_account_authorization"
+    },
+    {
+      "group": "negative",
+      "headers": {
+        "Authorization": "Negotiate TlRMTVNTUAABAAAAl4II4gAAA"
+      },
+      "method": "GET",
+      "request": "/mca/Conferences",
+      "variant": "awv_service_account_authorization"
+    },
+    {
+      "group": "negative",
+      "headers": {},
+      "method": "GET",
+      "request": "/mca",
+      "variant": "awv_conference_pages"
+    },
+    {
+      "group": "negative",
+      "headers": {},
+      "method": "GET",
+      "request": "/mca/Conferences.json",
+      "variant": "awv_conference_pages"
+    },
+    {
+      "group": "negative",
+      "headers": {},
+      "method": "GET",
+      "request": "/mca/Join/",
+      "variant": "awv_conference_pages"
+    },
+    {
+      "group": "negative",
+      "headers": {},
+      "method": "GET",
+      "request": "/Mca/",
+      "variant": "awv_conference_pages"
+    },
+    {
+      "group": "negative",
+      "headers": {},
+      "method": "GET",
+      "request": "/mca/assets/app.js",
+      "variant": "awv_conference_pages"
+    },
+    {
+      "group": "negative",
+      "headers": {},
+      "method": "GET",
+      "request": "/mcdir/",
+      "variant": "awv_conference_pages"
+    },
+    {
+      "group": "negative",
+      "headers": {},
+      "method": "GET",
+      "request": "/portal/",
+      "variant": "awv_conference_pages"
+    },
+    {
+      "group": "app",
+      "headers": {},
+      "method": "GET",
+      "request": "/",
+      "variant": "app_surface"
+    }
+  ]
+}

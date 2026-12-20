@@ -664,6 +664,26 @@
       8169
      ],
      "note": "Added from the same Containerfile with ARM=patched (image id e9c26a18ebb5, digest sha256:5ca113840348bd298374ad39c468b02f7109bcc68ad45381fe39634ef4a9df7c): one field of the arm spec differs - `reserved_name_check: true` - so the same 53 routes answer and the reserved-name submission is refused `400 The user name amadmin is reserved.`. The advisory's record has no fixed_version (reference.fixed_version is null in vuln_scan.raw.json), so `8.1.2` is an inferred version string carrying a quoted behaviour, and the CVE-2026-133146 ledger entry says so instead of implying a release."
+    },
+    {
+     "container": "ff-micollab-146879-vuln",
+     "image": "localhost/ff-micollab-146879:10.3.0.18-vuln",
+     "version": "10.3.0.18",
+     "cve": "CVE-2026-146879",
+     "ports": [
+      8170
+     ],
+     "note": "Added 2026-12-20 from lab/micollab-146879/provision.sh (image id 6c35a8a1ac13cec47416114ccdc9f22addc2c58c29ca8146c3c42df3e4fb45bc). The MiCollab Audio, Web and Video Conferencing (AWV) surface for CVE-2026-146879 (CWE-798 hard-coded credential, MISA-2026-0015, CVSS 6.5, KEV 2026-12-18 with remediation 2026-12-21): app/awvserver.py answering the route table its store entry renders, so `GET /mca/Conferences` with `Authorization: Basic bWl0ZWw6bWl0ZWw=` answers the conference list as `account: embedded-service-account` - a caller that never authenticated reading conferencing data. Mitel ships no container image for MiCollab (appliance/VM install), so this is a built victim the way ff-pingam-133146, ff-apim-139934 and ff-asaftd-131524 are; the 10.3.0.18 tag is the last release NVD's affected range names, and the arm's answer set - not a vendor byte - is the evidence. 8170 is this CVE's vulnerable port (8171 is its patched twin; 8168/8169 are CVE-2026-133146, 8165 CVE-2026-151113, 8163/8164 CVE-2026-151070). lab/apps/micollab.md records what the emulation proves and what it does not."
+    },
+    {
+     "container": "ff-micollab-146879-patched",
+     "image": "localhost/ff-micollab-146879:10.3.0.105-patched",
+     "version": "10.3.0.105",
+     "cve": "CVE-2026-146879",
+     "ports": [
+      8171
+     ],
+     "note": "Added from the same Containerfile with ARM=patched (image id 9c3579f782e1978f034afbf212b2e2d7e990da134d43c5fd5b6443d30a35d6e9): one field of the arm spec differs - `credentials.embedded_accepted: false` - so the same 22 routes answer and the embedded credential is refused `401 {\"error\":\"Authorization failed\"}` while the deployment's own credential and the public pages still answer 200. The version is quoted from the advisory (`10.3 HF1`), not inferred, which is the difference from lab/pingam-133146's patched arm."
     }
    ]
   },

@@ -1,0 +1,89 @@
+[
+  {
+    "group": "baseline",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/",
+    "ua": "curl/8.18.0",
+    "note": "the origin itself from an address with no claim: `/` is the AWV redirect (302 to /mca/) and no variant of this entry names it, so it is proxied. Sent first so it cannot be an answer from the quarantine memo."
+  },
+  {
+    "group": "baseline",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/mca/Welcome",
+    "ua": "curl/8.18.0",
+    "note": "the tier-2 half measured on its own: `/mca/Welcome` is a declared fixture but tier 2 is recorded, not enforced (bin/render-gateway-detection.py:152), and no credential is present for the tier-1 shape to match, so the listener proxies it and the victim answers 200. This is the control that shows the entry does not eat the site it protects."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.9",
+    "method": "GET",
+    "path": "/mca/Conferences",
+    "ua": "curl/8.18.0",
+    "headers": [
+      "Authorization: Basic bWl0ZWw6bWl0ZWw="
+    ],
+    "note": "CVE-2026-146879 `awv_service_account_authorization`: the request the advisory is about - the conference collection read with the credential every install shares. The gateway answers it inline; the origin's 200 body is what the fix takes away."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.9",
+    "method": "GET",
+    "path": "/MCA/Conferences",
+    "ua": "curl/8.18.0",
+    "headers": [
+      "Authorization: Basic bWl0ZWw6bWl0ZWw="
+    ],
+    "note": "the upper-case mount spelling, the one row both variants declare: the shape fires on the credential and the prefix table names the path."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.9",
+    "method": "GET",
+    "path": "/mca/Join",
+    "ua": "curl/8.18.0",
+    "headers": [
+      "Authorization: Basic bWl0ZWw6bWl0ZWw="
+    ],
+    "note": "the Join Page, which an invitee also requests without a credential - here presented with the shared one, which is what makes it the attacker's request rather than the invitee's."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.9",
+    "method": "GET",
+    "path": "/mca/Welcome",
+    "ua": "curl/8.18.0",
+    "headers": [
+      "Authorization: basic bWl0ZWw6bWl0ZWw="
+    ],
+    "note": "the lower-case `basic` spelling, sent to a public page so the row can only be answered by the shape: the gateway folds ASCII case and matches it, while the origin (and the patched arm) answer 401 for the same bytes - the asymmetry the entry states rather than smoothing."
+  },
+  {
+    "group": "after",
+    "source": "127.0.0.9",
+    "method": "GET",
+    "path": "/mca/Conferences.json",
+    "ua": "curl/8.18.0",
+    "note": "a route negative from the now-claimed source: it is answered from the quarantine map, not by this rule, and the row says which by carrying the quarantined profile rather than the detected one."
+  },
+  {
+    "group": "after",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/mca/Conferences",
+    "ua": "curl/8.18.0",
+    "headers": [
+      "Authorization: Basic YXd2c3ZjOktmN1FtMnhS"
+    ],
+    "note": "a fresh address presenting this deployment's own credential: proxied, and the victim answers 200 with the same conference list. A rule that also blocked this would have quarantined the operator - the reason the credential, not the path, is the tier-1 indicator."
+  },
+  {
+    "group": "after",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/",
+    "ua": "curl/8.18.0",
+    "note": "the same fresh address on a benign path, still proxied: the claim on 127.0.0.9 changed nothing for it."
+  }
+]

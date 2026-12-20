@@ -2596,7 +2596,19 @@ class PacketShape(unittest.TestCase):
         # 0 is "every code path has a test", 1 is "one of them does not"; both are answers worth the file.
         self.assertIn(asked.returncode, (0, 1),
                       "the lookup could not answer for this packet: %s" % asked.stderr.strip()[:300])
-        self.assertEqual(asked.stdout, text,
+
+        def without_head(body):
+            """Drop the `# head:` line - HEAD is a label, not the answer this comparison is about.
+
+            The packet's tests.txt is measured in setUpClass and this call re-asks the module minutes
+            later; a commit landing in between (or during the twenty-minute measurement the newest
+            pull request's file list costs) changes that line and nothing else. The failure on
+            2026-12-20 (e4365dba and 2b407489 landed while the packet was being built) was two texts
+            identical except for the head sha.
+            """
+            return "\n".join(line for line in body.splitlines() if not line.startswith("# head: "))
+
+        self.assertEqual(without_head(asked.stdout), without_head(text),
                          "tests.txt is not what bin/packet-tests.py answers for this packet's files.json")
         for path in self.changed_files():
             self.assertIn("\n== %s\n" % path, "\n" + text,

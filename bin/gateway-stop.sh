@@ -31,6 +31,11 @@ PID=""
 TIMEOUT=10
 DRY_RUN=0
 
+# The command this script uses to signal a process the caller does not own (`sudo -n`), and the same
+# rule bin/gateway-reload.sh:28 records for friction-162. Kept identical - and overridable for the
+# same reason: a test has to be able to see which form ran.
+SUDO="${SUDO:-sudo -n}"
+
 note() { printf 'gateway-stop: %s\n' "$*" >&2; }
 die() { note "$*"; exit 2; }
 
@@ -76,6 +81,37 @@ alive() {
     [ -n "$state" ] && [ "$state" != "Z" ]
 }
 
+# The uid allowed to signal a pid, or nothing when the process is not there to be asked. The same
+# lookup bin/gateway-reload.sh:38 uses: /proc/<pid>/status is world-readable and its first Uid field
+# is the uid the kernel matches a `kill` against.
+process_uid() {
+    sed -n 's/^Uid:[[:space:]]\([0-9]*\).*/\1/p' "/proc/${1}/status" 2>/dev/null
+}
+
+# signal_pid PID SIGNAL - send one signal to one process with the privilege its owner requires, and
+# name the command whenever it fails.
+#
+# friction-162 names this file beside bin/gateway-reload.sh:40. The two calls here were
+# `kill -TERM "$pid" 2>/dev/null || true` and the same for KILL: `kill` may only signal a process the
+# caller owns, so a root-owned listener made the swallow turn EPERM into a wait, a SIGKILL that failed
+# the same way, and a report that a live process "survived SIGKILL". Measured on 2026-12-20 with a
+# root `sleep 30` and `--timeout 2`: exit 1, "pid 3473629 survived SIGKILL", process still running.
+# The command is now chosen by the owner, and a refused signal says so instead of being discarded.
+signal_pid() {
+    local pid=$1 signal=$2 owner="" command=
+    owner=$(process_uid "$pid") || true
+    if [ -z "$owner" ] || [ "$owner" = "${EUID}" ]; then
+        command="kill"                     # ours, or already gone: the builtin answers for both
+    else
+        command="$SUDO kill"               # someone else's: a root unit's, from a non-root shell
+    fi
+    if ! $command "-${signal}" "$pid" 2>/dev/null; then
+        note "pid ${pid}: \`${command} -${signal}\` failed (owner ${owner:-absent}, this uid ${EUID})"
+        return 1
+    fi
+    return 0
+}
+
 # TERM, wait, then KILL: a process that flushes state (the gateway writes its spool) deserves the
 # chance, and a process that ignores TERM still has to go.
 stop_pid() {
@@ -86,7 +122,12 @@ stop_pid() {
         return 0
     fi
     note "stopping pid ${pid} ($(tr '\0' ' ' <"/proc/${pid}/cmdline" 2>/dev/null | cut -c1-100))"
-    kill -TERM "$pid" 2>/dev/null || true
+    if ! signal_pid "$pid" TERM; then
+        # signal_pid already said which command failed; a process that exited between the `alive`
+        # check and the signal is gone, which is everything a stop was asked to achieve.
+        alive "$pid" || { note "pid ${pid} stopped"; return 0; }
+        return 1
+    fi
     while alive "$pid"; do
         [ "$waited" -lt "$((TIMEOUT * 10))" ] || break
         sleep 0.1
@@ -94,7 +135,7 @@ stop_pid() {
     done
     if alive "$pid"; then
         note "pid ${pid} ignored SIGTERM after ${TIMEOUT}s; sending SIGKILL"
-        kill -KILL "$pid" 2>/dev/null || true
+        signal_pid "$pid" KILL || true
         sleep 0.2
         alive "$pid" && { note "pid ${pid} survived SIGKILL"; return 1; }
     fi
