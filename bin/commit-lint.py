@@ -56,6 +56,16 @@ count and a correct command still disagreed - and 0255fb9 is that commit's expor
 published repo, the eight the reviewer counted. No row uses `--all` or a moving branch: a number that
 changes when somebody else commits is not a measurement either.
 
+friction-158 is that same defect - an answer that changes with the checkout - in the tool's own input.
+`bin/check.sh:395` runs this file from the tree its own `$REPO_ROOT` names, while this file answered
+"which repository" from `$FLEET_FILTER_REPO`, so in a lane worktree the gate linted the main checkout's
+history and never the branch under review: a 74-character subject (9001e6c8) passed, and every lane
+after it failed until that checkout raised its baseline past it - which is the workaround a lane cannot
+make from inside its own worktree. `--repo` is how a caller says which checkout to lint, and check.sh now
+passes the same `$REPO_ROOT` every other step there uses. The variable stays the fallback it was for
+bin/install-runtime.sh:60's installed copy (`/usr/local/sbin/fleet-filter-commit-lint`), which has no
+tree above it to ask, and it no longer overrides a caller that named one.
+
 The report's third half (friction-65) was that the rules were only readable here or in CONTRIBUTING.md,
 while the recipe that tells a session to commit names neither: the #87 fix commit was refused for an
 80-character subject, and the rewrite that fixed the subject was refused for a 535-character body - two
@@ -76,11 +86,43 @@ import sys
 import textwrap
 from collections import namedtuple
 
-REPO = os.environ.get("FLEET_FILTER_REPO") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-# The exported copy of this tree, under the name bin/publish-if-drift.sh:17 and bin/review-packet.sh:73
-# give it. A count of "the published tree" has to name which clone it means (friction-118), and this is
-# the only place that answer lives.
-PUBLISHED_CLONE = os.environ.get("FLEET_FILTER_CLONE") or os.path.join(REPO, "tmp", "public-clone")
+
+def this_tree():
+    """The checkout bin/commit-lint.py is standing in: the directory above bin/, never the cwd."""
+    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def resolve_repo(cli=None):
+    """The checkout to lint: the `--repo` a caller gave, else $FLEET_FILTER_REPO, else this tree.
+
+    The order is the whole answer to friction-158. A caller that knows what it is gating says so on the
+    command line, and check.sh:395 now does; the variable comes next because
+    bin/install-runtime.sh:60 ships this file as /usr/local/sbin/fleet-filter-commit-lint, a place with
+    no tree above it, and the systemd units set the variable for exactly that case. It used to come
+    first, which is how a worktree's gate ended up reading somebody else's history.
+    """
+    return cli or os.environ.get("FLEET_FILTER_REPO") or this_tree()
+
+
+def configure(repo=None):
+    """Point every checkout this file reads at one answer, and return it.
+
+    Three names are set together on purpose: `log`/`resolves` read REPO, `--counts` reads
+    PUBLISHED_CLONE, and `baseline_range` reads BASELINE. Answering `--repo` in one of them - the shape
+    of friction-158's fix - would otherwise leave the other two reading the tree the environment named,
+    which is the same bug with two thirds of the surface left.
+    """
+    global REPO, PUBLISHED_CLONE, BASELINE
+    REPO = resolve_repo(repo)
+    # The exported copy of this tree, under the name bin/publish-if-drift.sh:17 and
+    # bin/review-packet.sh:73 give it. A count of "the published tree" has to name which clone it means
+    # (friction-118), and this is the only place that answer lives.
+    PUBLISHED_CLONE = os.environ.get("FLEET_FILTER_CLONE") or os.path.join(REPO, "tmp", "public-clone")
+    BASELINE = os.path.join(REPO, ".commit-lint-baseline")
+    return REPO
+
+
+REPO = configure()
 TYPES = ("feat", "fix", "docs", "test", "refactor", "perf", "chore", "security", "build", "ci")
 # Two shapes are allowed. `type(scope): subject` is the convention. A bare `scope: subject` is accepted
 # where the scope names the work item (`friction-21:`, `cve-2026-12345:`, `gh.md:`) - sessions label
@@ -452,9 +494,6 @@ def read_message(path):
         return handle.read()
 
 
-BASELINE = os.path.join(REPO, ".commit-lint-baseline")
-
-
 def baseline_range():
     """The range from the recorded baseline to HEAD, so a rule added today does not condemn yesterday.
 
@@ -484,6 +523,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Lint commit messages",
                                      formatter_class=argparse.RawDescriptionHelpFormatter,
                                      epilog=rules_text())
+    parser.add_argument("--repo", default=None,
+                        help="the checkout to lint (default: $FLEET_FILTER_REPO, else the tree this file "
+                             "is in); bin/check.sh passes the root it is gating (friction-158)")
     parser.add_argument("--rules", action="store_true",
                         help="print the rules this file enforces and exit 0 - the same block a refusal "
                              "prints, and it works without a git checkout (friction-65)")
@@ -503,6 +545,9 @@ def main(argv=None):
                         help="with --compose, the type(scope) to add when the message has none "
                              "(default: %s; pass '' to add no prefix)" % DEFAULT_PREFIX)
     args = parser.parse_args(argv)
+    # Resolved once, before any branch below: --rules and --counts answer from the same checkout a range
+    # lint reads, so `--repo` cannot be honoured by one entry point and ignored by another.
+    configure(args.repo or REPO)
     if args.rules:
         # Answered before the range is resolved: the rules are constants, so asking what the gate wants
         # never depends on whether this checkout can resolve a git ref.

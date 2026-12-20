@@ -50,6 +50,20 @@ class RecordReachesTheEnd(unittest.TestCase):
         self.assertIn("reviewing|published) ;;", drain)
         self.assertIn("belongs to the review lane", drain)
 
+    def test_a_failed_session_retires_the_item_when_the_record_says_reviewing(self):
+        """CVE-2026-150739: reviewing at 23:05, the ceiling at 23:44, and the .json sat in the queue since."""
+        drain = read("bin", "cve-worker-drain.sh")
+        self.assertIn("the release lane owns it after the session, queue entry retired", drain)
+
+    def test_the_drain_survives_work_state_exiting_non_zero(self):
+        """work-state exits 10 for ahead; set -e killed the drain at the assignment before the retire.
+
+        CVE-2026-150185, CVE-2026-150739 and CVE-2026-151070 all hit it: the drain exited 10 the moment
+        it read `ahead`, so the ceiling park and the reviewing retire below that line never ran.
+        """
+        drain = read("bin", "cve-worker-drain.sh")
+        self.assertEqual(drain.count("| head -1 || true)"), 2)
+
     @unittest.skipUnless(os.path.exists(os.path.join(ROOT, "bin", "publish-review.py")),
                          "bin/publish-review.py stays private, so its body cannot be read in the "
                          "published tree (the same exclusion bin/export-public.py records for its "

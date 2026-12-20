@@ -1,0 +1,14 @@
+{
+    "method": "GET",
+    "protocol": "HTTP/1.1",
+    "uri": "/err.php",
+    "script": "/err.php",
+    "content_type": "multipart/form-data; boundary=X",
+    "content_length": "-",
+    "transfer_encoding": "chunked",
+    "redirect_status": "400",
+    "app": "php-151113",
+    "role": "error_document",
+    "arm": "patched",
+    "request_us": 291
+}

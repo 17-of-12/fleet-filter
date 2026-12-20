@@ -188,7 +188,7 @@
           "A queue that cannot be read is a failed run, not an empty one; the wrapper's exit status is the\n triage's, and this makes any non-zero visible as a failed unit."
         ],
         "nice": 10,
-        "timeout_start_sec": 1800,
+        "timeout_start_sec": 3600,
         "schedule": {
           "OnCalendar": "*-*-* 00/4:20:00",
           "RandomizedDelaySec": "1200",
@@ -248,7 +248,7 @@
           "A session gets two hours (the worker's own timeout); the unit gets longer so the worker's timeout\n fires first and the lane records what happened."
         ],
         "nice": 10,
-        "timeout_start_sec": 21600,
+        "timeout_start_sec": 24000,
         "schedule": {
           "OnCalendar": "*-*-* 01,03,05,07,09,11,13,15,17,19,21,23:23:00",
           "Persistent": "true",

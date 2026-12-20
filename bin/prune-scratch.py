@@ -181,6 +181,7 @@ SCRATCH_PREFIXES = (
     ("pt-sync-state", "tests/unit/test_sync.py"),
     ("pt-sync-webtree", "tests/unit/test_sync.py"),
     ("test-modules", "tests/unit/test_test_modules_import.py"),
+    ("store-sync", "tests/unit/test_store_sync.py"),
     # Two names left by hand-run investigations (tmp/driftrepro.L9J2OY, tmp/friction101.NBzqP4). They
     # are listed rather than left `unknown` because `mktemp -d --suffix` is exactly what produced them:
     # an investigation that ran the tooling by hand, which is the class friction-131 is about.

@@ -28,7 +28,7 @@ ExecStart=/usr/local/sbin/fleet-filter-friction-review
 ExecStart=/usr/local/sbin/fleet-filter-friction-dispatch
 ExecStart=/usr/local/sbin/fleet-filter-friction-worker
 Nice=10
-TimeoutStartSec=21600
+TimeoutStartSec=24000
 
 [Install]
 WantedBy=multi-user.target

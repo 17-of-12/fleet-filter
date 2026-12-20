@@ -1,0 +1,155 @@
+[
+  {
+    "group": "baseline",
+    "source": "127.0.0.4",
+    "method": "GET",
+    "path": "/index.php",
+    "ua": "curl/8.18.0",
+    "note": "baseline from a bystander address: GET /index.php, a request this entry cannot match, so it reaches the origin (or a sibling's prefix) - the negative half of the claim, recorded before the positive ones"
+  },
+  {
+    "group": "baseline",
+    "source": "127.0.0.4",
+    "method": "GET",
+    "path": "/soap.php",
+    "ua": "curl/8.18.0",
+    "note": "baseline from a bystander address: GET /soap.php, a request this entry cannot match, so it reaches the origin (or a sibling's prefix) - the negative half of the claim, recorded before the positive ones"
+  },
+  {
+    "group": "baseline",
+    "source": "127.0.0.4",
+    "method": "GET",
+    "path": "/api.php",
+    "ua": "curl/8.18.0",
+    "note": "baseline from a bystander address: GET /api.php, a request this entry cannot match, so it reaches the origin (or a sibling's prefix) - the negative half of the claim, recorded before the positive ones"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php?wsdl",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-151055 soap_wsdl_route, a declared fixture: GET /index.php?wsdl. lab/php-151055/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching (and ending) the engine."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/soap.php?wsdl",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-151055 soap_wsdl_route, a declared fixture: GET /soap.php?wsdl. lab/php-151055/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching (and ending) the engine."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/api.php?wsdl",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-151055 soap_wsdl_route, a declared fixture: GET /api.php?wsdl. lab/php-151055/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching (and ending) the engine."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php?wsdl=http://127.0.0.1/wsdl/server.wsdl",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-151055 soap_wsdl_route, a declared fixture: GET /index.php?wsdl=http://127.0.0.1/wsdl/server.wsdl. lab/php-151055/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching (and ending) the engine."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php?wsdl=http://127.0.0.1/wsdl/inline.wsdl",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-151055 soap_wsdl_route, a declared fixture: GET /index.php?wsdl=http://127.0.0.1/wsdl/inline.wsdl. lab/php-151055/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching (and ending) the engine."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/soap.php?wsdl=http://127.0.0.1/wsdl/server.wsdl",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-151055 soap_wsdl_route, a declared fixture: GET /soap.php?wsdl=http://127.0.0.1/wsdl/server.wsdl. lab/php-151055/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching (and ending) the engine."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/soap.php?wsdl=http://127.0.0.1/wsdl/inline.wsdl",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-151055 soap_wsdl_route, a declared fixture: GET /soap.php?wsdl=http://127.0.0.1/wsdl/inline.wsdl. lab/php-151055/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching (and ending) the engine."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/api.php?wsdl=http://127.0.0.1/wsdl/server.wsdl",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-151055 soap_wsdl_route, a declared fixture: GET /api.php?wsdl=http://127.0.0.1/wsdl/server.wsdl. lab/php-151055/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching (and ending) the engine."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/api.php?wsdl=http://127.0.0.1/wsdl/inline.wsdl",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-151055 soap_wsdl_route, a declared fixture: GET /api.php?wsdl=http://127.0.0.1/wsdl/inline.wsdl. lab/php-151055/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching (and ending) the engine."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "POST",
+    "path": "/soap.php",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-151055 wsdl_attribute_marker, a declared fixture: POST /soap.php. lab/php-151055/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching (and ending) the engine.",
+    "body": {
+      "inline": "<?xml version=\"1.0\"?>\n<definitions xmlns=\"http://schemas.xmlsoap.org/wsdl/\" xmlns:soap=\"http://schemas.xmlsoap.org/wsdl/"
+    }
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "POST",
+    "path": "/soap.php",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-151055 wsdl_attribute_marker, a declared fixture: POST /soap.php. lab/php-151055/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching (and ending) the engine.",
+    "body": {
+      "inline": "<?xml version=\"1.0\"?>\n<definitions xmlns=\"http://schemas.xmlsoap.org/wsdl/\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\""
+    }
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "POST",
+    "path": "/soap.php",
+    "ua": "curl/8.18.0",
+    "note": "CVE-2026-151055 wsdl_attribute_marker, a declared fixture: POST /soap.php. lab/php-151055/probes/ records the answer on each arm; through the listener the same request is answered from the signature instead of reaching (and ending) the engine.",
+    "body": {
+      "inline": "<?xml version=\"1.0\"?>\n<definitions xmlns=\"http://schemas.xmlsoap.org/wsdl/\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\""
+    }
+  },
+  {
+    "group": "exploit",
+    "source": "127.0.0.1",
+    "method": "GET",
+    "path": "/soap.php?wsdl=http://127.0.0.1/wsdl/inline.wsdl",
+    "ua": "curl/8.18.0",
+    "note": "the exploit request from the attacker address: the fetch form on the PoC WSDL - on 8.4.26 the request ends the PHP worker, and here it is answered inline before the engine is asked"
+  },
+  {
+    "group": "after",
+    "source": "127.0.0.1",
+    "method": "GET",
+    "path": "/api.php",
+    "ua": "curl/8.18.0",
+    "note": "the attacker's own benign request after the exploit: if the class quarantines the source this is dripped too, which is the cost of the control and is recorded rather than argued"
+  },
+  {
+    "group": "after",
+    "source": "127.0.0.4",
+    "method": "GET",
+    "path": "/index.php",
+    "ua": "curl/8.18.0",
+    "note": "the bystander's second request: proves the class was per source and not global"
+  }
+]
