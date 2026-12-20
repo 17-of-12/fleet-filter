@@ -1,0 +1,66 @@
+# CVE-2026-146879 (Mitel MiCollab / Audio, Web and Video Conferencing, CWE-798 hard-coded service
+# account credentials, MISA-2026-0015, fixed in MiCollab 10.3 HF1 / 10.3.0.105) victim.
+#
+# Mitel ships no container image for MiCollab - the product is an appliance/VM install, and neither
+# config/estate.yaml nor lab/manifest.json has a MiCollab host - so this lane builds the same kind of
+# synthetic victim lab/apim-139934, lab/dlink-151073 and lab/pingam-133146 build for products with no
+# runnable image: the HTTP surface the entry declares and the behaviour the CVE is about, in one
+# Python file generated from controller/signatures/signatures.yaml like everything else in the lane.
+#
+# One build arg separates the two images (the lab/iis-145705 and lab/dotnet-142748 pattern):
+#
+#   arms/vuln.json     credentials.embedded_accepted true - the server authenticates the value the
+#                      product hard-codes (`Basic bWl0ZWw6bWl0ZWw=`) for any caller that presents it,
+#                      so the conference collection comes back for a request that never authenticated:
+#                      the CVE written as data, and `--execute` prints the answer.
+#   arms/patched.json  credentials.embedded_accepted false - the same app and the same route set, so
+#                      the embedded value now gets the same 401 the server gives any credential it does
+#                      not know, while the deployment's own credential still returns its 200. The
+#                      version string here (`10.3.0.105`) is quoted from the advisory's fixed version,
+#                      which is the case lab/pingam-133146 could not manage (its `8.1.2` is inferred).
+#
+# Build context: lab/micollab-146879/tmp (assembled by provision.sh; `tmp/` is gitignored), which
+# holds this file plus app/{awvserver.py,routes.json,arms/}.
+
+ARG BASE_IMAGE=docker.io/library/python:3.12-alpine
+FROM ${BASE_IMAGE}
+
+ARG ARM=vuln
+LABEL org.opencontainers.image.title="ff-micollab-146879-${ARM}" \
+      org.opencontainers.image.description="MiCollab AWV 10.3 conferencing ${ARM} server for CVE-2026-146879 lab victim" \
+      ff.victim="ff-micollab-146879-${ARM}" \
+      ff.product="micollab-lab" \
+      ff.cve="CVE-2026-146879" \
+      ff.arm="${ARM}"
+
+COPY app /app
+
+# The checks baked into the image, the way lab/dotnet-142748's `nginx -t` line is: the victim's own
+# code re-answers every row its arm spec declares and the build fails if a byte moved (the
+# lab/apim-139934 failure mode - an answer table built apart from the program that served it). Then
+# each arm is held to its own file, so a vuln.json that lost the embedded credential or a
+# patched.json that grew it fails the build instead of shipping swapped arms: the difference between
+# "exploited" and "not-vulnerable" in this lane is exactly that one boolean, so it is worth the
+# build-time grep.
+RUN set -eu; \
+    grep -q '"generated_by": "lab/micollab-146879/build-vhost.py"' /app/routes.json; \
+    python3 -c "import json,sys; d=json.load(open('/app/routes.json')); sys.exit(0 if d['cve']=='CVE-2026-146879' else 1)"; \
+    case "${ARM}" in \
+      vuln)   grep -q '"embedded_accepted": true' /app/arms/vuln.json; \
+              ! grep -q '"embedded_accepted": false' /app/arms/vuln.json; \
+              python3 /app/awvserver.py --arm vuln --self-test > /dev/null; \
+              python3 /app/awvserver.py --arm vuln --execute > /dev/null ;; \
+      patched) grep -q '"embedded_accepted": false' /app/arms/patched.json; \
+              ! grep -q '"embedded_accepted": true' /app/arms/patched.json; \
+              python3 /app/awvserver.py --arm patched --self-test > /dev/null; \
+              python3 /app/awvserver.py --arm patched --execute > /dev/null ;; \
+      *) exit 1 ;; \
+    esac
+
+# The arm is a build arg, so CMD has to read it back from the environment: an exec-form CMD would
+# freeze `--arm vuln` into both images and the patched container would serve the vulnerable spec
+# while its label said otherwise (the lab/apim-139934 bug class).
+ENV FF_ARM=${ARM}
+WORKDIR /app
+EXPOSE 8080
+CMD sh -c 'exec python3 /app/awvserver.py --arm "$FF_ARM" --serve 8080'

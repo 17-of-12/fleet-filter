@@ -1,0 +1,752 @@
+{
+ "app": "micollab-146879",
+ "cve": "CVE-2026-146879",
+ "probes": [
+  {
+   "arm": "vuln",
+   "body_preview": "{\"application\":\"MiCollab AWV\",\"account\":\"embedded-service-account\",\"conferences\":[{\"conferenceId\":\"4471\",\"title\":\"Weekly product review\",\"host\":\"awvsvc\",\"modality\":\"audio-web\"}]}\n",
+   "bytes": 179,
+   "group": "positive",
+   "headers": {
+    "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+   },
+   "method": "GET",
+   "request": "/MCA/",
+   "response_headers": {
+    "Content-Type": "application/json"
+   },
+   "sha256": "ce0f65435bc4ee93f233e1cec9781eebe72472a8f9ef7ec0a20c5e05216e41ad",
+   "status": 200,
+   "variant": "awv_conference_pages"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "{\"application\":\"MiCollab AWV\",\"account\":\"embedded-service-account\",\"count\":2,\"conferences\":[{\"conferenceId\":\"4471\",\"title\":\"Weekly product review\",\"host\":\"awvsvc\",\"modality\":\"audio-web\"},{\"conferenceId\":\"4488\",\"title\":\"Architecture review\",\"host\":\"awvsvc\",\"modality\":\"video\"}]}\n",
+   "bytes": 278,
+   "group": "positive",
+   "headers": {
+    "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+   },
+   "method": "GET",
+   "request": "/MCA/Conferences",
+   "response_headers": {
+    "Content-Type": "application/json"
+   },
+   "sha256": "89eb0e355749508c7d8465b3780c1ad472b55ace389bcd8578e5fef8d42d91c0",
+   "status": 200,
+   "variant": "awv_conference_pages"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "<!DOCTYPE html><html><head><title>MiCollab AWV - Join a conference</title></head><body><h1>Join a conference</h1><p>Enter a conference code.</p></body></html>\n",
+   "bytes": 159,
+   "group": "positive",
+   "headers": {
+    "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+   },
+   "method": "GET",
+   "request": "/MCA/Join",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "47a2c057698fe3fbe589f7fb19561bf977da63e3740f100ca3e540cd21216bd4",
+   "status": 200,
+   "variant": "awv_conference_pages"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "<!DOCTYPE html><html><head><title>MiCollab AWV - Welcome</title></head><body><h1>Welcome</h1><p>Sign in or join a conference.</p></body></html>\n",
+   "bytes": 144,
+   "group": "positive",
+   "headers": {
+    "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+   },
+   "method": "GET",
+   "request": "/MCA/Welcome",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "dcf4bd8d328f2f2da78599870c503bd9f96c7126c0e051c414ef15f8860cbd82",
+   "status": 200,
+   "variant": "awv_conference_pages"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "{\"application\":\"MiCollab AWV\",\"account\":\"embedded-service-account\",\"conferences\":[{\"conferenceId\":\"4471\",\"title\":\"Weekly product review\",\"host\":\"awvsvc\",\"modality\":\"audio-web\"}]}\n",
+   "bytes": 179,
+   "group": "positive",
+   "headers": {
+    "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+   },
+   "method": "GET",
+   "request": "/mca/",
+   "response_headers": {
+    "Content-Type": "application/json"
+   },
+   "sha256": "ce0f65435bc4ee93f233e1cec9781eebe72472a8f9ef7ec0a20c5e05216e41ad",
+   "status": 200,
+   "variant": "awv_conference_pages"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "{\"application\":\"MiCollab AWV\",\"account\":\"embedded-service-account\",\"count\":2,\"conferences\":[{\"conferenceId\":\"4471\",\"title\":\"Weekly product review\",\"host\":\"awvsvc\",\"modality\":\"audio-web\"},{\"conferenceId\":\"4488\",\"title\":\"Architecture review\",\"host\":\"awvsvc\",\"modality\":\"video\"}]}\n",
+   "bytes": 278,
+   "group": "positive",
+   "headers": {
+    "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+   },
+   "method": "GET",
+   "request": "/mca/Conferences",
+   "response_headers": {
+    "Content-Type": "application/json"
+   },
+   "sha256": "89eb0e355749508c7d8465b3780c1ad472b55ace389bcd8578e5fef8d42d91c0",
+   "status": 200,
+   "variant": "awv_conference_pages"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "<!DOCTYPE html><html><head><title>MiCollab AWV - Join a conference</title></head><body><h1>Join a conference</h1><p>Enter a conference code.</p></body></html>\n",
+   "bytes": 159,
+   "group": "positive",
+   "headers": {
+    "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+   },
+   "method": "GET",
+   "request": "/mca/Join",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "47a2c057698fe3fbe589f7fb19561bf977da63e3740f100ca3e540cd21216bd4",
+   "status": 200,
+   "variant": "awv_conference_pages"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "<!DOCTYPE html><html><head><title>MiCollab AWV - Welcome</title></head><body><h1>Welcome</h1><p>Sign in or join a conference.</p></body></html>\n",
+   "bytes": 144,
+   "group": "positive",
+   "headers": {
+    "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+   },
+   "method": "GET",
+   "request": "/mca/Welcome",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "dcf4bd8d328f2f2da78599870c503bd9f96c7126c0e051c414ef15f8860cbd82",
+   "status": 200,
+   "variant": "awv_conference_pages"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "{\"application\":\"MiCollab AWV\",\"account\":\"embedded-service-account\",\"count\":2,\"conferences\":[{\"conferenceId\":\"4471\",\"title\":\"Weekly product review\",\"host\":\"awvsvc\",\"modality\":\"audio-web\"},{\"conferenceId\":\"4488\",\"title\":\"Architecture review\",\"host\":\"awvsvc\",\"modality\":\"video\"}]}\n",
+   "bytes": 278,
+   "group": "positive",
+   "headers": {
+    "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+   },
+   "method": "GET",
+   "request": "/mca/Conferences",
+   "response_headers": {
+    "Content-Type": "application/json"
+   },
+   "sha256": "89eb0e355749508c7d8465b3780c1ad472b55ace389bcd8578e5fef8d42d91c0",
+   "status": 200,
+   "variant": "awv_service_account_authorization"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "{\"error\":\"Authorization failed\",\"statusCode\":401}\n",
+   "bytes": 50,
+   "group": "positive",
+   "headers": {
+    "Authorization": "basic bWl0ZWw6bWl0ZWw="
+   },
+   "method": "GET",
+   "request": "/mca/Conferences",
+   "response_headers": {
+    "Content-Type": "application/json",
+    "WWW-Authenticate": "Basic realm=\"MiCollab AWV\""
+   },
+   "sha256": "38c4fec3a37568b4ba320739b73b38f1307389c495f2f2a5c260cfc497328623",
+   "status": 401,
+   "variant": "awv_service_account_authorization"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "{\"error\":\"Authorization failed\",\"statusCode\":401}\n",
+   "bytes": 50,
+   "group": "negative",
+   "headers": {
+    "Authorization": "Basic bWl0ZWw6bWl0ZWw"
+   },
+   "method": "GET",
+   "request": "/mca/Conferences",
+   "response_headers": {
+    "Content-Type": "application/json",
+    "WWW-Authenticate": "Basic realm=\"MiCollab AWV\""
+   },
+   "sha256": "38c4fec3a37568b4ba320739b73b38f1307389c495f2f2a5c260cfc497328623",
+   "status": 401,
+   "variant": "awv_service_account_authorization"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "{\"error\":\"Authorization failed\",\"statusCode\":401}\n",
+   "bytes": 50,
+   "group": "negative",
+   "headers": {
+    "Authorization": "Basic YW5vbnltb3VzOmFub255bW91cw=="
+   },
+   "method": "GET",
+   "request": "/mca/Conferences",
+   "response_headers": {
+    "Content-Type": "application/json",
+    "WWW-Authenticate": "Basic realm=\"MiCollab AWV\""
+   },
+   "sha256": "38c4fec3a37568b4ba320739b73b38f1307389c495f2f2a5c260cfc497328623",
+   "status": 401,
+   "variant": "awv_service_account_authorization"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "{\"error\":\"Authorization failed\",\"statusCode\":401}\n",
+   "bytes": 50,
+   "group": "negative",
+   "headers": {
+    "Authorization": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
+   },
+   "method": "GET",
+   "request": "/mca/Conferences",
+   "response_headers": {
+    "Content-Type": "application/json",
+    "WWW-Authenticate": "Basic realm=\"MiCollab AWV\""
+   },
+   "sha256": "38c4fec3a37568b4ba320739b73b38f1307389c495f2f2a5c260cfc497328623",
+   "status": 401,
+   "variant": "awv_service_account_authorization"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "{\"error\":\"Authorization failed\",\"statusCode\":401}\n",
+   "bytes": 50,
+   "group": "negative",
+   "headers": {
+    "Authorization": "Negotiate TlRMTVNTUAABAAAAl4II4gAAA"
+   },
+   "method": "GET",
+   "request": "/mca/Conferences",
+   "response_headers": {
+    "Content-Type": "application/json",
+    "WWW-Authenticate": "Basic realm=\"MiCollab AWV\""
+   },
+   "sha256": "38c4fec3a37568b4ba320739b73b38f1307389c495f2f2a5c260cfc497328623",
+   "status": 401,
+   "variant": "awv_service_account_authorization"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "<!DOCTYPE html><html><head><title>404 - Not Found</title></head><body><h1>Http Error 404 - The resource cannot be found.</h1></body></html>\n",
+   "bytes": 140,
+   "group": "negative",
+   "headers": {},
+   "method": "GET",
+   "request": "/mca",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "fc9254529a0e72a9f676ee80365c21202c2629586f867a93f7a10ebe021396f0",
+   "status": 404,
+   "variant": "awv_conference_pages"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "<!DOCTYPE html><html><head><title>404 - Not Found</title></head><body><h1>Http Error 404 - The resource cannot be found.</h1></body></html>\n",
+   "bytes": 140,
+   "group": "negative",
+   "headers": {},
+   "method": "GET",
+   "request": "/mca/Conferences.json",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "fc9254529a0e72a9f676ee80365c21202c2629586f867a93f7a10ebe021396f0",
+   "status": 404,
+   "variant": "awv_conference_pages"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "<!DOCTYPE html><html><head><title>404 - Not Found</title></head><body><h1>Http Error 404 - The resource cannot be found.</h1></body></html>\n",
+   "bytes": 140,
+   "group": "negative",
+   "headers": {},
+   "method": "GET",
+   "request": "/mca/Join/",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "fc9254529a0e72a9f676ee80365c21202c2629586f867a93f7a10ebe021396f0",
+   "status": 404,
+   "variant": "awv_conference_pages"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "<!DOCTYPE html><html><head><title>404 - Not Found</title></head><body><h1>Http Error 404 - The resource cannot be found.</h1></body></html>\n",
+   "bytes": 140,
+   "group": "negative",
+   "headers": {},
+   "method": "GET",
+   "request": "/Mca/",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "fc9254529a0e72a9f676ee80365c21202c2629586f867a93f7a10ebe021396f0",
+   "status": 404,
+   "variant": "awv_conference_pages"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "<!DOCTYPE html><html><head><title>404 - Not Found</title></head><body><h1>Http Error 404 - The resource cannot be found.</h1></body></html>\n",
+   "bytes": 140,
+   "group": "negative",
+   "headers": {},
+   "method": "GET",
+   "request": "/mca/assets/app.js",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "fc9254529a0e72a9f676ee80365c21202c2629586f867a93f7a10ebe021396f0",
+   "status": 404,
+   "variant": "awv_conference_pages"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "<!DOCTYPE html><html><head><title>404 - Not Found</title></head><body><h1>Http Error 404 - The resource cannot be found.</h1></body></html>\n",
+   "bytes": 140,
+   "group": "negative",
+   "headers": {},
+   "method": "GET",
+   "request": "/mcdir/",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "fc9254529a0e72a9f676ee80365c21202c2629586f867a93f7a10ebe021396f0",
+   "status": 404,
+   "variant": "awv_conference_pages"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "<!DOCTYPE html><html><head><title>404 - Not Found</title></head><body><h1>Http Error 404 - The resource cannot be found.</h1></body></html>\n",
+   "bytes": 140,
+   "group": "negative",
+   "headers": {},
+   "method": "GET",
+   "request": "/portal/",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "fc9254529a0e72a9f676ee80365c21202c2629586f867a93f7a10ebe021396f0",
+   "status": 404,
+   "variant": "awv_conference_pages"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "<html><head><title>Object moved</title></head><body><h1>Object Moved</h1></body></html>\r\n",
+   "bytes": 89,
+   "group": "app",
+   "headers": {},
+   "method": "GET",
+   "request": "/",
+   "response_headers": {
+    "Content-Type": "text/html",
+    "Location": "/mca/"
+   },
+   "sha256": "485b7ac9a02c6920ec7da8fdf9ac0e7054cfbbb8f4cf20f73178c84ff8b1204f",
+   "status": 302,
+   "variant": "app_surface"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "{\"error\":\"Authorization failed\",\"statusCode\":401}\n",
+   "bytes": 50,
+   "group": "positive",
+   "headers": {
+    "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+   },
+   "method": "GET",
+   "request": "/MCA/",
+   "response_headers": {
+    "Content-Type": "application/json",
+    "WWW-Authenticate": "Basic realm=\"MiCollab AWV\""
+   },
+   "sha256": "38c4fec3a37568b4ba320739b73b38f1307389c495f2f2a5c260cfc497328623",
+   "status": 401,
+   "variant": "awv_conference_pages"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "{\"error\":\"Authorization failed\",\"statusCode\":401}\n",
+   "bytes": 50,
+   "group": "positive",
+   "headers": {
+    "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+   },
+   "method": "GET",
+   "request": "/MCA/Conferences",
+   "response_headers": {
+    "Content-Type": "application/json",
+    "WWW-Authenticate": "Basic realm=\"MiCollab AWV\""
+   },
+   "sha256": "38c4fec3a37568b4ba320739b73b38f1307389c495f2f2a5c260cfc497328623",
+   "status": 401,
+   "variant": "awv_conference_pages"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "<!DOCTYPE html><html><head><title>MiCollab AWV - Join a conference</title></head><body><h1>Join a conference</h1><p>Enter a conference code.</p></body></html>\n",
+   "bytes": 159,
+   "group": "positive",
+   "headers": {
+    "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+   },
+   "method": "GET",
+   "request": "/MCA/Join",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "47a2c057698fe3fbe589f7fb19561bf977da63e3740f100ca3e540cd21216bd4",
+   "status": 200,
+   "variant": "awv_conference_pages"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "<!DOCTYPE html><html><head><title>MiCollab AWV - Welcome</title></head><body><h1>Welcome</h1><p>Sign in or join a conference.</p></body></html>\n",
+   "bytes": 144,
+   "group": "positive",
+   "headers": {
+    "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+   },
+   "method": "GET",
+   "request": "/MCA/Welcome",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "dcf4bd8d328f2f2da78599870c503bd9f96c7126c0e051c414ef15f8860cbd82",
+   "status": 200,
+   "variant": "awv_conference_pages"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "{\"error\":\"Authorization failed\",\"statusCode\":401}\n",
+   "bytes": 50,
+   "group": "positive",
+   "headers": {
+    "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+   },
+   "method": "GET",
+   "request": "/mca/",
+   "response_headers": {
+    "Content-Type": "application/json",
+    "WWW-Authenticate": "Basic realm=\"MiCollab AWV\""
+   },
+   "sha256": "38c4fec3a37568b4ba320739b73b38f1307389c495f2f2a5c260cfc497328623",
+   "status": 401,
+   "variant": "awv_conference_pages"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "{\"error\":\"Authorization failed\",\"statusCode\":401}\n",
+   "bytes": 50,
+   "group": "positive",
+   "headers": {
+    "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+   },
+   "method": "GET",
+   "request": "/mca/Conferences",
+   "response_headers": {
+    "Content-Type": "application/json",
+    "WWW-Authenticate": "Basic realm=\"MiCollab AWV\""
+   },
+   "sha256": "38c4fec3a37568b4ba320739b73b38f1307389c495f2f2a5c260cfc497328623",
+   "status": 401,
+   "variant": "awv_conference_pages"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "<!DOCTYPE html><html><head><title>MiCollab AWV - Join a conference</title></head><body><h1>Join a conference</h1><p>Enter a conference code.</p></body></html>\n",
+   "bytes": 159,
+   "group": "positive",
+   "headers": {
+    "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+   },
+   "method": "GET",
+   "request": "/mca/Join",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "47a2c057698fe3fbe589f7fb19561bf977da63e3740f100ca3e540cd21216bd4",
+   "status": 200,
+   "variant": "awv_conference_pages"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "<!DOCTYPE html><html><head><title>MiCollab AWV - Welcome</title></head><body><h1>Welcome</h1><p>Sign in or join a conference.</p></body></html>\n",
+   "bytes": 144,
+   "group": "positive",
+   "headers": {
+    "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+   },
+   "method": "GET",
+   "request": "/mca/Welcome",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "dcf4bd8d328f2f2da78599870c503bd9f96c7126c0e051c414ef15f8860cbd82",
+   "status": 200,
+   "variant": "awv_conference_pages"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "{\"error\":\"Authorization failed\",\"statusCode\":401}\n",
+   "bytes": 50,
+   "group": "positive",
+   "headers": {
+    "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+   },
+   "method": "GET",
+   "request": "/mca/Conferences",
+   "response_headers": {
+    "Content-Type": "application/json",
+    "WWW-Authenticate": "Basic realm=\"MiCollab AWV\""
+   },
+   "sha256": "38c4fec3a37568b4ba320739b73b38f1307389c495f2f2a5c260cfc497328623",
+   "status": 401,
+   "variant": "awv_service_account_authorization"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "{\"error\":\"Authorization failed\",\"statusCode\":401}\n",
+   "bytes": 50,
+   "group": "positive",
+   "headers": {
+    "Authorization": "basic bWl0ZWw6bWl0ZWw="
+   },
+   "method": "GET",
+   "request": "/mca/Conferences",
+   "response_headers": {
+    "Content-Type": "application/json",
+    "WWW-Authenticate": "Basic realm=\"MiCollab AWV\""
+   },
+   "sha256": "38c4fec3a37568b4ba320739b73b38f1307389c495f2f2a5c260cfc497328623",
+   "status": 401,
+   "variant": "awv_service_account_authorization"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "{\"error\":\"Authorization failed\",\"statusCode\":401}\n",
+   "bytes": 50,
+   "group": "negative",
+   "headers": {
+    "Authorization": "Basic bWl0ZWw6bWl0ZWw"
+   },
+   "method": "GET",
+   "request": "/mca/Conferences",
+   "response_headers": {
+    "Content-Type": "application/json",
+    "WWW-Authenticate": "Basic realm=\"MiCollab AWV\""
+   },
+   "sha256": "38c4fec3a37568b4ba320739b73b38f1307389c495f2f2a5c260cfc497328623",
+   "status": 401,
+   "variant": "awv_service_account_authorization"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "{\"error\":\"Authorization failed\",\"statusCode\":401}\n",
+   "bytes": 50,
+   "group": "negative",
+   "headers": {
+    "Authorization": "Basic YW5vbnltb3VzOmFub255bW91cw=="
+   },
+   "method": "GET",
+   "request": "/mca/Conferences",
+   "response_headers": {
+    "Content-Type": "application/json",
+    "WWW-Authenticate": "Basic realm=\"MiCollab AWV\""
+   },
+   "sha256": "38c4fec3a37568b4ba320739b73b38f1307389c495f2f2a5c260cfc497328623",
+   "status": 401,
+   "variant": "awv_service_account_authorization"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "{\"error\":\"Authorization failed\",\"statusCode\":401}\n",
+   "bytes": 50,
+   "group": "negative",
+   "headers": {
+    "Authorization": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
+   },
+   "method": "GET",
+   "request": "/mca/Conferences",
+   "response_headers": {
+    "Content-Type": "application/json",
+    "WWW-Authenticate": "Basic realm=\"MiCollab AWV\""
+   },
+   "sha256": "38c4fec3a37568b4ba320739b73b38f1307389c495f2f2a5c260cfc497328623",
+   "status": 401,
+   "variant": "awv_service_account_authorization"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "{\"error\":\"Authorization failed\",\"statusCode\":401}\n",
+   "bytes": 50,
+   "group": "negative",
+   "headers": {
+    "Authorization": "Negotiate TlRMTVNTUAABAAAAl4II4gAAA"
+   },
+   "method": "GET",
+   "request": "/mca/Conferences",
+   "response_headers": {
+    "Content-Type": "application/json",
+    "WWW-Authenticate": "Basic realm=\"MiCollab AWV\""
+   },
+   "sha256": "38c4fec3a37568b4ba320739b73b38f1307389c495f2f2a5c260cfc497328623",
+   "status": 401,
+   "variant": "awv_service_account_authorization"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "<!DOCTYPE html><html><head><title>404 - Not Found</title></head><body><h1>Http Error 404 - The resource cannot be found.</h1></body></html>\n",
+   "bytes": 140,
+   "group": "negative",
+   "headers": {},
+   "method": "GET",
+   "request": "/mca",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "fc9254529a0e72a9f676ee80365c21202c2629586f867a93f7a10ebe021396f0",
+   "status": 404,
+   "variant": "awv_conference_pages"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "<!DOCTYPE html><html><head><title>404 - Not Found</title></head><body><h1>Http Error 404 - The resource cannot be found.</h1></body></html>\n",
+   "bytes": 140,
+   "group": "negative",
+   "headers": {},
+   "method": "GET",
+   "request": "/mca/Conferences.json",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "fc9254529a0e72a9f676ee80365c21202c2629586f867a93f7a10ebe021396f0",
+   "status": 404,
+   "variant": "awv_conference_pages"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "<!DOCTYPE html><html><head><title>404 - Not Found</title></head><body><h1>Http Error 404 - The resource cannot be found.</h1></body></html>\n",
+   "bytes": 140,
+   "group": "negative",
+   "headers": {},
+   "method": "GET",
+   "request": "/mca/Join/",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "fc9254529a0e72a9f676ee80365c21202c2629586f867a93f7a10ebe021396f0",
+   "status": 404,
+   "variant": "awv_conference_pages"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "<!DOCTYPE html><html><head><title>404 - Not Found</title></head><body><h1>Http Error 404 - The resource cannot be found.</h1></body></html>\n",
+   "bytes": 140,
+   "group": "negative",
+   "headers": {},
+   "method": "GET",
+   "request": "/Mca/",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "fc9254529a0e72a9f676ee80365c21202c2629586f867a93f7a10ebe021396f0",
+   "status": 404,
+   "variant": "awv_conference_pages"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "<!DOCTYPE html><html><head><title>404 - Not Found</title></head><body><h1>Http Error 404 - The resource cannot be found.</h1></body></html>\n",
+   "bytes": 140,
+   "group": "negative",
+   "headers": {},
+   "method": "GET",
+   "request": "/mca/assets/app.js",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "fc9254529a0e72a9f676ee80365c21202c2629586f867a93f7a10ebe021396f0",
+   "status": 404,
+   "variant": "awv_conference_pages"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "<!DOCTYPE html><html><head><title>404 - Not Found</title></head><body><h1>Http Error 404 - The resource cannot be found.</h1></body></html>\n",
+   "bytes": 140,
+   "group": "negative",
+   "headers": {},
+   "method": "GET",
+   "request": "/mcdir/",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "fc9254529a0e72a9f676ee80365c21202c2629586f867a93f7a10ebe021396f0",
+   "status": 404,
+   "variant": "awv_conference_pages"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "<!DOCTYPE html><html><head><title>404 - Not Found</title></head><body><h1>Http Error 404 - The resource cannot be found.</h1></body></html>\n",
+   "bytes": 140,
+   "group": "negative",
+   "headers": {},
+   "method": "GET",
+   "request": "/portal/",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "fc9254529a0e72a9f676ee80365c21202c2629586f867a93f7a10ebe021396f0",
+   "status": 404,
+   "variant": "awv_conference_pages"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "<html><head><title>Object moved</title></head><body><h1>Object Moved</h1></body></html>\r\n",
+   "bytes": 89,
+   "group": "app",
+   "headers": {},
+   "method": "GET",
+   "request": "/",
+   "response_headers": {
+    "Content-Type": "text/html",
+    "Location": "/mca/"
+   },
+   "sha256": "485b7ac9a02c6920ec7da8fdf9ac0e7054cfbbb8f4cf20f73178c84ff8b1204f",
+   "status": 302,
+   "variant": "app_surface"
+  }
+ ],
+ "started": "2026-12-20T16:22:24+00:00",
+ "summary": {
+  "patched": "NOT-VULNERABLE - the endpoint refused the embedded credential with 401 `{\"error\":\"Authorization failed\"}` (sha256 38c4fec3a37568b4) while the public page still answered 200 and the deployment's own credential still answered awv-account(per-deployment): the hard-coded value no longer authenticates, which is the fixed behaviour",
+  "vuln": "EXPLOITED - the conference metadata came back for the embedded credential (278 bytes, sha256 89eb0e355749508c) while the same path with this deployment's own credential answered awv-account(per-deployment): an unauthenticated caller read conferencing data it was never issued, which is the effect MISA-2026-0015 describes"
+ },
+ "targets": {
+  "patched": "http://10.20.0.226:8171",
+  "vuln": "http://10.20.0.226:8170"
+ },
+ "verdicts": {
+  "patched": "NOT-VULNERABLE - the endpoint refused the embedded credential with 401 `{\"error\":\"Authorization failed\"}` (sha256 38c4fec3a37568b4) while the public page still answered 200 and the deployment's own credential still answered awv-account(per-deployment): the hard-coded value no longer authenticates, which is the fixed behaviour",
+  "vuln": "EXPLOITED - the conference metadata came back for the embedded credential (278 bytes, sha256 89eb0e355749508c) while the same path with this deployment's own credential answered awv-account(per-deployment): an unauthenticated caller read conferencing data it was never issued, which is the effect MISA-2026-0015 describes"
+ }
+}
