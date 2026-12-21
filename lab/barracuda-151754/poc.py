@@ -215,8 +215,9 @@ def judge(arm, rows):
     The expectation table decides, not a text search invented here: a row is satisfied when the body,
     the status and the duration all match what the arm's spec predicts for it. `$(sleep 1)` is the case
     a text search gets wrong - the command it runs prints nothing, so the vuln arm's answer to it is
-    `cat: can't open '/var/log/mailq/': Is a directory` and the only evidence that it executed is the
-    1002 ms the spec says the row takes (the patched arm answers the same row in ~1 ms). So: every
+    `cat: read error: Is a directory` (the substitution expands to nothing, so cat is handed the
+    directory itself) and the only evidence that it executed is the duration the spec asks for: the
+    recorded run answers that row in 1004 ms, the patched arm in 2 ms. So: every
     injection row must satisfy its expectation, and the arm's own signature must be present (an executed
     `uid=` line for the vuln arm, its absence for the patched arm).
     """
