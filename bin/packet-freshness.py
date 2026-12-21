@@ -50,6 +50,39 @@ repository is deliberately *not* consulted - its `HEAD` is wherever the publishe
 prints it, and it was neither main nor the PR head in the report), its path varies between a worktree and
 the shared checkout (friction item 150), and `--main` is the seam for a caller who measured it.
 
+The third status: the base on its own (friction item 166)
+---------------------------------------------------------
+Both halves used to answer with one status - any reason from either half was `stale`/exit 1 - and
+friction item 148 had recorded that as a deliberate cost: "the alternative, a fourth status with its own
+exit code, changes the contract every caller reads ... Widen it to a separate status when a caller needs
+to branch on rebuild-vs-recut in code." Friction item 166 is that caller. PR #161 was published at base
+`55ef8a05b9ca` and left open with no verdict while main moved to `56fb1267a42d`, so it reports
+`mergeable_state: "dirty"` and its only fix is `bin/recut-pr.py`; every session since has read
+`--check ... STALE` and been told to rebuild a packet whose content the recut has not touched yet - a
+diff fetch, which fails outright past 300 files (friction item 60) - and the item's other complaint, that
+the drift was found by the next session instead of the one that caused it, is the same defect seen from
+the other side: nothing the publishing session could run distinguished "this pull request is finished"
+from "this pull request is waiting to be re-cut".
+
+So the status set is widened exactly the way the comment said it would be:
+
+  * `stale` / 1 - the packet's own half moved (head, stamp, title, counts): rebuild it. A packet stale in
+    both halves is answered `stale` and prints the base reason too, because a rebuild is needed either way
+    and every existing caller already reads 1 as rebuild - the conservative direction;
+  * `stale_base` / 3 - the head matches and only the base moved, or `mergeable_state` says `behind`/
+    `dirty`: the packet still describes the pull request, so rebuilding it refreshes nothing, and the
+    action is `bin/recut-pr.py`. The number is not new in this repository - `bin/publish-review.py:466`
+    already answers 3 for "the base the PR was cut from is not `main`; the worker re-cuts on this"
+    (`STALE_BASE_EXIT`), which `bin/pr-review-worker.sh:281` reads as exactly that. Two scripts, one
+    meaning for 3, because a caller that learns to branch on the packet's answer should not have to learn
+    a second meaning for the same code at the next script;
+  * `fresh` / 0 and `unknown` / 2 are unchanged, so a caller that only understands 0/1/2 keeps the answer
+    it had for every case except the one being fixed.
+
+What would change the call: a caller that treats 3 as "rebuild anyway" can keep reading 1 - the reason
+line names `bin/recut-pr.py` in both cases - and if GitHub's `mergeable_state` grows another value
+meaning "cannot merge as-is", it joins `MERGEABLE_STALE` rather than becoming a fifth status.
+
 Usage
 -----
     bin/packet-freshness.py --packet tmp/review-80                    # ask GitHub
@@ -64,17 +97,11 @@ caller wants that pairing checked rather than assumed.
 Exit status is the answer, so a gate can branch on it:
 
     0  the packet still describes the pull request *and* the pull request still sits on its base
-    1  it does not - every difference found is printed, not just the first, and each one names its fix:
-       a moved head means rebuild the packet, a moved base or a `behind`/`dirty` state means re-cut the
-       pull request with `bin/recut-pr.py`
+    1  the packet's own half moved - head, stamp, title or counts - so the packet has to be rebuilt; every
+       difference found is printed, not just the first, and a base that moved with it is named as well
     2  the question could not be answered: no packet, an unreadable packet, or GitHub gave no answer
-
-One deliberate consequence of merging the two halves into one status: `bin/review-packet.sh --check`
-answers "rebuild" for a pull request that is merely behind main, even though its content is unchanged,
-and a build of it refreshes nothing that the recut would not refresh. That is the cheaper of the two
-available answers - the alternative, a fourth status with its own exit code, changes the contract every
-caller reads - and the printed reason says which of the two fixes is meant, so the caller does not have
-to guess. Widen it to a separate status when a caller needs to branch on rebuild-vs-recut in code.
+    3  the packet still describes its head but the pull request has moved off its base (`behind` or
+       `dirty`): the pull request needs `bin/recut-pr.py`, not a rebuilt packet (friction item 166)
 """
 
 import argparse
@@ -105,7 +132,13 @@ SHA_RE = re.compile(r"^[0-9a-f]+$", re.IGNORECASE)
 # The answer, as an exit code. `unknown` is separate from `stale` on purpose: "the packet is wrong" and
 # "I could not tell" lead to different actions, and a check that conflates them teaches callers to
 # ignore it (friction item 33 is a script whose failure read as a result).
-EXIT_CODES = {"fresh": 0, "stale": 1, "unknown": 2}
+#
+# `stale` and `stale_base` are separate for the same reason one step further on (friction item 166):
+# "rebuild the packet" and "re-cut the pull request" are different actions, and one code for both is why
+# every session after PR #161 rebuilt a packet that could not be fixed by rebuilding it. 3 is the number
+# `bin/publish-review.py:466` (`STALE_BASE_EXIT`) already means by it, so the two scripts that answer
+# "the base moved" agree on the code a worker branches on.
+EXIT_CODES = {"fresh": 0, "stale": 1, "stale_base": 3, "unknown": 2}
 
 # `mergeable_state` values that mean the head can no longer be merged onto the base branch as the packet
 # recorded it, and what each one means - the base half of the answer (friction item 148). Only these two:
@@ -298,10 +331,13 @@ def base_reasons(packet, live, main=None):
     return reasons
 
 
-def assess(packet_meta, live_pull, main=None):
-    """Compare what a packet recorded with what the pull request says now, and say every way they differ.
+def head_reasons(packet, live):
+    """Every way the packet has fallen off the pull request's *head*, and nothing but that.
 
-    Two halves, one status; `main` supplies the base half's answer (see `base_reasons`).
+    The half friction item 41 was written for, extracted from `assess()` so the two halves can be told
+    apart by name instead of by reading the body - which is what friction item 166 needed: with one list
+    for both halves, `bin/review-packet.sh` could not tell a packet to rebuild from a pull request to
+    re-cut without parsing the reason text.
 
     The head commit decides whether the packet still describes the pull request. The title, the file count
     and the commit count are reported alongside it because a republish moves all three at once - the
@@ -309,23 +345,7 @@ def assess(packet_meta, live_pull, main=None):
     told only "stale" cannot tell a republish from a title edit. A packet that records no `generated_at`
     is stale on its own: a packet whose age cannot be established is exactly the defect this file was
     written for, and the answer tells the reader to rebuild it rather than guessing.
-
-    The base half (`base_reasons`, friction item 148) decides whether that pull request can still be
-    merged onto its branch. Both halves feed one `reasons` list and one status, and every reason names the
-    fix it means - rebuild the packet, or re-cut the pull request with `bin/recut-pr.py`.
     """
-    packet, live = recorded(read_meta(packet_meta)), from_pull(live_pull)
-    unknown = {"status": "unknown", "packet": packet, "live": live}
-
-    if not is_sha(live["head_sha"]):
-        return dict(unknown, reasons=["the pull request answer carries no head commit sha"])
-    if packet["number"] is not None and live["number"] is not None \
-            and packet["number"] != live["number"]:
-        return dict(unknown, reasons=["the packet describes pull request %s and the answer is for %s"
-                                      % (packet["number"], live["number"])])
-    if not is_sha(packet["head_sha"]):
-        return dict(unknown, reasons=["the packet records no head commit sha (rebuild it)"])
-
     reasons = []
     if not same_sha(packet["head_sha"], live["head_sha"]):
         reasons.append("head moved: the packet holds %s, pull request #%s is now at %s"
@@ -339,14 +359,66 @@ def assess(packet_meta, live_pull, main=None):
         if packet[field] is not None and live[field] is not None and packet[field] != live[field]:
             reasons.append("%s: the packet says %s, the pull request now says %s"
                            % (label, packet[field], live[field]))
-    reasons.extend(base_reasons(packet, live, main))
-    if not reasons:
-        stamped, moved = instant(packet["generated_at"]), instant(live["pr_updated_at"])
-        if stamped and moved and moved > stamped:
-            reasons.append("pull request #%s changed at %s, after the packet was built at %s; "
-                           "no field the packet records moved"
-                           % (live["number"], live["pr_updated_at"], packet["generated_at"]))
-    return dict(unknown, status="stale" if reasons else "fresh", reasons=reasons)
+    return reasons
+
+
+def late_update_reason(packet, live):
+    """A reason string when GitHub says the pull request moved after the build and nothing recorded did.
+
+    Asked only when both halves are otherwise silent - labels merged, a review posted, a milestone set:
+    movements the packet does not record. An `updated_at` that predates the stamp is the packet's own
+    fetch, not a change, and that is the fresh case.
+    """
+    stamped, moved = instant(packet["generated_at"]), instant(live["pr_updated_at"])
+    if stamped and moved and moved > stamped:
+        return ("pull request #%s changed at %s, after the packet was built at %s; "
+                "no field the packet records moved"
+                % (live["number"], live["pr_updated_at"], packet["generated_at"]))
+    return None
+
+
+def assess(packet_meta, live_pull, main=None):
+    """Compare what a packet recorded with what the pull request says now, and say every way they differ.
+
+    Two halves, three answers; `main` supplies the base half's answer (see `base_reasons`).
+
+    `head_reasons` (friction item 41) answers "does this packet still describe the pull request" and
+    `base_reasons` (friction item 148) answers "can that pull request still be merged onto its branch".
+    Friction item 166 is why they no longer share one status: a caller that has to choose between
+    rebuilding and re-cutting was given one word for both, and rebuilt.
+
+      * both halves silent and no late `updated_at` -> `fresh`; the base tip, the head and the stamp agree;
+      * the head half has anything to say -> `stale`, and every reason from both halves is printed. The
+        status is the head half's word because the head half is the one that forces a rebuild - a pull
+        request that needs re-cutting too will change its head when it is re-cut, so rebuilding now is the
+        answer every caller already gave (see the module docstring for the call and what would change it);
+      * only the base half has anything to say -> `stale_base`: the packet still describes the pull request
+        it was built from, so rebuilding it refreshes nothing, and `bin/recut-pr.py` is the fix.
+
+    Every reason names the fix it means - rebuild the packet, or re-cut the pull request with
+    `bin/recut-pr.py` - and `EXIT_CODES` turns the status into the code a gate branches on.
+    """
+    packet, live = recorded(read_meta(packet_meta)), from_pull(live_pull)
+    unknown = {"status": "unknown", "packet": packet, "live": live}
+
+    if not is_sha(live["head_sha"]):
+        return dict(unknown, reasons=["the pull request answer carries no head commit sha"])
+    if packet["number"] is not None and live["number"] is not None \
+            and packet["number"] != live["number"]:
+        return dict(unknown, reasons=["the packet describes pull request %s and the answer is for %s"
+                                      % (packet["number"], live["number"])])
+    if not is_sha(packet["head_sha"]):
+        return dict(unknown, reasons=["the packet records no head commit sha (rebuild it)"])
+
+    head, base = head_reasons(packet, live), base_reasons(packet, live, main)
+    if head:
+        status, reasons = "stale", head + base
+    elif base:
+        status, reasons = "stale_base", list(base)
+    else:
+        late = late_update_reason(packet, live)
+        status, reasons = ("stale", [late]) if late else ("fresh", [])
+    return dict(unknown, status=status, reasons=reasons)
 
 
 def short(value):

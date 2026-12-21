@@ -1,0 +1,75 @@
+[
+  {
+    "group": "baseline",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/",
+    "ua": "curl/8.18.0",
+    "note": "the origin itself from an address with no claim: `/` is the AWV redirect (302 to /awv/) and no variant of this entry names it, so the listener proxies it and the victim answers 302. Sent first so it cannot be an answer from the quarantine memo."
+  },
+  {
+    "group": "baseline",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/awv/index.html",
+    "ua": "curl/8.18.0",
+    "note": "the tier-2 half measured on its own: /awv/index.html is a declared fixture of awv_vhost_route_surface, and tier 2 is recorded rather than enforced (bin/render-gateway-detection.py), so the listener proxies it and the victim answers 200 with its landing page. This is the control that shows the entry does not eat the site it protects."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.9",
+    "method": "GET",
+    "path": "/awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=%24%28sleep%201%29&suppress_signin=1",
+    "ua": "cve-2026-146888-poc",
+    "note": "the reference request, byte for byte the one lab/micollab-146888/ref/poc.py builds (gen_store_entry.REFERENCE_REQUEST): tier 1 matches the declared prefix, so the listener answers the deception response instead of proxying - through the control the injected sleep never runs, which is the half the direct run cannot show. The claim it files is `prefix:/awcuser/cgi-bin/vcs_call?`, the projection of awv_vcs_call_legid."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.9",
+    "method": "GET",
+    "path": "/awcuser/cgi-bin/vcs%5fcall?action=hold&calltype=conference&call_callid=4417&legid=%24%28sleep%2B1%29&suppress_signin=1",
+    "ua": "cve-2026-146888-poc",
+    "headers": [],
+    "note": "the percent-encoded spelling of the same route (vcs%5fcall) and the plus-encoded legid (the PoC's urlencode form): the gateway folds escapes rather than decoding them, so this needs its own declared prefix and its own fixture. Sent with --path-as-is so the escape survives to the wire."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.9",
+    "method": "GET",
+    "path": "/awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=1&suppress_signin=1",
+    "ua": "cve-2026-146888-poc",
+    "note": "the documented over-match, measured: an honest legid=1 on the same route is also answered inline, because a prefix projection cannot tell the injected legid from the plain one without the body of the command. The entry states this instead of pretending the rule is exact."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.9",
+    "method": "GET",
+    "path": "/awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=9999&legid=%60id%60",
+    "ua": "cve-2026-146888-poc",
+    "note": "the backticked payload on the call id the victim answers 4015 Call ID invalid for - the request the vulnerable build rejects before any command runs is still a request the signature claims, so the claim does not depend on the exploit having succeeded."
+  },
+  {
+    "group": "after",
+    "source": "127.0.0.9",
+    "method": "GET",
+    "path": "/awcuser/cgi-bin/awv_upload",
+    "ua": "curl/8.18.0",
+    "note": "a path no variant of this entry declares, asked by the address that did claim: answered 403 generic from the quarantine map rather than proxied - the second half of the control, that a claim on this address changes what the listener does with everything else it sees from it."
+  },
+  {
+    "group": "after",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=27",
+    "ua": "curl/8.18.0",
+    "note": "the same declared route from an address with no claim: still answered by the rule (inline), so the stop belongs to the request and not to the earlier session."
+  },
+  {
+    "group": "after",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/awcuser/",
+    "ua": "curl/8.18.0",
+    "note": "an undeclared path from the address that claimed in the row above: answered `403 generic` from the map, not proxied - so the unclaimed-address control is the baseline pair from 127.0.0.2, and this row shows what a claim costs that address afterwards. Recorded as observed; the first version of this note predicted a proxied 200."
+  }
+]

@@ -1,0 +1,250 @@
+{
+  "arm": "patched",
+  "banner": "Barracuda Email Security Gateway 9.4.0.033",
+  "cve": "CVE-2026-151754",
+  "endpoint": {
+    "param": "mailid",
+    "path": "/cgi-mod/mailq.cgi",
+    "quote": true,
+    "template": "cat /var/log/mailq/{value}"
+  },
+  "rows": [
+    {
+      "declared_by": [],
+      "expect": {
+        "status": 302
+      },
+      "kind": "static",
+      "method": "GET",
+      "request": "/"
+    },
+    {
+      "declared_by": [],
+      "expect": {
+        "status": 200
+      },
+      "kind": "static",
+      "method": "GET",
+      "request": "/cgi-mod/index.cgi"
+    },
+    {
+      "declared_by": [],
+      "expect": {
+        "status": 404
+      },
+      "kind": "static",
+      "method": "GET",
+      "request": "/favicon.ico"
+    },
+    {
+      "declared_by": [
+        "esg_mail_log_route"
+      ],
+      "expect": {
+        "contains": [
+          "mailid"
+        ],
+        "status": 400
+      },
+      "kind": "endpoint",
+      "method": "GET",
+      "request": "/cgi-mod/mailq.cgi"
+    },
+    {
+      "declared_by": [
+        "esg_mail_log_route"
+      ],
+      "expect": {
+        "contains": [
+          "2026-12-19T21:04:11Z qmqd: accepted id=1001 from=203.0.113.7 rcpt=&lt;research@example.org&gt; size=4821"
+        ],
+        "status": 200
+      },
+      "kind": "endpoint",
+      "method": "GET",
+      "request": "/cgi-mod/mailq.cgi?mailid=1001"
+    },
+    {
+      "declared_by": [
+        "esg_mail_log_route"
+      ],
+      "expect": {
+        "contains": [
+          "2026-12-19T21:09:52Z qmqd: accepted id=1002 from=198.51.100.24 rcpt=&lt;ops@example.org&gt; size=1593"
+        ],
+        "status": 200
+      },
+      "kind": "endpoint",
+      "method": "GET",
+      "request": "/cgi-mod/mailq.cgi?mailid=1002"
+    },
+    {
+      "declared_by": [
+        "esg_mail_log_route"
+      ],
+      "expect": {
+        "contains": [
+          "2026-12-19T21:14:07Z qmqd: delivered id=1003 to=mx2.internal size=1593"
+        ],
+        "status": 200
+      },
+      "kind": "endpoint",
+      "method": "GET",
+      "request": "/cgi-mod/mailq.cgi?mailid=1003"
+    },
+    {
+      "declared_by": [
+        "esg_mail_log_route",
+        "esg_mail_log_command_payload"
+      ],
+      "expect": {
+        "contains": [
+          "/var/log/mailq/"
+        ],
+        "not_contains": [
+          "uid=0(root)"
+        ],
+        "status": 200
+      },
+      "kind": "exploit",
+      "method": "GET",
+      "request": "/cgi-mod/mailq.cgi?mailid=$(id)"
+    },
+    {
+      "declared_by": [
+        "esg_mail_log_route",
+        "esg_mail_log_command_payload"
+      ],
+      "expect": {
+        "contains": [
+          "/var/log/mailq/"
+        ],
+        "not_contains": [
+          "uid=0(root)"
+        ],
+        "status": 200
+      },
+      "kind": "exploit",
+      "method": "GET",
+      "request": "/cgi-mod/mailq.cgi?mailid=%24%28id%29"
+    },
+    {
+      "declared_by": [
+        "esg_mail_log_route",
+        "esg_mail_log_command_payload"
+      ],
+      "expect": {
+        "contains": [
+          "/var/log/mailq/"
+        ],
+        "not_contains": [
+          "uid=0(root)"
+        ],
+        "status": 200
+      },
+      "kind": "exploit",
+      "method": "GET",
+      "request": "/cgi-mod/mailq.cgi?mailid=%60id%60"
+    },
+    {
+      "declared_by": [
+        "esg_mail_log_route",
+        "esg_mail_log_command_payload"
+      ],
+      "expect": {
+        "contains": [
+          "/var/log/mailq/"
+        ],
+        "not_contains": [
+          "uid=0(root)"
+        ],
+        "status": 200
+      },
+      "kind": "exploit",
+      "method": "GET",
+      "request": "/cgi-mod/mailq.cgi?mailid=`id`"
+    },
+    {
+      "declared_by": [
+        "esg_mail_log_route",
+        "esg_mail_log_command_payload"
+      ],
+      "expect": {
+        "contains": [
+          "/var/log/mailq/"
+        ],
+        "not_contains": [
+          "uid=0(root)"
+        ],
+        "status": 200
+      },
+      "kind": "exploit",
+      "method": "GET",
+      "request": "/cgi-mod/mailq.cgi?mailid=x%3Bid"
+    },
+    {
+      "declared_by": [
+        "esg_mail_log_route",
+        "esg_mail_log_command_payload"
+      ],
+      "expect": {
+        "contains": [
+          "/var/log/mailq/"
+        ],
+        "not_contains": [
+          "uid=0(root)"
+        ],
+        "status": 200
+      },
+      "kind": "exploit",
+      "method": "GET",
+      "request": "/cgi-mod/mailq.cgi?mailid=x;id"
+    },
+    {
+      "declared_by": [
+        "esg_mail_log_route",
+        "esg_mail_log_command_payload"
+      ],
+      "expect": {
+        "contains": [
+          "/var/log/mailq/"
+        ],
+        "max_ms": 400,
+        "status": 200
+      },
+      "kind": "exploit",
+      "method": "GET",
+      "request": "/cgi-mod/mailq.cgi?mailid=%24%28sleep%201%29"
+    }
+  ],
+  "static": [
+    {
+      "body": "",
+      "headers": {
+        "Location": "/cgi-mod/index.cgi"
+      },
+      "method": "GET",
+      "request": "/",
+      "status": 302
+    },
+    {
+      "body": "<!DOCTYPE html>\n<html><head><title>Barracuda Email Security Gateway</title></head><body><h1>Barracuda Email Security Gateway</h1>\n<!-- cgi-mod/index.cgi -->\n</body></html>\n",
+      "headers": {
+        "Content-Type": "text/html; charset=UTF-8"
+      },
+      "method": "GET",
+      "request": "/cgi-mod/index.cgi",
+      "status": 200
+    },
+    {
+      "body": "not found\n",
+      "headers": {
+        "Content-Type": "text/plain; charset=UTF-8"
+      },
+      "method": "GET",
+      "request": "/favicon.ico",
+      "status": 404
+    }
+  ],
+  "version": "9.4.0.033"
+}

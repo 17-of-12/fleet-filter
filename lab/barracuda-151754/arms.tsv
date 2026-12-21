@@ -1,0 +1,8 @@
+# CVE-2026-151754 - every container this lane builds and starts, one row per arm.
+# Rendered by lab/barracuda-151754/gen_store_entry.py from the ARMS table; the file is the artefact that
+# lab/php-151055/arms.tsv, lab/dlink-151073/arms.tsv and lab/micollab-146888/arms.tsv
+# exist for (friction-159: a lane whose manifest and its running container disagreed about
+# a port). provision.sh and poc.py read the port, container and host from here.
+arm	label	image	container	host	ip	port	sapi	note
+vuln	vuln	localhost/ff-barracuda-151754:9.4.0.032-vuln	ff-barracuda-151754-vuln	ff-apache02	10.20.0.226	8174	python-httpd	the build immediately before the fixed release, so it is inside NVD's range (`all versions before 9.4.0.033`) and adjacent to the fix; the endpoint interpolates the mailid value into the command unquoted, which is the CWE-78 half of the advisory
+patched	patched	localhost/ff-barracuda-151754:9.4.0.033-patched	ff-barracuda-151754-patched	ff-apache02	10.20.0.226	8175	python-httpd	the release the vendor names as the fix (firmware 9.4.0.033, patch BNSF-40690); the same app and the same route set with `quote: true`, so the value reaches `cat` as a filename instead of as shell syntax - which is the fix the patch shipped, and it is why the patched arm answers the same requests with a `cat:` error instead of executing them

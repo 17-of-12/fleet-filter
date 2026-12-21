@@ -1677,6 +1677,10 @@ class CachedPacketReuse(unittest.TestCase):
     still describes `--pr`, and a packet that cannot answer FRESH is rebuilt. The conservative half is
     that "unknown" rebuilds too - a packet with no stamp, or one written for another pull request, is not
     the packet this build is for, and rebuilding is what the script did before any reuse rule existed.
+    The one exception is `STALE_BASE` (friction item 166): the stamp describes the head and only the base
+    moved, so the packet and its diff are exactly what `bin/recut-pr.py` will move onto current main, and
+    rebuilding them refreshes nothing - the class reasserts that the build reuses it and the `--check` for
+    the same pair still exits 3.
 
     Every case runs the real script inside a throwaway repository root (see `stub_repo_root`), so none of
     them needs a pull request and none can report green by running nothing (friction item 46).
@@ -1737,19 +1741,20 @@ class CachedPacketReuse(unittest.TestCase):
                 "base": {"sha": "a243b3fa74b4" + "1" * 28},
                 "updated_at": "2026-12-06T18:00:00Z", "changed_files": 1, "commits": 1}
 
-    def packet_meta(self, pull, head=None, changed_files=None):
+    def packet_meta(self, pull, head=None, changed_files=None, base=None):
         """The summary meta.json `bin/review-packet.sh` would have written for `pull`, or for an older head.
 
         Built with `bin/packet-freshness.py.stamp()` rather than written by hand, the same way
         `test_packet_freshness.py` builds one: a fixture that drifts from what the builder writes would
         test a shape no packet has. `head_sha` follows `head`, because that is what `stamp()` does and
         what `recorded()` reads first - a fixture that set the twelve-character field alone would be a
-        packet the script never writes.
+        packet the script never writes. `base` overrides the recorded base for the cases where the base
+        branch moved and the head did not (friction item 166).
         """
         recorded_head = (head or pull["head"]["sha"])[:40]
         meta = dict(FRESHNESS.stamp(pull, "2026-12-06T18:30:00Z"))
         meta.update({"number": pull["number"], "title": pull["title"],
-                     "base": pull["base"]["sha"][:12], "head": recorded_head[:12],
+                     "base": (base or pull["base"]["sha"])[:12], "head": recorded_head[:12],
                      "head_sha": recorded_head})
         if changed_files is not None:
             meta["changed_files"] = changed_files
@@ -1834,6 +1839,43 @@ class CachedPacketReuse(unittest.TestCase):
         self.assertEqual("stub diff\n", self.read_diff(packet),
                          "it said rebuilding and then did not build: the diff is not the fixture's")
         self.assertNotEqual(0, status, "a build that cannot reach the API exited green")
+
+    def test_a_packet_whose_base_moved_is_reused_and_named_as_needing_recut_pr(self):
+        """friction item 166, PR #161: published at base `55ef8a05b9ca`, main now `56fb1267a42d`, no verdict.
+
+        `--check` answers `STALE_BASE`/3 for that packet - its head is unchanged and only its base moved -
+        and until this change a build treated 1 and 3 identically: rebuild, which fetches a diff the recut
+        has not changed and which cannot even be fetched past 300 files (friction item 60). The two
+        halves of the caller's contract are asserted together here, because they are one argv in the
+        script: the build reuses the packet and says the fix is `bin/recut-pr.py`, and `--check` on the
+        same pair still exits 3 for a script that branches on it.
+        """
+        pull = dict(self.live_pull(), mergeable_state="dirty")     # exactly what GitHub reports for #161
+        pull_path = write_pull(os.path.join(self.root, "dirty-83.json"), pull)
+        packet = write_packet(os.path.join(self.root, "tmp", "review-83-base-moved"),
+                              self.packet_meta(pull, base="55ef8a05b9ca" + "2" * 28),
+                              extra={"diff.patch": "the diff this packet was built from\n"})
+        before = self.read(packet, "meta.json")
+        status, out, err = self.build(83, packet, pull_path)
+        self.assertEqual(0, status, "a build refused to reuse a packet whose content is intact: %r"
+                         % (out + err)[:500])
+        self.assertIn("recut-pr.py", out + err,
+                      "the reuse did not name the fix the answer names: %r" % (out + err)[:500])
+        # The whole line, not a substring: the first version of this branch passed a substring assert
+        # while printing `... intact; the '\n'fix is bin/recut-pr.py ...`, because the shell had split the
+        # format string into a format and an argument.
+        self.assertEqual("review-packet: pull request 83: STALE_BASE - %s is reused, the fix is "
+                         "bin/recut-pr.py and not a rebuild" % packet,
+                         (out + err).strip().splitlines()[0],
+                         "the reuse line the script prints is not what the test read: %r" % out[:400])
+        self.assertEqual("the diff this packet was built from\n", self.read(packet, "diff.patch"),
+                         "the build ran anyway; a base-only staleness has to be reused, not rebuilt")
+        self.assertEqual(before, self.read(packet, "meta.json"),
+                         "meta.json changed even though the packet was reported as reused")
+        check_status, check_out, _ = self.build(83, packet, pull_path, check=True)
+        self.assertEqual(3, check_status, check_out.strip())
+        self.assertIn("STALE_BASE", check_out)
+        self.assertIn("bin/recut-pr.py", check_out)
 
     def test_a_packet_for_another_pull_request_is_not_answered_for_this_one(self):
         """"A stale one reads as a packet for whatever pull request is next" - the pairing half.

@@ -1,0 +1,84 @@
+# CVE-2026-146888 (Mitel MiCollab / Audio, Web and Video Conferencing, command injection in the
+# vcs_call CGI's `legid` parameter, MISA-2026-0015, fixed in MiCollab 10.3 HF1 / 10.3.0.105) victim.
+#
+# Mitel ships no container image for MiCollab - the product is an appliance/VM install - so this lane
+# builds the same kind of synthetic victim lab/micollab-146879, lab/dlink-151073 and
+# lab/apim-139934 build: the HTTP surface the signature entry declares, plus the behaviour the CVE is
+# about, from one Python file generated from controller/signatures/signatures.yaml.
+#
+# One build arg separates the two images (the lab/iis-145705 and lab/dotnet-142748 pattern):
+#
+#   arms/vuln.json     arms.unauthenticated_hold_allowed true + arms.legid_escaping false - the CGI
+#                      honours `suppress_signin=1`, so an unauthenticated request reaches the shell
+#                      and `legid` is interpolated into the tpclient command unquoted, so
+#                      `legid=$(id)` executes: the CVE written as data.
+#   arms/patched.json  the same app and the same row set, with the bypass removed - the
+#                      unauthenticated request is refused with `code="1500" Signin cookies invalid`
+#                      before any command is built - and with legid shell-quoted as defence in depth,
+#                      which is what the authenticated request shows. The version here (10.3.0.105)
+#                      is quoted from the advisory's fixed version, as in lab/micollab-146879.
+#
+# Build context: lab/micollab-146888/tmp (assembled by provision.sh; `tmp/` is gitignored), which
+# holds this file plus app/{vcsserver.py,routes.json,arms/}.
+
+ARG BASE_IMAGE=docker.io/library/python:3.12-alpine
+FROM ${BASE_IMAGE}
+
+ARG ARM=vuln
+LABEL org.opencontainers.image.title="ff-micollab-146888-${ARM}" \
+      org.opencontainers.image.description="MiCollab AWV 10.3 vcs_call ${ARM} server for CVE-2026-146888 lab victim" \
+      ff.victim="ff-micollab-146888-${ARM}" \
+      ff.product="micollab-lab" \
+      ff.cve="CVE-2026-146888" \
+      ff.arm="${ARM}"
+
+COPY app /app
+
+# The appliance's `tpclient` talks to the call server; the victim installs a stub that prints the
+# arguments the CGI passed to it (`printf 'tpclient: %s\n' "$*"`), which is what makes the injected
+# command observable on both arms - the real CGI returns no command output at all, which is why the
+# upstream PoC has to measure a delay instead of reading a marker. The stub's output is exactly the
+# string app/vcsserver.py's `model_stdout()` predicts for each command, so the `--execute` line below
+# compares the model with what /bin/sh really produced rather than with a typed claim. It is a file
+# in the lane rather than a `printf` written at build time, because the quoting of a nested printf is
+# how the first version of this image failed to build; a committed file can be read.
+RUN set -eu; \
+    mkdir -p /usr/awc/tns; \
+    install -m 755 /app/tpclient /usr/awc/tns/tpclient; \
+    [ "$(/usr/awc/tns/tpclient a b)" = "tpclient: a b" ]
+
+# The checks baked into the image, the way lab/dotnet-142748's `nginx -t` line is: the victim's own
+# code re-answers every row its arm spec declares and the build fails if a byte moved (the
+# lab/apim-139934 failure mode - an answer table built apart from the program that served it), and
+# then runs every recorded command through /bin/sh so a wrong shell model fails the build instead of
+# shipping (lab/dlink-151073's Containerfile does the same for its dispatcher). Finally each arm is
+# held to its own file: the two switches that ARE the fix are grepped, because a vuln.json that lost
+# the unquoted legid or a patched.json that grew it would otherwise ship swapped arms - the whole
+# difference between "exploited" and "fixed" in this lane (the lab/micollab-146879 build-time grep).
+RUN set -eu; \
+    grep -q '"generated_by": "lab/micollab-146888/gen_store_entry.py"' /app/routes.json; \
+    python3 -c "import json,sys; d=json.load(open('/app/routes.json')); sys.exit(0 if d['cve']=='CVE-2026-146888' else 1)"; \
+    case "${ARM}" in \
+      vuln)   grep -q '"unauthenticated_hold_allowed": true' /app/arms/vuln.json; \
+              grep -q '"legid_escaping": false' /app/arms/vuln.json; \
+              ! grep -q '"legid_escaping": true' /app/arms/vuln.json; \
+              python3 /app/vcsserver.py --arm vuln --self-test > /dev/null; \
+              python3 /app/vcsserver.py --arm vuln --execute > /dev/null ;; \
+      patched) grep -q '"unauthenticated_hold_allowed": false' /app/arms/patched.json; \
+              ! grep -q '"unauthenticated_hold_allowed": true' /app/arms/patched.json; \
+              grep -q '"legid_escaping": true' /app/arms/patched.json; \
+              ! grep -q '"legid_escaping": false' /app/arms/patched.json; \
+              python3 /app/vcsserver.py --arm patched --self-test > /dev/null; \
+              python3 /app/vcsserver.py --arm patched --execute > /dev/null ;; \
+      *) exit 1 ;; \
+    esac
+
+# The arm is a build arg, so CMD has to read it back from the environment: an exec-form CMD would
+# freeze `--arm vuln` into both images and the patched container would serve the vulnerable spec
+# while its label said otherwise (the lab/apim-139934 bug class, recorded in
+# lab/apps/micollab.md for the 146879 lane).
+ENV FF_ARM=${ARM}
+ENV FF_EXECUTE=1
+WORKDIR /app
+EXPOSE 8080
+CMD sh -c 'exec python3 /app/vcsserver.py --arm "$FF_ARM" --port 8080'
