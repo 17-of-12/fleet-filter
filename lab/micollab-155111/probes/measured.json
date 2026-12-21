@@ -1,0 +1,753 @@
+{
+ "app": "micollab-155111",
+ "cve": "CVE-2026-155111",
+ "probes": [
+  {
+   "arm": "vuln",
+   "body_preview": "<html><head><title>Object moved</title></head>\n<body><h1>Object Moved</h1></body></html>\n",
+   "bytes": 89,
+   "group": "app_surface",
+   "headers": {},
+   "method": "GET",
+   "request": "/",
+   "response_headers": {
+    "Content-Type": "text/html",
+    "Location": "/awv/",
+    "Server": "MiCollab AWV 10.3.0.18"
+   },
+   "sha256": "85de08b1a860dbc848bbd3bd773e767a41a44202e785515a1568771f4454bc8e",
+   "status": 302,
+   "variant": "awv_vhost_route_surface"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "<html><head><title>Mitel MiCollab - Audio, Web and Video Conferencing</title></head>\n<body><h1>Mitel MiCollab</h1>\n<p>Audio, Web and Video Conferencing 10.3.0.18</p>\n<p><a href=\"/awv/userfiles/\">userfiles</a></p></body></html>\n",
+   "bytes": 227,
+   "group": "app_surface",
+   "headers": {},
+   "method": "GET",
+   "request": "/awv/",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "b6569c77c4499d343bdc71bf51a320a6a4beca9dbb0b372a7fc53160b0fe07a8",
+   "status": 200,
+   "variant": "awv_vhost_route_surface"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "<html><head><title>Mitel MiCollab - Audio, Web and Video Conferencing</title></head>\n<body><h1>Mitel MiCollab</h1>\n<p>Audio, Web and Video Conferencing 10.3.0.18</p>\n<p><a href=\"/awv/userfiles/\">userfiles</a></p></body></html>\n",
+   "bytes": 227,
+   "group": "app_surface",
+   "headers": {},
+   "method": "GET",
+   "request": "/awv",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "b6569c77c4499d343bdc71bf51a320a6a4beca9dbb0b372a7fc53160b0fe07a8",
+   "status": 200,
+   "variant": "awv_vhost_route_surface"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "<html><head><title>Mitel MiCollab - Audio, Web and Video Conferencing</title></head>\n<body><h1>Mitel MiCollab</h1>\n<p>Audio, Web and Video Conferencing 10.3.0.18</p>\n<p><a href=\"/awv/userfiles/\">userfiles</a></p></body></html>\n",
+   "bytes": 227,
+   "group": "app_surface",
+   "headers": {},
+   "method": "GET",
+   "request": "/awv/index.html",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "b6569c77c4499d343bdc71bf51a320a6a4beca9dbb0b372a7fc53160b0fe07a8",
+   "status": 200,
+   "variant": "awv_vhost_route_surface"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "<html><head><title>AWC User</title></head>\n<body><h1>Audio, Web and Video Conferencing</h1>\n<p>user portal 10.3.0.18</p></body></html>\n",
+   "bytes": 135,
+   "group": "app_surface",
+   "headers": {},
+   "method": "GET",
+   "request": "/awcuser/",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "5fd4cb5b811186a90b785bf23383b591759aed82736ffc9a8617155708f1185f",
+   "status": 200,
+   "variant": "awv_vhost_route_surface"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "<html><head><title>AWC User CGI-BIN</title></head>\n<body><h1>AWC User CGI-BIN</h1>\n<p>vcs_call</p>\n<p>vcs%5fcall</p>\n</body></html>\n",
+   "bytes": 132,
+   "group": "app_surface",
+   "headers": {},
+   "method": "GET",
+   "request": "/awcuser/cgi-bin/",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "d12c65716fa0ea5cfffe326cb2f317623b65dc6d542f0caf2866afe4918cd099",
+   "status": 200,
+   "variant": "awv_vhost_route_surface"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "<html><head><title>The page cannot be found</title></head>\n<body><h1>404 - Page not found</h1>\n<p>AWV 10.3.0.18</p></body></html>\n",
+   "bytes": 130,
+   "group": "app_surface",
+   "headers": {},
+   "method": "GET",
+   "request": "/nope",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "24fefd615c39cdf5aad6f936bde64793d89e0c7d00c4569d4bd050e906b07dbf",
+   "status": 404,
+   "variant": "awv_vhost_route_surface"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "<html><head><title>AWV</title></head><body>\ncontent: /awv/userfiles/default.aspx\nexecuted as: uid=500(www) gid=500(www) groups=500(www)\n</body></html>\n",
+   "bytes": 151,
+   "group": "staged_content",
+   "headers": {
+    "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+   },
+   "method": "GET",
+   "request": "/awv/userfiles/",
+   "response_headers": {
+    "Content-Type": "text/html",
+    "Server": "MiCollab AWV 10.3.0.18"
+   },
+   "sha256": "79e747b9b51d8a44991cc0fe8dd3fcaea506e155af5e5f0a2220f38fc2105eb8",
+   "status": 200,
+   "variant": "awv_userfiles_staged_content"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "<html><head><title>AWV</title></head><body>\ncontent: /awv/userfiles/default.aspx\nexecuted as: uid=500(www) gid=500(www) groups=500(www)\n</body></html>\n",
+   "bytes": 151,
+   "group": "staged_content",
+   "headers": {},
+   "method": "GET",
+   "request": "/awv/userfiles/",
+   "response_headers": {
+    "Content-Type": "text/html",
+    "Server": "MiCollab AWV 10.3.0.18"
+   },
+   "sha256": "79e747b9b51d8a44991cc0fe8dd3fcaea506e155af5e5f0a2220f38fc2105eb8",
+   "status": 200,
+   "variant": "awv_userfiles_staged_content"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "<html><head><title>AWV</title></head><body>\ncontent: /awv/userfiles/default.aspx\nexecuted as: uid=500(www) gid=500(www) groups=500(www)\n</body></html>\n",
+   "bytes": 151,
+   "group": "staged_content",
+   "headers": {
+    "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+   },
+   "method": "GET",
+   "request": "/awv/userfiles/default.aspx",
+   "response_headers": {
+    "Content-Type": "text/html",
+    "Server": "MiCollab AWV 10.3.0.18"
+   },
+   "sha256": "79e747b9b51d8a44991cc0fe8dd3fcaea506e155af5e5f0a2220f38fc2105eb8",
+   "status": 200,
+   "variant": "awv_userfiles_staged_content"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "<html><head><title>AWV</title></head><body>\ncontent: /awv/userfiles/default.aspx\nexecuted as: uid=500(www) gid=500(www) groups=500(www)\n</body></html>\n",
+   "bytes": 151,
+   "group": "staged_content",
+   "headers": {},
+   "method": "GET",
+   "request": "/awv/userfiles/default.aspx",
+   "response_headers": {
+    "Content-Type": "text/html",
+    "Server": "MiCollab AWV 10.3.0.18"
+   },
+   "sha256": "79e747b9b51d8a44991cc0fe8dd3fcaea506e155af5e5f0a2220f38fc2105eb8",
+   "status": 200,
+   "variant": "awv_userfiles_staged_content"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "<html><head><title>AWV</title></head><body>\ncontent: /awv/userfiles/x.aspx\nexecuted as: uid=500(www) gid=500(www) groups=500(www)\n</body></html>\n",
+   "bytes": 145,
+   "group": "staged_content",
+   "headers": {
+    "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+   },
+   "method": "GET",
+   "request": "/awv/userfiles/x.aspx",
+   "response_headers": {
+    "Content-Type": "text/html",
+    "Server": "MiCollab AWV 10.3.0.18"
+   },
+   "sha256": "4c8ac7a9c015a242412a51c7bc450f65a85e1e5161988a10cec09c467658cee7",
+   "status": 200,
+   "variant": "awv_userfiles_staged_content"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "<html><head><title>AWV</title></head><body>\ncontent: /awv/userfiles/x.aspx\nexecuted as: uid=500(www) gid=500(www) groups=500(www)\n</body></html>\n",
+   "bytes": 145,
+   "group": "staged_content",
+   "headers": {},
+   "method": "GET",
+   "request": "/awv/userfiles/x.aspx",
+   "response_headers": {
+    "Content-Type": "text/html",
+    "Server": "MiCollab AWV 10.3.0.18"
+   },
+   "sha256": "4c8ac7a9c015a242412a51c7bc450f65a85e1e5161988a10cec09c467658cee7",
+   "status": 200,
+   "variant": "awv_userfiles_staged_content"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "<html><head><title>AWV</title></head><body>\ncontent: /awv/userfiles/x.aspx\nexecuted as: uid=500(www) gid=500(www) groups=500(www)\n</body></html>\n",
+   "bytes": 145,
+   "group": "staged_content",
+   "headers": {
+    "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+   },
+   "method": "GET",
+   "request": "/awv/userfiles/x%2easpx",
+   "response_headers": {
+    "Content-Type": "text/html",
+    "Server": "MiCollab AWV 10.3.0.18"
+   },
+   "sha256": "4c8ac7a9c015a242412a51c7bc450f65a85e1e5161988a10cec09c467658cee7",
+   "status": 200,
+   "variant": "awv_userfiles_staged_content"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "<html><head><title>AWV</title></head><body>\ncontent: /awv/userfiles/x.aspx\nexecuted as: uid=500(www) gid=500(www) groups=500(www)\n</body></html>\n",
+   "bytes": 145,
+   "group": "staged_content",
+   "headers": {},
+   "method": "GET",
+   "request": "/awv/userfiles/x%2easpx",
+   "response_headers": {
+    "Content-Type": "text/html",
+    "Server": "MiCollab AWV 10.3.0.18"
+   },
+   "sha256": "4c8ac7a9c015a242412a51c7bc450f65a85e1e5161988a10cec09c467658cee7",
+   "status": 200,
+   "variant": "awv_userfiles_staged_content"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "MiCollab AWV conference notes - uploaded by the conference organiser.\n",
+   "bytes": 70,
+   "group": "staged_content",
+   "headers": {
+    "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+   },
+   "method": "GET",
+   "request": "/awv/userfiles/notes.txt",
+   "response_headers": {
+    "Content-Type": "text/plain",
+    "Server": "MiCollab AWV 10.3.0.18"
+   },
+   "sha256": "7cde44a70b1288446f5e7f768fc1a6417fc0c235939f5f2b73cf18b4534cb7d9",
+   "status": 200,
+   "variant": "awv_userfiles_staged_content"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "MiCollab AWV conference notes - uploaded by the conference organiser.\n",
+   "bytes": 70,
+   "group": "staged_content",
+   "headers": {},
+   "method": "GET",
+   "request": "/awv/userfiles/notes.txt",
+   "response_headers": {
+    "Content-Type": "text/plain",
+    "Server": "MiCollab AWV 10.3.0.18"
+   },
+   "sha256": "7cde44a70b1288446f5e7f768fc1a6417fc0c235939f5f2b73cf18b4534cb7d9",
+   "status": 200,
+   "variant": "awv_userfiles_staged_content"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "<html><head><title>The page cannot be found</title></head>\n<body><h1>404 - Page not found</h1>\n<p>AWV 10.3.0.18</p></body></html>\n",
+   "bytes": 130,
+   "group": "not_served",
+   "headers": {},
+   "method": "GET",
+   "request": "/mca/Conferences",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "24fefd615c39cdf5aad6f936bde64793d89e0c7d00c4569d4bd050e906b07dbf",
+   "status": 404,
+   "variant": "awv_userfiles_staged_content"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "<html><head><title>The page cannot be found</title></head>\n<body><h1>404 - Page not found</h1>\n<p>AWV 10.3.0.18</p></body></html>\n",
+   "bytes": 130,
+   "group": "not_served",
+   "headers": {},
+   "method": "GET",
+   "request": "/mca/",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "24fefd615c39cdf5aad6f936bde64793d89e0c7d00c4569d4bd050e906b07dbf",
+   "status": 404,
+   "variant": "awv_userfiles_staged_content"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "<html><head><title>The page cannot be found</title></head>\n<body><h1>404 - Page not found</h1>\n<p>AWV 10.3.0.18</p></body></html>\n",
+   "bytes": 130,
+   "group": "not_served",
+   "headers": {},
+   "method": "GET",
+   "request": "/awcuser/cgi-bin/vcs_call",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "24fefd615c39cdf5aad6f936bde64793d89e0c7d00c4569d4bd050e906b07dbf",
+   "status": 404,
+   "variant": "awv_userfiles_staged_content"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "<html><head><title>The page cannot be found</title></head>\n<body><h1>404 - Page not found</h1>\n<p>AWV 10.3.0.18</p></body></html>\n",
+   "bytes": 130,
+   "group": "not_served",
+   "headers": {},
+   "method": "GET",
+   "request": "/favicon.ico",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "24fefd615c39cdf5aad6f936bde64793d89e0c7d00c4569d4bd050e906b07dbf",
+   "status": 404,
+   "variant": "awv_userfiles_staged_content"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "<html><head><title>The page cannot be found</title></head>\n<body><h1>404 - Page not found</h1>\n<p>AWV 10.3.0.18</p></body></html>\n",
+   "bytes": 130,
+   "group": "not_served",
+   "headers": {},
+   "method": "GET",
+   "request": "/awv/userfilesx",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "24fefd615c39cdf5aad6f936bde64793d89e0c7d00c4569d4bd050e906b07dbf",
+   "status": 404,
+   "variant": "awv_userfiles_staged_content"
+  },
+  {
+   "arm": "vuln",
+   "body_preview": "<html><head><title>The page cannot be found</title></head>\n<body><h1>404 - Page not found</h1>\n<p>AWV 10.3.0.18</p></body></html>\n",
+   "bytes": 130,
+   "group": "not_served",
+   "headers": {},
+   "method": "GET",
+   "request": "/awv/user",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "24fefd615c39cdf5aad6f936bde64793d89e0c7d00c4569d4bd050e906b07dbf",
+   "status": 404,
+   "variant": "awv_userfiles_staged_content"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "<html><head><title>Object moved</title></head>\n<body><h1>Object Moved</h1></body></html>\n",
+   "bytes": 89,
+   "group": "app_surface",
+   "headers": {},
+   "method": "GET",
+   "request": "/",
+   "response_headers": {
+    "Content-Type": "text/html",
+    "Location": "/awv/",
+    "Server": "MiCollab AWV 10.3.0.105"
+   },
+   "sha256": "85de08b1a860dbc848bbd3bd773e767a41a44202e785515a1568771f4454bc8e",
+   "status": 302,
+   "variant": "awv_vhost_route_surface"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "<html><head><title>Mitel MiCollab - Audio, Web and Video Conferencing</title></head>\n<body><h1>Mitel MiCollab</h1>\n<p>Audio, Web and Video Conferencing 10.3.0.105</p>\n<p><a href=\"/awv/userfiles/\">userfiles</a></p></body></html>\n",
+   "bytes": 228,
+   "group": "app_surface",
+   "headers": {},
+   "method": "GET",
+   "request": "/awv/",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "dffe88529d453696ef7963d20f45ad60e6cf35219a0a3da00b4e467cbe159ccf",
+   "status": 200,
+   "variant": "awv_vhost_route_surface"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "<html><head><title>Mitel MiCollab - Audio, Web and Video Conferencing</title></head>\n<body><h1>Mitel MiCollab</h1>\n<p>Audio, Web and Video Conferencing 10.3.0.105</p>\n<p><a href=\"/awv/userfiles/\">userfiles</a></p></body></html>\n",
+   "bytes": 228,
+   "group": "app_surface",
+   "headers": {},
+   "method": "GET",
+   "request": "/awv",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "dffe88529d453696ef7963d20f45ad60e6cf35219a0a3da00b4e467cbe159ccf",
+   "status": 200,
+   "variant": "awv_vhost_route_surface"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "<html><head><title>Mitel MiCollab - Audio, Web and Video Conferencing</title></head>\n<body><h1>Mitel MiCollab</h1>\n<p>Audio, Web and Video Conferencing 10.3.0.105</p>\n<p><a href=\"/awv/userfiles/\">userfiles</a></p></body></html>\n",
+   "bytes": 228,
+   "group": "app_surface",
+   "headers": {},
+   "method": "GET",
+   "request": "/awv/index.html",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "dffe88529d453696ef7963d20f45ad60e6cf35219a0a3da00b4e467cbe159ccf",
+   "status": 200,
+   "variant": "awv_vhost_route_surface"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "<html><head><title>AWC User</title></head>\n<body><h1>Audio, Web and Video Conferencing</h1>\n<p>user portal 10.3.0.105</p></body></html>\n",
+   "bytes": 136,
+   "group": "app_surface",
+   "headers": {},
+   "method": "GET",
+   "request": "/awcuser/",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "b0412b8f7be9e0b525522684b19f6acb4ed032cfd303f3fd690ffc8666e96f14",
+   "status": 200,
+   "variant": "awv_vhost_route_surface"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "<html><head><title>AWC User CGI-BIN</title></head>\n<body><h1>AWC User CGI-BIN</h1>\n<p>vcs_call</p>\n<p>vcs%5fcall</p>\n</body></html>\n",
+   "bytes": 132,
+   "group": "app_surface",
+   "headers": {},
+   "method": "GET",
+   "request": "/awcuser/cgi-bin/",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "d12c65716fa0ea5cfffe326cb2f317623b65dc6d542f0caf2866afe4918cd099",
+   "status": 200,
+   "variant": "awv_vhost_route_surface"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "<html><head><title>The page cannot be found</title></head>\n<body><h1>404 - Page not found</h1>\n<p>AWV 10.3.0.105</p></body></html>\n",
+   "bytes": 131,
+   "group": "app_surface",
+   "headers": {},
+   "method": "GET",
+   "request": "/nope",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "385b896287ebb9fc25a808dbaef1c2d2b849eae46ada7000c6439cb11b80bf5b",
+   "status": 404,
+   "variant": "awv_vhost_route_surface"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "<html><head><title>AWV</title></head><body>\ncontent: /awv/userfiles/default.aspx\nexecuted as: uid=500(www) gid=500(www) groups=500(www)\n</body></html>\n",
+   "bytes": 151,
+   "group": "staged_content",
+   "headers": {
+    "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+   },
+   "method": "GET",
+   "request": "/awv/userfiles/",
+   "response_headers": {
+    "Content-Type": "text/html",
+    "Server": "MiCollab AWV 10.3.0.105"
+   },
+   "sha256": "79e747b9b51d8a44991cc0fe8dd3fcaea506e155af5e5f0a2220f38fc2105eb8",
+   "status": 200,
+   "variant": "awv_userfiles_staged_content"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "<html><head><title>Unauthorized</title></head>\n<body><h1>401 - Unauthorized: Access is denied due to invalid credentials.</h1>\n<p>AWV 10.3.0.105</p></body></html>\n",
+   "bytes": 163,
+   "group": "staged_content",
+   "headers": {},
+   "method": "GET",
+   "request": "/awv/userfiles/",
+   "response_headers": {
+    "Content-Type": "text/html",
+    "WWW-Authenticate": "Basic realm=\"MiCollab AWV\""
+   },
+   "sha256": "ae983407cd2667330f2b35afb9d81ce93e8f9726e6b9a746b463ffea7d553dcc",
+   "status": 401,
+   "variant": "awv_userfiles_staged_content"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "<html><head><title>AWV</title></head><body>\ncontent: /awv/userfiles/default.aspx\nexecuted as: uid=500(www) gid=500(www) groups=500(www)\n</body></html>\n",
+   "bytes": 151,
+   "group": "staged_content",
+   "headers": {
+    "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+   },
+   "method": "GET",
+   "request": "/awv/userfiles/default.aspx",
+   "response_headers": {
+    "Content-Type": "text/html",
+    "Server": "MiCollab AWV 10.3.0.105"
+   },
+   "sha256": "79e747b9b51d8a44991cc0fe8dd3fcaea506e155af5e5f0a2220f38fc2105eb8",
+   "status": 200,
+   "variant": "awv_userfiles_staged_content"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "<html><head><title>Unauthorized</title></head>\n<body><h1>401 - Unauthorized: Access is denied due to invalid credentials.</h1>\n<p>AWV 10.3.0.105</p></body></html>\n",
+   "bytes": 163,
+   "group": "staged_content",
+   "headers": {},
+   "method": "GET",
+   "request": "/awv/userfiles/default.aspx",
+   "response_headers": {
+    "Content-Type": "text/html",
+    "WWW-Authenticate": "Basic realm=\"MiCollab AWV\""
+   },
+   "sha256": "ae983407cd2667330f2b35afb9d81ce93e8f9726e6b9a746b463ffea7d553dcc",
+   "status": 401,
+   "variant": "awv_userfiles_staged_content"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "<html><head><title>AWV</title></head><body>\ncontent: /awv/userfiles/x.aspx\nexecuted as: uid=500(www) gid=500(www) groups=500(www)\n</body></html>\n",
+   "bytes": 145,
+   "group": "staged_content",
+   "headers": {
+    "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+   },
+   "method": "GET",
+   "request": "/awv/userfiles/x.aspx",
+   "response_headers": {
+    "Content-Type": "text/html",
+    "Server": "MiCollab AWV 10.3.0.105"
+   },
+   "sha256": "4c8ac7a9c015a242412a51c7bc450f65a85e1e5161988a10cec09c467658cee7",
+   "status": 200,
+   "variant": "awv_userfiles_staged_content"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "<html><head><title>Unauthorized</title></head>\n<body><h1>401 - Unauthorized: Access is denied due to invalid credentials.</h1>\n<p>AWV 10.3.0.105</p></body></html>\n",
+   "bytes": 163,
+   "group": "staged_content",
+   "headers": {},
+   "method": "GET",
+   "request": "/awv/userfiles/x.aspx",
+   "response_headers": {
+    "Content-Type": "text/html",
+    "WWW-Authenticate": "Basic realm=\"MiCollab AWV\""
+   },
+   "sha256": "ae983407cd2667330f2b35afb9d81ce93e8f9726e6b9a746b463ffea7d553dcc",
+   "status": 401,
+   "variant": "awv_userfiles_staged_content"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "<html><head><title>AWV</title></head><body>\ncontent: /awv/userfiles/x.aspx\nexecuted as: uid=500(www) gid=500(www) groups=500(www)\n</body></html>\n",
+   "bytes": 145,
+   "group": "staged_content",
+   "headers": {
+    "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+   },
+   "method": "GET",
+   "request": "/awv/userfiles/x%2easpx",
+   "response_headers": {
+    "Content-Type": "text/html",
+    "Server": "MiCollab AWV 10.3.0.105"
+   },
+   "sha256": "4c8ac7a9c015a242412a51c7bc450f65a85e1e5161988a10cec09c467658cee7",
+   "status": 200,
+   "variant": "awv_userfiles_staged_content"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "<html><head><title>Unauthorized</title></head>\n<body><h1>401 - Unauthorized: Access is denied due to invalid credentials.</h1>\n<p>AWV 10.3.0.105</p></body></html>\n",
+   "bytes": 163,
+   "group": "staged_content",
+   "headers": {},
+   "method": "GET",
+   "request": "/awv/userfiles/x%2easpx",
+   "response_headers": {
+    "Content-Type": "text/html",
+    "WWW-Authenticate": "Basic realm=\"MiCollab AWV\""
+   },
+   "sha256": "ae983407cd2667330f2b35afb9d81ce93e8f9726e6b9a746b463ffea7d553dcc",
+   "status": 401,
+   "variant": "awv_userfiles_staged_content"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "MiCollab AWV conference notes - uploaded by the conference organiser.\n",
+   "bytes": 70,
+   "group": "staged_content",
+   "headers": {
+    "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+   },
+   "method": "GET",
+   "request": "/awv/userfiles/notes.txt",
+   "response_headers": {
+    "Content-Type": "text/plain",
+    "Server": "MiCollab AWV 10.3.0.105"
+   },
+   "sha256": "7cde44a70b1288446f5e7f768fc1a6417fc0c235939f5f2b73cf18b4534cb7d9",
+   "status": 200,
+   "variant": "awv_userfiles_staged_content"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "<html><head><title>Unauthorized</title></head>\n<body><h1>401 - Unauthorized: Access is denied due to invalid credentials.</h1>\n<p>AWV 10.3.0.105</p></body></html>\n",
+   "bytes": 163,
+   "group": "staged_content",
+   "headers": {},
+   "method": "GET",
+   "request": "/awv/userfiles/notes.txt",
+   "response_headers": {
+    "Content-Type": "text/html",
+    "WWW-Authenticate": "Basic realm=\"MiCollab AWV\""
+   },
+   "sha256": "ae983407cd2667330f2b35afb9d81ce93e8f9726e6b9a746b463ffea7d553dcc",
+   "status": 401,
+   "variant": "awv_userfiles_staged_content"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "<html><head><title>The page cannot be found</title></head>\n<body><h1>404 - Page not found</h1>\n<p>AWV 10.3.0.105</p></body></html>\n",
+   "bytes": 131,
+   "group": "not_served",
+   "headers": {},
+   "method": "GET",
+   "request": "/mca/Conferences",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "385b896287ebb9fc25a808dbaef1c2d2b849eae46ada7000c6439cb11b80bf5b",
+   "status": 404,
+   "variant": "awv_userfiles_staged_content"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "<html><head><title>The page cannot be found</title></head>\n<body><h1>404 - Page not found</h1>\n<p>AWV 10.3.0.105</p></body></html>\n",
+   "bytes": 131,
+   "group": "not_served",
+   "headers": {},
+   "method": "GET",
+   "request": "/mca/",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "385b896287ebb9fc25a808dbaef1c2d2b849eae46ada7000c6439cb11b80bf5b",
+   "status": 404,
+   "variant": "awv_userfiles_staged_content"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "<html><head><title>The page cannot be found</title></head>\n<body><h1>404 - Page not found</h1>\n<p>AWV 10.3.0.105</p></body></html>\n",
+   "bytes": 131,
+   "group": "not_served",
+   "headers": {},
+   "method": "GET",
+   "request": "/awcuser/cgi-bin/vcs_call",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "385b896287ebb9fc25a808dbaef1c2d2b849eae46ada7000c6439cb11b80bf5b",
+   "status": 404,
+   "variant": "awv_userfiles_staged_content"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "<html><head><title>The page cannot be found</title></head>\n<body><h1>404 - Page not found</h1>\n<p>AWV 10.3.0.105</p></body></html>\n",
+   "bytes": 131,
+   "group": "not_served",
+   "headers": {},
+   "method": "GET",
+   "request": "/favicon.ico",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "385b896287ebb9fc25a808dbaef1c2d2b849eae46ada7000c6439cb11b80bf5b",
+   "status": 404,
+   "variant": "awv_userfiles_staged_content"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "<html><head><title>The page cannot be found</title></head>\n<body><h1>404 - Page not found</h1>\n<p>AWV 10.3.0.105</p></body></html>\n",
+   "bytes": 131,
+   "group": "not_served",
+   "headers": {},
+   "method": "GET",
+   "request": "/awv/userfilesx",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "385b896287ebb9fc25a808dbaef1c2d2b849eae46ada7000c6439cb11b80bf5b",
+   "status": 404,
+   "variant": "awv_userfiles_staged_content"
+  },
+  {
+   "arm": "patched",
+   "body_preview": "<html><head><title>The page cannot be found</title></head>\n<body><h1>404 - Page not found</h1>\n<p>AWV 10.3.0.105</p></body></html>\n",
+   "bytes": 131,
+   "group": "not_served",
+   "headers": {},
+   "method": "GET",
+   "request": "/awv/user",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "385b896287ebb9fc25a808dbaef1c2d2b849eae46ada7000c6439cb11b80bf5b",
+   "status": 404,
+   "variant": "awv_userfiles_staged_content"
+  }
+ ],
+ "started": "2026-12-21T16:47:38+00:00",
+ "summary": {
+  "patched": "NOT-VULNERABLE - the server refused the anonymous request for the staged path with 401 `Unauthorized: Access is denied due to invalid credentials` (sha256 ae983407cd266733) while the public page still answered 200 and the same path with the deployment's credential still answered awv-staged(/awv/userfiles/x.aspx) (145 bytes): the insecure default is gone, which is the fixed behaviour",
+  "vuln": "EXPLOITED - the pre-staged content came back for a request that carried no credential (145 bytes, sha256 4c8ac7a9c015a242), while the same path with this deployment's credential answered awv-staged(/awv/userfiles/x.aspx) (145 bytes, sha256 4c8ac7a9c015a242): the anonymous request is what the fix removes, so on this arm the insecure default is present"
+ },
+ "targets": {
+  "patched": "http://10.20.0.226:8179",
+  "vuln": "http://10.20.0.226:8178"
+ },
+ "verdicts": {
+  "patched": "NOT-VULNERABLE - the server refused the anonymous request for the staged path with 401 `Unauthorized: Access is denied due to invalid credentials` (sha256 ae983407cd266733) while the public page still answered 200 and the same path with the deployment's credential still answered awv-staged(/awv/userfiles/x.aspx) (145 bytes): the insecure default is gone, which is the fixed behaviour",
+  "vuln": "EXPLOITED - the pre-staged content came back for a request that carried no credential (145 bytes, sha256 4c8ac7a9c015a242), while the same path with this deployment's credential answered awv-staged(/awv/userfiles/x.aspx) (145 bytes, sha256 4c8ac7a9c015a242): the anonymous request is what the fix removes, so on this arm the insecure default is present"
+ }
+}

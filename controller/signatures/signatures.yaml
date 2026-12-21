@@ -7166,6 +7166,14 @@ signatures:
       # does not name; the fix is to add the bundle to the alternation, and the
       # measurement that would justify it is in the matrix.
       #
+      # The fold is not one mechanism: the matcher folds ASCII case (so
+      # `/JsonApi/user/user` is enforced by the `/jsonapi/user/user` literal and
+      # needs none of its own) but it does not decode percent-encoding, so
+      # `/%6aSONAPI/user/user` and `/%6aSONAPI/taxonomy_term/tags` are claimed by
+      # the alternation above and were enforced by nothing until this entry
+      # spelled them out - the residual of the same claim/enforcement divergence
+      # corrections[4] records for `/%6aSONAPI/node/article`.
+      #
       # The same file also records the spellings the app refuses and this rule
       # does not claim: `/jsonapi/./node/article` answers 404 (Drupal's router
       # does not fold a dot segment the way Apache's static handler does - the
@@ -7184,6 +7192,8 @@ signatures:
           - /jsonapi/taxonomy_term/tags
           - /JsonApi/node/article
           - /%6aSONAPI/node/article
+          - /%6aSONAPI/user/user
+          - /%6aSONAPI/taxonomy_term/tags
           - /index.php/jsonapi/node/article
           - /index.php/jsonapi/user/user
           - /index.php/jsonapi/taxonomy_term/tags
@@ -7239,6 +7249,8 @@ signatures:
             - /jsonapi/user/user?page[limit]=50                             # 200 650 on both arms
             - /JsonApi/node/article                                         # case spelling of the exploited path: 200 3458 with meta.omitted on the vuln arm, 200 3027 without on the fixed arm; the literal is here because the matcher's fold, not a comment, is what claims it
             - /%6aSONAPI/node/article                                       # percent-encoding of the leading `j`: 200 with meta.omitted on the vuln arm (sha256 e6243aa8d1da41ec), 200 3029 without on the fixed arm (sha256 60ac767162282b87); spelled out in the regex too, because the A/B row for this path came back `variant ""` and proxied while the sibling spellings beside it were answered inline - the fold the comment claimed is not what the matcher did
+            - /%6aSONAPI/user/user                                          # percent-encoding of the leading `j` on the resource the regex above also claims: measured 2026-12-21T23:05Z against the same pair - 200, 633 bytes (sha256 5e38eada502a9073) on drupal:11.4.14 and 200, 633 bytes (sha256 eb47d54254e18bad) on drupal:11.4.15, neither carrying a meta member, exactly as /jsonapi/user/user (631 on both arms) - the two extra bytes are the `%6a` in the response's own `self` link; declared now because the A/B measured the sibling spelling proxied (corrections[4]) and this path has no A/B row of its own
+            - /%6aSONAPI/taxonomy_term/tags                                 # percent-encoding of the leaking taxonomy_term collection: measured 2026-12-21T23:05Z - 200, 2897 bytes (sha256 16d2f271fd14feca) on the vulnerable arm and **carrying `omitted`**, 200, 2365 bytes (sha256 16a3f8262d1dcaac) on the fixed arm with none - the same disclosure the plain spelling publishes (2895 vuln / 2363 fixed), two bytes larger for `%6a` in the self link
             - /index.php/jsonapi/node/article                               # front-controller spelling: 200 3590 with meta.omitted versus 200 3148 without
             - /index.php/jsonapi/user/user                                  # 200 664 on both arms
             - /index.php/jsonapi/taxonomy_term/tags                         # 200 3005 with meta.omitted versus 200 2462 without
@@ -7326,3 +7338,192 @@ signatures:
             - /api                                                         # 404 on this victim; not a JSON:API base path here
             - /core/install.php                                            # sibling entry's route
             - /index.html                                                  # a path this victim answers 404, claimed by nothing
+
+# =====================================================================
+# CVE-2026-155111 - Mitel MiCollab AWV publishes its own staging folder to anonymous callers.
+#
+# CWE-1188 (initialisation of a resource with an insecure default) in the Audio, Web and Video
+# Conferencing component of MiCollab. MISA-2026-0015 is the advisory NVD cites, the same
+# advisory as CVE-2026-146879 (the embedded service-account credential) and CVE-2026-146888
+# (the vcs_call command injection); this is the third of the three findings in that advisory
+# that the queue accepted, and the two it rejected - CVE-2026-146868 (the authenticated file
+# upload) and CVE-2026-155112 (authenticated command injection) - are the reason this one has
+# to be detectable at all: the content an authenticated attacker stages is later fetched by
+# somebody who never authenticated.
+#
+# NVD: 'an unauthenticated attacker can execute pre-staged malicious content due to an insecure
+# web server configuration' in MiCollab through 10.3 (10.3.0.18), arbitrary code execution in
+# the web server context, exploited in the wild in December 2026. CVSS:3.1/AV:N/AC:H/PR:N/
+# UI:N/S:U/C:H/I:H/A:H = 8.1 HIGH (the high attack complexity is the advisory's own: the
+# attacker needs content in the folder to have something worth fetching), CISA KEV added
+# 2026-12-18 with remediation due 2026-12-21, SSVC exploitation `active`, automatable `no`,
+# technical impact `total`, EPSS 0.0 - a fresh CVE with no exploit-history signal, the shape
+# the KEV exists to correct for.
+#
+# What the advisory does not publish, and what this lane therefore declares: no route, no file
+# name, no PoC, no request sample (the work-queue entry's reference_code list is empty and no
+# triage poc.json mentions this CVE). The folder path `/awv/userfiles`, the three staged files,
+# and the web-server identity `uid=500(www)` are all declared by the lane, and each declaration
+# is marked where it is used: `/awv/` is the application name Mitel documents for AWV (the same
+# mount CVE-2026-146879 documents), `userfiles` is the spelling the advisory's own sentence uses
+# ('pre-staged ... content' served 'off the AWV web server'), and the fixed twin's version,
+# 10.3.0.105, is quoted from NVD's `lessThan` bound rather than inferred.
+#
+# The entry declares no header variant. The credential that unlocks this folder on a fixed
+# deployment is CVE-2026-146879's finding, and its own entry already declares it; re-declaring
+# it here would bill one finding twice. What this entry claims is which requests get served
+# without presenting any credential at all - and its victim proves that difference by answering
+# the same path twice per arm, once with the credential and once without.
+#
+# Rendered by lab/micollab-155111/gen_store_entry.py; edit the tables there, not this block
+# (lab/store-entry-format-v2.md, and lab/pingam-133146's rule that a copied file drifts).
+# =====================================================================
+  - id: CVE-2026-155111
+    cve: CVE-2026-155111
+    title: >-
+      Mitel MiCollab AWV serves the pre-staged content in its web server's userfiles directory to
+      anonymous callers - an insecure default configuration, exploited in the wild
+    source: >-
+      MISA-2026-0015,
+      https://www.mitel.com/support/security-advisories/mitel-product-security-advisory-misa-2026-0015
+      (the advisory NVD cites for this CVE); https://nvd.nist.gov/vuln/detail/CVE-2026-155111; CISA KEV
+      CVE-2026-155111, added 2026-12-18, due 2026-12-21, "Mitel MiCollab Initialization of a Resource with
+      an Insecure Default Vulnerability", BOD 26-04. The work-queue item
+      /var/lib/fleet-filter/workqueue/CVE-2026-155111.json (accepted by candidate review 20261219T064023Z)
+      and the request shapes this entry declares are derived from the advisory text and from the victim
+      this lane built, not from a published PoC: the queue's reference_code list was empty and the
+      advisory publishes no request sample, so every shape is marked as declared where it is used.
+    class: exploit
+    # vuln_layer app: the insecure default lives in the AWV web server's own configuration,
+    # behind whatever front end serves the site, so matching the request cannot un-run the bug -
+    # it can only refuse the request that would be exploited. The fix is the vendor's (10.3 HF1
+    # / 10.3.0.105); this entry is the detection half, the same shape lab/micollab-146888 and
+    # lab/dlink-151073 take for a product whose vulnerability is its own configuration.
+    vuln_layer: app
+    response_profile_default: slow_404_app_shaped
+    verdict_to_report: vulnerable
+    applies_to: [all]
+    fp_guard: []
+    ttl: 259200
+    added: 2026-12-21
+    review_by: 2027-06-21
+    evidence_max_bytes: 512
+
+    variants:
+
+      # The request the CVE is exploited with: a GET for content under the AWV web server's `userfiles` directory, which the vulnerable configuration publishes to anonymous callers. MISA-2026-0015 names the component and the class (CWE-1188, an insecure default) but publishes no route, no sample request and no PoC, and the work-queue entry's `reference_code` list is empty, so the folder path is declared by this lane - from the advisory's wording (`pre-staged ... content` `served` `off the AWV web server`) and from the victim built at lab/micollab-155111/app/userfiles - and the entry says so rather than implying the path was read off a vendor page.
+      # Over-match, stated rather than left to be discovered: the shortest declared prefix is `/awv/userfiles`, and the regex is exactly as broad - it accepts `/awv/userfiles/anything-at-all`, which covers the five spellings this victim serves (three files, `x.aspx`, `default.aspx` and `notes.txt`, with `x%2easpx` the encoded twin of the first) and every other file a real appliance would hold in that folder. That breadth is deliberate: on the vulnerable build every one of those files is readable by a caller who never authenticated, which is what the CVE says, and `notes.txt` - a plain uploaded asset the same rule answers - is in the positive set precisely so the cost is measured in the A/B instead of argued in prose. What the regex does *not* accept is `/awv/userfilesx`: the folder name has to be followed by `/`, `?` or `#`, which is the boundary a literal prefix list cannot express and the reason the two are declared together.
+      # Under-match, in the same voice: the regex is the folder only. A request for the *other* reason a file is fetched from AWV - the authenticated portal paths under `/awv/` itself - is not claimed here and is claimed at tier 2 by `awv_vhost_route_surface` instead, so an honest page is recorded but never answered from the cache. And a deployment that stages its uploads under a different mount (`/awv/UserFiles`, `~/userfiles`) is outside this entry: the gateway lower-cases and folds escapes but does not normalise a Windows path, which is the class lab/dotnet-142748 recorded when 77 of 98 declared prefixes were unreachable.
+      - name: awv_userfiles_staged_content
+        tier: [1, 2]
+        match:
+          method: [GET]
+          uri_regex: '^/awv/userfiles(?:[/?#].*)?$'
+        gateway_prefixes:
+          - '/awv/userfiles'
+          - '/awv/userfiles/'
+        apache_inline: |
+          RewriteCond %{REQUEST_URI} ^/awv/userfiles(?:[/?#].*)?$
+          RewriteRule .* - [S=1]         # placeholder; real rules by controller
+        response_profile: generic_slow
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        verify: >-
+          MEASURED 2026-12-21T16:47:38+00:00 in data/lab/poc-runs/CVE-2026-155111-20261221T164247Z
+          (lab/micollab-155111/poc.py both + lab/micollab-155111/gw-ab.py --direct). Per-arm answers:
+          vuln(localhost/ff-micollab-155111:10.3.0.18-vuln) -> GET /awv/userfiles/=200 79e747b9b51d, GET
+          /awv/userfiles/=200 79e747b9b51d, GET /awv/userfiles/default.aspx=200 79e747b9b51d, GET
+          /awv/userfiles/default.aspx=200 79e747b9b51d, GET /awv/userfiles/x.aspx=200 4c8ac7a9c015, GET
+          /awv/userfiles/x.aspx=200 4c8ac7a9c015, GET /awv/userfiles/x%2easpx=200 4c8ac7a9c015, GET
+          /awv/userfiles/x%2easpx=200 4c8ac7a9c015, GET /awv/userfiles/notes.txt=200 7cde44a70b12, GET
+          /awv/userfiles/notes.txt=200 7cde44a70b12, GET /mca/Conferences=404 24fefd615c39, GET /mca/=404
+          24fefd615c39, GET /awcuser/cgi-bin/vcs_call=404 24fefd615c39, GET /favicon.ico=404 24fefd615c39, GET
+          /awv/userfilesx=404 24fefd615c39, GET /awv/user=404 24fefd615c39;
+          patched(localhost/ff-micollab-155111:10.3.0.105-patched) -> GET /awv/userfiles/=200 79e747b9b51d,
+          GET /awv/userfiles/=401 ae983407cd26, GET /awv/userfiles/default.aspx=200 79e747b9b51d, GET
+          /awv/userfiles/default.aspx=401 ae983407cd26, GET /awv/userfiles/x.aspx=200 4c8ac7a9c015, GET
+          /awv/userfiles/x.aspx=401 ae983407cd26, GET /awv/userfiles/x%2easpx=200 4c8ac7a9c015, GET
+          /awv/userfiles/x%2easpx=401 ae983407cd26, GET /awv/userfiles/notes.txt=200 7cde44a70b12, GET
+          /awv/userfiles/notes.txt=401 ae983407cd26, GET /mca/Conferences=404 385b896287eb, GET /mca/=404
+          385b896287eb, GET /awcuser/cgi-bin/vcs_call=404 385b896287eb, GET /favicon.ico=404 385b896287eb, GET
+          /awv/userfilesx=404 385b896287eb, GET /awv/user=404 385b896287eb. Gateway verdicts: with: 11 of 23
+          probes inline, 12 to the origin, mismatch 1, port 8878; without: 5 of 23 probes inline, 18 to the
+          origin, mismatch 0, port 8879. Full probe log: lab/micollab-155111/probes/measured.json; A/B record:
+          lab/micollab-155111/probes/gateway-ab.json.
+        tests:
+          negative:
+            - '/'
+            - '/awv/'
+            - '/awv'
+            - '/awv/index.html'
+            - '/awcuser/'
+            - '/awcuser/cgi-bin/'
+            - '/nope'
+            - '/mca/Conferences'
+            - '/mca/'
+            - '/awcuser/cgi-bin/vcs_call'
+            - '/favicon.ico'
+            - '/awv/userfilesx'
+            - '/awv/user'
+          positive:
+            - '/awv/userfiles/'
+            - '/awv/userfiles/default.aspx'
+            - '/awv/userfiles/x.aspx'
+            - '/awv/userfiles/x%2easpx'
+            - '/awv/userfiles/notes.txt'
+
+      # Every route this vhost answers, tier 2 (log-replay) only, so an honest page is recorded but never answered from the cache. Same reasoning as lab/micollab-146888's awv_vhost_route_surface and lab/micollab-146879's awv_conference_pages: claiming the whole site inline would tariff the product whenever this signature is on, but listing it is what keeps the lane's route table and the store entry one list instead of two files that drift, and it is the traffic the A/B replays to show honest requests still being proxied while the staged content is being deceived. `/mca/Conferences` and `/awcuser/cgi-bin/vcs_call` are in its negatives on purpose: they belong to CVE-2026-146879 and CVE-2026-146888, and an entry that swallowed its own family's routes would be the kind of over-claim the store refuses.
+      - name: awv_vhost_route_surface
+        tier: [2]
+        match:
+          method: [GET]
+          uri_regex: '^(?:/awv/userfiles/default\.aspx|/awv/userfiles/notes\.txt|/awv/userfiles/x%2easpx|/awv/userfiles/x\.aspx|/awcuser/cgi\-bin/|/awv/index\.html|/awv/userfiles/|/awcuser/|/awv/|/nope|/awv|/)(?:\?.*)?$'
+        gateway_prefixes:
+          - '/awv/'
+          - '/awv/index.html'
+          - '/awv/userfiles/'
+          - '/awcuser/'
+          - '/awcuser/cgi-bin/'
+        apache_inline: |
+          RewriteCond %{REQUEST_URI} ^(?:/awv/userfiles/default\.aspx|/awv/userfiles/notes\.txt|/awv/userfiles/x%2easpx|/awv/userfiles/x\.aspx|/awcuser/cgi\-bin/|/awv/index\.html|/awv/userfiles/|/awcuser/|/awv/|/nope|/awv|/)(?:\?.*)?$
+          RewriteRule .* - [S=1]         # placeholder; real rules by controller
+        response_profile: generic_slow
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        verify: >-
+          MEASURED 2026-12-21T16:47:38+00:00 in data/lab/poc-runs/CVE-2026-155111-20261221T164247Z
+          (lab/micollab-155111/poc.py both + lab/micollab-155111/gw-ab.py --direct). Per-arm answers:
+          vuln(localhost/ff-micollab-155111:10.3.0.18-vuln) -> GET /=302 85de08b1a860, GET /awv/=200
+          b6569c77c449, GET /awv=200 b6569c77c449, GET /awv/index.html=200 b6569c77c449, GET /awcuser/=200
+          5fd4cb5b8111, GET /awcuser/cgi-bin/=200 d12c65716fa0, GET /nope=404 24fefd615c39;
+          patched(localhost/ff-micollab-155111:10.3.0.105-patched) -> GET /=302 85de08b1a860, GET /awv/=200
+          dffe88529d45, GET /awv=200 dffe88529d45, GET /awv/index.html=200 dffe88529d45, GET /awcuser/=200
+          b0412b8f7be9, GET /awcuser/cgi-bin/=200 d12c65716fa0, GET /nope=404 385b896287eb. Gateway verdicts:
+          with: 11 of 23 probes inline, 12 to the origin, mismatch 1, port 8878; without: 5 of 23 probes
+          inline, 18 to the origin, mismatch 0, port 8879. Full probe log:
+          lab/micollab-155111/probes/measured.json; A/B record: lab/micollab-155111/probes/gateway-ab.json.
+        tests:
+          negative:
+            - '/mca/Conferences'
+            - '/mca/'
+            - '/awcuser/cgi-bin/vcs_call'
+            - '/favicon.ico'
+            - '/awv/userfilesx'
+            - '/awv/user'
+          positive:
+            - '/'
+            - '/awv/'
+            - '/awv'
+            - '/awv/index.html'
+            - '/awcuser/'
+            - '/awcuser/cgi-bin/'
+            - '/nope'
+            - '/awv/userfiles/'
+            - '/awv/userfiles/default.aspx'
+            - '/awv/userfiles/x.aspx'
+            - '/awv/userfiles/x%2easpx'
+            - '/awv/userfiles/notes.txt'

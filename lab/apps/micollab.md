@@ -373,3 +373,184 @@ The shared 8806 listener was this worktree-family's unit for 146879 (`67aa1dea`�
 that unit was gone when this lane started, so the journal shows the 146879 unit stopped 19:09:36 and this one
 started in its place. Cite the commit that carries the *entry* in `--source-commit`, not the record's own
 head: amending the record moves its hash and invalidates the render it names.
+
+## CVE-2026-155111 (`lab/micollab-155111`) — the insecure-default lane
+
+The third accepted MISA-2026-0015 finding is not a route bug and not a credential: the AWV web server
+publishes the content sitting in its `userfiles` staging directory to anyone, with no authentication, on a
+build where every authenticated page demands one. The lane shape is the 146879 shape (Containerfile with
+`ARG ARM`, arm specs generated from the store entry, `provision.sh`, `poc.py`, `gw-ab.py`); the arm switch is
+`anonymous_userfiles_read`, and the finding is observable as one fact rather than two behaviours — the same
+path answers 200 anonymously on the vuln arm and 401 anonymously / 200 with the deployment credential on the
+patched arm.
+
+### Where its victims live
+
+| container | host | port | image | the arm switch |
+| --- | --- | --- | --- | --- |
+| `ff-micollab-155111-vuln` | ff-apache02 (10.20.0.226) | 8178 | `localhost/ff-micollab-155111:10.3.0.18-vuln` @ `923dbe4c985c542d2b5144c2f9ac34a5642fde8c59dda5903b82eb15f1373da4` | `anonymous_userfiles_read: true` |
+| `ff-micollab-155111-patched` | ff-apache02 (10.20.0.226) | 8179 | `localhost/ff-micollab-155111:10.3.0.105-patched` @ `e0db2593b33a94d8231bd5eec0394129e58c46beabf3346a5ee7ea7509f38cfe` | `anonymous_userfiles_read: false` |
+
+8178/8179 is the next free pair on ff-apache02 after 151070's 8163/8164, 151113's 8165 and 133146's
+8168/8169; `lab/manifest.json` carries both rows and `arms.tsv` is generated from `gen_store_entry.ARM_TABLE`
+as on 146888. The container also has to *create* the web-server account before any `RUN` —
+`addgroup -g 500 www`, `adduser -D -u 500 -G www -s /sbin/nologin www`, `COPY --chown=www:www app /app`,
+`USER www` — so that the build-time `--execute` runs as uid 500 and the `id` line the patched arm models is
+measured rather than asserted. The 146879 lane ran its container as root and so recorded `uid=0(root)` while
+claiming `uid=500(www)`; that fidelity gap is closed here and the 146879 lane still carries it.
+
+### The exact commands that built it
+
+```bash
+# 1. app/routes.json + app/arms/{vuln,patched}.json + arms.tsv + app/userfiles/*, rendered from the generator
+.venv/bin/python lab/micollab-155111/build-vhost.py            # --check refuses a tree that != the render
+
+# 2. build both arms and start them (tar-over-ssh stage to /tmp/ff-micollab-155111-stage, then podman)
+./lab/micollab-155111/provision.sh                              # the build output is appended to provision.log
+./lab/micollab-155111/provision.sh --build-only                 # one arm: --vuln-only / --patched-only
+
+# 3. measure both arms -> probes/measured.json (+ --out transcript), 23 rows: 17 routes + the 6 negatives
+.venv/bin/python lab/micollab-155111/poc.py both --vuln http://10.20.0.226:8178 \
+    --patched http://10.20.0.226:8179 --out /tmp/ff-155111-session.txt   # then copy into the run directory
+
+# 4. the gateway A/B (transient listeners 8878 with / 8879 without, both fronting the VULNERABLE victim)
+.venv/bin/python lab/micollab-155111/gw-ab.py --repo . --run data/lab/poc-runs/CVE-2026-155111-<TS> \
+    --backend http://10.20.0.226:8178 --direct
+
+# 5. the store entry, then the ledger — the entry prints DECLARED until measured.json, gateway-ab.json and a
+#    data/lab/poc-runs/CVE-2026-155111-* directory all exist, so measure first and render the entry last
+.venv/bin/python lab/micollab-155111/gen_store_entry.py --write-store && .venv/bin/python \
+    lab/micollab-155111/gen_store_entry.py --check-sync
+.venv/bin/python lab/micollab-155111/gen_store_entry.py --write-manifest --status blocked \
+    --session data/lab/poc-runs/CVE-2026-155111-<TS> --session data/lab/sessions/cve-2026-155111-deploy-<TS> \
+    --verification-file lab/micollab-155111/verification.json \
+    --deployment-file lab/micollab-155111/deployment.json \
+    --proof-file lab/micollab-155111/proof.json --corrections-file lab/micollab-155111/corrections.json
+
+# 6. deploy the listener and record it (the render cites the commit that carries the entry)
+bin/render-topology.py --topology behind-lb-plain --host build01.lab \
+    --backend http://10.20.0.226:8178 --trusted-proxy 127.0.0.1/32 --bind 127.0.0.1:8806 \
+    --spool-dir var/deploy/spool --map var/deploy/quarantine.map --source-commit <entry-commit> \
+    --out var/deploy/policy.toml
+sudo -n systemd-run --unit=fleet-filter-gateway --uid=operator --property=WorkingDirectory=$PWD \
+    --property=StandardOutput=append:$PWD/var/deploy/gateway.log \
+    --property=StandardError=append:$PWD/var/deploy/gateway.log \
+    ~/.cache/fleet-filter-gateway/target/release/fleet-filter-gateway --policy $PWD/var/deploy/policy.toml
+systemctl show -p MainPID --value fleet-filter-gateway.service > var/deploy/gateway.pid
+bash bin/gateway-reload.sh --pid var/deploy/gateway.pid --log var/deploy/gateway.log
+.venv/bin/python bin/lab-session.py --name cve-2026-155111-deploy-<TS> \
+    --probes lab/micollab-155111/session-probes.json --url http://127.0.0.1:8806 \
+    --policy var/deploy/policy.toml --gateway ~/.cache/fleet-filter-gateway/target/release/fleet-filter-gateway \
+    --gateway-log var/deploy/gateway.log --spool var/deploy/spool --map var/deploy/quarantine.map \
+    --db var/deploy/state.db --drain --no-victim-log
+```
+
+| render | policy sha256 | listener | reload line |
+| --- | --- | --- | --- |
+| `e97b7dee` → `var/deploy/policy.toml` | `ee76c8c16cd2cdd7c770881b24ad886eefdb6221454300de2772ae8e5d229a48` (detection `08e7f5166862f8dd…`, store `76c2962a21959161…`) | `127.0.0.1:8806` → `http://10.20.0.226:8178` | `gateway-reload: confirmed: policy reload: unchanged (… sha256=ee76c8c1…)`, pid 346049 |
+| A/B with (`--only CVE-2026-155111`) | `52afd384a0b1062b…` (detection `08e7f5166862f8dd…`) | `127.0.0.1:8878` | transient, stopped by `gw-ab.py` |
+| A/B without (`--exclude CVE-2026-155111`) | `1bd7f94ee41580f9…` (detection `48cf88b9c65de088…`) | `127.0.0.1:8879` | transient, stopped by `gw-ab.py` |
+
+The 8806 unit before this one belonged to the CVE-2026-133146 worktree (stopped 10:27:34); a fresh worktree
+has no `var/` at all, and `bin/render-topology.py` does **not** create a missing `--map`, so
+`mkdir -p var/deploy/spool && touch var/deploy/quarantine.map` is part of the deploy, not an afterthought.
+
+**The three *shipped* topology files are a second, different render.** Step 6 writes `var/deploy/policy.toml`
+for the host that actually listens; `deploy/topologies/<topology>/policy.toml` is the committed example, and
+it is rendered from the inputs `tests/unit/test_topologies.py` declares in `EXAMPLE_INPUTS` with backend
+`http://127.0.0.1:8080` - the same call the test makes, which is why the test passes on it:
+
+```bash
+# edge-tls
+.venv/bin/python bin/render-topology.py --topology edge-tls --host gateway.example.edu \
+    --backend http://127.0.0.1:8080 --cert /etc/fleet-filter/tls/gateway.crt \
+    --key /etc/fleet-filter/tls/gateway.key --source-commit <entry-commit> \
+    --out deploy/topologies/edge-tls/policy.toml
+# behind-lb-plain  (no cert, two trusted proxies)
+.venv/bin/python bin/render-topology.py --topology behind-lb-plain --host origin.example.edu \
+    --backend http://127.0.0.1:8080 --trusted-proxy 10.0.0.0/8 --trusted-proxy 10.30.0.0/16 \
+    --source-commit <entry-commit> --out deploy/topologies/behind-lb-plain/policy.toml
+# behind-lb-tls  (pool cert, one trusted proxy)
+.venv/bin/python bin/render-topology.py --topology behind-lb-tls --host origin.example.edu \
+    --backend http://127.0.0.1:8080 --cert /etc/fleet-filter/tls/pool.crt \
+    --key /etc/fleet-filter/tls/pool.key --trusted-proxy 10.0.0.0/8 \
+    --source-commit <entry-commit> --out deploy/topologies/behind-lb-tls/policy.toml
+```
+
+Passing `--spool-dir var/deploy/spool --map var/deploy/quarantine.map` here instead of omitting them
+writes `map = "var/deploy/quarantine.map"` into a committed file that should carry the default
+`/etc/fleet-filter/quarantine.map`, and that single line is the difference between a render of the
+topology and a render of one worktree. Verified by rendering over the committed files and diffing with
+`generated_at`/`source_commit` stripped: byte-identical.
+
+A generated file like this cannot be merged by hand when two branches re-render it from different stores -
+`git checkout --ours` drops one CVE's routes and `--theirs` drops the other's. Render it from the merged
+store (the store itself almost always auto-merges, since each CVE writes its own block). That is how the
+three files were resolved at this lane's rebase onto `f658ce08`, and it is the only answer that keeps both.
+
+### The request that proved it, and the negative control
+
+`poc.py` does not send one request, it sends three, because for an insecure default the pairing *is* the
+finding — one response cannot distinguish "no access control" from "no file":
+
+```
+GET /awv/                      -> 200 (the origin is alive, and the same body both arms serve)
+GET /awv/userfiles/x.aspx      -> 200 on the vuln arm, and its body carries
+                                 'content: /awv/userfiles/x.aspx' + 'executed as: uid=500(www) gid=500(www) groups=500(www)'
+GET /awv/userfiles/x.aspx      -> with 'Authorization: Basic bWl0ZWw6bWl0ZWw=' the same 200 and the same body;
+   on the patched arm the anonymous request is 401
+   '<html><head><title>Unauthorized</title>…401 - Unauthorized: Access is denied due to invalid credentials.'
+   with 'WWW-Authenticate: Basic realm="MiCollab AWV"', and only the credentialed request returns that 200.
+```
+
+The six negative fixtures are as much a part of the claim as the staged rows: `/mca/Conferences` and `/mca/`
+(CVE-2026-146879's surface, which this entry does not claim), `/awcuser/cgi-bin/vcs_call` (CVE-2026-146888's),
+an honest `/favicon.ico`, and the prefix pair `/awv/userfilesx` / `/awv/user` that pins the rule to the folder
+rather than to a prefix. They are not served by the app, so `poc.py`'s `store_rows()` adds them from the
+rendered entry's `tests.negative` — otherwise a recorded session would measure only what the app happens to
+serve, and the entry's own claims would go unverified. All six answer 404 on both arms.
+
+### Walls that looked like the bug and were not
+
+1. **The staged page's body was its script source** (`6c79999f`). A `kind: staged` page holds a `/bin/sh`
+   script; the image's build-time `--execute` runs it and compares the real stdout to the row, and the first
+   build failed there because the row recorded the script text as the body. A page now carries `script` (the
+   source installed to disk) and `body` (the modelled `echo` output the generator computes with
+   `awvserver.model_stdout`), and `page_body(execute=False)` returns the *output*. Cite the output as the
+   served body; the source is what the file on disk is.
+2. **A relative `staged_dir` resolved differently on the first render than on the second** — the earlier
+   `script_file()` joined the module directory only if the subdirectory already existed, so the first render
+   recorded `/bin/sh app/userfiles/x.aspx` and the next recorded the absolute path, and `build-vhost.py
+   --check` failed immediately after a successful write. It now joins unconditionally; the consequence is that
+   the arm rows carry absolute workstation paths, which `bin/export-public.py` rewrites and the store does
+   not quote.
+3. **`page_for()` normalised away the declared spelling.** The entry declares `/awv/userfiles/` and the app
+   keying normalised it to `/awv/userfiles`, so the declared path had no row. Key by the literal request
+   target (the same rule that keeps `/awv/userfiles/x%2easpx` its own row — friction-161) and let the
+   generator emit the two spellings as two rows.
+4. **`staged_path` joined twice** on the rows for the directory listing, producing
+   `userfiles/userfiles/default.aspx` in the `content:` line.
+5. **`avvs`/`Awvs` typos in the first copy of the generator** survived until a grep pass — the lane inherited
+   the name from the 146879 file it was adapted from, and a victim that calls itself something else in its own
+   `Server` header is a different product.
+6. **A `bash -n` clean `provision.sh` still lost a failed build's error text**: `out=$(ssh …)` under `set -e`
+   aborts before the `provision.log` append, and `./provision.sh 2>&1 | tail -25` reports *tail's* status — the
+   same class as 146888's finding. Both build branches now capture with `|| status=$?` and log an
+   `## exit status N` line plus the output.
+7. **The ssh branch's credential probe was wrong while the socket was right**: the remote command embedded
+   `Authorization: Basic bWl0ZWw6bWl0ZWw=` unquoted, so the space split it into stray curl arguments and the
+   patched arm's credentialed probe printed 401 although the socket answers 200. The 146879 provision line
+   single-quotes the value; that lane's output cannot be cited as evidence until it does.
+8. **`/awv/userfilesx` answered inline in the A/B and the harness called it a mismatch.** The gateway enforces
+   the declared literal *prefixes* and pins no regex engine, so `/awv/userfiles` matches it even though the
+   variant's anchored `uri_regex` refuses it. That over-match is written in the variant note as an accepted
+   cost, so the correct fix was the generator (`gen_store_entry.py` adds it to `tests.negative` **and** to
+   `gateway_prefixes`), not a quieter harness.
+9. **The tier-[2] surface variant is log-only.** `bin/render-gateway-detection.py` inline-enforces only
+   variants whose tier list includes tier 1, so the seven `app_surface` rows proxy on both arms by design —
+   the with-arm's inline count comes from the staged variant alone.
+10. **Measure, then render the entry, then commit — in that order.** The entry's MEASURED text quotes
+    `probes/measured.json`'s own `started` stamp, so re-running `poc.py` after `--write-store` invalidates the
+    entry and forces another render.
+11. **`bin/exploit-status.py` exits 1 while a required row is MISSING**, so `… && git commit` silently skips
+    the commit; run it as its own command.

@@ -24,6 +24,11 @@ the tree has to be the one its own `.published-tree` says it is, or the publish 
 `APublicOnlyChangeIsNotPublishedOver` and its fixture is the dependabot merge on the public repository -
 the change that PR #148's head carried and no private commit had.
 
+and, third, the check that runs before the branch is stacked at all (friction item 171): a republish onto
+a branch whose base is no longer `main` is refused, because the export is the whole private HEAD and
+would widen the pull request instead of updating it. That case lives in
+`ABranchOffMainIsNotRepublishedOnto`.
+
 The real script is driven end to end: the remote is a bare repository on disk (a stand-in for the
 public remote), the export is a scratch directory handed over through `--export-dir` (the script's
 own seam for that), and the token file is fresh by construction so the token-minting path is never
@@ -425,6 +430,165 @@ class APublicOnlyChangeIsNotPublishedOver(unittest.TestCase):
     def remote_tip(self):
         """The head of the release branch on the scratch remote."""
         return remote_git_out(self.remote, "rev-parse", "refs/heads/" + BRANCH)
+
+
+class ABranchOffMainIsNotRepublishedOnto(unittest.TestCase):
+    """A republish onto a branch that has moved off main is refused (friction item 171, PR #162).
+
+    What the entry measured: PR #162's packet (`tmp/review-162/meta.json`) reviewed `cc28a603` as 365
+    files over base `55ef8a05b9ca`; a stage-3 fix was committed to the private main and republished with
+    `bin/publish-public.sh --pr --branch release/cve-2026-150185`, which pushed `351874a` - 1455 files
+    over that same base, because the export is the whole private HEAD and the intervening 1090 were the
+    php-151056 lane that had merged on main since the base. The pull request was widened instead of
+    updated, and after that `bin/publish-review.py --pr 162 --verdict pass` refuses (exit 3, base stale)
+    and `bin/recut-pr.py --pr 162` exits 1 ('the branch conflicts with main; a person has to resolve
+    it'), so the review cannot be recorded at all even though the fix is on the branch.
+
+    The rule this suite pins is the one that stops the widening where it starts: a branch may only be
+    republished onto while its base is still `main`; anything else is a branch that needs
+    `bin/recut-pr.py` first. The fixture is the same repository in miniature - one export cut from one
+    main, then a second lane merged on main, then the stage-3 republish - and the assertion that matters
+    is not only that the publish refuses but that the remote does not move: a refusal that publishes
+    anyway is the defect being fixed.
+
+    `--allow-stale-base` / `FLEET_FILTER_PUBLISH_BASE=0` is the escape hatch, asserted here as one
+    switch with two spellings (the same rule `--no-gate` and `FLEET_FILTER_EXPORT_GATE=0` are held to in
+    tests/unit/test_publish_public_gate.py), because a refusal nobody can decline stops every release
+    after the first stale base - and because the 171 fix, like the 154 one before it, is only an
+    interface if the caller can read it in `--help`.
+    """
+
+    def setUp(self):
+        """A seeded remote, a scratch worktree and state dir, and the two exports stacked publishing uses."""
+        self.tmp = scratch()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.remote, self.seed_head = seed_remote(self.tmp)
+        self.worktree = os.path.join(self.tmp, "clone")
+        self.state = os.path.join(self.tmp, "state")
+        self.token_file = os.path.join(self.tmp, "token")
+        write(self.token_file, "scratch-token\n")
+        self.export_one = build_export(os.path.join(self.tmp, "export-one"), EXPORT_ONE, 1_600_000_000)
+        self.export_two = build_export(os.path.join(self.tmp, "export-two"), EXPORT_TWO, 1_700_000_000)
+
+    def publish(self, export_dir, message, flags=None, env_extra=None):
+        """Run the real script once against the scratch remote; return (exit code, output)."""
+        env = dict(os.environ)
+        env["FLEET_FILTER_STATE"] = self.state
+        env.update(env_extra or {})
+        return run_cmd(["bash", SCRIPT, "--worktree", self.worktree, "--remote", self.remote,
+                        "--branch", BRANCH, "--message", message, "--export-dir", export_dir,
+                        "--pr", "--token-file", self.token_file] + list(flags or []), env=env)
+
+    def remote_tip(self):
+        """The sha of the release branch on the remote."""
+        return remote_git_out(self.remote, "rev-parse", "refs/heads/" + BRANCH)
+
+    def remote_main(self):
+        """The sha of main on the remote."""
+        return remote_git_out(self.remote, "rev-parse", "refs/heads/main")
+
+    def publish_once_then_merge_another_lane(self):
+        """Publish the first export, then move main the way any other merged release moves it.
+
+        Returns (branch tip, main tip). The new main commit is `other-lane.txt` - the fixture's stand-in
+        for the php-151056 lane in the entry: content the private tree and main both gained, and which
+        the next export of the private HEAD therefore carries with it.
+        """
+        code, out = self.publish(self.export_one, "publish the first scratch export")
+        self.assertEqual(0, code, out)
+        branch_tip = self.remote_tip()
+        lane = os.path.join(self.tmp, "other-lane")
+        self.assertEqual(0, run_cmd(["git", "clone", "--quiet", "--branch", "main", self.remote,
+                                     lane])[0], "could not clone main to advance it")
+        write(os.path.join(lane, "other-lane.txt"), "a release that merged on main after the branch\n")
+        git(lane, "add", "-A")
+        git(lane, "-c", "user.name=release", "-c", "user.email=release@example.invalid",
+            "commit", "--quiet", "-m", "chore(release): the lane that moved main")
+        self.assertEqual(0, run_cmd(["git", "-C", lane, "push", "--quiet", "origin", "main"])[0],
+                         "could not advance main on the scratch remote")
+        return branch_tip, self.remote_main()
+
+    def base_lines(self, output):
+        """The `base:` lines one run printed - the answer the 171 check gives, and nothing else."""
+        return [line for line in output.splitlines() if line.startswith("publish-public: base: ")]
+
+    def test_a_branch_behind_main_is_refused_before_the_export_is_used(self):
+        """The entry's case: the branch's base moved, so the republish stops and names bin/recut-pr.py."""
+        branch_tip, main_now = self.publish_once_then_merge_another_lane()
+        code, out = self.publish(self.export_two, "republish onto a branch that moved off main")
+        self.assertNotEqual(0, code, out)
+        self.assertIn("does not sit on origin/main", out)
+        self.assertIn("friction-171", out, "the refusal does not say which entry it comes from")
+        self.assertIn("bin/recut-pr.py", out, "the refusal does not name the fix the caller has to run")
+        self.assertIn(self.seed_head[:12], out,
+                      "the refusal does not name the base the branch was cut from")
+        self.assertIn(main_now[:12], out, "the refusal does not name what main is now")
+        self.assertNotIn("stamp:", out,
+                         "the publish checked the tree it had already refused to use")
+        self.assertEqual(branch_tip, self.remote_tip(),
+                         "the branch moved even though the publish refused - a refusal must not push")
+        self.assertEqual(main_now, self.remote_main(), "main moved for no reason")
+
+    def test_a_branch_that_is_on_main_still_republishes_and_says_its_base_is_current(self):
+        """The anti-weakening case: the check must not refuse a branch that is where it should be.
+
+        Without this, 'always refuse' would pass the suite - and every normal stage-3 republish, which is
+        the flow friction item 71 was fixed for, would have to reach for the escape hatch.
+        """
+        code, out = self.publish(self.export_one, "publish the first scratch export")
+        self.assertEqual(0, code, out)
+        first = self.remote_tip()
+        code, out = self.publish(self.export_two, "republish while the base is still main")
+        self.assertEqual(0, code, out)
+        self.assertEqual(["publish-public: base: %s forks from origin/main %s; the pull request updates "
+                          "in place" % (BRANCH, self.seed_head[:12])], self.base_lines(out), out)
+        self.assertEqual(first, git(self.worktree, "rev-parse", "HEAD^"),
+                         "the republish did not stack on the commit the review read")
+
+    def test_the_flag_and_the_variable_are_the_same_switch(self):
+        """`--allow-stale-base` and `FLEET_FILTER_PUBLISH_BASE=0` publish anyway and say the same line.
+
+        The escape hatch is the conservative half of the call: refusing everything would stop every later
+        release the way friction-143's stamp refusal would, so the decline exists and is documented in
+        `--help` - but the run that takes it has to say out loud that the pull request is widening.
+        """
+        branch_tip, _ = self.publish_once_then_merge_another_lane()
+        code, out = self.publish(self.export_two, "republish with the flag",
+                                 flags=["--allow-stale-base"])
+        self.assertEqual(0, code, out)
+        flag_lines = self.base_lines(out)
+        self.assertEqual(1, len(flag_lines), out)
+        self.assertIn("publishing anyway", flag_lines[0])
+        self.assertIn("--allow-stale-base / FLEET_FILTER_PUBLISH_BASE=0", flag_lines[0])
+        new_tip = self.remote_tip()
+        self.assertNotEqual(branch_tip, new_tip, "the override published nothing")
+        self.assertEqual(branch_tip, git(self.worktree, "rev-parse", "%s^" % new_tip),
+                         "the override stopped stacking on the reviewed commit (friction-71)")
+        listed = sorted(remote_git_out(self.remote, "ls-tree", "-r", "--name-only", new_tip).splitlines())
+        self.assertEqual(export_files(self.export_two), listed,
+                         "the overridden publish did not ship the export it was handed")
+
+        env_code, env_out = self.publish(self.export_two, "republish with the variable",
+                                         env_extra={"FLEET_FILTER_PUBLISH_BASE": "0"})
+        self.assertEqual(0, env_code, env_out)
+        self.assertEqual(flag_lines, self.base_lines(env_out),
+                         "--allow-stale-base and FLEET_FILTER_PUBLISH_BASE=0 do not agree")
+
+    def test_a_value_outside_one_and_zero_is_refused_rather_than_guessed(self):
+        """`FLEET_FILTER_PUBLISH_BASE=on` is a typo, not a decision - the same rule as 154's gate switch."""
+        code, out = self.publish(self.export_one, "publish with a value that is neither 1 nor 0",
+                                 env_extra={"FLEET_FILTER_PUBLISH_BASE": "on"})
+        self.assertNotEqual(0, code, out)
+        self.assertIn("FLEET_FILTER_PUBLISH_BASE must be 1 or 0, got 'on'", out)
+        code, _ = remote_git(self.remote, "rev-parse", "refs/heads/" + BRANCH)
+        self.assertNotEqual(0, code, "the branch was created although the switch was refused")
+
+    def test_the_help_advertises_the_new_switch(self):
+        """A flag a caller cannot discover is the defect friction-154 filed; 171's switch is listed too."""
+        code, out = run_cmd(["bash", SCRIPT, "--help"])
+        self.assertEqual(0, code, out)
+        for advertised in ("--allow-stale-base", "FLEET_FILTER_PUBLISH_BASE", "friction item 171"):
+            self.assertIn(advertised, out, "--help does not mention %s" % advertised)
 
 
 if __name__ == "__main__":

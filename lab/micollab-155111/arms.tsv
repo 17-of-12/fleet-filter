@@ -1,0 +1,3 @@
+role	product	version	image	container	port	host	ip	base_image	server	version_note
+vuln	MiCollab AWV	10.3.0.18	localhost/ff-micollab-155111:10.3.0.18-vuln	ff-micollab-155111-vuln	8178	ff-apache02	10.20.0.226	docker.io/library/python:3.12-alpine	MiCollab AWV web server (IIS-shaped on the appliance)	NVD's affected range ends at 10.3 (10.3.0.18); the same value is in the advisory's affected-product line.
+patched	MiCollab AWV	10.3.0.105	localhost/ff-micollab-155111:10.3.0.105-patched	ff-micollab-155111-patched	8179	ff-apache02	10.20.0.226	docker.io/library/python:3.12-alpine	MiCollab AWV web server (IIS-shaped on the appliance)	Quoted from the advisory's fixed version (`10.3 HF1 (10.3.0.105)`) and from NVD's `lessThan` bound, the way lab/micollab-146879 quotes it.

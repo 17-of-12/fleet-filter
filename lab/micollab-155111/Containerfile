@@ -1,0 +1,91 @@
+# CVE-2026-155111 (Mitel MiCollab / Audio, Web and Video Conferencing, CWE-1188 insecure default,
+# MISA-2026-0015, affected through 10.3 / 10.3.0.18, fixed in 10.3 HF1 / 10.3.0.105) victim.
+#
+# Mitel ships no container image for MiCollab - the product is an appliance/VM install, and the AWV
+# component is one service inside it - so this lane builds the same kind of synthetic victim
+# lab/micollab-146879, lab/micollab-146888, lab/apim-139934 and lab/dlink-151073 build for products
+# with no runnable image: the HTTP surface the entry declares and the behaviour the CVE is about, in
+# one Python file generated from controller/signatures/signatures.yaml like everything else here.
+#
+# One build arg separates the two images (the lab/iis-145705 and lab/dotnet-142748 pattern), and the
+# thing it switches is the exact subject of the CVE - whether the web server publishes its own
+# staging folder to callers who present nothing:
+#
+#   arms/vuln.json     anonymous_userfiles_read true - /awv/userfiles/ and everything in it is served
+#                      without a credential, which is "an unauthenticated attacker can execute
+#                      pre-staged malicious content due to an insecure web server configuration"
+#                      written as data, and `--execute` runs the pre-staged file it serves.
+#   arms/patched.json  anonymous_userfiles_read false - the same pages, the same files, the same
+#                      route set: the anonymous request now gets the 401 the fix delivers and the
+#                      credentialed request still gets the same 200, which is what proves the
+#                      difference is the auth gate rather than a missing file. The version string here
+#                      (10.3.0.105) is quoted from the advisory's fixed version and from NVD's
+#                      `lessThan` bound, not inferred.
+#
+# The image also runs the server as the user the appliance's web server runs as. lab/apps/micollab.md
+# records the fidelity gap on the 146879 lane: a container running as root, standing in for a CGI that
+# runs as `www`, while the CVE's whole claim is code execution *in the context of the web server*. Here
+# the Containerfile creates exactly the user the arm spec declares (`uid=500(www) gid=500(www)
+# groups=500(www)`), runs as it, and `--execute` compares what `/bin/sh /app/userfiles/x.aspx` really
+# prints with the `$(id)` line the spec models - so the identity the entry quotes is measured, not
+# asserted.
+#
+# Build context: lab/micollab-155111/tmp (assembled by provision.sh; `tmp/` is gitignored), which
+# holds this file plus app/{awvserver.py,routes.json,arms/,userfiles/}.
+
+ARG BASE_IMAGE=docker.io/library/python:3.12-alpine
+FROM ${BASE_IMAGE}
+
+ARG ARM=vuln
+LABEL org.opencontainers.image.title="ff-micollab-155111-${ARM}" \
+      org.opencontainers.image.description="MiCollab AWV ${ARM} web server staging pre-staged content for CVE-2026-155111" \
+      ff.victim="ff-micollab-155111-${ARM}" \
+      ff.product="micollab-lab" \
+      ff.cve="CVE-2026-155111" \
+      ff.arm="${ARM}"
+
+# The user the arm spec's `identity` block declares. Created before the COPY so the app can be owned by
+# it, and selected with USER before any RUN that executes application code (an `id` printed by a root
+# shell is not the web server's `id`).
+RUN set -eu; addgroup -g 500 www; adduser -D -u 500 -G www -s /sbin/nologin www
+
+COPY --chown=www:www app /app
+
+USER www
+WORKDIR /app
+
+# The checks baked into the image, the way lab/dotnet-142748's `nginx -t` line is and
+# lab/micollab-146888's tpclient assertion is: the victim's own code re-answers every row its arm spec
+# declares, and the build fails if a byte moved (the lab/apim-139934 failure mode - an answer table
+# built apart from the program that served it). `--execute` then runs every staged file for real: the
+# two `staged` files must print exactly the body the store entry quotes (including the `$(id)` line,
+# which only matches if this image really runs as uid 500) and the `file` page's bytes on disk must be
+# the body its row records. Then each arm is held to its own file, so a vuln.json that lost the switch
+# or a patched.json that grew it fails the build instead of shipping swapped arms - in this lane that
+# one boolean is the entire difference between "exploited" and "not-vulnerable".
+RUN set -eu; \
+    grep -q '"generated_by": "lab/micollab-155111/build-vhost.py"' /app/routes.json; \
+    python3 -c "import json,sys; d=json.load(open('/app/routes.json')); sys.exit(0 if d['cve']=='CVE-2026-155111' else 1)"; \
+    test -f /app/userfiles/x.aspx; test -f /app/userfiles/default.aspx; \
+    test -f /app/userfiles/notes.txt; \
+    case "${ARM}" in \
+      vuln)   grep -q '"anonymous_userfiles_read": true' /app/arms/vuln.json; \
+              ! grep -q '"anonymous_userfiles_read": false' /app/arms/vuln.json; \
+              test "$(id -u)" = 500; \
+              python3 /app/awvserver.py --arm vuln --self-test > /dev/null; \
+              python3 /app/awvserver.py --arm vuln --execute > /dev/null ;; \
+      patched) grep -q '"anonymous_userfiles_read": false' /app/arms/patched.json; \
+              ! grep -q '"anonymous_userfiles_read": true' /app/arms/patched.json; \
+              test "$(id -u)" = 500; \
+              python3 /app/awvserver.py --arm patched --self-test > /dev/null; \
+              python3 /app/awvserver.py --arm patched --execute > /dev/null ;; \
+      *) exit 1 ;; \
+    esac
+
+# The arm is a build arg, so CMD has to read it back from the environment: an exec-form CMD would
+# freeze `--arm vuln` into both images and the patched container would serve the vulnerable spec while
+# its label said otherwise (the lab/apim-139934 bug class).
+ENV FF_ARM=${ARM}
+ENV FF_EXECUTE=1
+EXPOSE 8080
+CMD sh -c 'exec python3 /app/awvserver.py --arm "$FF_ARM" --serve 8080'
