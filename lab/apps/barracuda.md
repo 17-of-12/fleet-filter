@@ -126,10 +126,21 @@ all 14 and files 0 claims. `check-vuln.txt` says `VULNERABLE` and `check-patched
 
 * **a body search calls the vuln arm healthy when it is not.** `poc.py judge()` first required every
   injection row's body to contain `uid=0(root)`. `mailid=$(sleep 1)` runs a command that prints
-  *nothing*, so the vuln arm answers it `cat: can't open '/var/log/mailq/': Is a directory` and the
-  judge returned `NOT VULNERABLE` on a row that had actually executed. The judge now defers to the arm
-  spec's own expectation (`contains` / `not_contains` / `min_ms` / `max_ms`) and uses the 1002 ms timing
-  of that row as its evidence — the same measurement the patched arm answers in 1 ms.
+  *nothing*, so the vuln arm answers it `cat: read error: Is a directory` (the substitution expands to
+  nothing, so cat is handed `/var/log/mailq/` itself) and the judge returned `NOT VULNERABLE` on a row
+  that had actually executed. The judge now defers to the arm spec's own expectation (`contains` /
+  `not_contains` / `min_ms` / `max_ms`) and uses the 1004 ms the run records for that row as its
+  evidence — the same request the patched arm answers in 2 ms. An earlier draft of this runbook, the
+  manifest and the corpus quoted it as `cat: can't open '/var/log/mailq/': Is a directory` in 1002 ms
+  with the patched arm at 1 ms; correction 3 in the manifest carries the measured numbers.
+* **the ledger tools edit the primary checkout, not the worktree.** `bin/correction.py` documents
+  `--repo` as "default: $FLEET_FILTER_REPO, else the checkout this script lives in", and the dispatch
+  environment exports `FLEET_FILTER_REPO=<repository>`, so run from this worktree it
+  printed *"CVE-2026-151754: correction 3 recorded"* and edited
+  `<repository>/lab/exploits/CVE-2026-151754/manifest.json` while the worktree's own
+  manifest - the copy the branch ships - was untouched. `bin/release-cve.sh` resolves `REPO` the same way
+  (seen earlier in this lane). Pass `--repo "$PWD"` in a worktree, and read `git status` in the checkout
+  you meant before believing the line a tool printed.
 * **`--write` truncated the signature store to 0 bytes.** `write_store` opened the file for writing and
   *then* rendered the new text from it, so the render read an empty file and the `AttributeError` left a
   6932-line store empty. Recovered with `git checkout --`; the writer now renders before it opens.
