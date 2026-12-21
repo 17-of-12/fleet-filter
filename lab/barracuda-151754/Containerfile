@@ -1,0 +1,71 @@
+# CVE-2026-151754 (Barracuda Email Security Gateway, unauthenticated OS command injection in the
+# mail-log web endpoint, MNDT-2026-0059, vendor patch BNSF-40690 shipped in firmware 9.4.0.033)
+# victim.
+#
+# Barracuda ships no container image - the ESG is an appliance - so this lane builds the same kind of
+# synthetic victim lab/dlink-151073, lab/pingam-133146, lab/asaftd-131524 and lab/micollab-146888
+# build: the HTTP surface the signature entry declares, plus the behaviour the CVE is about, from one
+# Python file generated from the lane's own table (lab/barracuda-151754/gen_store_entry.py).
+#
+# One build arg separates the two images (the lab/iis-145705 and lab/dotnet-142748 pattern):
+#
+#   arms/vuln.json     version 9.4.0.032 (the build immediately before the fix, so inside NVD's
+#                      "all versions before 9.4.0.033") and endpoint.quote false - the value is
+#                      interpolated into the shell command, so `mailid=$(id)` executes.
+#   arms/patched.json  version 9.4.0.033 (the release the vendor names as the fix) and endpoint.quote
+#                      true - the same command with the value quoted, which is what BNSF-40690 ships.
+#
+# Build context: lab/barracuda-151754/tmp (assembled by provision.sh; `tmp/` is gitignored), which
+# holds this file plus app/{maillogd.py,routes.json,arms/,mailq/}.
+
+ARG BASE_IMAGE=docker.io/library/python:3.12-alpine
+FROM ${BASE_IMAGE}
+
+ARG ARM=vuln
+LABEL org.opencontainers.image.title="ff-barracuda-151754-${ARM}" \
+      org.opencontainers.image.description="Barracuda ESG ${ARM} mail-log endpoint for CVE-2026-151754 lab victim" \
+      ff.victim="ff-barracuda-151754-${ARM}" \
+      ff.product="barracuda-esg-lab" \
+      ff.cve="CVE-2026-151754" \
+      ff.arm="${ARM}"
+
+COPY app /app
+
+# The mail-log entries the endpoint reads. The files - not a heredoc written here - come from
+# gen_store_entry.py's MAILQ table, so the answer the app gives and the answer the store entry
+# predicts are the same bytes; the build asserts both files are non-empty and readable, which is the
+# class of wall lab/php-151055 records for /tmp's mode (a missing input turns an exploit row into an
+# application error that still answers 200).
+RUN set -eu; \
+    mkdir -p /var/log/mailq; \
+    cp -a /app/mailq/. /var/log/mailq/; \
+    chmod 0644 /var/log/mailq/*; \
+    for id in 1001 1002 1003; do test -s "/var/log/mailq/$id"; done; \
+    [ -n "$(cat /var/log/mailq/1001)" ]
+
+# The checks baked into the image (lab/micollab-146888's and lab/dotnet-142748's pattern): the app's
+# own code re-answers every row its arm spec declares and the build fails if a byte or a millisecond
+# moved, and the arm is held to its own file by grep, because a pair of swapped arm specs would
+# otherwise ship a "vulnerable" container that was patched and a green-looking A/B.
+RUN set -eu; \
+    grep -q '"generated_by": "lab/barracuda-151754/gen_store_entry.py"' /app/routes.json; \
+    python3 -c "import json,sys; d=json.load(open('/app/routes.json')); sys.exit(0 if d['cve']=='CVE-2026-151754' else 1)"; \
+    case "${ARM}" in \
+      vuln)   grep -q '"quote": false' /app/arms/vuln.json; \
+              ! grep -q '"quote": true' /app/arms/vuln.json; \
+              grep -q '"version": "9.4.0.032"' /app/arms/vuln.json ;; \
+      patched) grep -q '"quote": true' /app/arms/patched.json; \
+              ! grep -q '"quote": false' /app/arms/patched.json; \
+              grep -q '"version": "9.4.0.033"' /app/arms/patched.json ;; \
+      *) exit 1 ;; \
+    esac; \
+    python3 /app/maillogd.py --arm-file "/app/arms/${ARM}.json" --self-test > "/tmp/self-test-${ARM}.txt"; \
+    tail -3 "/tmp/self-test-${ARM}.txt"
+
+# The arm is a build arg, so CMD reads it back from the environment: an exec-form CMD would freeze
+# `--arm-file /app/arm.json`'s contents into whichever file was copied, and the patched container
+# would serve the vulnerable spec while its label said otherwise (the lab/apim-139934 bug class).
+ENV FF_ARM=${ARM}
+WORKDIR /app
+EXPOSE 8080
+CMD sh -c 'exec python3 /app/maillogd.py --arm-file "/app/arms/${FF_ARM}.json" --port 8080'

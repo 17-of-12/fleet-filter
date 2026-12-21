@@ -1,0 +1,9 @@
+{
+ "arm": "patched",
+ "command": "<repository>/tmp/worktrees/CVE-2026-146888/lab/micollab-146888/ref/poc.py http://10.20.0.226:8173 --call-id 4417 --sleep 1",
+ "exit_code": 1,
+ "expected_exit": 1,
+ "matches_expectation": true,
+ "output": "HTTP 200, 105 bytes, 0.00 s\nNOT VULNERABLE: sign-in check rejected the request (code 1500)",
+ "verdict": "NOT VULNERABLE: sign-in check rejected the request (code 1500)"
+}

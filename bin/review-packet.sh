@@ -10,9 +10,14 @@
 # rebuilt; a stale one, or one that cannot be judged, or one whose diff.patch is gone, is rebuilt. A
 # current verdict is only ever read off a packet that still holds the product it is a verdict about, so
 # reuse also requires a non-empty diff.patch - the stamp is written last and says nothing about the
-# rest of the directory. The rule the skill gave instead -
-# reuse tmp/review-N whenever it exists - could not tell those two apart, and it contradicted this
-# script's own test, which deletes a scratch packet because "a stale one reads as a packet for
+# rest of the directory. The answer friction item 166 added - a packet whose head still matches while its
+# pull request has moved off its base, `stale_base`, PR #161 published at 55ef8a05b9ca with main now at
+# 56fb1267a42d - is reused as well, so long as its diff.patch is intact, because a rebuild rewrites the
+# same diff over an unchanged pull request and the fix lives in bin/recut-pr.py; on a pull request past
+# 300 files the rebuild it used to start is not merely wasted, it cannot be done at all (friction
+# item 60). The rule the skill gave instead - reuse tmp/review-N whenever it exists - could not tell
+# those two apart, and it contradicted
+# this script's own test, which deletes a scratch packet because "a stale one reads as a packet for
 # whatever pull request is next": PR 83 was reviewed from a cached packet describing head 4f11164
 # (285 files) after the pull request had been recut to 044b588 (1 file), and stage 3 had to build a
 # second packet to see the diff it was supposed to review. The decision now lives here, in the one
@@ -217,10 +222,12 @@ refresh_public_clone() {
 
 # A packet already in --out is a claim, not a fact (friction item 64): reuse it only if it can prove it
 # still describes this pull request, and say which half of the rule ran either way. The conservative
-# direction is the rebuild - "stale" and "unknown" both rebuild, and only a packet the freshness module
-# answers FRESH on is left standing - because rebuilding is what this script did unconditionally before
-# the reuse rule existed, so nothing is lost except the case the rule was written to save. What would
-# change the call: a --force flag that rebuilds a fresh packet anyway, worth adding the first time
+# direction is the rebuild - "stale" and "unknown" both rebuild - and a packet is left standing only when
+# the freshness module answers FRESH, or answers STALE_BASE, which proves the stamp describes this pull
+# request and names bin/recut-pr.py as the fix rather than this build (friction item 166). Rebuilding
+# is what this script did unconditionally before the reuse rule existed, so nothing is lost except the
+# case the rule was written to save. What would change the call: a --force flag that rebuilds a fresh
+# packet anyway, worth adding the first time
 # someone needs a packet re-cut for a reason freshness cannot see (a rebuilt clone, a changed exporter).
 if [ -f "$OUT/meta.json" ]; then
     status=0
@@ -235,6 +242,18 @@ if [ -f "$OUT/meta.json" ]; then
     # that passes because it looks at one file instead of at everything it claims to cover).
     if [ "$status" = "0" ] && [ -s "$OUT/diff.patch" ]; then
         echo "review-packet: $answer - $OUT is current, reusing it without a rebuild"
+        exit 0
+    fi
+    # 3 is `stale_base` (friction item 166): the stamp still describes the pull request's head and only its
+    # base moved, or GitHub calls the pull request `behind`/`dirty`. The packet's content is exactly what
+    # bin/recut-pr.py will move onto current main, so rebuilding it refreshes nothing - and past 300
+    # changed files the rebuild this used to trigger fails outright (friction item 60), which left a
+    # session with a packet it could not refresh and no way to tell that refreshing was never the fix.
+    # The same non-empty-diff.patch condition as the FRESH branch applies: the stamp says nothing about the
+    # rest of the directory (friction item 35).
+    if [ "$status" = "3" ] && [ -s "$OUT/diff.patch" ]; then
+        printf 'review-packet: %s - %s is reused, the fix is bin/recut-pr.py and not a rebuild\n' \
+               "$answer" "$OUT"
         exit 0
     fi
     if [ "$status" = "0" ]; then

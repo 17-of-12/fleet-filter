@@ -376,5 +376,39 @@ class CveList(unittest.TestCase):
         self.assertEqual(again, records)
 
 
+class FetchRetries(unittest.TestCase):
+    """A truncated HTTP body is a failed attempt the retry loop absorbs, not a traceback."""
+
+    def test_an_incomplete_read_is_retried(self):
+        """cve-triage --fetch died on IncompleteRead from the NVD page on 2026-12-21T04:00Z."""
+        triage = load_triage()
+        import http.client
+        calls = {"n": 0}
+
+        class Response(io.BytesIO):
+            """The context manager urlopen(3) hands back."""
+            def __enter__(self):
+                """Hand the body to the `with` block."""
+                return self
+            def __exit__(self, *exc):
+                """Close nothing: the bytes are already in memory."""
+                return False
+
+        def answer(request, timeout=None):
+            """Answer with a truncated body twice, then one valid page."""
+            calls["n"] += 1
+            if calls["n"] < 3:
+                raise http.client.IncompleteRead(b"partial", 1000)
+            return Response(json.dumps({"vulnerabilities": [{"cve": {"id": "CVE-2099-0001"}}],
+                                        "resultsPerPage": 1, "totalResults": 1}).encode())
+
+        with mock.patch.object(triage.urllib.request, "urlopen", side_effect=answer), \
+                mock.patch.object(triage.time, "sleep"):
+            cves = triage.fetch_nvd(datetime(2026, 1, 1, tzinfo=timezone.utc),
+                                    datetime(2026, 1, 2, tzinfo=timezone.utc), delay=0)
+        self.assertEqual([cve["id"] for cve in cves], ["CVE-2099-0001"])
+        self.assertEqual(calls["n"], 3)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -23,18 +23,32 @@ that reports green because it ran nothing. So the logic here is tested directly,
 no token and no network - the live answer is a JSON argument (`--pull`), the same seam
 `bin/private-commits.py` uses for `--paths-file`.
 
+Friction item 166 is the third report on the same file. PR #161 was published at base `55ef8a05b9ca`,
+left open with no verdict while main moved to `56fb1267a42d`, and became `mergeable_state: "dirty"` - so
+its only fix was `bin/recut-pr.py` - while `--check` answered `STALE`/exit 1, the code every caller
+reads as "rebuild the packet". The friction 148 commit had named that cost and the condition that would
+change it ("a caller that needs to branch on rebuild-vs-recut in code should get its own status rather
+than parsing prose"), and this is that caller: a session had to rebuild a packet the recut would not have
+touched - a diff fetch, which fails outright past 300 files - to learn nothing it had not been told. The
+`StatusVocabulary` class pins the widened answer: `stale`/1 rebuild, `stale_base`/3 re-cut, and which of
+the two a packet that is stale in both halves gets.
+
 What is pinned
 --------------
 * `stamp()` - the exact fields `bin/review-packet.sh` merges into `meta.json` (friction item 41's fix),
   so the packet's content and this module cannot drift into two different answers;
 * `same_sha()` - a 12-character `head` counts as the commit it abbreviates, and a 6-character string
   does not count as a sha at all;
-* `assess()` - fresh, stale (with every difference named), and unknown, which the exit codes separate;
+* `assess()` - fresh, stale (with every difference named), stale_base and unknown, which the exit codes
+  separate;
+* `EXIT_CODES` - the status-to-exit-code table a gate branches on, including the 3 it shares with
+  `bin/publish-review.py`'s `STALE_BASE_EXIT`, and the precedence rule for a packet that is stale in both
+  halves (friction item 166);
 * `base_reasons()` and both of its sources - the base sha a packet recorded against the base tip named by
   `--main` or by the payload, and `mergeable_state`, with one case per state so that only `behind` and
   `dirty` can ever call a pull request unmergeable (friction item 148);
 * the command line - the exit status for each answer, the refusal to call an unreadable packet fresh, and
-  `--main` reaching the answer (friction items 41 and 148).
+  `--main` reaching the answer (friction items 41, 148 and 166).
 """
 
 import contextlib
@@ -43,6 +57,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import tempfile
 import unittest
 
@@ -289,12 +304,16 @@ class BaseFreshness(unittest.TestCase):
         """PR 151's packet, written the way the builder writes one, with whatever this case needs changed."""
         return summary_packet(os.path.join(self.tmp, "packet-%s" % self.id()), pull, generated_at, **overrides)
 
-    def test_a_packet_whose_base_the_branch_has_moved_off_is_stale_and_sends_the_caller_to_recut(self):
+    def test_a_packet_whose_base_the_branch_has_moved_off_is_stale_base_and_sends_the_caller_to_recut(self):
         """The report in one assertion: the head still matches, the base is not the branch tip, and the
         only fix is `bin/recut-pr.py` - so a caller can tell a re-cut from a rebuild without git.
+
+        Friction item 166 renamed this answer. It used to be plain `stale` - the head half's word, whose
+        only reading was "rebuild the packet" - which is why every session after PR #161 rebuilt a packet
+        that rebuilding could not fix. `StatusVocabulary` pins the new word and its exit code.
         """
         assessment = FRESHNESS.assess(self.packet(), PR151, main=MAIN_AFTER_151)
-        self.assertEqual("stale", assessment["status"], json.dumps(assessment.get("reasons")))
+        self.assertEqual("stale_base", assessment["status"], json.dumps(assessment.get("reasons")))
         joined = " ".join(assessment["reasons"])
         self.assertIn("base moved", joined)
         self.assertIn("e628941a0d8e", joined, "the reason does not name the base the packet recorded")
@@ -308,9 +327,11 @@ class BaseFreshness(unittest.TestCase):
 
         A payload can keep naming the old base sha while already reporting `behind` - GitHub refreshes
         `base.sha` late - so the state has to be read as well as the sha, and the packet records it too.
+        The answer is `stale_base` and not `stale`: the packet is intact, the pull request is not (friction
+        item 166).
         """
         assessment = FRESHNESS.assess(self.packet(), PR151)
-        self.assertEqual("stale", assessment["status"], json.dumps(assessment.get("reasons")))
+        self.assertEqual("stale_base", assessment["status"], json.dumps(assessment.get("reasons")))
         joined = " ".join(assessment["reasons"])
         self.assertIn("mergeable_state behind", joined)
         self.assertIn("bin/recut-pr.py", joined)
@@ -322,7 +343,7 @@ class BaseFreshness(unittest.TestCase):
         packet recorded - so pinning each state is what stops a future edit turning "needs approval" into
         "needs a rebuild", which is the friction-33 mistake of answering a different question than asked.
         """
-        for state, expected in (("behind", "stale"), ("dirty", "stale"), ("clean", "fresh"),
+        for state, expected in (("behind", "stale_base"), ("dirty", "stale_base"), ("clean", "fresh"),
                                 ("blocked", "fresh"), ("unstable", "fresh"), ("draft", "fresh"),
                                 ("has_hooks", "fresh"), ("unknown", "fresh")):
             with self.subTest(state=state):
@@ -336,9 +357,9 @@ class BaseFreshness(unittest.TestCase):
         The live answer is the current fact and the packet's is a snapshot, so a re-cut pull request must
         not stay stale because of the state it recorded before the re-cut.
         """
-        cases = (("live behind, packet clean", "clean", "behind", "stale"),
+        cases = (("live behind, packet clean", "clean", "behind", "stale_base"),
                  ("live clean, packet behind", "behind", "clean", "fresh"),
-                 ("live dirty, packet clean", "clean", "dirty", "stale"),
+                 ("live dirty, packet clean", "clean", "dirty", "stale_base"),
                  ("live clean, packet dirty", "dirty", "clean", "fresh"))
         for label, recorded_state, live_state, expected in cases:
             with self.subTest(case=label):
@@ -348,7 +369,7 @@ class BaseFreshness(unittest.TestCase):
         with self.subTest(case="live omits the field, packet recorded behind"):
             pull = {k: v for k, v in PR151.items() if k != "mergeable_state"}
             assessment = FRESHNESS.assess(self.packet(mergeable_state="behind"), pull)
-            self.assertEqual("stale", assessment["status"], json.dumps(assessment.get("reasons")))
+            self.assertEqual("stale_base", assessment["status"], json.dumps(assessment.get("reasons")))
 
     def test_a_base_no_side_can_name_is_never_reported_as_moved(self):
         """"I cannot tell" must not become "it moved": a missing base adds no reason and no exit status.
@@ -391,6 +412,102 @@ class BaseFreshness(unittest.TestCase):
         live = FRESHNESS.from_pull(PR151)
         self.assertEqual((PR151["base"]["sha"], "main", "behind"),
                          (live["base_sha"], live["base_ref"], live["mergeable_state"]))
+
+
+class StatusVocabulary(unittest.TestCase):
+    """Which answer maps to which exit code, and which answer a packet that is stale twice over gets.
+
+    Friction item 166, PR #161: published at base `55ef8a05b9ca`, left open with no verdict while main
+    moved to `56fb1267a42d`, so it reports `mergeable_state: "dirty"` and its only fix is
+    `bin/recut-pr.py` - but `--check` answered `STALE`/1, the head half's word, and every session after it
+    read that as "rebuild the packet" and paid a diff fetch (friction item 60: past 300 files that fetch
+    cannot even be made) to refresh a packet the recut had not changed. The friction 148 commit had left
+    the note this class now honours - "a caller that needs to branch on rebuild-vs-recut in code should get
+    its own status rather than parsing prose" - so the base half has its own status, its own code, and
+    these tests, which is what stops the two halves being merged back into one word by the next edit.
+    """
+
+    def setUp(self):
+        """A throwaway directory shared by the cases in this test."""
+        self.tmp = scratch()
+
+    def tearDown(self):
+        """Remove the throwaway files written by this case."""
+        import shutil
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_the_table_is_the_documented_contract_and_every_status_has_exactly_one_code(self):
+        """The four answers and their codes, in one assertion, because the table IS the interface.
+
+        A test on the literal dict is not tautology here: the docstring publishes 0/1/2/3 to every caller
+        in the repository, and this is the only place all four are compared at once.
+        """
+        self.assertEqual({"fresh": 0, "stale": 1, "stale_base": 3, "unknown": 2}, FRESHNESS.EXIT_CODES,
+                         "the exit-code table drifted from the one the module docstring publishes")
+
+    def test_the_base_answer_uses_the_code_publish_review_already_gives_a_stale_base(self):
+        """Two scripts, one meaning for 3.
+
+        `bin/publish-review.py:466` defines `STALE_BASE_EXIT = 3` - "the base the PR was cut from is not
+        `main`; the worker re-cuts on this" - and `bin/pr-review-worker.sh:281` tells a session to read 3
+        as `bin/recut-pr.py`. If this module answered the same finding with a different number, a caller
+        would have to learn one code per script, which is how friction 35's "a check that passes because it
+        asks a different question" starts. The number is read out of the sibling script rather than
+        restated here so the two cannot drift.
+
+        The sibling is `bin/publish-review.py`, which bin/export-public.py excludes from the published
+        tree (it is a GitHub App internal). Opening it unguarded turned the *export* gate red with
+        FileNotFoundError while the private gate stayed green - friction 187, and the reason every
+        release from bbf642b6 was refused at `publish-public`. The other 26 cases in this module run in
+        the export, so the case skips itself there rather than the whole suite being excluded, which is
+        what the comment on bin/export-public.py's own bad #75 exclusions asks for.
+        """
+        sibling = os.path.join(ROOT, "bin", "publish-review.py")
+        if not os.path.exists(sibling):
+            self.skipTest("bin/publish-review.py is not published, so the shared 3 has no sibling to "
+                          "read it from in this tree")
+        with open(sibling) as handle:
+            published = handle.read()
+        declared = re.search(r"^STALE_BASE_EXIT\s*=\s*(\d+)", published, re.MULTILINE)
+        self.assertIsNotNone(declared,
+                             "bin/publish-review.py no longer declares STALE_BASE_EXIT, so the shared "
+                             "meaning of 3 needs to be re-established before this code is trusted")
+        self.assertEqual(int(declared.group(1)), FRESHNESS.EXIT_CODES["stale_base"],
+                         "packet-freshness answers a moved base with a different code than "
+                         "bin/publish-review.py does")
+
+    def test_a_packet_stale_in_both_halves_is_stale_not_stale_base_and_still_prints_the_base_reason(self):
+        """The precedence call, pinned: rebuild wins, and the recut is still named.
+
+        A moved head means the packet has to be rebuilt whatever the base says - and a re-cut moves the
+        head, so the packet built after the re-cut answers this question again. Answering `stale_base`
+        here would tell `bin/review-packet.sh` to reuse a packet that describes a commit the pull request
+        no longer has, which is friction item 64's defect put back. The base reason is printed alongside so
+        the caller still learns the pull request has to be re-cut.
+        """
+        moved_head = dict(PR151, head={"ref": PR151["head"]["ref"], "sha": "deadbeef" + "0" * 32})
+        assessment = FRESHNESS.assess(summary_packet(os.path.join(self.tmp, "both"), PR151), moved_head)
+        self.assertEqual("stale", assessment["status"], json.dumps(assessment["reasons"]))
+        self.assertEqual(FRESHNESS.EXIT_CODES["stale"], 1)
+        joined = " ".join(assessment["reasons"])
+        self.assertIn("head moved: the packet holds c730c253e9f7", joined)
+        self.assertIn("mergeable_state behind", joined,
+                      "the head half's answer stopped reporting the base the packet also outgrew")
+        self.assertIn("bin/recut-pr.py", joined)
+
+    def test_the_command_line_prints_the_new_status_in_both_output_shapes(self):
+        """`--json` and the text line both have to carry it - a gate reads one and a human reads the other."""
+        packet = packet_dir(os.path.join(self.tmp, "packet"),
+                            {"number": 151, "title": PR151["title"], "base": PR151["base"]["sha"][:12],
+                             "head": PR151["head"]["sha"][:12], "head_sha": PR151["head"]["sha"],
+                             "generated_at": "2026-12-16T23:54:07Z", "changed_files": 1, "commits": 1,
+                             "mergeable_state": "clean"})
+        pull = os.path.join(self.tmp, "pr.json")
+        with open(pull, "w") as handle:
+            json.dump(dict(PR151, mergeable_state="clean"), handle)
+        code, printed, _ = run_cli("--packet", packet, "--pull", pull, "--main", MAIN_AFTER_151, "--json")
+        self.assertEqual(3, code, printed)
+        self.assertEqual("stale_base", json.loads(printed)["status"], printed)
 
 
 class CommandLine(unittest.TestCase):
@@ -445,8 +562,11 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(0, run_cli("--packet", packet, "--pull", pull)[0],
                          "a packet that matches its pull request must still answer fresh with no --main")
         code, printed, _ = run_cli("--packet", packet, "--pull", pull, "--main", MAIN_AFTER_151)
-        self.assertEqual(1, code, printed)
-        self.assertIn("STALE", printed)
+        # 3, not 1 (friction item 166): 1 is the answer for a packet that has to be rebuilt, and this one
+        # does not - only its base moved. 3 is the code `bin/publish-review.py:466` already uses for a
+        # stale base, which `StatusVocabulary` pins so the two scripts cannot drift apart again.
+        self.assertEqual(3, code, printed)
+        self.assertIn("STALE_BASE", printed)
         self.assertIn("base moved", printed)
         self.assertIn("7f065aec6dfb", printed)
 

@@ -1,0 +1,114 @@
+[
+  {
+    "group": "baseline",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/",
+    "ua": "curl/8.14.1",
+    "note": "not declared by any variant: the listener proxies it and the victim answers"
+  },
+  {
+    "group": "baseline",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/cgi-mod/index.cgi",
+    "ua": "curl/8.14.1",
+    "note": "not declared by any variant: the listener proxies it and the victim answers"
+  },
+  {
+    "group": "baseline",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/favicon.ico",
+    "ua": "curl/8.14.1",
+    "note": "not declared by any variant: the listener proxies it and the victim answers"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/cgi-mod/mailq.cgi",
+    "ua": "cve-2026-151754-poc",
+    "note": "declared by esg_mail_log_route"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/cgi-mod/mailq.cgi?mailid=1001",
+    "ua": "cve-2026-151754-poc",
+    "note": "declared by esg_mail_log_route"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/cgi-mod/mailq.cgi?mailid=1002",
+    "ua": "cve-2026-151754-poc",
+    "note": "declared by esg_mail_log_route"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/cgi-mod/mailq.cgi?mailid=1003",
+    "ua": "cve-2026-151754-poc",
+    "note": "declared by esg_mail_log_route"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/cgi-mod/mailq.cgi?mailid=$(id)",
+    "ua": "cve-2026-151754-poc",
+    "note": "declared by esg_mail_log_route and esg_mail_log_command_payload"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/cgi-mod/mailq.cgi?mailid=%24%28id%29",
+    "ua": "cve-2026-151754-poc",
+    "note": "declared by esg_mail_log_route and esg_mail_log_command_payload"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/cgi-mod/mailq.cgi?mailid=%60id%60",
+    "ua": "cve-2026-151754-poc",
+    "note": "declared by esg_mail_log_route and esg_mail_log_command_payload"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/cgi-mod/mailq.cgi?mailid=`id`",
+    "ua": "cve-2026-151754-poc",
+    "note": "declared by esg_mail_log_route and esg_mail_log_command_payload"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/cgi-mod/mailq.cgi?mailid=x%3Bid",
+    "ua": "cve-2026-151754-poc",
+    "note": "declared by esg_mail_log_route and esg_mail_log_command_payload"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/cgi-mod/mailq.cgi?mailid=x;id",
+    "ua": "cve-2026-151754-poc",
+    "note": "declared by esg_mail_log_route and esg_mail_log_command_payload"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/cgi-mod/mailq.cgi?mailid=%24%28sleep%201%29",
+    "ua": "cve-2026-151754-poc",
+    "note": "declared by esg_mail_log_route and esg_mail_log_command_payload"
+  }
+]

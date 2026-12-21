@@ -211,3 +211,165 @@ TIMEOUT=900 bin/check.sh --all`. Run without `PYTHONS`, `bin/check.sh --all` add
 runs every suite twice, which is roughly twice as long (this lane's `tests/unit/test_export_policy.py`
 alone is ~50 s per interpreter, because its `setUpClass` builds a real export with `bin/export-public.py`);
 the run then looks like a hang from the inside and is only slow.
+
+## CVE-2026-146888 (`lab/micollab-146888`) — the command-injection lane
+
+Same product, same component, a different bug and a different shape: `legid` on the AWV `vcs_call` CGI is
+interpolated unquoted into a shell command, so the signature is a query prefix and the evidence is a delay.
+This lane reuses the 146879 scaffolding deliberately (Containerfile with `ARG ARM`, generated arm specs,
+`provision.sh`, `poc.py`, `gw-ab.py`) and diverges in the two places a second lane on the same app has to:
+the served surface (the CGI's routes, not `/mca/`) and the fix model (two switches, not one credential).
+
+### Where its victims live
+
+| container | host | port | image | the two arm switches |
+| --- | --- | --- | --- | --- |
+| `ff-micollab-146888-vuln` | ff-apache02 (10.20.0.226) | 8172 | `localhost/ff-micollab-146888:10.3.0.18-vuln` @ `5893e34adf34e6d1171e76ae2311453029b12e38fe493438cbf41188955c2cd7` | `unauthenticated_hold_allowed: true`, `legid_escaping: false` |
+| `ff-micollab-146888-patched` | ff-apache02 (10.20.0.226) | 8173 | `localhost/ff-micollab-146888:10.3.0.105-patched` @ `1c817b777816d653a3867f8391b167a8c7ee086aa7b3d28e08bc2b1945076709` | `unauthenticated_hold_allowed: false`, `legid_escaping: true` |
+
+Ports come from `lab/micollab-146888/arms.tsv`, which — unlike the 146879 lane, where `arms.tsv` is the
+generator's input — is *generated* by `build-vhost.py` from `gen_store_entry.py`'s `ARM_TABLE`, so the store
+entry, the ledger's `victims[]` and `provision.sh`'s `podman run` line cannot be edited into disagreement.
+8172/8173 are the pair after the 146879 lane's 8170/8171; `lab/manifest.json` carries both rows.
+
+The two switches are the vendor fix as the advisory describes it: the 10.3.0.105 arm refuses an
+unauthenticated `action=hold` with `code="1500" message="Signin cookies invalid"` *before* building any
+command, and where it does build one it shell-quotes `legid`. Both arms serve the identical 22-row set, so a
+patched arm that answered 404 where the vulnerable arm answers 200 could not be a control (an earlier draft
+that narrowed the patched arm's rows was removed for exactly that reason).
+
+### The exact commands that built it
+
+```bash
+# 1. app/routes.json + app/arms/{vuln,patched}.json + arms.tsv, rendered from the generator's tables
+.venv/bin/python lab/micollab-146888/build-vhost.py          # --check refuses a tree that != the render
+
+# 2. build both arms and start them (tar-over-ssh stage to /tmp/ff-micollab-146888-stage, then podman)
+./lab/micollab-146888/provision.sh                           # run it WITHOUT a pipe: a piped run reports tail's exit
+./lab/micollab-146888/provision.sh --build-only               # build only
+SSH= RUNTIME=docker ./lab/micollab-146888/provision.sh        # build locally in seconds to validate the Containerfile
+
+# 3. measure both arms -> probes/measured.json + probes/exploit-both.txt (78 probes, 0 differ from spec)
+.venv/bin/python lab/micollab-146888/poc.py both \
+    --vuln http://10.20.0.226:8172 --patched http://10.20.0.226:8173   # exits 0 only if both arms match
+
+# 4. the gateway A/B (transient listeners 8872 with / 8873 without, stopped by the script itself)
+.venv/bin/python lab/micollab-146888/gw-ab.py --repo . \
+    --run data/lab/poc-runs/CVE-2026-146888-<TS> --backend http://10.20.0.226:8172 --direct
+
+# 5. the store entry, then the ledger — the entry prints DECLARED until measured.json, gateway-ab.json and a
+#    data/lab/poc-runs/CVE-2026-146888-* directory all exist, so render it after measuring, not before
+.venv/bin/python lab/micollab-146888/gen_store_entry.py --write-store
+.venv/bin/python lab/micollab-146888/gen_store_entry.py --check-sync
+.venv/bin/python lab/micollab-146888/gen_store_entry.py --write-manifest --status blocked \
+    --session data/lab/poc-runs/CVE-2026-146888-<TS> --session data/lab/sessions/cve-2026-146888-deploy-<TS> \
+    --verification-file lab/micollab-146888/verification.json \
+    --deployment-file lab/micollab-146888/deployment.json \
+    --proof-file lab/micollab-146888/proof.json
+
+# 6. deploy the listener and record it (the render must cite the commit that carries the entry)
+.venv/bin/python bin/render-topology.py --topology behind-lb-plain --host build01.lab \
+    --backend http://10.20.0.226:8172 --trusted-proxy 127.0.0.1/32 --bind 127.0.0.1:8806 \
+    --spool-dir var/deploy/spool --map var/deploy/quarantine.map --source-commit <entry-commit> \
+    --out var/deploy/policy.toml
+sudo -n systemd-run --unit=fleet-filter-gateway --uid=operator --property=WorkingDirectory=$PWD \
+    --property=StandardOutput=append:$PWD/var/deploy/gateway.log \
+    --property=StandardError=append:$PWD/var/deploy/gateway.log \
+    ~/.cache/fleet-filter-gateway/target/release/fleet-filter-gateway --policy $PWD/var/deploy/policy.toml
+systemctl show -p MainPID --value fleet-filter-gateway.service > var/deploy/gateway.pid
+bash bin/gateway-reload.sh --pid var/deploy/gateway.pid --log var/deploy/gateway.log
+.venv/bin/python bin/lab-session.py --name cve-2026-146888-deploy-<TS> \
+    --probes lab/micollab-146888/session-probes.json --url http://127.0.0.1:8806 \
+    --policy var/deploy/policy.toml --gateway ~/.cache/fleet-filter-gateway/target/release/fleet-filter-gateway \
+    --gateway-log var/deploy/gateway.log --spool var/deploy/spool --map var/deploy/quarantine.map \
+    --db var/deploy/state.db --drain --no-victim-log
+```
+
+`gateway-reload.sh` is bash (`python3 bin/gateway-reload.sh` is a SyntaxError) and needs `--pid`/`--log`
+whenever the gateway runs under `systemd-run` rather than as a foreground process (friction-162).
+
+### The request that proved it, and the negative controls
+
+`gen_store_entry.py` publishes `REFERENCE_REQUEST` — the one string `ref/poc.py` builds — and `provision.sh`,
+`poc.py`, `gw-ab.py` and the entry's verify text all quote it instead of three near-variants:
+
+```
+GET /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=%24%28sleep%201%29&suppress_signin=1
+```
+
+* vulnerable arm: `200` in **1.004 s**, `<vcs_call_response code="0" message="Success"/>`, and the body carries
+  the command it built — `/usr/awc/tns/tpclient leg.hold 4417 $(sleep 1)` — whose execution *is* the 1 s.
+* patched arm: `200` in **0.0015 s**, `code="1500" message="Signin cookies invalid"`, no command at all.
+* the authenticated spelling of the same route (`awvsession=ff146888c0ffee`, `suppress_signin=0`), which the
+  patched arm does serve, is the control that makes `legid_escaping` observable rather than decorative: the
+  vuln arm hands tpclient `… 4417 4472` (expanded), the patched arm hands it `… 4417 '$(echo 4472)'` (quoted).
+* the `vcs%5fcall` spelling is a second declared route, not a cute alias — the gateway folds escapes rather
+  than decoding them, so a signature that declares only `vcs_call` misses the request the PoC sends.
+* negative controls on the victim: the `404` catch-all (`/nope`), the honest `legid=1` / `legid=27` rows, and
+  the static `/`, `/awv/`, `/awv/index.html`, `/awcuser/`, `/awcuser/cgi-bin/` rows, all identical on both
+  arms; in the A/B those five are the rows the with-arm still proxies.
+
+What the advisory and the image both leave out, and the lane therefore declares rather than discovers:
+`/usr/awc/tns/tpclient` (the Containerfile installs a stub that prints its argv, so `--execute` verifies a
+real `/bin/sh` run instead of trusting a model), the AWV session cookie *name* (derived from the 146879
+lane's `mitel:mitel` precedent and kept out of the signature for that reason), the parameter order of
+`vcs_call` (taken from `ref/poc.py`'s `build_url`), and a live `call_callid` (4417 declared valid, 9999
+declared invalid — the `AC:H` half of the CVSS vector, modelled as a row rather than as a caveat).
+
+### Walls that looked like the bug and were not
+
+1. **The `Containerfile` ended with `--serve 8080`, copied from the 146879 app.** This lane's
+   `vcsserver.py` defines `--port`, not `--serve`: the container exited at start with
+   `error: unrecognized arguments: --serve 8080` and `provision.sh`'s `wait_for` reported only
+   "nothing listening on 8172". Cross-lane copies inherit the sibling's CLI; diff the `argparse` block too.
+2. **The shell model was not portable between runtimes.** `--execute` passed on the worker host's docker copy
+   of `python:3.12-alpine` and failed the *podman* build on ff-apache02: the same tag prints
+   `groups=0(root),0(root),1(bin),…` under docker and `groups=0(root),1(bin),…` under podman, and the spec had
+   predicted one `id` line. Declaring a payload means predicting its stdout, so the id-expanding payloads came
+   out of the table (`$(echo 4472)` replaced `$(id)` in the authenticated family) and the file written by
+   `$(id > /tmp/ff-146888)` carries the container's real identity.
+3. **`handler._respond` normalised the path before the row lookup** (`posixpath.normpath('/awv/')` is
+   `/awv`), so every trailing-slash route served the catch-all 404 while `--self-test` and `--execute` stayed
+   green — the same shape as the 146879 `501` wall: the offline modes call `answer()` directly and never touch
+   a path. A second, smaller version of it lived in `find_row`, which indexed only *raw* declared queries, so
+   the row declared `legid=$(id>%2Ftmp%2Fff-146888)` was unreachable from its own decoded spelling (fixed by
+   `row_index()`, which indexes raw and normalised forms with the raw spelling winning).
+4. **`poc.py`'s own escaping produced 68 of 78 "DIFFERS-FROM-SPEC"** while the lane's data was consistent:
+   `http.client` refuses a raw space, and the first escape set percent-encoded the underscores in `vcs_call`
+   and `call_callid`, so every probe asked for a route the arm does not declare and got the 404 body. The fix
+   was in the probe (`WIRE_SAFE` = RFC 3986 unreserved + the sub-delims a request target carries), not in the
+   generator — which is the reason `poc.py` records both the declared target and the bytes actually sent.
+5. **A failed remote build leaves `provision.log` holding only its header**: `build()` captures the ssh output
+   and `set -e` aborts before the append, and `./provision.sh 2>&1 | tail -25` reports *tail's* exit status.
+   Run it with a redirect (`> /tmp/provision-run.log`) or check `$?` before reading the log.
+6. **`timeout … lab/micollab-146888/gw-ab.py` exited 126 `Permission denied`** — written without the execute
+   bit the sibling lanes' scripts carry. Mode is part of a lane's files; `chmod +x` before the first run.
+7. **`bin/check.sh --all` carries one failure this branch did not cause**:
+   `tests/unit/test_docstrings.py::TheRepository::test_main_reports_the_counts_and_exits_zero` fails on
+   `tests/unit/test_recut_squash.py:191`'s docstring in the main checkout too, so it is inherited from the
+   branch base `c75d5305` and fixing it is an unrelated one-line change, not lane work.
+8. **Eight positive fixtures the store's validator cannot read** (`bf03a76c`).
+   `tests/unit/test_signatures.py` accepts a fixture as a bare URI only when it has no space, and otherwise
+   parses it as an Apache log line — whose `uri` group also stops at the first space — so every row declared
+   in decoded form (`legid=$(sleep 1)`, `legid=$(echo 4472)`) came back "input is neither a bare URI/header
+   nor a parseable log line", and four more failures were the injection variant's `log_positive` list, which
+   held its `gateway_prefixes`: a prefix is what the gateway compares, not a string its `uri_regex` accepts
+   (`/awcuser/cgi-bin/vcs_call?` cannot fullmatch a regex that requires an `action` and a `legid`).
+   `bin/store-sync.py --check-sync` and `bin/exploit-status.py` were both green while this was broken, because
+   they compare the render against the generator and the fixtures against the regex — neither checks the
+   fixture *grammar*. `lab/dlink-151073` is the precedent: it ships `x%60uname%20-a%60` beside `x$(id)` and
+   never a literal `$(uname -a)`, and neither sibling URI variant declares a `log_positive` at all.
+
+### Deploys from this worktree
+
+| render | policy sha256 | listener | reload line |
+| --- | --- | --- | --- |
+| `7b3483ed` → `var/deploy/policy.toml` | `8f33de8503480d5ba089b00b5da61461d471fd8443c4b11402c4f0eaadd4f120` | `127.0.0.1:8806` → `http://10.20.0.226:8172` | `gateway-reload: confirmed: policy reload: unchanged (… sha256=8f33de85…)`, pid 1945239 |
+| `bf03a76c` → `var/deploy/policy.toml` | `8d3f648ed98f9c92faf7ac749cf7db1dc390f871309810feea1d346306742879` | `127.0.0.1:8806` → `http://10.20.0.226:8172` | `gateway-reload: confirmed: policy reload ok: (… sha256=8f33de85…) -> (… sha256=8d3f648e…)`, pid 1945239 |
+| A/B with (`--only CVE-2026-146888`) | `cb151b0493e8ad2b…` (detection `2c786fab1e0178ed…`) | `127.0.0.1:8872` | transient, stopped by `gw-ab.py` |
+| A/B without (`--exclude CVE-2026-146888`) | `e4049d8b28c26303…` (detection `d66d3c6753308ad2…`) | `127.0.0.1:8873` | transient, stopped by `gw-ab.py` |
+
+The shared 8806 listener was this worktree-family's unit for 146879 (`67aa1dea`…`926f846c`, tabulated above);
+that unit was gone when this lane started, so the journal shows the 146879 unit stopped 19:09:36 and this one
+started in its place. Cite the commit that carries the *entry* in `--source-commit`, not the record's own
+head: amending the record moves its hash and invalidates the render it names.

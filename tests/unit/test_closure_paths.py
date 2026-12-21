@@ -55,6 +55,11 @@ class RecordReachesTheEnd(unittest.TestCase):
         drain = read("bin", "cve-worker-drain.sh")
         self.assertIn("the release lane owns it after the session, queue entry retired", drain)
 
+    def test_a_merged_worktree_retires_with_the_record_released(self):
+        """CVE-2026-150728 and 146888: merged to main, then the session hit its ceiling before the PR."""
+        drain = read("bin", "cve-worker-drain.sh")
+        self.assertIn("session exited ${status} after the merge", drain)
+
     def test_the_drain_survives_work_state_exiting_non_zero(self):
         """work-state exits 10 for ahead; set -e killed the drain at the assignment before the retire.
 
