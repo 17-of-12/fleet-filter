@@ -3,7 +3,10 @@
 import contextlib
 import importlib.util
 import io
+import json
+import os
 import pathlib
+import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from unittest import mock
@@ -156,6 +159,21 @@ class Selection(unittest.TestCase):
         bump = pull(number=21, author="dependabot[bot]", branch="dependabot/pip/pyjwt-2.15.0",
                     title="chore(deps): x", sha="sha-21")
         self.assertEqual(self._select([bump], {"sha-21": state()}), (0, "21 machine"))
+
+    def test_a_published_release_pr_is_not_reviewed_again(self):
+        """#169 on 2026-12-21: a leftover whose record reads published is skipped, not re-reviewed."""
+        leftover = pull(number=31, branch="release/cve-2026-151056",
+                        title="signatures: CVE-2026-151056", sha="sha-31")
+        fresh = pull(number=32, branch="release/cve-2026-151057",
+                     title="signatures: CVE-2026-151057", sha="sha-32")
+        with tempfile.TemporaryDirectory() as state_dir:
+            os.makedirs(os.path.join(state_dir, "lifecycle"))
+            with open(os.path.join(state_dir, "lifecycle", "CVE-2026-151056.json"), "w") as handle:
+                json.dump({"state": "published"}, handle)
+            with mock.patch.dict(os.environ, {"FLEET_FILTER_STATE": state_dir}):
+                code, out = self._select([leftover, fresh],
+                                         {"sha-31": state(), "sha-32": state()})
+        self.assertEqual((code, out), (0, "32 review"))
 
     def test_a_pass_waiting_only_on_a_merge_is_never_backed_off(self):
         """Finishing a merge is not a redo, so a fresh pass is picked seconds after it posted."""

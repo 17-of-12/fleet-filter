@@ -39,6 +39,7 @@ import argparse
 import datetime
 import json
 import os
+import re
 import time
 import subprocess
 import sys
@@ -333,6 +334,29 @@ def claim(pull_number, take):
     return True
 
 
+def lifecycle_state(pull, state_dir=None):
+    """The lifecycle record's state for the CVE this pull request names, or '' when there is none.
+
+    Read from the loop's own state directory (FLEET_FILTER_STATE, default /var/lib/fleet-filter). An
+    absent or unreadable record is an empty answer, never a reason to skip: the rule that reads this
+    is about leftovers the loop has already published, not about hiding a pull request it cannot see.
+    """
+    text = ""
+    for field in ((pull.get("title") or ""), ((pull.get("head") or {}).get("ref") or "")):
+        found = re.search(r"CVE-\d{4}-\d+", field, re.I)
+        if found:
+            text = found.group(0).upper()
+            break
+    if not text:
+        return ""
+    directory = state_dir or os.environ.get("FLEET_FILTER_STATE") or "/var/lib/fleet-filter"
+    try:
+        with open(os.path.join(directory, "lifecycle", text + ".json")) as handle:
+            return (json.load(handle) or {}).get("state") or ""
+    except (OSError, ValueError):
+        return ""
+
+
 def main(argv=None):
     """CLI entry point: print a pull request number, and why, or nothing."""
     parser = argparse.ArgumentParser(description="Print the oldest release PR needing a verdict")
@@ -370,6 +394,14 @@ def main(argv=None):
                   file=sys.stderr)
             return 2
         eligible, why = classify(pull, state)
+        # A release pull request whose CVE the record already reads published is a leftover: another
+        # export published the work first, so its base has moved and no verdict can be recorded against
+        # it (publish-review exits 3; recut-pr refuses a branch main already carries). Selected, it
+        # spends a full session and is picked again on the next pass - #169 on 2026-12-21. The drift
+        # lane closes these (bin/close-published-releases.py); the queue must not work on them mean-
+        # while.
+        if eligible and lifecycle_state(pull) == "published":
+            eligible, why = False, "already published: the lifecycle record for this CVE reads published"
         entry = {"number": pull["number"], "branch": branch,
                  "gate": (state.get("gate") or (None, None))[0],
                  "agent_review": (state.get("agent-review") or (None, None))[0],

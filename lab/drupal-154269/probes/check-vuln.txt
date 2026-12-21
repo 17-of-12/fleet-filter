@@ -1,0 +1,48 @@
+# vuln http://10.20.0.226:8176
+
+## variant (declared by no variant - benign control)
+  GET / -> 200 dadb7b9ec370 12323 [app-answer(200 title='Welcome! | FleetLabG')] OK
+  GET /jsonapi/node/page -> 404 4f62fe77ce70 10131 [other(404)] DIFFERS-FROM-RECORD
+  GET /jsonapi/menu_placer_block_block_page -> 404 5e290d22fa29 10131 [other(404)] DIFFERS-FROM-RECORD
+  GET /api -> 404 af9fad5066a8 10127 [other(404)] DIFFERS-FROM-RECORD
+  GET /jsonapi/invalid_resource_type -> 404 d848eaffe115 10131 [other(404)] DIFFERS-FROM-RECORD
+  GET ///jsonapi/node/article -> 302 c151743bbb75 430 [app-answer(302 title='Redirecting to http://10.20.0.226:8176/jsonapi/node/article')] OK
+  GET /jsonapi//node//article -> 302 c151743bbb75 430 [app-answer(302 title='Redirecting to http://10.20.0.226:8176/jsonapi/node/article')] OK
+  GET /jsonapi/./node/article -> 404 95c358c22f64 10131 [other(404)] DIFFERS-FROM-RECORD
+  GET /%6aSONAPI/node/article -> 200 e6243aa8d1da 3460 [app-answer(200 data=1 meta.omitted)] OK
+  GET /node/article -> 404 6c784ab19772 10128 [other(404)] DIFFERS-FROM-RECORD
+  GET /core/install.php -> 200 f417d33872b8 16474 [app-answer(200 title='Drupal already installed | Drupal')] DIFFERS-FROM-RECORD
+
+## variant jsonapi_base_document
+  GET /jsonapi -> 200 a9af86da6e84 2836 [app-answer(200 data=0)] OK
+  GET /JsonApi -> 200 a9af86da6e84 2836 [app-answer(200 data=0)] OK
+  GET /%6aSONAPI -> 200 a9af86da6e84 2836 [app-answer(200 data=0)] OK
+  GET /index.php/jsonapi -> 200 af933b99fe19 3133 [app-answer(200 data=0)] OK
+  GET //jsonapi -> 302 c007cabf6c43 378 [app-answer(302 title='Redirecting to http://10.20.0.226:8176/jsonapi')] OK
+  GET /jsonapi/ -> 200 a9af86da6e84 2836 [app-answer(200 data=0)] OK
+  GET /index.php/JsonApi -> 200 af933b99fe19 3133 [app-answer(200 data=0)] OK
+
+## variant jsonapi_collection_and_item
+  GET /jsonapi/node/article -> 200 77d0f73a0fbb 3458 [app-answer(200 data=1 meta.omitted)] OK
+  GET /jsonapi/node/article?page[limit]=50 -> 200 f24bf523a1ce 3477 [app-answer(200 data=1 meta.omitted)] OK
+  GET /jsonapi/node/article?filter%5Bfield_tags.name%5D=FleetLabHiddenTag&page[limit]=50 -> 400 c7e457d0c3df 499 [app-answer(400 data=0 error=Bad Request)] OK
+  GET /jsonapi/node/article?filter%5Bstatus%5D=1&page[limit]=50 -> 200 021e890d46f2 3072 [app-answer(200 data=1)] OK
+  GET /jsonapi/node/article/12518e2e-6cfc-442c-b6c9-4679d4570b50 -> 200 5c4706cad408 3063 [app-answer(200 data=1)] OK
+  GET /jsonapi/node/article/44fec380-451d-4b56-af05-d3f60a635b17 -> 403 dc475d0ab6bc 460 [app-answer(403 data=0 error=Forbidden)] OK
+  GET /jsonapi/taxonomy_term/tags/ddac5895-576c-423a-98ee-0f016f18e4fd -> 200 e36997f798ca 2399 [app-answer(200 data=1)] OK
+  GET /jsonapi/taxonomy_term/tags/63c82d06-de79-44ef-89fc-ec5ee834e424 -> 403 f818334007f6 561 [app-answer(403 data=0 error=Forbidden)] OK
+  GET /jsonapi/user/user -> 200 0968cce27f44 631 [app-answer(200 data=2)] OK
+  GET /jsonapi/user/user?page[limit]=50 -> 200 93c5dfc20e68 650 [app-answer(200 data=2)] OK
+  GET /jsonapi/taxonomy_term/tags -> 200 e69b56cfebb5 2895 [app-answer(200 data=1 meta.omitted)] OK
+  GET /index.php/jsonapi/node/article -> 200 42d5446a7563 3590 [app-answer(200 data=1 meta.omitted)] OK
+  GET /index.php/jsonapi/user/user -> 200 b8e1f1a1f157 664 [app-answer(200 data=2)] OK
+  GET /index.php/jsonapi/taxonomy_term/tags -> 200 2cb8cbf166fb 3005 [app-answer(200 data=1 meta.omitted)] OK
+  GET //jsonapi/node/article -> 302 c151743bbb75 430 [app-answer(302 title='Redirecting to http://10.20.0.226:8176/jsonapi/node/article')] OK
+  GET //jsonapi/user/user -> 302 dec6d356540f 418 [app-answer(302 title='Redirecting to http://10.20.0.226:8176/jsonapi/user/user')] OK
+  GET //jsonapi/taxonomy_term/tags -> 302 3afe1d1e9386 454 [app-answer(302 title='Redirecting to http://10.20.0.226:8176/jsonapi/taxonomy_term/tags')] OK
+  GET /JsonApi/node/article -> 200 70b2eb2962b7 3458 [app-answer(200 data=1 meta.omitted)] OK
+  GET /jsonapi/node/article?filter%5Bfield_tags.entity.name%5D=FleetLabHiddenTag&page[limit]=50 -> 400 9530960c685b 513 [app-answer(400 data=0 error=Bad Request)] OK
+  GET /jsonapi/node/article?filter%5Bstatus%5D=1 -> 200 8f913195a15c 3048 [app-answer(200 data=1)] OK
+  GET /index.php/jsonapi/node/article/12518e2e-6cfc-442c-b6c9-4679d4570b50 -> 200 7ee379dda844 3184 [app-answer(200 data=1)] OK
+  GET /index.php/jsonapi/node/article/bogus -> 404 24ce1a9aa79d 518 [app-answer(404 data=0 error=Not Found)] OK
+  GET /jsonapi/taxonomy_term/tags?page[limit]=50 -> 200 daba72f02be4 2914 [app-answer(200 data=1 meta.omitted)] OK

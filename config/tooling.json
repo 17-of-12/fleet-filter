@@ -131,6 +131,11 @@
       "script": "bin/webtree-scan.py",
       "document": "scanner/Containerfile",
       "when": "The Containerfile records that the active probes are deliberately absent from the network-isolated scanner image and run centrally from build01 instead; run it from the control node when an external scan of a served webtree is needed."
+    },
+    {
+      "script": "bin/certify-clean-day.py",
+      "document": "docs/operations/RELEASE-LOOP.md",
+      "when": "Reads the stuck-probe archive and the dispatch journal and says whether they hold a continuous 24 h stretch in which nothing was stuck and every lane ran; run by hand to certify the clean-day bar."
     }
   ]
 }

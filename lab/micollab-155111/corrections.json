@@ -1,0 +1,9 @@
+[
+  {
+    "at": "2026-12-21T17:03:51Z",
+    "n": 1,
+    "was": "the gate's word for a measured exploit is 'observed'; a boolean is what an unmeasured lane writes",
+    "what": "verification.exploit_works_without_control is the string 'observed', not the boolean true",
+    "why": "bin/exploit-regress.py: 'status blocked requires verification.exploit_works_without_control = observed: a request that was matched but never shown to do anything is not blocked, it is unverified' - the sibling MiCollab lanes carry the string, and lab/micollab-155111/gen_store_entry.py passes the verification file through verbatim, so the lane file had to say it"
+  }
+]

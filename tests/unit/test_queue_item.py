@@ -31,7 +31,7 @@ DRAIN = REPO / "bin" / "cve-worker-drain.sh"
 # Every script that writes a file into the CVE work queue. cve-worker.sh reads them and
 # bin/friction-dispatch.py writes the *friction* queue, which is a different item read by a different
 # worker, so neither belongs here.
-PRODUCERS = ("cve-dispatch.py", "cve-backlog.py", "candidate-review.sh", "publish-if-drift.sh")
+PRODUCERS = ("cve-dispatch.py", "cve-backlog.py", "candidate-review.sh", "close-published-releases.py")
 
 # What bin/publish-if-drift.sh wrote before this change, byte for byte.
 DRIFT_REQUEUE = ('{"id": "%s", "cve": "%s", "reason": "re-cut after stale release #84", '

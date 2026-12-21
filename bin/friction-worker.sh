@@ -169,7 +169,12 @@ Rules:
   plus bin/check.sh --all if the change touches the gate itself. Friction-35 is the reason: a fix
   changed get()'s exit code, its own new test passed, and the test that pins that contract went red in
   CI. One grep names it, and one test file was the answer before that.
-- When the fix is staged, commit it with a body that names friction item ${FRICTION_ID} and run:
+- When the fix is staged, commit it with a body that names friction item ${FRICTION_ID} under the
+  worktree lock - the maintenance pass and a cve-worker release can touch this checkout at the same
+  moment (exit 75 means another writer holds the lock: wait sixty seconds and retry once):
+    bin/worktree-lock.sh "friction-${FRICTION_ID}: commit" -- \
+        bash -c 'cd ${REPO} && git add <the files you fixed> && git commit -m "<message>"'
+  and then run:
     bin/friction.py action ${FRICTION_ID} --what done --commit <sha>
   If work is needed but unfinished, run the same command with --what attempt instead.
 - Do NOT file a friction item because it is the end of a session. File one only when the environment

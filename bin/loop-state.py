@@ -348,6 +348,33 @@ def candidate_rows(decisions_path=None):
         return []
 
 
+def queue_hygiene(directory):
+    """Fix the two duplicate shapes in a work queue; yield (cve, what was done).
+
+    A `.json` beside a `.json.done` whose record is already out of the worker's hands is a duplicate:
+    CVE-2026-128988 carried both after the drift guard requeued a CVE that was published, and a live
+    `.json` beside `.json.done` is the shape that lets a requeue re-run finished work. An `.attempts`
+    counter with no `.json` and a record that is not `working` is an orphan (CVE-2026-150185's, after
+    its session's queue entry was retired).
+    """
+    for name in sorted(os.listdir(directory)):
+        if name.endswith(".json"):
+            cve = name[:-5]
+            if not os.path.exists(os.path.join(directory, cve + ".json.done")):
+                continue
+            if load(cve).get("state") in ("released", "reviewing", "published", "parked", "rejected"):
+                os.replace(os.path.join(directory, name),
+                           os.path.join(directory, cve + ".json.done"))
+                yield cve, "retired the duplicate queue item beside .json.done"
+        elif name.endswith(".attempts"):
+            cve = name[:-len(".attempts")]
+            if os.path.exists(os.path.join(directory, cve + ".json")):
+                continue
+            if load(cve).get("state") != "working":
+                os.remove(os.path.join(directory, name))
+                yield cve, "removed an orphan attempt counter"
+
+
 def main(argv=None):
     """CLI entry point."""
     parser = argparse.ArgumentParser(description="The state of record for one CVE")
@@ -404,6 +431,8 @@ def main(argv=None):
     if not os.path.isdir(args.queue):
         print("loop-state: no queue at %s" % args.queue)
         return 0
+    for cve, action in queue_hygiene(args.queue):
+        print("%-18s %s" % (cve, action))
     changed = 0
     refused = 0
     for name in sorted(os.listdir(args.queue)):

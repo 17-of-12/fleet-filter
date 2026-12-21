@@ -17,6 +17,7 @@
 # Usage:
 #   release-cve.sh --cve CVE-2026-115560
 #   release-cve.sh --cve CVE-2026-115560 --no-merge
+#   release-cve.sh --cve CVE-2026-115560 --pr-only   # already merged; open the pull request only
 #
 # Exit status: 0 released and merged, or 0 with nothing to release, 1 refused or failed, 2 review failed.
 
@@ -37,6 +38,10 @@ REPO=${FLEET_FILTER_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 
 CVE=""
 OPEN_ONLY=0
+# --pr-only: the work is already on private main (a session merged and died before opening the pull
+# request - CVE-2026-150728 and CVE-2026-146888) and only the publish step is missing. Skips the
+# worktree, the checklist, the gate and the merge; runs the publish through a pull request.
+PR_ONLY=0
 WORKTREE=""
 CLONE="${REPO}/tmp/public-clone"
 # The token file has one resolver (bin/token-file.sh): this script's default used to be the
@@ -60,6 +65,7 @@ while [ $# -gt 0 ]; do
         --cve) CVE=${2:?--cve needs an id}; shift 2 ;;
         --worktree) WORKTREE=${2:?--worktree needs a path}; shift 2 ;;
         --open-only) OPEN_ONLY=1; shift ;;
+        --pr-only) PR_ONLY=1; shift ;;
         --help|-h) sed -n '3,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "unknown argument: $1" ;;
     esac
@@ -67,7 +73,9 @@ done
 
 [ -n "$CVE" ] || die "--cve is required"
 WORKTREE=${WORKTREE:-${REPO}/tmp/worktrees/${CVE}}
-[ -d "$WORKTREE" ] || die "no worktree for ${CVE} at ${WORKTREE}"
+if [ "$PR_ONLY" -eq 0 ]; then
+    [ -d "$WORKTREE" ] || die "no worktree for ${CVE} at ${WORKTREE}"
+fi
 
 # The rust half of the gate needs the toolchain ADR-0001 pins. On this host it is a rustup install in
 # ~/.cargo/bin, which a login shell puts on PATH and a systemd-started worker session does not, so the
@@ -116,6 +124,7 @@ TOKEN_FILE=$(token_file_use)
 # reads as ahead until the worktree's origin/main is refreshed, and that is the case this guard
 # exists to catch. Refresh it here (the merge below refetches $REPO anyway) and fail open when the
 # remote is unreachable, keeping the previous ref rather than refusing the release.
+if [ "$PR_ONLY" -eq 0 ]; then
 git -C "$WORKTREE" fetch -q origin 2>/dev/null || true
 AHEAD=$(git -C "$WORKTREE" rev-list --count "origin/main..cve/${CVE}" 2>/dev/null || echo "")
 if [ -n "$AHEAD" ] && [ "$AHEAD" -eq 0 ]; then
@@ -152,14 +161,28 @@ merge_cve_into_main() {
     # Quote git rather than restating it: the failure a lane host actually hits is
     # "fatal: 'main' is already used by worktree at ...", which the fixed message described as
     # "not on main or is dirty" and sent the operator looking at the wrong checkout.
+    # Switching branches with uncommitted tracked work would carry it across (or fail): refuse, naming
+    # the paths, only for that case. On main the normal merge stays as it was - a friction session
+    # editing the shared checkout for up to two hours must not fail every release - and git's own
+    # refusals (not a fast-forward, or local changes would be overwritten) are quoted verbatim, because
+    # "not a fast-forward; rebase the branch" sent the operator to the wrong repair for a dirty tree.
+    local current changed
+    current=$(git -C "$REPO" symbolic-ref --quiet --short HEAD 2>/dev/null || echo "")
+    if [ "$current" != "main" ]; then
+        changed=$(git -C "$REPO" status --porcelain --untracked-files=no 2>/dev/null | head -5)
+        [ -z "$changed" ] || die "the checkout is on '${current}' with uncommitted work; not switching branches under it: ${changed}"
+    fi
     if ! reason=$(git -C "$REPO" checkout -q main 2>&1); then
         die "could not checkout main: ${reason}"
     fi
     git -C "$REPO" fetch -q origin || die "could not fetch origin"
-    git -C "$REPO" merge --ff-only "cve/${CVE}" || die "not a fast-forward; rebase the branch on main first"
+    if ! reason=$(git -C "$REPO" merge --ff-only "cve/${CVE}" 2>&1); then
+        die "merge refused: ${reason}"
+    fi
     git -C "$REPO" push -q origin main || die "could not push main"
 }
 worktree_lock "release-cve ${CVE}: merge to main" -- merge_cve_into_main
+fi
 
 note "publishing through a pull request"
 # One branch per CVE, reused: a second release of the same CVE updates that pull request rather than

@@ -33,13 +33,25 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.environ.get("FLEET_FILTER_REPO") or os.path.dirname(HERE)
+
+
+def bin_path(name):
+    """A sibling bin/ script, resolved from the checkout.
+
+    The dispatcher runs a copy of a lane script from its pass snapshot (tmp/dispatch/run/<pass>/bin),
+    not from the checkout, so `HERE` is the snapshot and the minting script and loop-state.py are not
+    beside it: the first reconcile-lane run answered 'no installation token' (2026-12-21T16:13Z).
+    FLEET_FILTER_REPO still points at the checkout, so that is asked first.
+    """
+    candidate = os.path.join(REPO, "bin", name)
+    return candidate if os.path.exists(candidate) else os.path.join(HERE, name)
 DEFAULT_STATE = "/var/lib/fleet-filter"
 CANNOT_LOOK = 2
 
 
 def loop_state():
     """The state machine module itself, so a move is the same move every other caller makes."""
-    spec = importlib.util.spec_from_file_location("loop_state", os.path.join(HERE, "loop-state.py"))
+    spec = importlib.util.spec_from_file_location("loop_state", bin_path("loop-state.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -47,7 +59,7 @@ def loop_state():
 
 def token():
     """A fresh installation token, or None when the minter is absent or refused."""
-    minter = os.path.join(HERE, "github-token.py")
+    minter = bin_path("github-token.py")
     if not os.path.exists(minter):
         return None
     out = subprocess.run([sys.executable, minter], capture_output=True, text=True)

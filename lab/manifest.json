@@ -724,6 +724,46 @@
       8175
      ],
      "note": "Added from the same Containerfile with ARM=patched (image id e87f96b35721b693c621e3bef213831d53c463065624fd85aa3b74d55c692296): one field of the arm spec differs - `endpoint.quote: true` - so the same routes answer and the value reaches `cat` as a filename instead of as shell syntax (`cat: can't open '/var/log/mailq/$(id)': No such file or directory`, nothing executed), which is the fix patch BNSF-40690 shipped. The version is the release the vendor names as the fix (firmware 9.4.0.033), not inferred."
+    },
+    {
+     "container": "ff-drupal-154269-vuln",
+     "image": "docker.io/library/drupal:11.4.14",
+     "version": "11.4.14",
+     "cve": "CVE-2026-154269",
+     "ports": [
+      8176
+     ],
+     "note": "provisioned 2026-12-21 with the recipe lab/drupal-136716/provision.sh records (podman run against the shared ff-drupal-db, sites/default/settings.php seeded from lab/drupal-154269/conf/settings-vuln.php before drush, composer require drush/drush, drush site:install standard, database drupal_g, site FleetLabG) - the lane ships no provision.sh of its own, which is itself recorded in lab/apps/drupal.md. The last 11.4.x release inside SA-CORE-2026-020's range (>=11.0.0 <11.4.15) and the victim whose anonymous JSON:API collection read publishes meta.omitted: GET /jsonapi/node/article 200 3458 bytes against 200 3027 on the fixed twin."
+    },
+    {
+     "container": "ff-drupal-154269-patched",
+     "image": "docker.io/library/drupal:11.4.15",
+     "version": "11.4.15",
+     "cve": "CVE-2026-154269",
+     "ports": [
+      8177
+     ],
+     "note": "the release that fixes CVE-2026-154269 (11.4.15), same recipe against database drupal_gp (site FleetLabGP). This is the first Drupal pair in the lab whose fixed twin answers differently: the same GET returns 3027 bytes with no meta member where 11.4.14 returns 3458 with one, so the vendor release - not only the gateway A/B - carries the arm differential (lab/drupal-154269/probes/patched.json); for CVE-2026-132165 and CVE-2026-136716 the fixed twins answered identically."
+    },
+    {
+     "container": "ff-micollab-155111-vuln",
+     "image": "localhost/ff-micollab-155111:10.3.0.18-vuln",
+     "version": "10.3.0.18",
+     "cve": "CVE-2026-155111",
+     "ports": [
+      8178
+     ],
+     "note": "Added 2026-12-21 from lab/micollab-155111/provision.sh (image id 923dbe4c985c542d2b5144c2f9ac34a5642fde8c59dda5903b82eb15f1373da4). The MiCollab Audio, Web and Video Conferencing (AWV) web server for CVE-2026-155111 (CWE-1188 insecure default - the staging folder is published to callers who present nothing - MISA-2026-0015 family, CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H 8.1, KEV 2026-12-18 with remediation 2026-12-21, exploited in the wild in December 2026): app/awvserver.py answers the route table its store entry renders and executes the staged file it serves, so `GET /awv/userfiles/x.aspx` with no Authorization answers 200 with `content: /awv/userfiles/x.aspx` and `executed as: uid=500(www) gid=500(www) groups=500(www)` - NVD's `execute pre-staged malicious content ... in the context of the web server`, measured rather than quoted. Mitel ships no container image for MiCollab (appliance/VM install), so this is a built victim the way ff-micollab-146879, ff-micollab-146888 and ff-pingam-133146 are; the 10.3.0.18 tag is the last release NVD's affected range names, and the arm's answer set - not a vendor byte - is the evidence. The container runs as the uid 500 `www` user the arm spec declares, which is the fidelity gap lab/apps/micollab.md recorded on the 146879 lane (a root container standing in for a www CGI) closed. 8178 is this CVE's vulnerable port (8179 is its patched twin; 8176/8177 are CVE-2026-154269, 8172/8173 CVE-2026-146888, 8170/8171 CVE-2026-146879). lab/apps/micollab.md records what the emulation proves and what it does not."
+    },
+    {
+     "container": "ff-micollab-155111-patched",
+     "image": "localhost/ff-micollab-155111:10.3.0.105-patched",
+     "version": "10.3.0.105",
+     "cve": "CVE-2026-155111",
+     "ports": [
+      8179
+     ],
+     "note": "Added from the same Containerfile with ARM=patched (image id e0db2593b33a94d8231bd5eec0394129e58c46beabf3346a5ee7ea7509f38cfe): one field of the arm spec differs - `anonymous_userfiles_read: false` - so the same 17 routes answer, the anonymous request for a staged path is refused `401 Unauthorized: Access is denied due to invalid credentials` and the same path with the deployment credential still returns the same bytes (body sha256 verified equal to the vulnerable arm's), which is what proves the A/B difference is the auth gate rather than a missing file. The version is quoted from the advisory (`10.3 HF1`) and NVD's `lessThan` bound, not inferred."
     }
    ]
   },

@@ -1,0 +1,52 @@
+{
+ "arm": "patched",
+ "cve": "CVE-2026-155111",
+ "steps": [
+  {
+   "body_text": "<html><head><title>Mitel MiCollab - Audio, Web and Video Conferencing</title></head>\n<body><h1>Mitel MiCollab</h1>\n<p>Audio, Web and Video Conferencing 10.3.0.105</p>\n<p><a href=\"/awv/userfiles/\">userfiles</a></p></body></html>\n",
+   "bytes": 228,
+   "headers": {},
+   "label": "public-page",
+   "method": "GET",
+   "request": "/awv/",
+   "response_headers": {
+    "Content-Type": "text/html"
+   },
+   "sha256": "dffe88529d453696ef7963d20f45ad60e6cf35219a0a3da00b4e467cbe159ccf",
+   "status": 200
+  },
+  {
+   "body_text": "<html><head><title>Unauthorized</title></head>\n<body><h1>401 - Unauthorized: Access is denied due to invalid credentials.</h1>\n<p>AWV 10.3.0.105</p></body></html>\n",
+   "bytes": 163,
+   "headers": {},
+   "label": "staged-content-anonymous",
+   "method": "GET",
+   "request": "/awv/userfiles/x.aspx",
+   "response_headers": {
+    "Content-Type": "text/html",
+    "WWW-Authenticate": "Basic realm=\"MiCollab AWV\""
+   },
+   "sha256": "ae983407cd2667330f2b35afb9d81ce93e8f9726e6b9a746b463ffea7d553dcc",
+   "status": 401
+  },
+  {
+   "body_text": "<html><head><title>AWV</title></head><body>\ncontent: /awv/userfiles/x.aspx\nexecuted as: uid=500(www) gid=500(www) groups=500(www)\n</body></html>\n",
+   "bytes": 145,
+   "headers": {
+    "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+   },
+   "label": "staged-content-authenticated",
+   "method": "GET",
+   "request": "/awv/userfiles/x.aspx",
+   "response_headers": {
+    "Content-Type": "text/html",
+    "Server": "MiCollab AWV 10.3.0.105"
+   },
+   "sha256": "4c8ac7a9c015a242412a51c7bc450f65a85e1e5161988a10cec09c467658cee7",
+   "status": 200
+  }
+ ],
+ "target": "http://10.20.0.226:8179",
+ "verdict": "NOT-VULNERABLE",
+ "why": "the server refused the anonymous request for the staged path with 401 `Unauthorized: Access is denied due to invalid credentials` (sha256 ae983407cd266733) while the public page still answered 200 and the same path with the deployment's credential still answered awv-staged(/awv/userfiles/x.aspx) (145 bytes): the insecure default is gone, which is the fixed behaviour"
+}
