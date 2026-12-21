@@ -161,11 +161,24 @@ merge_cve_into_main() {
     # Quote git rather than restating it: the failure a lane host actually hits is
     # "fatal: 'main' is already used by worktree at ...", which the fixed message described as
     # "not on main or is dirty" and sent the operator looking at the wrong checkout.
+    # Switching branches with uncommitted tracked work would carry it across (or fail): refuse, naming
+    # the paths, only for that case. On main the normal merge stays as it was - a friction session
+    # editing the shared checkout for up to two hours must not fail every release - and git's own
+    # refusals (not a fast-forward, or local changes would be overwritten) are quoted verbatim, because
+    # "not a fast-forward; rebase the branch" sent the operator to the wrong repair for a dirty tree.
+    local current changed
+    current=$(git -C "$REPO" symbolic-ref --quiet --short HEAD 2>/dev/null || echo "")
+    if [ "$current" != "main" ]; then
+        changed=$(git -C "$REPO" status --porcelain --untracked-files=no 2>/dev/null | head -5)
+        [ -z "$changed" ] || die "the checkout is on '${current}' with uncommitted work; not switching branches under it: ${changed}"
+    fi
     if ! reason=$(git -C "$REPO" checkout -q main 2>&1); then
         die "could not checkout main: ${reason}"
     fi
     git -C "$REPO" fetch -q origin || die "could not fetch origin"
-    git -C "$REPO" merge --ff-only "cve/${CVE}" || die "not a fast-forward; rebase the branch on main first"
+    if ! reason=$(git -C "$REPO" merge --ff-only "cve/${CVE}" 2>&1); then
+        die "merge refused: ${reason}"
+    fi
     git -C "$REPO" push -q origin main || die "could not push main"
 }
 worktree_lock "release-cve ${CVE}: merge to main" -- merge_cve_into_main

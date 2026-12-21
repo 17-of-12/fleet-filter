@@ -1779,17 +1779,43 @@ class RuntimeInstall(unittest.TestCase):
 
     def test_install_runs_once_when_the_installed_copy_differs(self):
         """--check answers the installed copy matches; the install happens only on a difference."""
-        first = DISPATCH.install_runtime(repo=str(self.repo))
+        first = DISPATCH.install_runtime(repo=str(self.repo), state=str(self.state))
         self.assertEqual(first["status"], "installed")
         self.assertEqual(self.log.read_text().splitlines(), ["install"])
-        self.assertIsNone(DISPATCH.install_runtime(repo=str(self.repo)))
+        self.assertIsNone(DISPATCH.install_runtime(repo=str(self.repo), state=str(self.state)))
         self.assertEqual(self.log.read_text().splitlines(), ["install"],
                          "a matching install was re-run")
 
     def test_a_repository_without_the_installer_is_not_a_failure(self):
         """The published tree carries no installer state; a checkout without it asks nothing."""
         (self.repo / "bin" / "install-runtime.sh").unlink()
-        self.assertIsNone(DISPATCH.install_runtime(repo=str(self.repo)))
+        self.assertIsNone(DISPATCH.install_runtime(repo=str(self.repo), state=str(self.state)))
+
+    def test_install_waits_when_another_holder_owns_the_checkout(self):
+        """Two dispatchers tick at once under the split; an unleased install would race the other."""
+        DISPATCH.acquire(DISPATCH.CHECKOUT, "dispatch:somebody-else", ttl=600, state=str(self.state))
+        outcome = DISPATCH.install_runtime(repo=str(self.repo), state=str(self.state))
+        self.assertEqual("skipped", outcome["status"])
+        self.assertFalse(self.log.exists(), "the install ran while another holder owned the checkout")
+
+
+class PruneSparesLivePasses(unittest.TestCase):
+    """A long worker session's snapshot is not deleted by the ten-minute maintenance passes."""
+
+    def test_a_pass_whose_holder_is_live_survives_pruning(self):
+        """The split lets 24 maintenance snapshots arrive inside one four-hour worker session."""
+        state = scratch()
+        self.addCleanup(shutil.rmtree, str(state), True)
+        passes = Path(DISPATCH.passes_dir(str(state)))
+        passes.mkdir(parents=True, exist_ok=True)
+        live = passes / "20260101T000000Z-4242"
+        live.mkdir()
+        for index in range(30):
+            (passes / ("20260101T%06dZ-9999" % index)).mkdir()
+        DISPATCH.acquire(DISPATCH.CHECKOUT, "dispatch:4242", ttl=600, state=str(state))
+        removed = DISPATCH.prune_passes(str(state), keep=24)
+        self.assertTrue(live.exists(), "the live pass's snapshot was pruned")
+        self.assertNotIn(live.name, removed)
 
 
 if __name__ == "__main__":

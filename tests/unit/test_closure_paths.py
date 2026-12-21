@@ -192,7 +192,7 @@ class AStuckReleaseDoesNotBlockPublishing(unittest.TestCase):
         """
         source = read("bin", "close-published-releases.py")
         self.assertIn('"agent-review")', source)
-        self.assertIn("verdict_said in FAILING", source)
+        self.assertIn('verdict_said != "success" and verdict_said not in WAITING', source)
         # The reason is one string for both measurements, and the record quotes it: a reason that can
         # only say "the gate was red" is a lie when the gate was green and the verdict was not.
         self.assertIn("the agent-review verdict is %s", source)

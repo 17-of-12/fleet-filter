@@ -78,6 +78,7 @@ class ClosesLeftovers(unittest.TestCase):
         """Reconcile first, close second, then the guard - in that order, or the guard still defers."""
         source = (ROOT / "bin" / "publish-if-drift.sh").read_text()
         self.assertIn("close-published-releases.py", source)
+        self.assertIn("--close-published-only", source)
         self.assertLess(source.index("reconcile-published.py"),
                         source.index("close-published-releases.py"))
         self.assertLess(source.index("close-published-releases.py"),
@@ -118,6 +119,18 @@ class StaleReleases(unittest.TestCase):
         """Green means merge candidate; the janitor must not close the one outcome the loop wants."""
         runs = [{"name": "gate", "conclusion": "success", "started_at": "2026-12-19T00:01:00Z"}]
         self.assertFalse(self._stalled(runs)[0])
+
+    def test_a_stale_gate_conclusion_that_is_not_success_is_closed(self):
+        """`skipped` is not green: an enumerated FAILING set let such a gate block drift for ever."""
+        runs = [{"name": "gate", "conclusion": "skipped", "started_at": "2026-12-19T00:01:00Z"}]
+        self.assertTrue(self._stalled(runs)[0])
+
+    def test_a_pull_request_updated_within_the_grace_window_is_kept(self):
+        """A reused release branch republished minutes ago has no check runs yet; do not close it."""
+        pull = {"created_at": "2026-12-19T00:00:00Z", "head": {"sha": "abc"},
+                "updated_at": "2026-12-20T23:30:00Z"}
+        with mock.patch.object(CLOSER, "call", return_value={"check_runs": []}):
+            self.assertFalse(CLOSER.stalled(pull, "t", self.NOW, 24)[0])
 
     def test_a_fresh_release_is_never_closed(self):
         """Age is the first gate: a release PR inside the limit is the review lane's."""

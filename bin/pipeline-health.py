@@ -210,19 +210,26 @@ def check_journal(rows, now, pass_live, findings):
         if at and row.get("outcome") == "ran" and lane:
             if lane not in last_success or at > last_success[lane]:
                 last_success[lane] = at
+    try:
+        scheduled = _load("lane-registry.py").scheduled()
+    except Exception:
+        scheduled = {}
     for lane, row in sorted(last.items()):
-        if row.get("outcome") == "failed" and lane:
+        if row.get("outcome") in ("failed", "timeout") and lane:
             at = stamp(row.get("finished_at") or row.get("at")) or now
-            if (now - at) / 60 < 720:
+            # A failed last row is only a finding while it is fresh for that lane's own rhythm: a
+            # scheduled lane is expected to run again inside cadence + grace, and the two non-cadence
+            # lanes (cve-worker, pr-review) within two hours. A flat 12h window kept the probe lit
+            # for half a day after a single failure whose cause was gone - and a day with no new row
+            # (empty queue) never cleared it.
+            window = (scheduled.get(lane, 0) + CADENCE_GRACE_MINUTES * 60) if lane in scheduled \
+                else 7200
+            if now - at < window:
                 findings.append("lane %s last run failed %.0f min ago: %s"
                                 % (lane, (now - at) / 60, (row.get("detail") or "")[:120]))
     if not pass_live and last_pass is not None and (now - last_pass) / 60 > PASS_STALE_MINUTES:
         findings.append("no lane has finished in %.0f minutes and no pass is running - the dispatcher "
                         "pass or its timer is dead" % ((now - last_pass) / 60))
-    try:
-        scheduled = _load("lane-registry.py").scheduled()
-    except Exception:
-        scheduled = {}
     for lane, cadence in sorted(scheduled.items()):
         last_ran = last_success.get(lane)
         overdue = CADENCE_GRACE_MINUTES * 60 + cadence
@@ -285,11 +292,23 @@ def main(argv=None):
     REPO_BIN = os.path.join(args.repo, "bin")
     now = time.time()
     findings = []
+    def could_not_look(reason):
+        """A block that says the probe ran and could not answer, so the gap in the archive is explained."""
+        print("pipeline-health: %s" % reason, file=sys.stderr)
+        if args.log:
+            try:
+                os.makedirs(os.path.dirname(args.log), exist_ok=True)
+                with open(args.log, "a") as handle:
+                    handle.write("== %s\nCOULD NOT LOOK: %s\n"
+                                 % (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)), reason))
+            except OSError:
+                pass
+        return 2
+
     try:
         value = token(args.repo)
     except Exception as problem:
-        print("pipeline-health: %s" % problem, file=sys.stderr)
-        return 2
+        return could_not_look(problem)
 
     try:
         pulls = call("/pulls?state=open&per_page=100", value)
@@ -306,8 +325,7 @@ def main(argv=None):
         check_pulls(pulls, now, findings)
         check_drift(args.repo, pass_live, session_live, findings)
     except Exception as problem:
-        print("pipeline-health: check could not run: %s" % problem, file=sys.stderr)
-        return 2
+        return could_not_look("check could not run: %s" % problem)
 
     lines = ["== %s" % time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))]
     if findings:

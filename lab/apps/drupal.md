@@ -324,7 +324,7 @@ sha256 - a stale worktree's file can look current from inside the wrong tree.
 - **Re-rendering the deployed policy changes its hash every time, and a reload must say so.**
   `render_policy` stamps `generated_at` into `var/deploy/policy.toml`, so a re-render from the same
   store and the same `--source-commit` still produces a different file hash. The 12:30:01Z SIGHUP for
-  the 154269 branch answered `policy reload ok: ... sha256=eaa42a5b... -> ... sha256=f02969ff...`
+  the 154269 branch answered `policy reload ok: ... sha256=eaa42a5b... -> ... sha256=361fcf4e...`
   where the 11:43:49Z one had answered `policy reload: unchanged (...) sha256=eaa42a5b...` - both
   correct, one minute apart, because a render happened between them. So an `unchanged` line after a
   re-render is the failure signal (the gateway kept the old bytes), and a `-> sha256=<new>` line is

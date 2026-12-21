@@ -94,10 +94,10 @@ fi
 # is requeued: the record already says the work is out. After the reconcile above, so a pull request
 # whose work is on public main but whose record had not caught up (#176 on 2026-12-21) is seen too.
 if [ "$DRY_RUN" -eq 0 ]; then
-    "$(repo_python)" "${REPO}/bin/close-published-releases.py" \
+    "$(repo_python)" "${REPO}/bin/close-published-releases.py" --close-published-only \
         || echo "publish-if-drift: could not close the already-published release pull requests" >&2
 else
-    "$(repo_python)" "${REPO}/bin/close-published-releases.py" --dry-run \
+    "$(repo_python)" "${REPO}/bin/close-published-releases.py" --dry-run --close-published-only \
         || echo "publish-if-drift: could not list the already-published release pull requests" >&2
 fi
 

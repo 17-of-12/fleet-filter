@@ -30,6 +30,7 @@ import glob
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -147,22 +148,34 @@ def released_without_pr(records_dir, pulls, now, min_age_minutes=30):
         if at is not None and (now - at) / 60 < min_age_minutes:
             continue
         cve = record.get("cve") or os.path.basename(path)[:-5]
-        if any(cve.lower() in text.lower() for text in texts):
+        # Whole token: `CVE-2026-15426` is a prefix of `CVE-2026-154269`, and a prefix match would
+        # judge a stranded release as "already has a PR" and never republish it.
+        pattern = re.compile(r"(?<![A-Za-z0-9])" + re.escape(cve) + r"(?!\d)", re.I)
+        if any(pattern.search(text) for text in texts):
             continue
         lost.append(cve)
     return lost
 
 
-FAILING = ("failure", "timed_out", "cancelled", "action_required", "startup_failure")
+# A check run that concluded anything other than success (or is still going) is not green: an
+# enumerated FAILING set left a gate that concluded `skipped`/`neutral`/`stale` stuck open for ever -
+# the red-release-PR-blocks-drift failure the guard exists to kill (verified review, 2026-12-21).
+WAITING = ("queued", "in_progress", "waiting", "requested", "pending")
+STALE_GRACE_MINUTES = 60         # a pull request updated this recently is live work, never stale
 
 
 def newest_run(runs, name):
-    """The newest check run of one name: a run with no completion time is the newest fact about it."""
+    """The newest check run of one name: a run with no completion time is the newest fact about it.
+
+    The third rank element (`completed_at`) is `prs-needing-review.run_rank`'s tie-break: two completed
+    runs with equal `started_at` resolve by recency, not by the API's list order.
+    """
     best = None
     for run in runs:
         if run.get("name") != name:
             continue
-        key = (0 if run.get("completed_at") else 1, run.get("started_at") or "")
+        key = (0 if run.get("completed_at") else 1, run.get("started_at") or "",
+               run.get("completed_at") or "")
         if best is None or key > best[0]:
             best = (key, run)
     return best[1] if best else None
@@ -188,6 +201,11 @@ def stalled(pull, value, now, limit_hours):
         return False, ""
     if (now - created) / 3600.0 < limit_hours:
         return False, ""
+    # A release branch is reused: a >24h pull request whose head was republished seconds ago has no
+    # check runs yet. Closing on "no gate" there would race the session that just republished it.
+    updated = stamp_any(pull.get("updated_at"))
+    if updated is not None and (now - updated) / 60 < STALE_GRACE_MINUTES:
+        return False, ""
     try:
         runs = call("/commits/%s/check-runs?per_page=100" % pull["head"]["sha"],
                     value).get("check_runs", [])
@@ -195,20 +213,31 @@ def stalled(pull, value, now, limit_hours):
         return False, ""
     gate, verdict = newest_run(runs, "gate"), newest_run(runs, "agent-review")
     gate_said, verdict_said = said(gate), said(verdict)
-    if verdict_said in FAILING:
+    if verdict_said and verdict_said != "success" and verdict_said not in WAITING:
         return True, "the agent-review verdict is %s while the gate reads %s" % (
             verdict_said, gate_said or "absent")
-    if gate_said in FAILING:
+    if gate_said and gate_said != "success" and gate_said not in WAITING:
         return True, "the gate is not green - it reported %s" % gate_said
     if gate is None:
         return True, "no gate check was reported for this commit"
     return False, ""
 
 
+def stamp_any(text):
+    """A GitHub timestamp (`2026-12-21T00:00:00Z`) as epoch seconds, or None."""
+    try:
+        return calendar.timegm(time.strptime((text or "")[:19], "%Y-%m-%dT%H:%M:%S"))
+    except (ValueError, TypeError):
+        return None
+
+
 def main(argv=None):
     """Close the leftover release pull requests; print one line per action."""
     parser = argparse.ArgumentParser(description="Close release pull requests already published")
     parser.add_argument("--dry-run", action="store_true", help="list without commenting or closing")
+    parser.add_argument("--close-published-only", action="store_true",
+                        help="only close release PRs whose CVE record reads published (cheap: what "
+                             "publish-if-drift calls inside its gate step)")
     parser.add_argument("--state", default=os.environ.get("FLEET_FILTER_STATE") or "/var/lib/fleet-filter")
     args = parser.parse_args(argv)
 
@@ -224,17 +253,45 @@ def main(argv=None):
 
     failed = 0
     # A released record with no open pull request is a session that merged and died before the PR
-    # (CVE-2026-150728, CVE-2026-146888). Republish through release-cve.sh --pr-only.
-    for cve in released_without_pr(os.path.join(args.state, "lifecycle"), pulls, time.time()):
+    # (CVE-2026-150728, CVE-2026-146888). Republish through release-cve.sh --pr-only. At most two per
+    # run, and a bounded timeout: the reconcile lane gives this step 3600s, and a publish takes most of
+    # a gate.
+    republishes = 0 if args.close_published_only else 2
+    republish_started = time.time()
+    for cve in (released_without_pr(os.path.join(args.state, "lifecycle"), pulls, time.time())[:republishes]
+                if republishes else []):
         if args.dry_run:
             print("close-published-releases: would republish %s (release-cve.sh --pr-only)" % cve)
             continue
         script = repo_bin("release-cve.sh")
-        done = subprocess.run(["bash", script, "--cve", cve, "--pr-only"],
-                              capture_output=True, text=True, timeout=3600)
-        if done.returncode != 0:
+        # Bounded and group-killed: subprocess.run's timeout kills only the bash pid, leaving the
+        # publish's gate grandchildren running (and holding the worktree lock) into the next tick, and a
+        # TimeoutExpired would escape main() so the close and aging loops never ran.
+        if time.time() - republish_started > 1800:
+            print("close-published-releases: deferring the remaining republishes to the next run")
+            break
+        proc = subprocess.Popen(["bash", script, "--cve", cve, "--pr-only"],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                start_new_session=True)
+        try:
+            out, err = proc.communicate(timeout=1500)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+                proc.wait(timeout=10)
+            except Exception:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except Exception:
+                    pass
+            proc.communicate()
+            print("close-published-releases: release-cve.sh --pr-only for %s timed out after 1500s"
+                  % cve, file=sys.stderr)
+            failed += 1
+            continue
+        if proc.returncode != 0:
             print("close-published-releases: release-cve.sh --pr-only for %s failed: %s"
-                  % (cve, (done.stderr or done.stdout).strip()[-200:]), file=sys.stderr)
+                  % (cve, (err or out).strip()[-200:]), file=sys.stderr)
             failed += 1
         else:
             print("close-published-releases: republished %s through a pull request" % cve)
@@ -262,6 +319,8 @@ def main(argv=None):
         print("close-published-releases: closed #%s (%s): %s is already published"
               % (number, (pull.get("head") or {}).get("ref"), cve))
 
+    if args.close_published_only:
+        return 1 if failed else 0
     # The stale-release aging publish-if-drift.sh used to carry inline: once a release pull request is
     # past the limit and no review can save it, close it, record the CVE decided and return it to the
     # queue so a fresh session re-cuts it from current main (friction: a red release PR blocked the
@@ -297,6 +356,10 @@ def main(argv=None):
         print("close-published-releases: closed stale #%s (%s): %s"
               % (number, (pull.get("head") or {}).get("ref"), reason))
         if not cve:
+            continue
+        # The state was read before the close API calls; a merge can land in between, so read it again
+        # now and never downgrade a record that reached `published` in that window.
+        if record_state(cve, args.state) == "published":
             continue
         because = ("release pull request #%s closed after %.0fh: %s; re-cut from current main"
                    % (number, hours, reason))

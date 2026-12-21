@@ -21,7 +21,7 @@ a copy inside `data/lab/poc-runs/CVE-2026-136716-20261129T002847Z/gw-ab.py`. A s
 (`lab/micollab-146888`) can read its probe set from `app/routes.json`, which `build-vhost.py`
 generates from the generator that also built the container. A real Drupal site has no such file - the
 routes are Drupal's own - so this harness reads the lane's measured route matrix
-(`probes/route-matrix.json`, 38 paths per arm) and asks the store, per path, which variant declares
+(`probes/route-matrix.json`, 41 paths per arm) and asks the store, per path, which variant declares
 it (`poc.declared_by`). That is the same single-list rule `lab/iis-145705` records as a correction:
 the store must not claim a tree the running victim does not serve, and the way to keep them honest is
 for both to read one file.
@@ -54,7 +54,7 @@ What the rows have to show
     victim's own bytes. A rule that answered the entrypoint inline too would match the positive count
     and be a broken site - the reason that variant is `generic_slow` at tier 2 (`lab/dlink-151073`,
     `lab/micollab-146888:awv_vhost_route_surface`);
-  * on the `without` arm the same 38 requests reach the origin and come back with the vulnerable
+  * on the `without` arm the same 41 requests reach the origin and come back with the vulnerable
     build's answers, `meta.omitted` included. That pairing is what the verdict rests on.
 
 Usage

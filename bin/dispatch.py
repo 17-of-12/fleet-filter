@@ -714,7 +714,7 @@ def push_private(repo=None, timeout=180, state=None):
             "exit": done.returncode, "detail": detail}
 
 
-def install_runtime(repo=None, timeout=600):
+def install_runtime(repo=None, timeout=600, state=None):
     """Install the runtime scripts when an installed copy differs from the repository, else None.
 
     The timers execute the /usr/local/sbin copies, so a committed fix is not live until
@@ -723,7 +723,25 @@ def install_runtime(repo=None, timeout=600):
     the installed files. `install-runtime.sh --check` is the comparison (exit 1 when any installed
     file differs); the install itself is sudo installs and a daemon-reload, so it runs only when that
     check fails - and this is asked at the end of every pass, so it runs once per change.
+
+    Under the checkout lease, like push_private: the split makes two dispatchers tick at once, and
+    two concurrent `sudo install` + daemon-reload is not a thing to find out about in production. A
+    held lease is a skip with a reason; the install waits for a pass that owns the checkout.
     """
+    state = state or state_dir()
+    lease, _outcome = acquire(CHECKOUT, holder="dispatch:%d:install" % os.getpid(),
+                              ttl=timeout + LEASE_GRACE, state=state)
+    if lease is None:
+        return {"status": "skipped", "detail": "the checkout lease is held by another holder; the "
+                                               "runtime install waits for a pass that owns it"}
+    try:
+        return _install_runtime(repo=repo, timeout=timeout)
+    finally:
+        release(CHECKOUT, state=state)
+
+
+def _install_runtime(repo=None, timeout=600):
+    """Compare installed files with the repository and install when they differ (lease held)."""
     script = os.path.join(repo or repo_dir(), "bin", "install-runtime.sh")
     if not os.path.exists(script):
         return None
@@ -792,14 +810,27 @@ def prune_passes(state, keep=PASSES_KEPT):
     """Delete all but the newest `keep` pass snapshots; return the names removed.
 
     Newest is the last name in sort order, which is why `pass_identifier` starts with a UTC stamp.
+    A snapshot whose pass is still held by a live lease holder (`dispatch:<pid>`, the pid in the pass
+    name's suffix) is never removed: the split lets a maintenance pass tick every ten minutes while a
+    worker session runs for four hours, and the worker reads `item-worked` from its own snapshot at
+    the end of the session - after 24 newer maintenance snapshots had already pruned its directory.
     """
     directory = passes_dir(state)
     try:
         names = sorted(os.listdir(directory))
     except OSError:
         return []
+    live = set()
+    try:
+        for row in _leases.lease_rows(state):
+            if row.get("state") == "live" and str(row.get("holder") or "").startswith("dispatch:"):
+                live.add(str(row.get("holder")).split(":", 1)[1])
+    except Exception:
+        pass
     removed = []
     for name in names[:-keep] if keep > 0 else names:
+        if name.rsplit("-", 1)[-1] in live:
+            continue
         shutil.rmtree(os.path.join(directory, name), ignore_errors=True)
         removed.append(name)
     return removed
@@ -1423,7 +1454,8 @@ def main(argv=None):
     pushed = push_private(repo=repo, state=state)
     if pushed:
         print("dispatch: private remote %s (%s)" % (pushed["status"], pushed["detail"][:80]))
-    installed = None if worker_only else install_runtime(repo=repo)
+    installed = None if worker_only or why == "checkout-lease-held" else \
+        install_runtime(repo=repo, state=state)
     if installed:
         print("dispatch: runtime %s (%s)" % (installed["status"], installed["detail"][:120]))
     print("dispatch: %s (%d item(s) recorded)" % (why, len(outcomes)))

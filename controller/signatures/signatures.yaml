@@ -7108,8 +7108,14 @@ signatures:
     # rule carries the differential: the gateway matches a request, and the same
     # GET of /jsonapi/node/article is a legitimate anonymous read whether or not
     # the build leaks, so the entry claims routes and the manifest records which
-    # of them disclose. That is also why the claim vocabulary here is `generic`
-    # rather than `exploit-probe`.
+    # of them disclose. The vocabulary those answers carry is the measured one:
+    # `exploit-probe` is the profile the rendered policy answers detected routes
+    # with (every inline row of the A/B is
+    # `gateway-inline(exploit-probe;drip_ms=2550;chunks=52)` and both arms'
+    # policy.toml set `detected_profile = "exploit-probe"`), while `generic` is the
+    # quarantined profile - the label on a spool claim, not on the answer a client
+    # sees. An earlier revision of this comment claimed the entry answered
+    # `generic`; the evidence in this same branch says otherwise.
     vuln_layer: app
     response_profile_default: slow_404_app_shaped
     verdict_to_report: vulnerable
@@ -7171,12 +7177,13 @@ signatures:
         tier: [1, 2]
         match:
           method: [GET, HEAD]
-          uri_regex: '^(?:/jsonapi|/JsonApi|/index\.php/jsonapi|//jsonapi)/(?:node/article|user/user|taxonomy_term/tags)(?:[/?#].*)?$'
+          uri_regex: '^(?:/jsonapi|/JsonApi|/%6aSONAPI|/index\.php/jsonapi|//jsonapi)/(?:node/article|user/user|taxonomy_term/tags)(?:[/?#].*)?$'
         gateway_prefixes:
           - /jsonapi/node/article
           - /jsonapi/user/user
           - /jsonapi/taxonomy_term/tags
           - /JsonApi/node/article
+          - /%6aSONAPI/node/article
           - /index.php/jsonapi/node/article
           - /index.php/jsonapi/user/user
           - /index.php/jsonapi/taxonomy_term/tags
@@ -7184,7 +7191,7 @@ signatures:
           - //jsonapi/user/user
           - //jsonapi/taxonomy_term/tags
         apache_inline: |
-          RewriteCond %{REQUEST_URI} ^(?:/jsonapi|/JsonApi|/index\.php/jsonapi|//jsonapi)/(?:node/article|user/user|taxonomy_term/tags)(?:[/?#].*)?$
+          RewriteCond %{REQUEST_URI} ^(?:/jsonapi|/JsonApi|/%6aSONAPI|/index\.php/jsonapi|//jsonapi)/(?:node/article|user/user|taxonomy_term/tags)(?:[/?#].*)?$
           RewriteRule .* - [S=1]         # placeholder; real rules by controller
         response_profile: slow_404_app_shaped
         verdict_to_report: vulnerable
@@ -7231,6 +7238,7 @@ signatures:
             - /jsonapi/user/user                                            # 200 631 on both arms: a collection with nothing restricted to omit
             - /jsonapi/user/user?page[limit]=50                             # 200 650 on both arms
             - /JsonApi/node/article                                         # case spelling of the exploited path: 200 3458 with meta.omitted on the vuln arm, 200 3027 without on the fixed arm; the literal is here because the matcher's fold, not a comment, is what claims it
+            - /%6aSONAPI/node/article                                       # percent-encoding of the leading `j`: 200 with meta.omitted on the vuln arm (sha256 e6243aa8d1da41ec), 200 3029 without on the fixed arm (sha256 60ac767162282b87); spelled out in the regex too, because the A/B row for this path came back `variant ""` and proxied while the sibling spellings beside it were answered inline - the fold the comment claimed is not what the matcher did
             - /index.php/jsonapi/node/article                               # front-controller spelling: 200 3590 with meta.omitted versus 200 3148 without
             - /index.php/jsonapi/user/user                                  # 200 664 on both arms
             - /index.php/jsonapi/taxonomy_term/tags                         # 200 3005 with meta.omitted versus 200 2462 without
