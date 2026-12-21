@@ -176,6 +176,50 @@ SKILL = os.path.join(ROOT, "skills", "exploit-signature-pipeline.md")
 # in). The assertion has to read the same repository the packet was built from, which is this expression.
 PACKET_REPO = os.environ.get("FLEET_FILTER_REPO") or ROOT
 
+
+def main_checkout(checkout):
+    """The primary checkout `checkout` was linked from, or '' when it is not a linked worktree.
+
+    `git worktree list --porcelain` names the main checkout first from any worktree, and it walks *up*
+    from a directory to the repository that owns it - so the `.git` check runs first, exactly as
+    bin/review-packet.sh's `main_checkout` does it. Without that check a plain directory inside a
+    checkout (a `stub_repo_root` fixture, for instance) answers with the enclosing repository.
+    """
+    if not os.path.exists(os.path.join(checkout, ".git")):
+        return ""
+    done = subprocess.run(["git", "-C", checkout, "worktree", "list", "--porcelain"],
+                          capture_output=True, text=True)
+    if done.returncode != 0:
+        return ""
+    for line in done.stdout.splitlines():
+        if line.startswith("worktree "):
+            return line[len("worktree "):].strip()
+    return ""
+
+
+def public_clone_for(repo=None):
+    """The public clone `bin/review-packet.sh` resolves for the checkout `repo` (default PACKET_REPO).
+
+    One copy of the rule for every assertion that has to *state* the clone instead of reading it back out
+    of the packet it is checking, which is the friction item 4 contract `PublicClonePath` pins by parsing
+    the script. It used to be the inline expression `$FLEET_FILTER_CLONE or <repo>/tmp/public-clone`, and
+    that inline copy is half of friction item 170: `tmp/` is gitignored, so a linked worktree has no
+    `tmp/` of its own and the expression named a path that never exists. The rule now follows
+    bin/review-packet.sh - the caller's `$FLEET_FILTER_CLONE` first, then the checkout's own
+    `tmp/public-clone`, then the main checkout's when the checkout is a linked worktree - because an
+    expectation copied from a stale rule fails in a worktree for the same reason the script did.
+    """
+    repo = repo or PACKET_REPO
+    if os.environ.get("FLEET_FILTER_CLONE"):
+        return os.environ["FLEET_FILTER_CLONE"]
+    clone = os.path.join(repo, "tmp", "public-clone")
+    main = main_checkout(repo)
+    if main and main != repo and not os.path.exists(os.path.join(clone, ".git")) \
+            and os.path.exists(os.path.join(main, "tmp", "public-clone", ".git")):
+        return os.path.join(main, "tmp", "public-clone")
+    return clone
+
+
 # The extensions `outline()` in the script knows how to summarise. Anything else may legitimately say
 # "(no outline for this file type)"; one of these saying it means a type the script is supposed to read
 # went quiet, which is how a YAML and JSON packet came back with no keys at all.
@@ -988,6 +1032,132 @@ class PublicClonePath(unittest.TestCase):
                       "the python block is not given $CLONE, so published.txt cannot print the path")
         self.assertIn('os.environ.get("PUBLIC_CLONE", "")', text,
                       "published.txt reads a clone path from somewhere other than the shell's $CLONE")
+
+
+def worktree_fixture(pr_number):
+    """A throwaway private checkout holding the real script, its `tmp/public-clone`, and a linked worktree.
+
+    Returns `(root, worktree, clone, head)`; `head` is the public commit `refs/pull/<pr>/head` points at.
+
+    The script has to be *tracked* for `git worktree add` to hand the new checkout a copy of it -
+    `stub_repo_root` links it, and git stores a symlink as a symlink, so the worktree's
+    `bin/review-packet.sh` resolves to the same script the primary checkout runs (the same way
+    tests/unit/test_check_venv_guidance.py copies the real check.sh into its fixtures rather than
+    grepping it). The clone sits at `<root>/tmp/public-clone`, which is where a real clone lives
+    (.gitignore:16 ignores `tmp/`, so a worktree never has one of its own), and the worktree at
+    `<root>/tmp/worktrees/CVE-2099-0001`, the layout bin/cve-worker.sh produces.
+    """
+    root = stub_repo_root(scratch())
+    os.symlink(SCRIPT, os.path.join(root, "bin", "review-packet.sh"))
+    subprocess.run(["git", "init", "-q", "-b", "main", root], capture_output=True, text=True, check=True)
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "chore: seed a checkout that holds the packet builder")
+    public = os.path.join(root, "public")
+    head = make_repo(public, {"gateway/Cargo.toml": ('foo = "1.13.0"', "published: the bumped pins")})
+    head = head["gateway/Cargo.toml"][0]
+    git(public, "update-ref", "refs/pull/%d/head" % pr_number, head)
+    clone = os.path.join(root, "tmp", "public-clone")
+    subprocess.run(["git", "clone", "--quiet", public, clone], capture_output=True, text=True, check=True)
+    worktree = os.path.join(root, "tmp", "worktrees", "CVE-2099-0001")
+    git(root, "worktree", "add", "-q", "--detach", worktree)
+    return root, worktree, clone, head
+
+
+class CloneInAWorktreeCheckout(unittest.TestCase):
+    """friction item 170: `$REPO/tmp/public-clone` is not the clone when `$REPO` is a linked worktree.
+
+    `PublicClonePath` pins the expression; this class runs the script. That difference is the whole
+    point, because the pinned expression is what carried the defect: `${FLEET_FILTER_CLONE:-
+    $REPO/tmp/public-clone}` is right for a normal checkout and wrong for a linked one, since `tmp/` is
+    gitignored (.gitignore:16) and so exists only in the main checkout - every path under it, the
+    persistent public clone included. A lane running in `tmp/worktrees/CVE-x`, which is what friction
+    item 169 forces on any gate that means to report on the branch instead of main, therefore resolved
+    the clone to `<worktree>/tmp/public-clone`: a path that has never existed on this host. The build
+    fell back to the private checkout and
+    `tests/unit/test_review_packet.py::PacketShape::test_commits_txt_accounts_for_every_changed_path`
+    failed with "the published head 59e04a47caf2 names no private commit" - the clone the packet named
+    could not read the head it described - while every test in this file that reads the script instead
+    of running it stayed green.
+
+    Four cases, so the fix cannot be an overreach: the worktree with `$FLEET_FILTER_REPO` naming it
+    (friction item 169's shape), the worktree with the variable unset and the script asking its own
+    directory, the plain checkout (the answer must not move), and an explicit `$FLEET_FILTER_CLONE`
+    pointing at a directory that is not a repository (a caller that spoke is not overruled).
+    """
+
+    PR_NUMBER = 170                        # the pull request this fixture publishes
+
+    def setUp(self):
+        """One throwaway checkout, its clone, and a worktree; removed afterwards."""
+        import shutil
+        self.root, self.worktree, self.clone, self.head = worktree_fixture(self.PR_NUMBER)
+        self.addCleanup(shutil.rmtree, self.root, True)
+
+    def run_from(self, script, out, **env_extra):
+        """Run `script` for the fixture's pull request; return (status, stdout, stderr).
+
+        `$FLEET_FILTER_REPO` is dropped unless the caller sets it, so the default is what the script
+        derives from the file it is standing in, and `$FLEET_FILTER_CLONE` is dropped unless the caller
+        sets it, so the default under test is reached rather than inherited from the gate's environment.
+        """
+        env = {key: value for key, value in os.environ.items()
+               if key not in ("FLEET_FILTER_REPO", "FLEET_FILTER_CLONE")}
+        env.update(env_extra)
+        done = subprocess.run(["bash", script, "--pr", str(self.PR_NUMBER), "--out", out],
+                              capture_output=True, text=True, timeout=120, env=env)
+        return done.returncode, done.stdout, done.stderr
+
+    def test_a_worktree_run_names_the_main_checkout_clone(self):
+        """The defect in one assertion, for both ways a worktree becomes $REPO.
+
+        `bin/review-packet.sh` reports the clone it refreshed on stdout before anything else, so the
+        path it prints is the path it resolved - and the builder is the only reader that matters here,
+        because structure.txt, published.txt and meta.json are all written from `$CLONE`.
+        """
+        for label, repo in (("FLEET_FILTER_REPO names the worktree", self.worktree), ("unset", None)):
+            with self.subTest(repo=label):
+                script = os.path.join(self.worktree, "bin", "review-packet.sh")
+                status, out, err = self.run_from(script, os.path.join(self.root, "tmp", "wt-packet"),
+                                                  **({"FLEET_FILTER_REPO": repo} if repo else {}))
+                self.assertNotEqual(0, status,
+                                    "a build whose token is the fixture stub authenticated anyway: %s%s"
+                                    % (out.strip()[:200], err.strip()[:200]))
+                self.assertIn("review-packet: refreshed %s: %s" % (self.clone, self.head), out,
+                              "a build run in the worktree resolved a clone other than the repository's "
+                              "own: %s%s" % (out.strip()[:400], err.strip()[:400]))
+                self.assertNotIn(self.worktree, out,
+                                 "the run still looked for a clone inside the worktree: %r" % out[:400])
+
+    def test_the_plain_checkout_answer_did_not_move(self):
+        """The fix may only correct a worktree; the primary checkout resolved the right path already.
+
+        Without this case the fix could be "always use the main checkout", which would silently
+        republish a second clone on any host that keeps a per-checkout export clone and would still
+        leave `PublicClonePath`'s pinned expression untested at runtime.
+        """
+        status, out, err = self.run_from(os.path.join(self.root, "bin", "review-packet.sh"),
+                                         os.path.join(self.root, "tmp", "main-packet"))
+        self.assertNotEqual(0, status,
+                            "a build whose token is the fixture stub authenticated anyway")
+        self.assertIn("review-packet: refreshed %s: %s" % (self.clone, self.head), out,
+                      "the primary checkout no longer resolves its own clone: %s%s"
+                      % (out.strip()[:400], err.strip()[:400]))
+
+    def test_a_clone_the_caller_named_is_never_overruled(self):
+        """An explicit $FLEET_FILTER_CLONE is the caller speaking, even from a worktree and even when
+        the named path is not a repository - the script reports that one and keeps the fallback answer
+        rather than swapping in the main checkout's clone (the same precedence bin/commit-lint.py:104
+        gives `--repo` over the tree it stands in).
+        """
+        named = os.path.join(self.root, "tmp", "worktrees", "CVE-2099-0001", "tmp", "public-clone")
+        status, out, err = self.run_from(os.path.join(self.worktree, "bin", "review-packet.sh"),
+                                         os.path.join(self.root, "tmp", "named-packet"),
+                                         FLEET_FILTER_CLONE=named)
+        self.assertIn("no git repository at %s" % named, err,
+                      "an explicit $FLEET_FILTER_CLONE was replaced instead of reported: %s%s"
+                      % (out.strip()[:400], err.strip()[:400]))
+        self.assertNotEqual(0, status,
+                            "a build whose token is the fixture stub authenticated anyway")
 
 
 class PublishedHashRule(unittest.TestCase):
@@ -2578,8 +2748,7 @@ class PacketShape(unittest.TestCase):
         """
         published = self.read("published.txt")
         clone = published_row(published, "public clone")
-        expected = os.environ.get("FLEET_FILTER_CLONE") or os.path.join(PACKET_REPO, "tmp", "public-clone")
-        self.assertEqual(expected, clone,
+        self.assertEqual(public_clone_for(), clone,
                          "published.txt names a clone other than the one the packet's own repo resolves")
         self.assertEqual(json.loads(self.read("meta.json")).get("public_clone"), clone,
                          "meta.json public_clone is not the path published.txt gives a human")

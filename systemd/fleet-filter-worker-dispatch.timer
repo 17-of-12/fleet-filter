@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the CVE worker dispatcher every twenty minutes (a running session holds the unit)
+
+[Timer]
+OnCalendar=*:08/20
+AccuracySec=30s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

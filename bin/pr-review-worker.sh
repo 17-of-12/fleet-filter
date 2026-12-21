@@ -44,6 +44,12 @@ merge_or_recut() {
     # main walks away. Every merge path goes through here, so the machine mode cannot lose that rule
     # by copying the call and forgetting the branch - which is exactly what it used to do.
     local pr=$1 rc=0
+    # A dependency bump merges on public; the private tree must carry it first or the next export
+    # reverts it and publish-public --verify-stamp refuses every publish (PR #178, 2026-12-21). The
+    # script no-ops for anything that is not chore(deps), so agent-reviewed releases are untouched.
+    if ! "$(repo_python)" "${REPO}/bin/ingest-public-bump.py" --pr "$pr"; then
+        die "could not carry #${pr} into the private tree; not merging on public what private cannot carry"
+    fi
     "${REPO}/bin/publish-review.py" --pr "$pr" --merge-only || rc=$?
     if [ "$rc" -eq 3 ]; then
         note "#${pr}: the base is stale; re-cutting from the pull request's own commits"

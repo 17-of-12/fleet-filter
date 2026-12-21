@@ -459,9 +459,12 @@ class Concurrency(unittest.TestCase):
         self.state = scratch()
         self.addCleanup(shutil.rmtree, str(self.state), True)
         self.marker = Path(self.state) / "ran.txt"
-        self.repo = fake_checkout(
-            self.state,
-            'printf "ran\\n" >> %s\nsleep 1.5\nexit 0\n' % self.marker)
+        body = 'printf "ran\\n" >> %s\nsleep 1.5\nexit 0\n' % self.marker
+        self.repo = fake_checkout(self.state, body)
+        # The lane under test is publish-drift, a cadence lane that still takes the checkout lease: a
+        # cve-worker pass is checkout-free (it holds only its lane lease), so it cannot exercise the
+        # checkout arbitration this class is about.
+        write_script(self.repo / "bin" / "publish-if-drift.sh", body)
         # The record says working, so it is ordered first - and a working record is only ordered when a
         # readable queue item backs it, which is the item the drain would be told to work.
         lifecycle_record(self.state, "CVE-2026-0001")
@@ -470,14 +473,16 @@ class Concurrency(unittest.TestCase):
 
     def test_exactly_one_dispatcher_takes_the_work(self):
         """The second instance cannot take the checkout lease, so it takes no work and says so."""
-        argv = [sys.executable, str(BIN / "dispatch.py"), "run"]
+        argv = [sys.executable, str(BIN / "dispatch.py"), "run", "--lane", "publish-drift"]
         first = subprocess.Popen(argv, env=self.env, cwd=str(self.repo),
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.assertTrue(wait_for(lambda: os.path.exists(
             DISPATCH.lease_path(DISPATCH.CHECKOUT, self.state))),
             "the first dispatcher never took the checkout lease")
 
-        second = subprocess.run(argv, env=self.env, cwd=str(self.repo),
+        # --force-due: the first pass's start row already counts as publish-drift's last run, so the
+        # second would find nothing due and never reach the lease this test is about.
+        second = subprocess.run(argv + ["--force-due"], env=self.env, cwd=str(self.repo),
                                 capture_output=True, text=True, timeout=120)
         first_out, first_err = first.communicate(timeout=120)
 
@@ -493,6 +498,58 @@ class Concurrency(unittest.TestCase):
         # contain that word used to be dropped.
         rows = closing_rows(recorded)
         self.assertEqual(len(rows), 1, first_out)
+
+
+class CheckoutFreeWorker(unittest.TestCase):
+    """The cve-worker lane takes only its lane lease, never the checkout lease.
+
+    The defect this pins: a worker pass held the checkout lease for a whole four-hour session, so the
+    review, drift, intake, triage and friction lanes could not run until the queue emptied - release
+    pull requests piled up from 2026-12-17 behind one worker session after another.
+    """
+
+    def setUp(self):
+        """A fake checkout whose cve-worker lane writes a marker, and one queued CVE."""
+        self.state = scratch()
+        self.addCleanup(shutil.rmtree, str(self.state), True)
+        self.marker = Path(self.state) / "ran.txt"
+        self.repo = fake_checkout(self.state, 'printf "ran\\n" >> %s\nexit 0\n' % self.marker)
+        queue_item(self.state, "CVE-2026-0051")
+        self.env = lane_env(self.repo, self.state)
+
+    def test_a_worker_pass_takes_the_lane_lease_and_not_the_checkout(self):
+        """The pass finishes with the lane's closing row naming lease `lane-only` and the lane ran."""
+        with mock.patch.dict(os.environ, self.env), contextlib.redirect_stdout(io.StringIO()):
+            order = DISPATCH.work_order(repo=str(self.repo), state=str(self.state),
+                                        consult_selector=False)
+            code, outcomes, why = DISPATCH.run_order(order, repo=str(self.repo),
+                                                     state=str(self.state),
+                                                     lanes={"cve-worker"})
+        self.assertEqual(0, code, why)
+        self.assertEqual(["ran"], [row["outcome"] for row in outcomes])
+        self.assertEqual("lane-only", outcomes[0].get("lease"))
+
+    def test_a_worker_pass_runs_while_another_holder_owns_the_checkout(self):
+        """A foreign checkout lease stops a maintenance pass, not the worker lane."""
+        DISPATCH.acquire(DISPATCH.CHECKOUT, "dispatch:somebody-else", ttl=600, state=self.state)
+        with mock.patch.dict(os.environ, self.env), contextlib.redirect_stdout(io.StringIO()):
+            order = DISPATCH.work_order(repo=str(self.repo), state=str(self.state),
+                                        consult_selector=False)
+            code, outcomes, why = DISPATCH.run_order(order, repo=str(self.repo),
+                                                     state=str(self.state),
+                                                     lanes={"cve-worker"})
+        self.assertEqual(0, code, why)
+        self.assertEqual(["ran"], [row["outcome"] for row in outcomes])
+        self.assertEqual(["ran"], self.marker.read_text().splitlines())
+
+    def test_the_worker_dispatch_unit_runs_only_the_worker_lane(self):
+        """The two timers split the lanes: maintenance without the worker, the worker on its own."""
+        maintenance = (REPO / "systemd" / "fleet-filter-dispatch.service").read_text()
+        worker = (REPO / "systemd" / "fleet-filter-worker-dispatch.service").read_text()
+        self.assertIn("run --lane cve-worker", worker)
+        start = re.search(r"^ExecStart=.*$", maintenance, re.M).group(0)
+        self.assertNotIn("cve-worker", start)
+        self.assertIn("--lane pr-review", start)
 
 
 class Order(unittest.TestCase):
@@ -689,16 +746,21 @@ class Cadence(unittest.TestCase):
 
     def test_schedule_entries_precede_the_queue_and_a_lane_not_due_is_reported_as_skipped(self):
         """Intake, triage, drift and friction keep their cadence behind a queue: each is due before any
-        new worker session, and a lane inside its interval is skipped rather than ordered."""
+        new worker session, and a lane inside its interval is skipped rather than ordered.
+
+        The order names five lanes since b9dfb478 added the reconcile cadence; this assertion still
+        listed four, so the suite was red on main's own tip while the dispatcher behaved correctly.
+        """
         lifecycle_record(self.state, "CVE-2026-0001")
         queue_item(self.state, "CVE-2026-0001")
         self.record("friction", stamp(-60))
         with mock.patch.dict(os.environ, self.env):
             order = DISPATCH.work_order(repo=str(self.repo), state=str(self.state),
                                         consult_selector=False)
-        self.assertEqual(["cve-worker", "publish-drift", "candidate-intake", "cve-triage"],
+        self.assertEqual(["cve-worker", "publish-drift", "reconcile", "candidate-intake",
+                          "cve-triage"],
                          [item["lane"] for item in order.items])
-        self.assertEqual(["working", "schedule", "schedule", "schedule"],
+        self.assertEqual(["working", "schedule", "schedule", "schedule", "schedule"],
                          [item["kind"] for item in order.items])
         self.assertIn("friction: scheduled: ran",
                       " ".join(json.dumps(skip) for skip in order.skipped))
@@ -721,7 +783,7 @@ class Cadence(unittest.TestCase):
             code, _outcomes, why = DISPATCH.run_order(order, repo=str(self.repo),
                                                       state=str(self.state))
         self.assertEqual(0, code, why)
-        self.assertIn("4 lane(s) are not in this checkout", why)
+        self.assertIn("5 lane(s) are not in this checkout", why)
 
     def test_force_due_without_a_lane_is_refused_rather_than_ignored(self):
         """--force-due names the lane to run now; with no --lane it used to be accepted and ignored."""
@@ -1366,6 +1428,9 @@ class LeaseIdentity(unittest.TestCase):
                 "%s %s \"$FLEET_FILTER_STATE/leases/checkout.json\" >> %s\n"
                 "exit 0\n" % (sys.executable, reader, samples, sys.executable, reader, samples))
         repo = fake_checkout(state, body)
+        # A cadence lane holds the checkout lease (a cve-worker pass no longer takes it), so the lease
+        # this test samples belongs to publish-drift.
+        write_script(repo / "bin" / "publish-if-drift.sh", body)
         queue_item(state, "CVE-2026-0021")
         environment = lane_env(repo, state)
         # The literal name, not the module constant: this test is about the behaviour a pass shows, and
@@ -1374,7 +1439,7 @@ class LeaseIdentity(unittest.TestCase):
         with mock.patch.dict(os.environ, environment), contextlib.redirect_stdout(io.StringIO()):
             order = DISPATCH.work_order(repo=str(repo), state=str(state), consult_selector=False)
             code, outcomes, why = DISPATCH.run_order(order, repo=str(repo), state=str(state),
-                                                     lanes={"cve-worker"})
+                                                     lanes={"publish-drift"})
         self.assertEqual(0, code, why)
         first, second = samples.read_text().split()
         self.assertGreater(second, first,
@@ -1455,11 +1520,13 @@ class PassRecording(unittest.TestCase):
         self.addCleanup(shutil.rmtree, str(self.state), True)
         self.marker = Path(self.state) / "lane.txt"
         self.lane_child = Path(self.state) / "lane-child.pid"
-        self.repo = fake_checkout(self.state, (
-            'printf "started\\n" >> %s\n'
-            'sleep 30 &\n'
-            'printf "%%s\\n" "$!" > %s\n'
-            'wait\n' % (self.marker, self.lane_child)))
+        body = ('printf "started\\n" >> %s\n'
+                'sleep 30 &\n'
+                'printf "%%s\\n" "$!" > %s\n'
+                'wait\n' % (self.marker, self.lane_child))
+        self.repo = fake_checkout(self.state, body)
+        # A cadence lane holds the checkout lease; the interrupted-pass test below uses publish-drift.
+        write_script(self.repo / "bin" / "publish-if-drift.sh", body)
         queue_item(self.state, "CVE-2026-0031")
         self.env = lane_env(self.repo, self.state)
 
@@ -1481,11 +1548,10 @@ class PassRecording(unittest.TestCase):
 
     def test_a_sigterm_mid_lane_records_interrupted_and_leaves_no_lease(self):
         """SIGTERM a pass inside a lane: one closing row saying interrupted, no lease, no orphan."""
-        # --lane cve-worker: the scratch checkout carries only the one fake lane, and the cadence lanes
-        # are ordered ahead of the queue now - without the filter the pass would log four missing-script
-        # rows for lanes this fixture never wrote, then still reach the lane.
+        # --lane publish-drift: a cadence lane that takes the checkout lease (a cve-worker pass holds
+        # only its lane lease now), and the filter keeps the cadence lanes this fixture never wrote out.
         proc = subprocess.Popen([sys.executable, str(BIN / "dispatch.py"), "run",
-                                 "--lane", "cve-worker"],
+                                 "--lane", "publish-drift"],
                                 env=self.env, cwd=str(self.repo),
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         try:
@@ -1713,17 +1779,43 @@ class RuntimeInstall(unittest.TestCase):
 
     def test_install_runs_once_when_the_installed_copy_differs(self):
         """--check answers the installed copy matches; the install happens only on a difference."""
-        first = DISPATCH.install_runtime(repo=str(self.repo))
+        first = DISPATCH.install_runtime(repo=str(self.repo), state=str(self.state))
         self.assertEqual(first["status"], "installed")
         self.assertEqual(self.log.read_text().splitlines(), ["install"])
-        self.assertIsNone(DISPATCH.install_runtime(repo=str(self.repo)))
+        self.assertIsNone(DISPATCH.install_runtime(repo=str(self.repo), state=str(self.state)))
         self.assertEqual(self.log.read_text().splitlines(), ["install"],
                          "a matching install was re-run")
 
     def test_a_repository_without_the_installer_is_not_a_failure(self):
         """The published tree carries no installer state; a checkout without it asks nothing."""
         (self.repo / "bin" / "install-runtime.sh").unlink()
-        self.assertIsNone(DISPATCH.install_runtime(repo=str(self.repo)))
+        self.assertIsNone(DISPATCH.install_runtime(repo=str(self.repo), state=str(self.state)))
+
+    def test_install_waits_when_another_holder_owns_the_checkout(self):
+        """Two dispatchers tick at once under the split; an unleased install would race the other."""
+        DISPATCH.acquire(DISPATCH.CHECKOUT, "dispatch:somebody-else", ttl=600, state=str(self.state))
+        outcome = DISPATCH.install_runtime(repo=str(self.repo), state=str(self.state))
+        self.assertEqual("skipped", outcome["status"])
+        self.assertFalse(self.log.exists(), "the install ran while another holder owned the checkout")
+
+
+class PruneSparesLivePasses(unittest.TestCase):
+    """A long worker session's snapshot is not deleted by the ten-minute maintenance passes."""
+
+    def test_a_pass_whose_holder_is_live_survives_pruning(self):
+        """The split lets 24 maintenance snapshots arrive inside one four-hour worker session."""
+        state = scratch()
+        self.addCleanup(shutil.rmtree, str(state), True)
+        passes = Path(DISPATCH.passes_dir(str(state)))
+        passes.mkdir(parents=True, exist_ok=True)
+        live = passes / "20260101T000000Z-4242"
+        live.mkdir()
+        for index in range(30):
+            (passes / ("20260101T%06dZ-9999" % index)).mkdir()
+        DISPATCH.acquire(DISPATCH.CHECKOUT, "dispatch:4242", ttl=600, state=str(state))
+        removed = DISPATCH.prune_passes(str(state), keep=24)
+        self.assertTrue(live.exists(), "the live pass's snapshot was pruned")
+        self.assertNotIn(live.name, removed)
 
 
 if __name__ == "__main__":

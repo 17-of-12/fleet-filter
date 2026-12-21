@@ -121,13 +121,61 @@
 
 set -euo pipefail
 
+# Which checkout this run describes: `$FLEET_FILTER_REPO` when a caller names one, otherwise the
+# directory the script is standing in (friction item 169's rule, as implemented at
+# bin/commit-lint.py:104 `resolve_repo` - a caller that knows what it is gating says so, and a script
+# inside a checkout reports on that checkout rather than on whatever the environment points at).
 REPO=${FLEET_FILTER_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
+
+# main_checkout ROOT - the primary checkout ROOT was linked from, or nothing when ROOT is not a linked
+# worktree. `git worktree list --porcelain` names the main checkout first from any worktree of a
+# repository; `rev-parse --git-common-dir` answers with a `.git` path and needs surgery. The same four
+# lines as bin/check.sh:144, deliberately duplicated rather than sourced: bin/check.sh cannot be sourced
+# without running the gate, and bin/repo-python.sh is the only other sourced helper and answers a
+# different question (the interpreter). Duplication is the cheaper defect - the alternative is a shared
+# library neither script can source without dragging the other one in.
+main_checkout() {
+    local root="$1" listing=""
+    listing="$(git -C "$root" worktree list --porcelain 2>/dev/null)" || return 0
+    printf '%s\n' "$listing" | sed -n '1s/^worktree //p'
+}
+
 # The persistent clone of the *public* repository, resolved exactly the way bin/publish-if-drift.sh:16
 # resolves it and the way docs/operations/RELEASE-LOOP.md:241 documents it. The packet needs the path
 # because it is the only place on this host where a published commit object exists locally (friction
 # item 4); the resolution has to be the same expression the publisher uses, or the packet points at a
 # clone nobody keeps up to date.
 CLONE=${FLEET_FILTER_CLONE:-$REPO/tmp/public-clone}
+# friction item 170: that expression is right for a normal checkout and wrong for a linked worktree,
+# because `tmp/` is gitignored (.gitignore:16) and so exists only in the *main* checkout - every path
+# under it, the clone included, including in the `tmp/worktrees/<CVE>` and `tmp/lanes/<lane>` worktrees
+# the workers create inside it. A lane that ran this script with `FLEET_FILTER_REPO` set to its own
+# worktree - which is what friction item 169 forces once a worktree is to be reviewed instead of main -
+# therefore got `.../tmp/worktrees/CVE-x/tmp/public-clone`, a path that has never existed on this host;
+# structure.txt fell back to the private checkout and tests/unit/test_review_packet.py::PacketShape::
+# test_commits_txt_accounts_for_every_changed_path failed with "the published head <sha> names no
+# private commit", because the clone the packet named could not read the head it described. The fix
+# corrects only the *derived* default - a value the caller actually set with $FLEET_FILTER_CLONE is
+# never second-guessed, the same way bin/commit-lint.py:104 lets `--repo` outrank the tree - and it
+# moves only when the repository it belongs to has a clone at all, so a scratch checkout with no clone
+# still gets the "absent - create it with: git clone ..." answer rather than an invented path (friction
+# item 28). What would change the call: a host that keeps a separate public clone per checkout would want
+# the old `$REPO`-relative answer back, and the answer there is to set $FLEET_FILTER_CLONE per checkout.
+#
+# `[ -e "$REPO/.git" ]` is the guard that keeps the correction honest, and it is the same test
+# `refresh_public_clone` below applies to the clone for the same reason: git walks *up* from any
+# directory to the repository that owns it, so asking `worktree list` inside a plain directory - a
+# `stub_repo_root` fixture, a directory someone handed to `--repo`, a scratch directory under a real
+# checkout - answers with that enclosing repository and would move the clone on a checkout that is not a
+# worktree at all. A directory that holds neither a `.git` directory nor a `.git` file is not a checkout,
+# so its derived path stands (bin/commit-lint.py:104's `is_checkout` is the same test on the python side).
+if [ -z "${FLEET_FILTER_CLONE:-}" ] && [ -e "$REPO/.git" ]; then
+    main=$(main_checkout "$REPO") || main=""
+    if [ -n "$main" ] && [ "$main" != "$REPO" ] && [ ! -e "$CLONE/.git" ] \
+            && [ -e "$main/tmp/public-clone/.git" ]; then
+        CLONE="$main/tmp/public-clone"
+    fi
+fi
 PR=""
 OUT=""
 CHECK=0

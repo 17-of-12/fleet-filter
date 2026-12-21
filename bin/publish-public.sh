@@ -26,6 +26,20 @@
 #   c0e543dff3c4, so the commit the review read became a sibling and bin/publish-review.py's --head
 #   refused to pin the verdict to it). The published tree is identical either way - only the ancestry
 #   changes. A branch that does not exist yet is still cut from origin/main.
+# * ...and it refuses to stack onto a branch that has moved off main (friction item 171, PR #162).
+#   Stacking keeps the *ancestry*; it cannot keep the *content* small, because the export is the whole
+#   private HEAD. A stage-3 fix is committed to private main and republished onto release/cve-2026-150185,
+#   whose base was 55ef8a05b9ca: the packet reviewed cc28a603 as 365 files, the republish pushed
+#   351874a as 1455 files over the same base, and the extra 1090 were the php-151056 lane that had
+#   landed on main since that base. The pull request is widened rather than updated, and nothing can
+#   warn earlier - the packet's changed_files still describes the export it was built from - while
+#   afterwards bin/publish-review.py refuses the verdict (exit 3, base stale) and bin/recut-pr.py
+#   exits 1 with "the branch conflicts with main", so the review of #162 cannot be recorded at all even
+#   though the fix is on the branch. The order the tool now enforces is recut first, then republish:
+#   bin/recut-pr.py puts the branch's own content on current main, and only then does a republish of
+#   the private HEAD differ from that base by the fix. Refusing is the conservative half - a publish
+#   nobody can review is worse than a publish that waits - and `--allow-stale-base` or
+#   `FLEET_FILTER_PUBLISH_BASE=0` publishes anyway, naming the widening on the line it prints.
 # * The message is the caller's, so the log says why the release happened - and it is composed into the
 #   shape bin/commit-lint.py enforces before it is committed. The first version of this script passed
 #   --message straight to git, so a caller's one-line sentence became the subject, and the published
@@ -49,6 +63,8 @@
 #   bin/publish-public.sh --worktree DIR --message MSG --token-file ~/.config/fleet-filter/token
 #   bin/publish-public.sh --worktree DIR --token-file PATH --pr --message MSG   # as a pull request
 #   bin/publish-public.sh --worktree DIR --message MSG --no-gate   # publish without running the gate
+#   bin/publish-public.sh --worktree DIR --pr --branch BR --message MSG --allow-stale-base
+#                                                          # republish onto a branch that moved off main (171)
 #
 # Environment the gate reads, all of it now listed here instead of only inside the script (154):
 #   FLEET_FILTER_EXPORT_GATE          1 (run it) | 0 (skip, the same thing --no-gate does)
@@ -57,6 +73,8 @@
 #   FLEET_FILTER_EXPORT_GATE_CACHE    <state>/export-gate.cache where a pass is remembered (154)
 #   FLEET_FILTER_EXPORT_GATE_CACHE_TTL 86400 seconds a recorded pass stays reusable; 0 disables reuse
 #   FLEET_FILTER_VERIFY_STAMP         1 (refuse a tree that moved) | 0 (publish it anyway, friction-143)
+# Environment the branch check reads, same shape (171):
+#   FLEET_FILTER_PUBLISH_BASE         1 (refuse a branch off main) | 0 (publish anyway, --allow-stale-base)
 #
 # Exit status is 0 when the push succeeded or there was nothing to publish, 1 on any failure.
 
@@ -82,6 +100,17 @@ GATE="${FLEET_FILTER_EXPORT_GATE:-1}"
 case "$GATE" in
     1|0) ;;
     *) echo "publish-public: FLEET_FILTER_EXPORT_GATE must be 1 or 0, got '$GATE'" >&2; exit 1 ;;
+esac
+
+# The branch check, on by default; --allow-stale-base is the flag form of FLEET_FILTER_PUBLISH_BASE=0
+# exactly the way --no-gate is the flag form of the switch above, so a caller never has to know which
+# variable a flag stands for (154's rule). 1 refuses a republish onto a branch whose base is no longer
+# main, because the export would widen the pull request instead of updating it (friction-171).
+BASE_POLICY="${FLEET_FILTER_PUBLISH_BASE:-1}"
+case "$BASE_POLICY" in
+    1|0) ;;
+    *) echo "publish-public: FLEET_FILTER_PUBLISH_BASE must be 1 or 0, got '$BASE_POLICY'" >&2;
+         exit 1 ;;
 esac
 
 die() { echo "publish-public: $*" >&2; exit 1; }
@@ -129,11 +158,13 @@ while [ $# -gt 0 ]; do
         --dry-run) DRY_RUN=1; shift ;;
         --pr) VIA_PR=1; shift ;;
         --no-gate) GATE=0; shift ;;
-        # The range is the header block: lines 3 to the end of the comment (61), which moved when the
+        --allow-stale-base) BASE_POLICY=0; shift ;;
+        # The range is the header block: lines 3 to the end of the comment (79), which moved when the
         # message rule above was written, when the stacking rule joined the design list, again when
-        # that rule was credited to friction item 71, and again for the gate note friction item 154.
-        # A fixed range is how --help silently drops the usage lines.
-        --help|-h) sed -n '3,61p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        # that rule was credited to friction item 71, again for the gate note friction item 154, and
+        # again for the base rule friction item 171. A fixed range is how --help silently drops the
+        # usage lines.
+        --help|-h) sed -n '3,79p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "unknown argument: $1" ;;
     esac
 done
@@ -206,6 +237,27 @@ if [ "$VIA_PR" -eq 1 ] && [ -n "$BRANCH" ]; then
     fi
 fi
 if [ -n "$STACK_ON" ]; then
+    # 0a. The base the branch sits on, before anything is written on top of it (friction item 171).
+    #     Stacking preserves the ancestry the review needs and nothing else: the export is the whole
+    #     private HEAD, so republishing onto a branch that is no longer on main puts every file main has
+    #     gained since that base into the same pull request - PR #162's 365 reviewed files became 1455
+    #     published ones, and the verdict and the re-cut were both refused afterwards. Asked of the two
+    #     refs the fetch above just refreshed, so it costs no API call and no token: the branch's base is
+    #     its merge-base with origin/main, and that equals main exactly when main is already an ancestor
+    #     of the branch. Anything else is a branch that needs bin/recut-pr.py first, and a recut cannot
+    #     repair a branch whose head has already been replaced by a widened export - which is why the
+    #     refusal happens here, before the export is built and long before the push.
+    MAIN=$(git rev-parse --quiet --verify origin/main 2>/dev/null) ||
+        die "cannot name origin/main in $WORKTREE; refusing to republish '$BRANCH' blind"
+    BASE=$(git merge-base origin/main "$STACK_ON" 2>/dev/null) ||
+        die "'$BRANCH' and origin/main share no history; refusing to republish onto it (friction-171)"
+    if [ "$BASE" = "$MAIN" ]; then
+        note "base: $BRANCH forks from origin/main ${MAIN:0:12}; the pull request updates in place"
+    elif [ "$BASE_POLICY" = 1 ]; then
+        die "base: $BRANCH does not sit on origin/main (its base is ${BASE:0:12}, main is ${MAIN:0:12}), so this export would add everything main has gained since that base instead of only the fix - PR #162's packet reviewed 365 files and the stage-3 republish pushed 1455 (friction-171), and afterwards bin/publish-review.py refuses the verdict (exit 3, base stale) and bin/recut-pr.py exits 1. Re-cut the pull request first: bin/recut-pr.py --pr <the pull request whose head is $BRANCH>. To publish this way anyway, pass --allow-stale-base or FLEET_FILTER_PUBLISH_BASE=0."
+    else
+        note "base: $BRANCH is behind origin/main (base ${BASE:0:12}, main ${MAIN:0:12}); publishing anyway (--allow-stale-base / FLEET_FILTER_PUBLISH_BASE=0): the pull request widens to everything the export carries, not only the fix"
+    fi
     git checkout --quiet -B "$BRANCH" "$STACK_ON" ||
         die "could not stack '$BRANCH' on '$STACK_ON'"
     note "clone at $BRANCH $(git rev-parse --short HEAD)"

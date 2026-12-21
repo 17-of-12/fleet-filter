@@ -1,0 +1,28 @@
+# GENERATED from config/lanes.json by bin/lane-registry.py emit-units.
+# Edit the registry, then run that command; lane-registry.py check compares this file
+# byte for byte with what the registry produces.
+# reconcile: Reconcile the lifecycle records and the release pull requests against the world
+
+[Unit]
+Description=Reconcile the lifecycle records and the release pull requests against the world
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=operator
+Group=operator
+Environment=HOME=/home/operator
+Environment=PATH=/home/operator/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:/bin
+Environment=FLEET_FILTER_REPO=<repository>
+Environment=GIT_TERMINAL_PROMPT=0
+# The record must be repairable from the world by one reconciler on its own cadence: it used to
+# run only inside publish-if-drift, which the release guard could block and the queue starve. Reads
+# nothing but the state directory, the checkout and the GitHub API.
+ExecStart=/usr/local/sbin/fleet-filter-reconcile-published --apply
+ExecStart=/usr/local/sbin/fleet-filter-close-published-releases
+ExecStart=/usr/local/sbin/fleet-filter-loop-state reconcile
+TimeoutStartSec=14400
+
+[Install]
+WantedBy=multi-user.target

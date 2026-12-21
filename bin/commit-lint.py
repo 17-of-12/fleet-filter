@@ -66,6 +66,22 @@ passes the same `$REPO_ROOT` every other step there uses. The variable stays the
 bin/install-runtime.sh:60's installed copy (`/usr/local/sbin/fleet-filter-commit-lint`), which has no
 tree above it to ask, and it no longer overrides a caller that named one.
 
+friction-169 is the same defect on the half `--repo` could not close, and it was reported by the lane
+that had to live with it. The CVE-2026-151056 release ran `bin/check.sh --all` inside its worktree while
+`FLEET_FILTER_REPO` still named the primary checkout, so the gate certified the primary checkout's
+history instead of the branch it was releasing; `0c60dd30` - 91-character subject, 102-character body
+line, both over the limits - went invisible until main was fast-forwarded onto it, and then refused the
+release it had already approved. The lane's remedy was the documented one (raise
+`.commit-lint-baseline`, precedent `69095652`, shipped as `bb1d85b6`), and `9eb707a3` had already added
+the flag - but a flag only answers a caller that speaks. The rule now lives in `resolve_repo` instead of
+in one caller's habit: ask the tree this file is standing in, and fall back to the variable only when
+there is no tree to ask. The recorded call, and what would reopen it: the tree outranks the environment
+whenever the script is inside a checkout, which is the only reading in which a worktree's linter can
+report on its own worktree; a caller that wants the other checkout from inside a checkout has to say so
+with `--repo`. An environment that sets `FLEET_FILTER_REPO` to a different repository and still expects
+a checkout's own copy to lint that other repository would want the old order back, and the answer there
+is the flag, not the variable.
+
 The report's third half (friction-65) was that the rules were only readable here or in CONTRIBUTING.md,
 while the recipe that tells a session to commit names neither: the #87 fix commit was refused for an
 80-character subject, and the rewrite that fixed the subject was refused for a 535-character body - two
@@ -92,16 +108,36 @@ def this_tree():
     return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-def resolve_repo(cli=None):
-    """The checkout to lint: the `--repo` a caller gave, else $FLEET_FILTER_REPO, else this tree.
+def is_checkout(path):
+    """True when path is a git working tree: a directory holding a `.git` directory or `.git` file.
 
-    The order is the whole answer to friction-158. A caller that knows what it is gating says so on the
-    command line, and check.sh:395 now does; the variable comes next because
-    bin/install-runtime.sh:60 ships this file as /usr/local/sbin/fleet-filter-commit-lint, a place with
-    no tree above it, and the systemd units set the variable for exactly that case. It used to come
-    first, which is how a worktree's gate ended up reading somebody else's history.
+    Both checkout shapes count. A normal clone has a `.git` directory; a `git worktree` checkout has a
+    `.git` *file* pointing at the main checkout's `.git/worktrees/<name>` - which is the case
+    friction-169 is about, so a worktree has to count as a tree and not only look like one.
     """
-    return cli or os.environ.get("FLEET_FILTER_REPO") or this_tree()
+    return bool(path) and os.path.exists(os.path.join(path, ".git"))
+
+
+def resolve_repo(cli=None):
+    """The checkout to lint: the `--repo` a caller gave, else this file's own tree, else the variable.
+
+    Three answers, in this order, and the order is the whole lesson of friction-158 and friction-169.
+    A caller that knows what it is gating says so on the command line, and check.sh:408 does. With no
+    caller speaking, the file asks the tree it is standing in, because that is the only tree its answer
+    can honestly be about: the worktree's copy reports on the worktree, the primary's copy reports on
+    the primary. `$FLEET_FILTER_REPO` comes third, and only when this file has no checkout above it to
+    ask - the case bin/install-runtime.sh:60 ships, where /usr/local/sbin/fleet-filter-commit-lint is a
+    plain copy in a directory that is not a repository and the systemd units set the variable for it.
+    The variable used to come second, ahead of a tree that did exist, and that is exactly the shape
+    friction-169 reported: a release certified from the primary checkout's history, which never read the
+    commits it was releasing.
+    """
+    if cli:
+        return cli
+    own = this_tree()
+    if is_checkout(own):
+        return own
+    return os.environ.get("FLEET_FILTER_REPO") or own
 
 
 def configure(repo=None):
@@ -110,7 +146,9 @@ def configure(repo=None):
     Three names are set together on purpose: `log`/`resolves` read REPO, `--counts` reads
     PUBLISHED_CLONE, and `baseline_range` reads BASELINE. Answering `--repo` in one of them - the shape
     of friction-158's fix - would otherwise leave the other two reading the tree the environment named,
-    which is the same bug with two thirds of the surface left.
+    which is the same bug with two thirds of the surface left. One answer, from resolve_repo, is what
+    friction-169 asks for: a check whose subject rule reads one checkout and whose baseline reads
+    another cannot be re-measured by the person it refuses.
     """
     global REPO, PUBLISHED_CLONE, BASELINE
     REPO = resolve_repo(repo)
@@ -524,8 +562,9 @@ def main(argv=None):
                                      formatter_class=argparse.RawDescriptionHelpFormatter,
                                      epilog=rules_text())
     parser.add_argument("--repo", default=None,
-                        help="the checkout to lint (default: $FLEET_FILTER_REPO, else the tree this file "
-                             "is in); bin/check.sh passes the root it is gating (friction-158)")
+                        help="the checkout to lint (default: the tree this file is in, else "
+                             "$FLEET_FILTER_REPO - see resolve_repo); bin/check.sh passes the root it is "
+                             "gating (friction-158, friction-169)")
     parser.add_argument("--rules", action="store_true",
                         help="print the rules this file enforces and exit 0 - the same block a refusal "
                              "prints, and it works without a git checkout (friction-65)")

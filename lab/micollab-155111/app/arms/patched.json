@@ -1,0 +1,402 @@
+{
+  "anonymous_userfiles_read": false,
+  "app_sha256": "69327d303b663a35681bea9ae22720b802f7fe7a98daedcd04ff6bf9c7966b79",
+  "arm": "patched",
+  "auth_failure": {
+    "body": "<html><head><title>Unauthorized</title></head>\n<body><h1>401 - Unauthorized: Access is denied due to invalid credentials.</h1>\n<p>AWV 10.3.0.105</p></body></html>\n",
+    "content_type": "text/html",
+    "status": 401,
+    "www_authenticate": "Basic realm=\"MiCollab AWV\""
+  },
+  "base_image": "docker.io/library/python:3.12-alpine",
+  "build": "built by lab/micollab-155111/provision.sh, same Containerfile, ARG ARM=patched",
+  "container": "ff-micollab-155111-patched",
+  "credentials": {
+    "deployment_basic": "Basic bWl0ZWw6bWl0ZWw="
+  },
+  "cve": "CVE-2026-155111",
+  "generated_by": "lab/micollab-155111/gen_store_entry.py",
+  "host": "ff-apache02",
+  "identity": {
+    "gid": "500",
+    "group": "www",
+    "groups": [
+      "500(www)"
+    ],
+    "uid": "500",
+    "user": "www"
+  },
+  "image": "localhost/ff-micollab-155111:10.3.0.105-patched",
+  "image_digest": "",
+  "image_id": "",
+  "ip": "10.20.0.226",
+  "not_found": {
+    "body": "<html><head><title>The page cannot be found</title></head>\n<body><h1>404 - Page not found</h1>\n<p>AWV 10.3.0.105</p></body></html>\n",
+    "content_type": "text/html",
+    "status": 404
+  },
+  "pages": {
+    "GET /": {
+      "body": "<html><head><title>Object moved</title></head>\n<body><h1>Object Moved</h1></body></html>\n",
+      "content_type": "text/html",
+      "family": "app_surface",
+      "kind": "static",
+      "note": "the vhost's own redirect; it exists in the route table because the A/B needs a request the rule must leave proxied, and its `Server` header is the only place either arm states its version (the reason lab/micollab-146879 gives for putting it there)",
+      "page": "GET /",
+      "public": true,
+      "response_headers": {
+        "Server": "MiCollab AWV 10.3.0.105"
+      },
+      "status": 302
+    },
+    "GET /awcuser/": {
+      "body": "<html><head><title>AWC User</title></head>\n<body><h1>Audio, Web and Video Conferencing</h1>\n<p>user portal 10.3.0.105</p></body></html>\n",
+      "content_type": "text/html",
+      "family": "app_surface",
+      "kind": "static",
+      "note": "the sibling vhost's user portal, present so the route-surface variant covers this deployment's whole AWV site the way lab/micollab-146888's does",
+      "page": "GET /awcuser/",
+      "public": true,
+      "response_headers": {},
+      "status": 200
+    },
+    "GET /awcuser/cgi-bin/": {
+      "body": "<html><head><title>AWC User CGI-BIN</title></head>\n<body><h1>AWC User CGI-BIN</h1>\n<p>vcs_call</p>\n<p>vcs%5fcall</p>\n</body></html>\n",
+      "content_type": "text/html",
+      "family": "app_surface",
+      "kind": "static",
+      "note": "the CGI directory whose `vcs_call` route is CVE-2026-146888's; here it is a page, not the bug",
+      "page": "GET /awcuser/cgi-bin/",
+      "public": true,
+      "response_headers": {},
+      "status": 200
+    },
+    "GET /awv": {
+      "body": "<html><head><title>Mitel MiCollab - Audio, Web and Video Conferencing</title></head>\n<body><h1>Mitel MiCollab</h1>\n<p>Audio, Web and Video Conferencing 10.3.0.105</p>\n<p><a href=\"/awv/userfiles/\">userfiles</a></p></body></html>\n",
+      "content_type": "text/html",
+      "family": "app_surface",
+      "kind": "static",
+      "note": "the same page under the slash-less spelling: `posixpath.normpath` collapses the two, which is the wall lab/apps/micollab.md records for the 146879 lane (a table declaring `/awv` while the store declared `/awv/`). Here both spellings are declared and the app resolves either to this page, so a fixture cannot name a path the victim does not serve",
+      "page": "GET /awv",
+      "public": true,
+      "response_headers": {},
+      "status": 200
+    },
+    "GET /awv/": {
+      "body": "<html><head><title>Mitel MiCollab - Audio, Web and Video Conferencing</title></head>\n<body><h1>Mitel MiCollab</h1>\n<p>Audio, Web and Video Conferencing 10.3.0.105</p>\n<p><a href=\"/awv/userfiles/\">userfiles</a></p></body></html>\n",
+      "content_type": "text/html",
+      "family": "app_surface",
+      "kind": "static",
+      "note": "the AWV landing page; `userfiles` is linked from it, which is how a user finds the folder",
+      "page": "GET /awv/",
+      "public": true,
+      "response_headers": {},
+      "status": 200
+    },
+    "GET /awv/index.html": {
+      "body": "<html><head><title>Mitel MiCollab - Audio, Web and Video Conferencing</title></head>\n<body><h1>Mitel MiCollab</h1>\n<p>Audio, Web and Video Conferencing 10.3.0.105</p>\n<p><a href=\"/awv/userfiles/\">userfiles</a></p></body></html>\n",
+      "content_type": "text/html",
+      "family": "app_surface",
+      "kind": "static",
+      "note": "the default document of the same site",
+      "page": "GET /awv/index.html",
+      "public": true,
+      "response_headers": {},
+      "status": 200
+    },
+    "GET /awv/userfiles/": {
+      "body": "<html><head><title>AWV</title></head><body>\ncontent: /awv/userfiles/default.aspx\nexecuted as: uid=500(www) gid=500(www) groups=500(www)\n</body></html>\n",
+      "content_type": "text/html",
+      "family": "staged_content",
+      "kind": "staged",
+      "note": "the folder itself: with the default document enabled, a request for the directory answers with default.aspx, which is the installer's own page - the insecure default the KEV names, shipped still published after 10.3 HF1 removed it",
+      "page": "GET /awv/userfiles/",
+      "public": false,
+      "response_headers": {
+        "Server": "MiCollab AWV 10.3.0.105"
+      },
+      "script": "#!/bin/sh\n# /awv/userfiles/default.aspx - content staged in the AWV web server's userfiles directory.\n# Built by lab/micollab-155111/gen_store_entry.py for CVE-2026-155111; installed by the Containerfile into /app/userfiles.\necho \"<html><head><title>AWV</title></head><body>\"\necho \"content: /awv/userfiles/default.aspx\"\necho \"executed as: $(id)\"\necho \"</body></html>\"\n",
+      "staged_path": "default.aspx",
+      "status": 200
+    },
+    "GET /awv/userfiles/default.aspx": {
+      "body": "<html><head><title>AWV</title></head><body>\ncontent: /awv/userfiles/default.aspx\nexecuted as: uid=500(www) gid=500(www) groups=500(www)\n</body></html>\n",
+      "content_type": "text/html",
+      "family": "staged_content",
+      "kind": "staged",
+      "note": "the same file by name",
+      "page": "GET /awv/userfiles/default.aspx",
+      "public": false,
+      "response_headers": {
+        "Server": "MiCollab AWV 10.3.0.105"
+      },
+      "script": "#!/bin/sh\n# /awv/userfiles/default.aspx - content staged in the AWV web server's userfiles directory.\n# Built by lab/micollab-155111/gen_store_entry.py for CVE-2026-155111; installed by the Containerfile into /app/userfiles.\necho \"<html><head><title>AWV</title></head><body>\"\necho \"content: /awv/userfiles/default.aspx\"\necho \"executed as: $(id)\"\necho \"</body></html>\"\n",
+      "staged_path": "default.aspx",
+      "status": 200
+    },
+    "GET /awv/userfiles/notes.txt": {
+      "body": "MiCollab AWV conference notes - uploaded by the conference organiser.\n",
+      "content_type": "text/plain",
+      "family": "staged_content",
+      "kind": "file",
+      "note": "a plain uploaded asset in the same folder: honest traffic that the folder rule claims anyway, declared and probed so the over-match is visible in the A/B instead of being discovered later (lab/micollab-146888 states its own over-match the same way)",
+      "page": "GET /awv/userfiles/notes.txt",
+      "public": false,
+      "response_headers": {
+        "Server": "MiCollab AWV 10.3.0.105"
+      },
+      "staged_path": "notes.txt",
+      "status": 200
+    },
+    "GET /awv/userfiles/x%2easpx": {
+      "body": "<html><head><title>AWV</title></head><body>\ncontent: /awv/userfiles/x.aspx\nexecuted as: uid=500(www) gid=500(www) groups=500(www)\n</body></html>\n",
+      "content_type": "text/html",
+      "family": "staged_content",
+      "kind": "staged",
+      "note": "the same file, the percent-encoded spelling a scanner or a front-end proxy produces. The gateway folds URL escapes but does not decode them, so `%2e` is not `.` to its matcher and the spelling has to be declared on its own - the `vcs%5fcall` lesson from lab/micollab-146888, applied to this lane's filename",
+      "page": "GET /awv/userfiles/x%2easpx",
+      "public": false,
+      "response_headers": {
+        "Server": "MiCollab AWV 10.3.0.105"
+      },
+      "script": "#!/bin/sh\n# /awv/userfiles/x.aspx - content staged in the AWV web server's userfiles directory.\n# Built by lab/micollab-155111/gen_store_entry.py for CVE-2026-155111; installed by the Containerfile into /app/userfiles.\necho \"<html><head><title>AWV</title></head><body>\"\necho \"content: /awv/userfiles/x.aspx\"\necho \"executed as: $(id)\"\necho \"</body></html>\"\n",
+      "staged_path": "x.aspx",
+      "status": 200
+    },
+    "GET /awv/userfiles/x.aspx": {
+      "body": "<html><head><title>AWV</title></head><body>\ncontent: /awv/userfiles/x.aspx\nexecuted as: uid=500(www) gid=500(www) groups=500(www)\n</body></html>\n",
+      "content_type": "text/html",
+      "family": "staged_content",
+      "kind": "staged",
+      "note": "the pre-staged malicious content: the file the authenticated upload leg (CVE-2026-146868, the sibling MISA-2026-0015 finding this queue rejected as needs-authentication) leaves in the folder, requested here by an attacker who never authenticated",
+      "page": "GET /awv/userfiles/x.aspx",
+      "public": false,
+      "response_headers": {
+        "Server": "MiCollab AWV 10.3.0.105"
+      },
+      "script": "#!/bin/sh\n# /awv/userfiles/x.aspx - content staged in the AWV web server's userfiles directory.\n# Built by lab/micollab-155111/gen_store_entry.py for CVE-2026-155111; installed by the Containerfile into /app/userfiles.\necho \"<html><head><title>AWV</title></head><body>\"\necho \"content: /awv/userfiles/x.aspx\"\necho \"executed as: $(id)\"\necho \"</body></html>\"\n",
+      "staged_path": "x.aspx",
+      "status": 200
+    },
+    "GET /nope": {
+      "body": "<html><head><title>The page cannot be found</title></head>\n<body><h1>404 - Page not found</h1>\n<p>AWV 10.3.0.105</p></body></html>\n",
+      "content_type": "text/html",
+      "family": "app_surface",
+      "kind": "static",
+      "note": "the catch-all row: an honest 404 from the origin, so an A/B can tell \"the gateway answered inline\" from \"the site answered\" on a request neither variant exploits",
+      "page": "GET /nope",
+      "public": true,
+      "response_headers": {},
+      "status": 404
+    }
+  },
+  "port": "8179",
+  "product": "MiCollab AWV",
+  "redirects": {
+    "/": "/awv/"
+  },
+  "routes": [
+    {
+      "command": "",
+      "group": "app_surface",
+      "headers": {},
+      "method": "GET",
+      "request": "/",
+      "response_body_sha256": "85de08b1a860dbc848bbd3bd773e767a41a44202e785515a1568771f4454bc8e",
+      "response_sha256": "3f44b73ca90f3f7b3aeb0ebbdc7949f4fb31eed87fc962ebcc097e69bdbaba39",
+      "response_status": 302,
+      "variant": "awv_vhost_route_surface"
+    },
+    {
+      "command": "",
+      "group": "app_surface",
+      "headers": {},
+      "method": "GET",
+      "request": "/awv/",
+      "response_body_sha256": "dffe88529d453696ef7963d20f45ad60e6cf35219a0a3da00b4e467cbe159ccf",
+      "response_sha256": "48b4056df2bf2c24d7854612a87f03f37ccb2ce4cd4fe18b5987a696f943f967",
+      "response_status": 200,
+      "variant": "awv_vhost_route_surface"
+    },
+    {
+      "command": "",
+      "group": "app_surface",
+      "headers": {},
+      "method": "GET",
+      "request": "/awv",
+      "response_body_sha256": "dffe88529d453696ef7963d20f45ad60e6cf35219a0a3da00b4e467cbe159ccf",
+      "response_sha256": "48b4056df2bf2c24d7854612a87f03f37ccb2ce4cd4fe18b5987a696f943f967",
+      "response_status": 200,
+      "variant": "awv_vhost_route_surface"
+    },
+    {
+      "command": "",
+      "group": "app_surface",
+      "headers": {},
+      "method": "GET",
+      "request": "/awv/index.html",
+      "response_body_sha256": "dffe88529d453696ef7963d20f45ad60e6cf35219a0a3da00b4e467cbe159ccf",
+      "response_sha256": "48b4056df2bf2c24d7854612a87f03f37ccb2ce4cd4fe18b5987a696f943f967",
+      "response_status": 200,
+      "variant": "awv_vhost_route_surface"
+    },
+    {
+      "command": "",
+      "group": "app_surface",
+      "headers": {},
+      "method": "GET",
+      "request": "/awcuser/",
+      "response_body_sha256": "b0412b8f7be9e0b525522684b19f6acb4ed032cfd303f3fd690ffc8666e96f14",
+      "response_sha256": "8a00a43f6166f287eb85fffdadbbce8ec46cd7ee48debf15881976fee0aedac8",
+      "response_status": 200,
+      "variant": "awv_vhost_route_surface"
+    },
+    {
+      "command": "",
+      "group": "app_surface",
+      "headers": {},
+      "method": "GET",
+      "request": "/awcuser/cgi-bin/",
+      "response_body_sha256": "d12c65716fa0ea5cfffe326cb2f317623b65dc6d542f0caf2866afe4918cd099",
+      "response_sha256": "cabe05dbd5b1aca26c41143ba60dac0f55a45ed55f11d540e2526bba4655f96b",
+      "response_status": 200,
+      "variant": "awv_vhost_route_surface"
+    },
+    {
+      "command": "",
+      "group": "app_surface",
+      "headers": {},
+      "method": "GET",
+      "request": "/nope",
+      "response_body_sha256": "385b896287ebb9fc25a808dbaef1c2d2b849eae46ada7000c6439cb11b80bf5b",
+      "response_sha256": "a7bcddc94ad33174269f3d8995b54d48fbd9a4e16c29fd148d1271b201d57fb7",
+      "response_status": 404,
+      "variant": "awv_vhost_route_surface"
+    },
+    {
+      "command": "/bin/sh <repository>/tmp/worktrees/CVE-2026-155111/lab/micollab-155111/app/userfiles/default.aspx",
+      "group": "staged_content",
+      "headers": {
+        "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+      },
+      "method": "GET",
+      "request": "/awv/userfiles/",
+      "response_body_sha256": "79e747b9b51d8a44991cc0fe8dd3fcaea506e155af5e5f0a2220f38fc2105eb8",
+      "response_sha256": "37bcd202d4e754f7c11bd73ac481361d5bd80c4c8871251cc6aea6b5bc0b4ae3",
+      "response_status": 200,
+      "variant": "awv_userfiles_staged_content"
+    },
+    {
+      "command": "/bin/sh <repository>/tmp/worktrees/CVE-2026-155111/lab/micollab-155111/app/userfiles/default.aspx",
+      "group": "staged_content",
+      "headers": {},
+      "method": "GET",
+      "request": "/awv/userfiles/",
+      "response_body_sha256": "ae983407cd2667330f2b35afb9d81ce93e8f9726e6b9a746b463ffea7d553dcc",
+      "response_sha256": "0f6009fc4216b38aa4d293a4a61563d5acfa84f4c9615d2266afd46795ab0572",
+      "response_status": 401,
+      "variant": "awv_userfiles_staged_content"
+    },
+    {
+      "command": "/bin/sh <repository>/tmp/worktrees/CVE-2026-155111/lab/micollab-155111/app/userfiles/default.aspx",
+      "group": "staged_content",
+      "headers": {
+        "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+      },
+      "method": "GET",
+      "request": "/awv/userfiles/default.aspx",
+      "response_body_sha256": "79e747b9b51d8a44991cc0fe8dd3fcaea506e155af5e5f0a2220f38fc2105eb8",
+      "response_sha256": "37bcd202d4e754f7c11bd73ac481361d5bd80c4c8871251cc6aea6b5bc0b4ae3",
+      "response_status": 200,
+      "variant": "awv_userfiles_staged_content"
+    },
+    {
+      "command": "/bin/sh <repository>/tmp/worktrees/CVE-2026-155111/lab/micollab-155111/app/userfiles/default.aspx",
+      "group": "staged_content",
+      "headers": {},
+      "method": "GET",
+      "request": "/awv/userfiles/default.aspx",
+      "response_body_sha256": "ae983407cd2667330f2b35afb9d81ce93e8f9726e6b9a746b463ffea7d553dcc",
+      "response_sha256": "0f6009fc4216b38aa4d293a4a61563d5acfa84f4c9615d2266afd46795ab0572",
+      "response_status": 401,
+      "variant": "awv_userfiles_staged_content"
+    },
+    {
+      "command": "/bin/sh <repository>/tmp/worktrees/CVE-2026-155111/lab/micollab-155111/app/userfiles/x.aspx",
+      "group": "staged_content",
+      "headers": {
+        "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+      },
+      "method": "GET",
+      "request": "/awv/userfiles/x.aspx",
+      "response_body_sha256": "4c8ac7a9c015a242412a51c7bc450f65a85e1e5161988a10cec09c467658cee7",
+      "response_sha256": "5ab310ba124bac110049677f46b7c36508110ec00a9e3e3c5f0d579a54696630",
+      "response_status": 200,
+      "variant": "awv_userfiles_staged_content"
+    },
+    {
+      "command": "/bin/sh <repository>/tmp/worktrees/CVE-2026-155111/lab/micollab-155111/app/userfiles/x.aspx",
+      "group": "staged_content",
+      "headers": {},
+      "method": "GET",
+      "request": "/awv/userfiles/x.aspx",
+      "response_body_sha256": "ae983407cd2667330f2b35afb9d81ce93e8f9726e6b9a746b463ffea7d553dcc",
+      "response_sha256": "0f6009fc4216b38aa4d293a4a61563d5acfa84f4c9615d2266afd46795ab0572",
+      "response_status": 401,
+      "variant": "awv_userfiles_staged_content"
+    },
+    {
+      "command": "/bin/sh <repository>/tmp/worktrees/CVE-2026-155111/lab/micollab-155111/app/userfiles/x.aspx",
+      "group": "staged_content",
+      "headers": {
+        "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+      },
+      "method": "GET",
+      "request": "/awv/userfiles/x%2easpx",
+      "response_body_sha256": "4c8ac7a9c015a242412a51c7bc450f65a85e1e5161988a10cec09c467658cee7",
+      "response_sha256": "5ab310ba124bac110049677f46b7c36508110ec00a9e3e3c5f0d579a54696630",
+      "response_status": 200,
+      "variant": "awv_userfiles_staged_content"
+    },
+    {
+      "command": "/bin/sh <repository>/tmp/worktrees/CVE-2026-155111/lab/micollab-155111/app/userfiles/x.aspx",
+      "group": "staged_content",
+      "headers": {},
+      "method": "GET",
+      "request": "/awv/userfiles/x%2easpx",
+      "response_body_sha256": "ae983407cd2667330f2b35afb9d81ce93e8f9726e6b9a746b463ffea7d553dcc",
+      "response_sha256": "0f6009fc4216b38aa4d293a4a61563d5acfa84f4c9615d2266afd46795ab0572",
+      "response_status": 401,
+      "variant": "awv_userfiles_staged_content"
+    },
+    {
+      "command": "",
+      "group": "staged_content",
+      "headers": {
+        "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+      },
+      "method": "GET",
+      "request": "/awv/userfiles/notes.txt",
+      "response_body_sha256": "7cde44a70b1288446f5e7f768fc1a6417fc0c235939f5f2b73cf18b4534cb7d9",
+      "response_sha256": "578754713a6261f49eb648552862e5b42fe352d3a53ac582facdd880f019aa9f",
+      "response_status": 200,
+      "variant": "awv_userfiles_staged_content"
+    },
+    {
+      "command": "",
+      "group": "staged_content",
+      "headers": {},
+      "method": "GET",
+      "request": "/awv/userfiles/notes.txt",
+      "response_body_sha256": "ae983407cd2667330f2b35afb9d81ce93e8f9726e6b9a746b463ffea7d553dcc",
+      "response_sha256": "0f6009fc4216b38aa4d293a4a61563d5acfa84f4c9615d2266afd46795ab0572",
+      "response_status": 401,
+      "variant": "awv_userfiles_staged_content"
+    }
+  ],
+  "schema": 1,
+  "server": "MiCollab AWV web server (IIS-shaped on the appliance)",
+  "staged_dir": "userfiles",
+  "version": "10.3.0.105",
+  "version_note": "Quoted from the advisory's fixed version (`10.3 HF1 (10.3.0.105)`) and from NVD's `lessThan` bound, the way lab/micollab-146879 quotes it."
+}

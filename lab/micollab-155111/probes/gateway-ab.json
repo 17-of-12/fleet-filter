@@ -1,0 +1,33 @@
+{
+ "arms": [
+  {
+   "arm": "with",
+   "backend": "http://10.20.0.226:8178",
+   "detection_sha256": "08e7f5166862f8dda1e655ebd973bf47a8b2601fd1e3e6953912842439700e4e",
+   "inline": 11,
+   "mismatch": [
+    "awv_userfiles_staged_content GET/awv/userfilesx"
+   ],
+   "policy_sha256": "52afd384a0b1062b91abb94f19bec6053b9450f384712141f64e250ff8cba5e4",
+   "port": 8878,
+   "probes": 23,
+   "proxied": 12,
+   "spool_entries": 11
+  },
+  {
+   "arm": "without",
+   "backend": "http://10.20.0.226:8178",
+   "detection_sha256": "48cf88b9c65de088d27b173560441299f4d5f123a133b03acc816d7c9dea058c",
+   "inline": 5,
+   "mismatch": [],
+   "policy_sha256": "1bd7f94ee41580f9bee4c5a480da7252c12b756c36aab4864a9951f99f6d5b1c",
+   "port": 8879,
+   "probes": 23,
+   "proxied": 18,
+   "spool_entries": 5
+  }
+ ],
+ "cve": "CVE-2026-155111",
+ "generated": "2026-12-21T16:44:32Z",
+ "run": "data/lab/poc-runs/CVE-2026-155111-20261221T164247Z"
+}

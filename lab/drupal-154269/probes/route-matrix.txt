@@ -1,0 +1,46 @@
+=== vuln (10.20.0.226:8176)  drupal 11.4.14
+ 200   12323  /
+ 200    2836  /jsonapi  data=0
+ 200    2836  /JsonApi  data=0
+ 200    2836  /%6aSONAPI  data=0
+ 200    3133  /index.php/jsonapi  data=0
+ 302     378  //jsonapi
+ 200    2836  /jsonapi/  data=0
+ 200    3458  /jsonapi/node/article  data=1 meta.omitted=detail,links
+ 200    3477  /jsonapi/node/article?page[limit]=50  data=1 meta.omitted=detail,links
+ 400     499  /jsonapi/node/article?filter%5Bfield_tags.name%5D=FleetLabHiddenTag&page[limit]=50  data=0 err:Bad Request Invalid nested filtering. The field `name`, given in the path `field_t
+ 200    3072  /jsonapi/node/article?filter%5Bstatus%5D=1&page[limit]=50  data=1
+ 200    3063  /jsonapi/node/article/12518e2e-6cfc-442c-b6c9-4679d4570b50  data=1
+ 403     460  /jsonapi/node/article/44fec380-451d-4b56-af05-d3f60a635b17  data=0 err:Forbidden The current user is not allowed to GET the selected resource.
+ 200    2399  /jsonapi/taxonomy_term/tags/ddac5895-576c-423a-98ee-0f016f18e4fd  data=1
+ 403     561  /jsonapi/taxonomy_term/tags/63c82d06-de79-44ef-89fc-ec5ee834e424  data=0 err:Forbidden The current user is not allowed to GET the selected resource. The 'acc
+ 200     631  /jsonapi/user/user  data=2
+ 200     650  /jsonapi/user/user?page[limit]=50  data=2
+ 404   10131  /jsonapi/node/page
+ 200    2895  /jsonapi/taxonomy_term/tags  data=1 meta.omitted=detail,links
+ 404   10131  /jsonapi/menu_placer_block_block_page
+ 404   10127  /api
+ 404   10131  /jsonapi/invalid_resource_type
+=== patched (10.20.0.226:8177)  drupal 11.4.15
+ 200   12325  /
+ 200    2836  /jsonapi  data=0
+ 200    2836  /JsonApi  data=0
+ 200    2836  /%6aSONAPI  data=0
+ 200    3133  /index.php/jsonapi  data=0
+ 302     378  //jsonapi
+ 200    2836  /jsonapi/  data=0
+ 200    3027  /jsonapi/node/article  data=1
+ 200    3046  /jsonapi/node/article?page[limit]=50  data=1
+ 400     499  /jsonapi/node/article?filter%5Bfield_tags.name%5D=FleetLabHiddenTag&page[limit]=50  data=0 err:Bad Request Invalid nested filtering. The field `name`, given in the path `field_t
+ 200    3072  /jsonapi/node/article?filter%5Bstatus%5D=1&page[limit]=50  data=1
+ 200    3063  /jsonapi/node/article/b1c3e687-7b5e-41a0-810e-2ac351b3df18  data=1
+ 403     460  /jsonapi/node/article/e3e6951a-58e9-4f2b-bf74-7e32b1624cb3  data=0 err:Forbidden The current user is not allowed to GET the selected resource.
+ 200    2399  /jsonapi/taxonomy_term/tags/b36b9e72-4f2e-4980-81ce-b41b6f5c1188  data=1
+ 403     561  /jsonapi/taxonomy_term/tags/8c76a550-56d2-4cea-91a5-7a44df3f7448  data=0 err:Forbidden The current user is not allowed to GET the selected resource. The 'acc
+ 200     631  /jsonapi/user/user  data=2
+ 200     650  /jsonapi/user/user?page[limit]=50  data=2
+ 404   10133  /jsonapi/node/page
+ 200    2363  /jsonapi/taxonomy_term/tags  data=1
+ 404   10133  /jsonapi/menu_placer_block_block_page
+ 404   10129  /api
+ 404   10133  /jsonapi/invalid_resource_type

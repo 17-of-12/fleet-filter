@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""bin/gateway-reload.sh --pid signals the process the pid file names, whoever owns it.
+"""bin/gateway-reload.sh --pid signals the process the pid file names, whoever owns it, and then
+reads the gateway's answer from wherever that output actually lands (friction-168).
 
 Why this file exists: friction-162. The script's `--pid FILE --log FILE` form - the form
 `lab/apps/apim.md:237` tells a lane to use, because the unit form needs an interactive polkit answer
@@ -12,9 +13,12 @@ since bb7811fb. The fix escalates the signal when the owner demands it, and thes
 halves of that decision - the old code would have passed any test that only ever signalled the
 caller's own process.
 
-What is covered here is the `--pid` path and the evidence pattern. The `--unit` path is not: proving
-it needs a real systemd unit, and `bin/check-privilege.sh` already pins that its `systemctl` call
-carries `sudo -n`.
+What is covered here is the `--pid` path, the evidence pattern, and where the evidence is read from -
+the `--log`-less case friction-168 filed: the script grepped the journal even when the gateway's stdout
+was a file (a transient `systemd-run` unit with `StandardOutput=append:FILE`), so a reload that happened
+was reported as a failure. The `--unit` branch is now reachable from a test because the script asks for
+its `systemctl` and its `journalctl` through variables the same way it asks for `sudo`, so a stub can
+answer for a unit without a systemd one.
 """
 
 import os
@@ -49,12 +53,14 @@ def wait_for_file(path, timeout=5.0):
     raise AssertionError("{} was never created".format(path))
 
 
-def spawn_responder(tmp, *prefix):
+def spawn_responder(tmp, *prefix, **kwargs):
     """Start a process that records its own pid and answers SIGHUP by marking a file and exiting.
 
     Returns (Popen, pid) - the Popen of the process the test started, which for a `sudo` prefix is the
-    sudo wrapper rather than the process named in the pid file. Three details decide whether a test
-    proves anything:
+    sudo wrapper rather than the process named in the pid file. `answer=`, when given, is echoed to
+    stdout as well, and `stdout_path=` redirects stdout to a file the way a shell redirect or a
+    `StandardOutput=append:FILE` unit does, so a test can watch the gateway's reply appear in the file
+    the script is supposed to find it in. Three details decide whether a test proves anything:
 
     * the trap is installed *before* the pid file is written, so a reader that can see the pid file is
       reading the pid of a process already listening for SIGHUP;
@@ -65,11 +71,51 @@ def spawn_responder(tmp, *prefix):
       having done nothing";
     """
     pidfile, marker = tmp / "gateway.pid", tmp / "hup"
-    script = ('trap "echo signalled > {marker}; exit 0" HUP; echo "$BASHPID" > {pidfile}; '
-              "while :; do sleep 0.1; done").format(marker=marker, pidfile=pidfile)
-    proc = subprocess.Popen([*prefix, "bash", "-c", script], stdout=subprocess.DEVNULL,
+    answer = kwargs.pop("answer", None)
+    stdout_path = kwargs.pop("stdout_path", None)
+    assert not kwargs, "unexpected keyword arguments: {}".format(sorted(kwargs))
+    reply = "echo {}; ".format(answer) if answer else ""
+    script = ('trap "{reply}echo signalled > {marker}; exit 0" HUP; echo "$BASHPID" > {pidfile}; '
+              "while :; do sleep 0.1; done").format(reply=reply, marker=marker, pidfile=pidfile)
+    handle = open(stdout_path, "w") if stdout_path else None
+    proc = subprocess.Popen([*prefix, "bash", "-c", script],
+                            stdout=handle if handle is not None else subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL)
+    if handle is not None:
+        handle.close()          # the child holds its own descriptor; the parent's copy is not needed
     return proc, int(wait_for_file(pidfile))
+
+
+STUB_SYSTEMCTL = """#!/usr/bin/env bash
+printf '%s\\n' "$*" >> {argv}
+if [ "$1" = show ]; then
+  case "$3" in
+{cases}  esac
+  exit 0
+fi
+if [ "$1" = kill ]; then
+  {kill}
+  exit 0
+fi
+exit 0
+"""
+
+
+def stub_systemctl(tmp, properties, kill="true"):
+    """Write a fake systemctl in tmp and return (path, argv_log).
+
+    `show -p PROPERTY --value UNIT` answers from `properties`; every other call exits 0 having printed
+    nothing; every call is appended to argv_log so a test can name what the script asked for. This is
+    how the `--unit` branch gets tested without a unit: the file-shaped `StandardOutput` is what
+    friction-168 is about, and it is a property of a unit, not of the test.
+    """
+    argv = tmp / "systemctl-argv.txt"
+    cases = "".join("  {}) printf '%s\\n' '{}' ;;\n".format(prop, value)
+                    for prop, value in sorted(properties.items()))
+    stub = tmp / "systemctl"
+    stub.write_text(STUB_SYSTEMCTL.format(argv=argv, cases=cases, kill=kill))
+    stub.chmod(0o755)
+    return stub, argv
 
 
 def reap(proc):
@@ -104,15 +150,26 @@ class GatewayReloadTest(unittest.TestCase):
         self.addCleanup(reap, proc)
         return pid
 
+    def run_script(self, args, env=None):
+        """Run the script with `args` and extra `env`; named run_script, not run, because
+        `unittest.TestCase.run` is the method that executes a test and takes a TestResult.
+
+        Every lookup the script makes - SUDO, SYSTEMCTL, JOURNALCTL - is an environment variable, so a
+        test can answer for a sudoers rule, a unit, or a journal without owning one. That is the change
+        friction-168 needed to make the journal branch testable at all; before it, only a real unit on a
+        real systemd could exercise it, and every test in this file passed --log and skipped it.
+        """
+        environ = dict(os.environ)
+        environ.update(env or {})
+        return subprocess.run(["bash", str(RELOAD), *args], capture_output=True, text=True,
+                              timeout=60, env=environ)
+
     def run_reload(self, log_text, env=None, timeout="1"):
         """Run the script against the pid file in this test's directory and return the completed run."""
         log = self.tmp / "gateway.log"
         log.write_text(log_text)
-        environ = dict(os.environ)
-        environ.update(env or {})
-        return subprocess.run(["bash", str(RELOAD), "--pid", str(self.tmp / "gateway.pid"),
-                               "--log", str(log), "--timeout", timeout], capture_output=True,
-                              text=True, timeout=60, env=environ)
+        return self.run_script(["--pid", str(self.tmp / "gateway.pid"), "--log", str(log),
+                                "--timeout", timeout], env=env)
 
     def test_a_process_owned_by_another_user_is_still_signalled(self):
         """friction-162: the pid file names a root process and the caller is not root.
@@ -170,6 +227,102 @@ class GatewayReloadTest(unittest.TestCase):
         done = self.run_reload(RELOAD_UNCHANGED)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("confirmed:", done.stderr)
+
+    def test_a_gateway_started_without_the_log_flag_is_read_through_its_own_stdout(self):
+        """friction-168: with no --log the script read the journal of a gateway that never writes one.
+
+        A gateway whose stdout is a file - started by hand, or by a unit with StandardOutput=append:FILE -
+        has to be read from that file. The old code grepped the journal and timed out; the fix asks the
+        process itself where its output goes, through /proc/<pid>/fd/1. The responder's stdout is
+        redirected to a log the way a redirect or an `append:` unit does it, and its SIGHUP handler writes
+        the reply there, so the file gains the line only once the signal has actually arrived.
+        """
+        fake = self.tmp / "fake-sudo"
+        fake.write_text("#!/usr/bin/env bash\necho \"fake sudo invoked\" >&2\nexit 123\n")
+        fake.chmod(0o755)
+        log = self.tmp / "gateway.log"
+        log.write_text("")                             # empty until the gateway answers
+        proc, pid = spawn_responder(self.tmp, answer=RELOAD_OK, stdout_path=str(log))
+        self.addCleanup(reap, proc)
+        done = self.run_script(["--pid", str(self.tmp / "gateway.pid"), "--timeout", "3"],
+                               env={"SUDO": str(fake), "SYSTEMCTL": str(self.tmp / "no-systemctl")})
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("sent SIGHUP to {}".format(pid), done.stderr)
+        self.assertIn("confirmed: {}".format(RELOAD_OK), done.stderr)
+        self.assertIn(RELOAD_OK, log.read_text())      # the reply really landed in the file it read
+
+    def test_a_unit_that_logs_to_a_file_is_read_from_that_file_not_the_journal(self):
+        """friction-168's own shape: a transient unit with StandardOutput=append:/path/gateway.log.
+
+        The journal holds systemd's `Sent signal SIGHUP to main process 1196274` and nothing the gateway
+        said, so the journal-only script reported a healthy reload as a failure. The unit form now asks
+        systemd where the unit sends its output and greps that. The test asserts both halves: the
+        confirmation it printed, and the `show -p StandardOutput` call in the stub's argv log that
+        produced it - a script that guessed the answer without asking cannot pass.
+        """
+        if subprocess.run(["sudo", "-n", "true"], capture_output=True).returncode != 0:
+            self.skipTest("no passwordless sudo here, so the unit form cannot signal anything")
+        log = self.tmp / "gateway.log"
+        log.write_text(RELOAD_UNCHANGED + "\n")
+        stub, argv = stub_systemctl(self.tmp, {"MainPID": "99999999",        # gone: only config answers
+                                               "StandardOutput": "append:{}".format(log),
+                                               "StandardError": "journal"})
+        done = self.run_script(["--unit", "fleet-filter-gateway", "--timeout", "1"],
+                               env={"SYSTEMCTL": str(stub)})
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("confirmed: {}".format(RELOAD_UNCHANGED), done.stderr)
+        self.assertIn("show -p StandardOutput --value fleet-filter-gateway", argv.read_text())
+
+    def test_a_unit_reporting_the_systemd_259_dialect_is_read_from_its_fragment(self):
+        """The same question has two spellings, and the fix has to answer both (measured 2026-12-21).
+
+        Older systemd answers `show -p StandardOutput --value` with `append:/path`; systemd 259 - what
+        this host runs - answers a bare `append` and keeps the path only in the unit fragment. A script
+        that parses only the first form still cannot find the log on a current systemd, so the fragment
+        named by FragmentPath is read when the property carries no path.
+        """
+        if subprocess.run(["sudo", "-n", "true"], capture_output=True).returncode != 0:
+            self.skipTest("no passwordless sudo here, so the unit form cannot signal anything")
+        log = self.tmp / "gateway.log"
+        log.write_text(RELOAD_OK + "\n")
+        fragment = self.tmp / "fleet-filter-gateway.service"
+        fragment.write_text("[Service]\nExecStart=/usr/bin/gateway\nStandardOutput=append:{}\n"
+                            "StandardError=inherit\n".format(log))
+        stub, argv = stub_systemctl(self.tmp, {"MainPID": "99999999",
+                                               "StandardOutput": "append",
+                                               "FragmentPath": str(fragment)})
+        done = self.run_script(["--unit", "fleet-filter-gateway", "--timeout", "1"],
+                               env={"SYSTEMCTL": str(stub)})
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("confirmed: {}".format(RELOAD_OK), done.stderr)
+        self.assertIn("show -p StandardOutput --value fleet-filter-gateway", argv.read_text())
+        self.assertIn("show -p FragmentPath --value fleet-filter-gateway", argv.read_text())
+
+    def test_a_journal_that_only_reports_the_signal_is_not_a_confirmation(self):
+        """The gate the fix must not weaken: a delivered signal is not an accepted policy.
+
+        systemd's own `Sent signal SIGHUP to main process 1196274` line proves the signal arrived and
+        nothing else, so it is not in the script's evidence pattern. A stub journalctl that prints only
+        that line has to end in a failure naming the journal it searched - not in a confirmation, and not
+        in silence.
+        """
+        fake = self.tmp / "fake-sudo"
+        fake.write_text("#!/usr/bin/env bash\nexit 123\n")
+        fake.chmod(0o755)
+        proc, pid = spawn_responder(self.tmp)
+        self.addCleanup(reap, proc)
+        journal = self.tmp / "journal.txt"
+        journal.write_text("systemd[1]: Sent signal SIGHUP to main process {}\n".format(pid))
+        journalctl = self.tmp / "journalctl"
+        journalctl.write_text("#!/usr/bin/env bash\ncat {}\n".format(journal))
+        journalctl.chmod(0o755)
+        done = self.run_script(["--pid", str(self.tmp / "gateway.pid"), "--timeout", "1",
+                                "--unit", "fleet-filter-gateway"],
+                               env={"SUDO": str(fake), "SYSTEMCTL": str(self.tmp / "no-systemctl"),
+                                    "JOURNALCTL": str(journalctl)})
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("no reload confirmation within 1s; looked in: the journal of",
+                      done.stderr)
 
 
 if __name__ == "__main__":

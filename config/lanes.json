@@ -2,7 +2,9 @@
   "lanes": [
     {
       "name": "cve-worker",
-      "chain": ["bin/cve-worker-drain.sh"],
+      "chain": [
+        "bin/cve-worker-drain.sh"
+      ],
       "sessions": [
         {
           "script": "bin/cve-worker.sh",
@@ -48,7 +50,9 @@
     },
     {
       "name": "pr-review",
-      "chain": ["bin/pr-review-worker.sh"],
+      "chain": [
+        "bin/pr-review-worker.sh"
+      ],
       "sessions": [
         {
           "script": "bin/pr-review-worker.sh",
@@ -92,7 +96,9 @@
     },
     {
       "name": "publish-drift",
-      "chain": ["bin/publish-if-drift.sh"],
+      "chain": [
+        "bin/publish-if-drift.sh"
+      ],
       "sessions": [],
       "item_argument": null,
       "cadence_seconds": 3600,
@@ -125,8 +131,50 @@
       }
     },
     {
+      "name": "reconcile",
+      "chain": [
+        "bin/reconcile-published.py --apply",
+        "bin/close-published-releases.py",
+        "bin/loop-state.py reconcile"
+      ],
+      "sessions": [],
+      "item_argument": null,
+      "cadence_seconds": 1800,
+      "dispatcher_driven": true,
+      "agent": "publish-drift",
+      "install": {
+        "bin/reconcile-published.py": "fleet-filter-reconcile-published",
+        "bin/close-published-releases.py": "fleet-filter-close-published-releases",
+        "bin/loop-state.py": "fleet-filter-loop-state"
+      },
+      "unit": {
+        "service": "fleet-filter-reconcile.service",
+        "timer": "fleet-filter-reconcile.timer",
+        "description": "Reconcile the lifecycle records and the release pull requests against the world",
+        "timer_description": "Every thirty minutes: reconcile records and close release PR leftovers",
+        "environment": {
+          "HOME": "/home/operator",
+          "PATH": "/home/operator/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:/bin",
+          "FLEET_FILTER_REPO": "<repository>",
+          "GIT_TERMINAL_PROMPT": "0"
+        },
+        "notes": [
+          "The record must be repairable from the world by one reconciler on its own cadence: it used to\n run only inside publish-if-drift, which the release guard could block and the queue starve. Reads\n nothing but the state directory, the checkout and the GitHub API."
+        ],
+        "nice": null,
+        "timeout_start_sec": 14400,
+        "schedule": {
+          "OnCalendar": "*-*-* *:07/30",
+          "RandomizedDelaySec": "120",
+          "Persistent": "true"
+        }
+      }
+    },
+    {
       "name": "candidate-intake",
-      "chain": ["bin/candidate-intake.sh"],
+      "chain": [
+        "bin/candidate-intake.sh"
+      ],
       "sessions": [],
       "item_argument": null,
       "cadence_seconds": 3600,
@@ -162,7 +210,9 @@
     },
     {
       "name": "cve-triage",
-      "chain": ["bin/cve-daily.sh"],
+      "chain": [
+        "bin/cve-daily.sh"
+      ],
       "sessions": [],
       "item_argument": null,
       "cadence_seconds": 14400,

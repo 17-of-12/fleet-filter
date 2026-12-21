@@ -1,0 +1,377 @@
+{
+  "app": "lab/micollab-155111/app/awvserver.py",
+  "app_sha256": "69327d303b663a35681bea9ae22720b802f7fe7a98daedcd04ff6bf9c7966b79",
+  "cve": "CVE-2026-155111",
+  "generated_by": "lab/micollab-155111/build-vhost.py",
+  "note": "Every request the CVE-2026-155111 vhost answers, in one list, so the entry, the victim and the harness cannot drift. Written by lab/micollab-155111/build-vhost.py from the tables in lab/micollab-155111/gen_store_entry.py; the Containerfile re-runs app/awvserver.py --self-test at build time, which recomputes the same answers from the same spec.",
+  "routes": [
+    {
+      "arms": {
+        "patched": {
+          "command": "",
+          "response_body_sha256": "85de08b1a860dbc848bbd3bd773e767a41a44202e785515a1568771f4454bc8e",
+          "response_sha256": "3f44b73ca90f3f7b3aeb0ebbdc7949f4fb31eed87fc962ebcc097e69bdbaba39",
+          "response_status": 302
+        },
+        "vuln": {
+          "command": "",
+          "response_body_sha256": "85de08b1a860dbc848bbd3bd773e767a41a44202e785515a1568771f4454bc8e",
+          "response_sha256": "179a14694af6cb3fd9a0ed2c5c144521cc940b962dbeac0ce4ca5e4fd16a20da",
+          "response_status": 302
+        }
+      },
+      "group": "app_surface",
+      "headers": {},
+      "method": "GET",
+      "request": "/",
+      "variant": "awv_vhost_route_surface"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": "",
+          "response_body_sha256": "dffe88529d453696ef7963d20f45ad60e6cf35219a0a3da00b4e467cbe159ccf",
+          "response_sha256": "48b4056df2bf2c24d7854612a87f03f37ccb2ce4cd4fe18b5987a696f943f967",
+          "response_status": 200
+        },
+        "vuln": {
+          "command": "",
+          "response_body_sha256": "b6569c77c4499d343bdc71bf51a320a6a4beca9dbb0b372a7fc53160b0fe07a8",
+          "response_sha256": "344014524ad5495a3b8805318c96c68dce788b096797d98d10c08506874c0cdd",
+          "response_status": 200
+        }
+      },
+      "group": "app_surface",
+      "headers": {},
+      "method": "GET",
+      "request": "/awv/",
+      "variant": "awv_vhost_route_surface"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": "",
+          "response_body_sha256": "dffe88529d453696ef7963d20f45ad60e6cf35219a0a3da00b4e467cbe159ccf",
+          "response_sha256": "48b4056df2bf2c24d7854612a87f03f37ccb2ce4cd4fe18b5987a696f943f967",
+          "response_status": 200
+        },
+        "vuln": {
+          "command": "",
+          "response_body_sha256": "b6569c77c4499d343bdc71bf51a320a6a4beca9dbb0b372a7fc53160b0fe07a8",
+          "response_sha256": "344014524ad5495a3b8805318c96c68dce788b096797d98d10c08506874c0cdd",
+          "response_status": 200
+        }
+      },
+      "group": "app_surface",
+      "headers": {},
+      "method": "GET",
+      "request": "/awv",
+      "variant": "awv_vhost_route_surface"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": "",
+          "response_body_sha256": "dffe88529d453696ef7963d20f45ad60e6cf35219a0a3da00b4e467cbe159ccf",
+          "response_sha256": "48b4056df2bf2c24d7854612a87f03f37ccb2ce4cd4fe18b5987a696f943f967",
+          "response_status": 200
+        },
+        "vuln": {
+          "command": "",
+          "response_body_sha256": "b6569c77c4499d343bdc71bf51a320a6a4beca9dbb0b372a7fc53160b0fe07a8",
+          "response_sha256": "344014524ad5495a3b8805318c96c68dce788b096797d98d10c08506874c0cdd",
+          "response_status": 200
+        }
+      },
+      "group": "app_surface",
+      "headers": {},
+      "method": "GET",
+      "request": "/awv/index.html",
+      "variant": "awv_vhost_route_surface"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": "",
+          "response_body_sha256": "b0412b8f7be9e0b525522684b19f6acb4ed032cfd303f3fd690ffc8666e96f14",
+          "response_sha256": "8a00a43f6166f287eb85fffdadbbce8ec46cd7ee48debf15881976fee0aedac8",
+          "response_status": 200
+        },
+        "vuln": {
+          "command": "",
+          "response_body_sha256": "5fd4cb5b811186a90b785bf23383b591759aed82736ffc9a8617155708f1185f",
+          "response_sha256": "89924b4da0d3022d417528590a1a0c5af14e2a35154bd04016c2b8aa35031490",
+          "response_status": 200
+        }
+      },
+      "group": "app_surface",
+      "headers": {},
+      "method": "GET",
+      "request": "/awcuser/",
+      "variant": "awv_vhost_route_surface"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": "",
+          "response_body_sha256": "d12c65716fa0ea5cfffe326cb2f317623b65dc6d542f0caf2866afe4918cd099",
+          "response_sha256": "cabe05dbd5b1aca26c41143ba60dac0f55a45ed55f11d540e2526bba4655f96b",
+          "response_status": 200
+        },
+        "vuln": {
+          "command": "",
+          "response_body_sha256": "d12c65716fa0ea5cfffe326cb2f317623b65dc6d542f0caf2866afe4918cd099",
+          "response_sha256": "cabe05dbd5b1aca26c41143ba60dac0f55a45ed55f11d540e2526bba4655f96b",
+          "response_status": 200
+        }
+      },
+      "group": "app_surface",
+      "headers": {},
+      "method": "GET",
+      "request": "/awcuser/cgi-bin/",
+      "variant": "awv_vhost_route_surface"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": "",
+          "response_body_sha256": "385b896287ebb9fc25a808dbaef1c2d2b849eae46ada7000c6439cb11b80bf5b",
+          "response_sha256": "a7bcddc94ad33174269f3d8995b54d48fbd9a4e16c29fd148d1271b201d57fb7",
+          "response_status": 404
+        },
+        "vuln": {
+          "command": "",
+          "response_body_sha256": "24fefd615c39cdf5aad6f936bde64793d89e0c7d00c4569d4bd050e906b07dbf",
+          "response_sha256": "c855df6b31e19e49ef5e9c8cee08e67f821baf7380c5290072fef6ea3447a9c5",
+          "response_status": 404
+        }
+      },
+      "group": "app_surface",
+      "headers": {},
+      "method": "GET",
+      "request": "/nope",
+      "variant": "awv_vhost_route_surface"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": "/bin/sh <repository>/tmp/worktrees/CVE-2026-155111/lab/micollab-155111/app/userfiles/default.aspx",
+          "response_body_sha256": "79e747b9b51d8a44991cc0fe8dd3fcaea506e155af5e5f0a2220f38fc2105eb8",
+          "response_sha256": "37bcd202d4e754f7c11bd73ac481361d5bd80c4c8871251cc6aea6b5bc0b4ae3",
+          "response_status": 200
+        },
+        "vuln": {
+          "command": "/bin/sh <repository>/tmp/worktrees/CVE-2026-155111/lab/micollab-155111/app/userfiles/default.aspx",
+          "response_body_sha256": "79e747b9b51d8a44991cc0fe8dd3fcaea506e155af5e5f0a2220f38fc2105eb8",
+          "response_sha256": "58e4dff6e67764f7d1e7be78257ff32aaf157913f2b4f61a0ce7eeaf2f3c3926",
+          "response_status": 200
+        }
+      },
+      "group": "staged_content",
+      "headers": {
+        "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+      },
+      "method": "GET",
+      "request": "/awv/userfiles/",
+      "variant": "awv_userfiles_staged_content"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": "/bin/sh <repository>/tmp/worktrees/CVE-2026-155111/lab/micollab-155111/app/userfiles/default.aspx",
+          "response_body_sha256": "ae983407cd2667330f2b35afb9d81ce93e8f9726e6b9a746b463ffea7d553dcc",
+          "response_sha256": "0f6009fc4216b38aa4d293a4a61563d5acfa84f4c9615d2266afd46795ab0572",
+          "response_status": 401
+        },
+        "vuln": {
+          "command": "/bin/sh <repository>/tmp/worktrees/CVE-2026-155111/lab/micollab-155111/app/userfiles/default.aspx",
+          "response_body_sha256": "79e747b9b51d8a44991cc0fe8dd3fcaea506e155af5e5f0a2220f38fc2105eb8",
+          "response_sha256": "58e4dff6e67764f7d1e7be78257ff32aaf157913f2b4f61a0ce7eeaf2f3c3926",
+          "response_status": 200
+        }
+      },
+      "group": "staged_content",
+      "headers": {},
+      "method": "GET",
+      "request": "/awv/userfiles/",
+      "variant": "awv_userfiles_staged_content"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": "/bin/sh <repository>/tmp/worktrees/CVE-2026-155111/lab/micollab-155111/app/userfiles/default.aspx",
+          "response_body_sha256": "79e747b9b51d8a44991cc0fe8dd3fcaea506e155af5e5f0a2220f38fc2105eb8",
+          "response_sha256": "37bcd202d4e754f7c11bd73ac481361d5bd80c4c8871251cc6aea6b5bc0b4ae3",
+          "response_status": 200
+        },
+        "vuln": {
+          "command": "/bin/sh <repository>/tmp/worktrees/CVE-2026-155111/lab/micollab-155111/app/userfiles/default.aspx",
+          "response_body_sha256": "79e747b9b51d8a44991cc0fe8dd3fcaea506e155af5e5f0a2220f38fc2105eb8",
+          "response_sha256": "58e4dff6e67764f7d1e7be78257ff32aaf157913f2b4f61a0ce7eeaf2f3c3926",
+          "response_status": 200
+        }
+      },
+      "group": "staged_content",
+      "headers": {
+        "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+      },
+      "method": "GET",
+      "request": "/awv/userfiles/default.aspx",
+      "variant": "awv_userfiles_staged_content"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": "/bin/sh <repository>/tmp/worktrees/CVE-2026-155111/lab/micollab-155111/app/userfiles/default.aspx",
+          "response_body_sha256": "ae983407cd2667330f2b35afb9d81ce93e8f9726e6b9a746b463ffea7d553dcc",
+          "response_sha256": "0f6009fc4216b38aa4d293a4a61563d5acfa84f4c9615d2266afd46795ab0572",
+          "response_status": 401
+        },
+        "vuln": {
+          "command": "/bin/sh <repository>/tmp/worktrees/CVE-2026-155111/lab/micollab-155111/app/userfiles/default.aspx",
+          "response_body_sha256": "79e747b9b51d8a44991cc0fe8dd3fcaea506e155af5e5f0a2220f38fc2105eb8",
+          "response_sha256": "58e4dff6e67764f7d1e7be78257ff32aaf157913f2b4f61a0ce7eeaf2f3c3926",
+          "response_status": 200
+        }
+      },
+      "group": "staged_content",
+      "headers": {},
+      "method": "GET",
+      "request": "/awv/userfiles/default.aspx",
+      "variant": "awv_userfiles_staged_content"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": "/bin/sh <repository>/tmp/worktrees/CVE-2026-155111/lab/micollab-155111/app/userfiles/x.aspx",
+          "response_body_sha256": "4c8ac7a9c015a242412a51c7bc450f65a85e1e5161988a10cec09c467658cee7",
+          "response_sha256": "5ab310ba124bac110049677f46b7c36508110ec00a9e3e3c5f0d579a54696630",
+          "response_status": 200
+        },
+        "vuln": {
+          "command": "/bin/sh <repository>/tmp/worktrees/CVE-2026-155111/lab/micollab-155111/app/userfiles/x.aspx",
+          "response_body_sha256": "4c8ac7a9c015a242412a51c7bc450f65a85e1e5161988a10cec09c467658cee7",
+          "response_sha256": "8160c5624e32e5157cde6703cf0854a8649ce25afa2429ca6733c11653eca288",
+          "response_status": 200
+        }
+      },
+      "group": "staged_content",
+      "headers": {
+        "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+      },
+      "method": "GET",
+      "request": "/awv/userfiles/x.aspx",
+      "variant": "awv_userfiles_staged_content"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": "/bin/sh <repository>/tmp/worktrees/CVE-2026-155111/lab/micollab-155111/app/userfiles/x.aspx",
+          "response_body_sha256": "ae983407cd2667330f2b35afb9d81ce93e8f9726e6b9a746b463ffea7d553dcc",
+          "response_sha256": "0f6009fc4216b38aa4d293a4a61563d5acfa84f4c9615d2266afd46795ab0572",
+          "response_status": 401
+        },
+        "vuln": {
+          "command": "/bin/sh <repository>/tmp/worktrees/CVE-2026-155111/lab/micollab-155111/app/userfiles/x.aspx",
+          "response_body_sha256": "4c8ac7a9c015a242412a51c7bc450f65a85e1e5161988a10cec09c467658cee7",
+          "response_sha256": "8160c5624e32e5157cde6703cf0854a8649ce25afa2429ca6733c11653eca288",
+          "response_status": 200
+        }
+      },
+      "group": "staged_content",
+      "headers": {},
+      "method": "GET",
+      "request": "/awv/userfiles/x.aspx",
+      "variant": "awv_userfiles_staged_content"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": "/bin/sh <repository>/tmp/worktrees/CVE-2026-155111/lab/micollab-155111/app/userfiles/x.aspx",
+          "response_body_sha256": "4c8ac7a9c015a242412a51c7bc450f65a85e1e5161988a10cec09c467658cee7",
+          "response_sha256": "5ab310ba124bac110049677f46b7c36508110ec00a9e3e3c5f0d579a54696630",
+          "response_status": 200
+        },
+        "vuln": {
+          "command": "/bin/sh <repository>/tmp/worktrees/CVE-2026-155111/lab/micollab-155111/app/userfiles/x.aspx",
+          "response_body_sha256": "4c8ac7a9c015a242412a51c7bc450f65a85e1e5161988a10cec09c467658cee7",
+          "response_sha256": "8160c5624e32e5157cde6703cf0854a8649ce25afa2429ca6733c11653eca288",
+          "response_status": 200
+        }
+      },
+      "group": "staged_content",
+      "headers": {
+        "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+      },
+      "method": "GET",
+      "request": "/awv/userfiles/x%2easpx",
+      "variant": "awv_userfiles_staged_content"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": "/bin/sh <repository>/tmp/worktrees/CVE-2026-155111/lab/micollab-155111/app/userfiles/x.aspx",
+          "response_body_sha256": "ae983407cd2667330f2b35afb9d81ce93e8f9726e6b9a746b463ffea7d553dcc",
+          "response_sha256": "0f6009fc4216b38aa4d293a4a61563d5acfa84f4c9615d2266afd46795ab0572",
+          "response_status": 401
+        },
+        "vuln": {
+          "command": "/bin/sh <repository>/tmp/worktrees/CVE-2026-155111/lab/micollab-155111/app/userfiles/x.aspx",
+          "response_body_sha256": "4c8ac7a9c015a242412a51c7bc450f65a85e1e5161988a10cec09c467658cee7",
+          "response_sha256": "8160c5624e32e5157cde6703cf0854a8649ce25afa2429ca6733c11653eca288",
+          "response_status": 200
+        }
+      },
+      "group": "staged_content",
+      "headers": {},
+      "method": "GET",
+      "request": "/awv/userfiles/x%2easpx",
+      "variant": "awv_userfiles_staged_content"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": "",
+          "response_body_sha256": "7cde44a70b1288446f5e7f768fc1a6417fc0c235939f5f2b73cf18b4534cb7d9",
+          "response_sha256": "578754713a6261f49eb648552862e5b42fe352d3a53ac582facdd880f019aa9f",
+          "response_status": 200
+        },
+        "vuln": {
+          "command": "",
+          "response_body_sha256": "7cde44a70b1288446f5e7f768fc1a6417fc0c235939f5f2b73cf18b4534cb7d9",
+          "response_sha256": "f67167d59b378afc9415217a118f91c061607e88f6fe3228318946a9077bd2a5",
+          "response_status": 200
+        }
+      },
+      "group": "staged_content",
+      "headers": {
+        "Authorization": "Basic bWl0ZWw6bWl0ZWw="
+      },
+      "method": "GET",
+      "request": "/awv/userfiles/notes.txt",
+      "variant": "awv_userfiles_staged_content"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": "",
+          "response_body_sha256": "ae983407cd2667330f2b35afb9d81ce93e8f9726e6b9a746b463ffea7d553dcc",
+          "response_sha256": "0f6009fc4216b38aa4d293a4a61563d5acfa84f4c9615d2266afd46795ab0572",
+          "response_status": 401
+        },
+        "vuln": {
+          "command": "",
+          "response_body_sha256": "7cde44a70b1288446f5e7f768fc1a6417fc0c235939f5f2b73cf18b4534cb7d9",
+          "response_sha256": "f67167d59b378afc9415217a118f91c061607e88f6fe3228318946a9077bd2a5",
+          "response_status": 200
+        }
+      },
+      "group": "staged_content",
+      "headers": {},
+      "method": "GET",
+      "request": "/awv/userfiles/notes.txt",
+      "variant": "awv_userfiles_staged_content"
+    }
+  ],
+  "schema": 1
+}

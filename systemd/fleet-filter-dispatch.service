@@ -32,7 +32,9 @@ Environment=FLEET_FILTER_DISPATCH_BUDGET=14400
 # 18000 = 32400). The longest lane declares 18000s (14400 of session plus 3600 for the release and its
 # 900s gate), which is why 21600 - the value that let systemd kill a lane mid-run - is not enough.
 TimeoutStartSec=36000
-ExecStart=/usr/local/sbin/fleet-filter-dispatch run
+# The maintenance lanes only. The cve-worker lane runs in its own pass on its own timer (fleet-filter-worker-dispatch) and takes only its lane lease, so a four-hour worker session
+# no longer holds the checkout lease that the review, drift, intake, triage and friction lanes need.
+ExecStart=/usr/local/sbin/fleet-filter-dispatch run --lane pr-review --lane publish-drift --lane candidate-intake --lane cve-triage --lane friction --lane reconcile
 
 [Install]
 WantedBy=multi-user.target

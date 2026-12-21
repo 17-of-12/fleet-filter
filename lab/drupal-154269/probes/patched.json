@@ -1,0 +1,878 @@
+{
+ "reference_poc": {
+  "arm": "patched",
+  "command": "python3 lab/drupal-154269/ref/poc.py http://10.20.0.226:8177 --value FleetLabVisibleTag --value FleetLabHiddenTag --omitted",
+  "exit_code": 2,
+  "expected_exit": 2,
+  "matches_expectation": true,
+  "output": "JSON:API base: /jsonapi\nFILTER filter[field_tags.name]=FleetLabVisibleTag\n  /jsonapi/node/article -> HTTP 400 (Content-Type: application/vnd.api+json); cannot assess\nFILTER filter[field_tags.name]=FleetLabHiddenTag\n  /jsonapi/node/article -> HTTP 400 (Content-Type: application/vnd.api+json); cannot assess\nOMITTED /jsonapi/node/article\n  /jsonapi/node/article -> HTTP 200, 1 resource(s) returned\n  no meta member\nVERDICT: ERROR (no bypass or disclosure proven; target or endpoint could not be fully assessed)",
+  "url": "http://10.20.0.226:8177",
+  "verdict": "VERDICT: ERROR (no bypass or disclosure proven; target or endpoint could not be fully assessed)"
+ },
+ "rows": [
+  {
+   "arm": "patched",
+   "bytes": 12325,
+   "jsonapi": {
+    "content_type": "text/html; charset=utf-8",
+    "is_jsonapi": false,
+    "title": "Welcome! | FleetLabGP"
+   },
+   "klass": "app-answer(200 title='Welcome! | FleetLabGP')",
+   "matches_record": true,
+   "method": "GET",
+   "recorded_sha256": "0b057406fd614bea",
+   "recorded_status": 200,
+   "request": "/",
+   "seconds": 0.0069,
+   "sha256": "0b057406fd614bea725ce65fb8a592abe8321424a64ffccfec23d708cfc87bfc",
+   "status": 200,
+   "variant": ""
+  },
+  {
+   "arm": "patched",
+   "bytes": 2836,
+   "jsonapi": {
+    "content_type": "application/vnd.api+json",
+    "data_count": 0,
+    "has_meta": false,
+    "has_meta_omitted": false,
+    "is_jsonapi": true
+   },
+   "klass": "app-answer(200 data=0)",
+   "matches_record": true,
+   "method": "GET",
+   "recorded_sha256": "88184d64e07d96e5",
+   "recorded_status": 200,
+   "request": "/jsonapi",
+   "seconds": 0.009,
+   "sha256": "88184d64e07d96e57ec621e9be4490593d5e7fcf218fa32f63347de839b9a4d6",
+   "status": 200,
+   "variant": "jsonapi_base_document"
+  },
+  {
+   "arm": "patched",
+   "bytes": 2836,
+   "jsonapi": {
+    "content_type": "application/vnd.api+json",
+    "data_count": 0,
+    "has_meta": false,
+    "has_meta_omitted": false,
+    "is_jsonapi": true
+   },
+   "klass": "app-answer(200 data=0)",
+   "matches_record": true,
+   "method": "GET",
+   "recorded_sha256": "88184d64e07d96e5",
+   "recorded_status": 200,
+   "request": "/JsonApi",
+   "seconds": 0.0037,
+   "sha256": "88184d64e07d96e57ec621e9be4490593d5e7fcf218fa32f63347de839b9a4d6",
+   "status": 200,
+   "variant": "jsonapi_base_document"
+  },
+  {
+   "arm": "patched",
+   "bytes": 2836,
+   "jsonapi": {
+    "content_type": "application/vnd.api+json",
+    "data_count": 0,
+    "has_meta": false,
+    "has_meta_omitted": false,
+    "is_jsonapi": true
+   },
+   "klass": "app-answer(200 data=0)",
+   "matches_record": true,
+   "method": "GET",
+   "recorded_sha256": "88184d64e07d96e5",
+   "recorded_status": 200,
+   "request": "/%6aSONAPI",
+   "seconds": 0.0031,
+   "sha256": "88184d64e07d96e57ec621e9be4490593d5e7fcf218fa32f63347de839b9a4d6",
+   "status": 200,
+   "variant": "jsonapi_base_document"
+  },
+  {
+   "arm": "patched",
+   "bytes": 3133,
+   "jsonapi": {
+    "content_type": "application/vnd.api+json",
+    "data_count": 0,
+    "has_meta": false,
+    "has_meta_omitted": false,
+    "is_jsonapi": true
+   },
+   "klass": "app-answer(200 data=0)",
+   "matches_record": true,
+   "method": "GET",
+   "recorded_sha256": "4ad66bfa451c4263",
+   "recorded_status": 200,
+   "request": "/index.php/jsonapi",
+   "seconds": 0.0032,
+   "sha256": "4ad66bfa451c42630a94035e2079ea1a79d7266904163ea834b47e16d8a6b5bc",
+   "status": 200,
+   "variant": "jsonapi_base_document"
+  },
+  {
+   "arm": "patched",
+   "bytes": 378,
+   "jsonapi": {
+    "content_type": "text/html; charset=utf-8",
+    "is_jsonapi": false,
+    "title": "Redirecting to http://10.20.0.226:8177/jsonapi"
+   },
+   "klass": "app-answer(302 title='Redirecting to http://10.20.0.226:8177/jsonapi')",
+   "matches_record": true,
+   "method": "GET",
+   "recorded_sha256": "d7fcfce77ee12560",
+   "recorded_status": 302,
+   "request": "//jsonapi",
+   "seconds": 0.0049,
+   "sha256": "d7fcfce77ee12560c2250991e87d3834dea5ff146b7ae0ccc1048c13c0055983",
+   "status": 302,
+   "variant": "jsonapi_base_document"
+  },
+  {
+   "arm": "patched",
+   "bytes": 2836,
+   "jsonapi": {
+    "content_type": "application/vnd.api+json",
+    "data_count": 0,
+    "has_meta": false,
+    "has_meta_omitted": false,
+    "is_jsonapi": true
+   },
+   "klass": "app-answer(200 data=0)",
+   "matches_record": true,
+   "method": "GET",
+   "recorded_sha256": "88184d64e07d96e5",
+   "recorded_status": 200,
+   "request": "/jsonapi/",
+   "seconds": 0.0031,
+   "sha256": "88184d64e07d96e57ec621e9be4490593d5e7fcf218fa32f63347de839b9a4d6",
+   "status": 200,
+   "variant": "jsonapi_base_document"
+  },
+  {
+   "arm": "patched",
+   "bytes": 3027,
+   "jsonapi": {
+    "content_type": "application/vnd.api+json",
+    "data_count": 1,
+    "has_meta": false,
+    "has_meta_omitted": false,
+    "is_jsonapi": true
+   },
+   "klass": "app-answer(200 data=1)",
+   "matches_record": true,
+   "method": "GET",
+   "recorded_sha256": "77dc433a4b568347",
+   "recorded_status": 200,
+   "request": "/jsonapi/node/article",
+   "seconds": 0.0032,
+   "sha256": "77dc433a4b568347ca3fcf0760966363905703f8c9d29d88613309328bfd836e",
+   "status": 200,
+   "variant": "jsonapi_collection_and_item"
+  },
+  {
+   "arm": "patched",
+   "bytes": 3046,
+   "jsonapi": {
+    "content_type": "application/vnd.api+json",
+    "data_count": 1,
+    "has_meta": false,
+    "has_meta_omitted": false,
+    "is_jsonapi": true
+   },
+   "klass": "app-answer(200 data=1)",
+   "matches_record": true,
+   "method": "GET",
+   "recorded_sha256": "138477f45756c488",
+   "recorded_status": 200,
+   "request": "/jsonapi/node/article?page[limit]=50",
+   "seconds": 0.0029,
+   "sha256": "138477f45756c48844a592816ff79a258b3b55115dc3734f1b3bc20317205b68",
+   "status": 200,
+   "variant": "jsonapi_collection_and_item"
+  },
+  {
+   "arm": "patched",
+   "bytes": 499,
+   "jsonapi": {
+    "content_type": "application/vnd.api+json",
+    "data_count": 0,
+    "error": {
+     "detail": "Invalid nested filtering. The field `name`, given in the path `field_tags.name`, does not exist.",
+     "status": "400",
+     "title": "Bad Request"
+    },
+    "has_meta": false,
+    "has_meta_omitted": false,
+    "is_jsonapi": true
+   },
+   "klass": "app-answer(400 data=0 error=Bad Request)",
+   "matches_record": true,
+   "method": "GET",
+   "recorded_sha256": "535499fbd2b3e352",
+   "recorded_status": 400,
+   "request": "/jsonapi/node/article?filter%5Bfield_tags.name%5D=FleetLabHiddenTag&page[limit]=50",
+   "seconds": 0.0581,
+   "sha256": "535499fbd2b3e352f2b9a707b800a690c3e71edd8a0b8fcdc674f74e25024dde",
+   "status": 400,
+   "variant": "jsonapi_collection_and_item"
+  },
+  {
+   "arm": "patched",
+   "bytes": 3072,
+   "jsonapi": {
+    "content_type": "application/vnd.api+json",
+    "data_count": 1,
+    "has_meta": false,
+    "has_meta_omitted": false,
+    "is_jsonapi": true
+   },
+   "klass": "app-answer(200 data=1)",
+   "matches_record": true,
+   "method": "GET",
+   "recorded_sha256": "3a1eea7ec73f03e0",
+   "recorded_status": 200,
+   "request": "/jsonapi/node/article?filter%5Bstatus%5D=1&page[limit]=50",
+   "seconds": 0.0042,
+   "sha256": "3a1eea7ec73f03e0dbd2163e72741780d9e644d7c371b18cfc636cfb4d0ac865",
+   "status": 200,
+   "variant": "jsonapi_collection_and_item"
+  },
+  {
+   "arm": "patched",
+   "bytes": 3063,
+   "jsonapi": {
+    "content_type": "application/vnd.api+json",
+    "data_count": 1,
+    "has_meta": false,
+    "has_meta_omitted": false,
+    "is_jsonapi": true
+   },
+   "klass": "app-answer(200 data=1)",
+   "matches_record": true,
+   "method": "GET",
+   "recorded_sha256": "f4842e6576214a07",
+   "recorded_status": 200,
+   "request": "/jsonapi/node/article/b1c3e687-7b5e-41a0-810e-2ac351b3df18",
+   "seconds": 0.0101,
+   "sha256": "f4842e6576214a0713cb30bf5125c6e0e755979869513c30c10b82a82b202ed1",
+   "status": 200,
+   "variant": "jsonapi_collection_and_item"
+  },
+  {
+   "arm": "patched",
+   "bytes": 460,
+   "jsonapi": {
+    "content_type": "application/vnd.api+json",
+    "data_count": 0,
+    "error": {
+     "detail": "The current user is not allowed to GET the selected resource.",
+     "status": "403",
+     "title": "Forbidden"
+    },
+    "has_meta": false,
+    "has_meta_omitted": false,
+    "is_jsonapi": true
+   },
+   "klass": "app-answer(403 data=0 error=Forbidden)",
+   "matches_record": true,
+   "method": "GET",
+   "recorded_sha256": "26eb190aee0f10e4",
+   "recorded_status": 403,
+   "request": "/jsonapi/node/article/e3e6951a-58e9-4f2b-bf74-7e32b1624cb3",
+   "seconds": 0.0167,
+   "sha256": "26eb190aee0f10e4932138578a4c71ea7789c109d3ae08618f6221d7432f4947",
+   "status": 403,
+   "variant": "jsonapi_collection_and_item"
+  },
+  {
+   "arm": "patched",
+   "bytes": 2399,
+   "jsonapi": {
+    "content_type": "application/vnd.api+json",
+    "data_count": 1,
+    "has_meta": false,
+    "has_meta_omitted": false,
+    "is_jsonapi": true
+   },
+   "klass": "app-answer(200 data=1)",
+   "matches_record": true,
+   "method": "GET",
+   "recorded_sha256": "922d42bb9edc75b7",
+   "recorded_status": 200,
+   "request": "/jsonapi/taxonomy_term/tags/b36b9e72-4f2e-4980-81ce-b41b6f5c1188",
+   "seconds": 0.0044,
+   "sha256": "922d42bb9edc75b72a30c60d4c4efc4101d98585b8f860c702a0122390f27efb",
+   "status": 200,
+   "variant": "jsonapi_collection_and_item"
+  },
+  {
+   "arm": "patched",
+   "bytes": 561,
+   "jsonapi": {
+    "content_type": "application/vnd.api+json",
+    "data_count": 0,
+    "error": {
+     "detail": "The current user is not allowed to GET the selected resource. The 'access content' permission is required and the taxonomy term must be published.",
+     "status": "403",
+     "title": "Forbidden"
+    },
+    "has_meta": false,
+    "has_meta_omitted": false,
+    "is_jsonapi": true
+   },
+   "klass": "app-answer(403 data=0 error=Forbidden)",
+   "matches_record": true,
+   "method": "GET",
+   "recorded_sha256": "bb338caef21cacb6",
+   "recorded_status": 403,
+   "request": "/jsonapi/taxonomy_term/tags/8c76a550-56d2-4cea-91a5-7a44df3f7448",
+   "seconds": 0.0205,
+   "sha256": "bb338caef21cacb6a32b108c96d569367f9ef644ec3458c08c2131b781d0c7d7",
+   "status": 403,
+   "variant": "jsonapi_collection_and_item"
+  },
+  {
+   "arm": "patched",
+   "bytes": 631,
+   "jsonapi": {
+    "content_type": "application/vnd.api+json",
+    "data_count": 2,
+    "has_meta": false,
+    "has_meta_omitted": false,
+    "is_jsonapi": true
+   },
+   "klass": "app-answer(200 data=2)",
+   "matches_record": true,
+   "method": "GET",
+   "recorded_sha256": "159848ec4368f2cd",
+   "recorded_status": 200,
+   "request": "/jsonapi/user/user",
+   "seconds": 0.004,
+   "sha256": "159848ec4368f2cd1012fef0a033ebb9290b84e96104292b6a50b08a92b584aa",
+   "status": 200,
+   "variant": "jsonapi_collection_and_item"
+  },
+  {
+   "arm": "patched",
+   "bytes": 650,
+   "jsonapi": {
+    "content_type": "application/vnd.api+json",
+    "data_count": 2,
+    "has_meta": false,
+    "has_meta_omitted": false,
+    "is_jsonapi": true
+   },
+   "klass": "app-answer(200 data=2)",
+   "matches_record": true,
+   "method": "GET",
+   "recorded_sha256": "23413cd804fc73ae",
+   "recorded_status": 200,
+   "request": "/jsonapi/user/user?page[limit]=50",
+   "seconds": 0.0038,
+   "sha256": "23413cd804fc73aeecc690f78596c26f06669f32b7cc8f670b5a84598616d7c9",
+   "status": 200,
+   "variant": "jsonapi_collection_and_item"
+  },
+  {
+   "arm": "patched",
+   "bytes": 10133,
+   "jsonapi": {
+    "content_type": "text/html; charset=utf-8",
+    "is_jsonapi": false,
+    "title": "Page not found | FleetLabGP"
+   },
+   "klass": "other(404)",
+   "matches_record": false,
+   "method": "GET",
+   "recorded_sha256": "2a89b0252cb7852b",
+   "recorded_status": 404,
+   "request": "/jsonapi/node/page",
+   "seconds": 0.1078,
+   "sha256": "079a04667f760b18e9ee32ee7121203df66fc7f299b1d5651e896da6beb87ad7",
+   "status": 404,
+   "variant": ""
+  },
+  {
+   "arm": "patched",
+   "bytes": 2363,
+   "jsonapi": {
+    "content_type": "application/vnd.api+json",
+    "data_count": 1,
+    "has_meta": false,
+    "has_meta_omitted": false,
+    "is_jsonapi": true
+   },
+   "klass": "app-answer(200 data=1)",
+   "matches_record": true,
+   "method": "GET",
+   "recorded_sha256": "8c0f5e22a5945c90",
+   "recorded_status": 200,
+   "request": "/jsonapi/taxonomy_term/tags",
+   "seconds": 0.0076,
+   "sha256": "8c0f5e22a5945c90384a614ce29c6d51697cc674dbb5b9ecfe1cd26f599b7c69",
+   "status": 200,
+   "variant": "jsonapi_collection_and_item"
+  },
+  {
+   "arm": "patched",
+   "bytes": 10133,
+   "jsonapi": {
+    "content_type": "text/html; charset=utf-8",
+    "is_jsonapi": false,
+    "title": "Page not found | FleetLabGP"
+   },
+   "klass": "other(404)",
+   "matches_record": false,
+   "method": "GET",
+   "recorded_sha256": "65768464fd09d93c",
+   "recorded_status": 404,
+   "request": "/jsonapi/menu_placer_block_block_page",
+   "seconds": 0.0787,
+   "sha256": "eae672da71bfdda9c79603c66caebdf1f60c295cc25a8f6857de8c4057cda644",
+   "status": 404,
+   "variant": ""
+  },
+  {
+   "arm": "patched",
+   "bytes": 10129,
+   "jsonapi": {
+    "content_type": "text/html; charset=utf-8",
+    "is_jsonapi": false,
+    "title": "Page not found | FleetLabGP"
+   },
+   "klass": "other(404)",
+   "matches_record": false,
+   "method": "GET",
+   "recorded_sha256": "be800e0ec0c64c06",
+   "recorded_status": 404,
+   "request": "/api",
+   "seconds": 0.0821,
+   "sha256": "4995fe34acc3e3702436a1a3cc0343f9e01a35793a8030f4c02336752a08c7a2",
+   "status": 404,
+   "variant": ""
+  },
+  {
+   "arm": "patched",
+   "bytes": 10133,
+   "jsonapi": {
+    "content_type": "text/html; charset=utf-8",
+    "is_jsonapi": false,
+    "title": "Page not found | FleetLabGP"
+   },
+   "klass": "other(404)",
+   "matches_record": false,
+   "method": "GET",
+   "recorded_sha256": "5774e2b14d192e06",
+   "recorded_status": 404,
+   "request": "/jsonapi/invalid_resource_type",
+   "seconds": 0.0744,
+   "sha256": "f3cc7d34474d4b07716d9ce66e826732dfa5d62fcb6985657e4e748400b6458e",
+   "status": 404,
+   "variant": ""
+  },
+  {
+   "arm": "patched",
+   "bytes": 3148,
+   "jsonapi": {
+    "content_type": "application/vnd.api+json",
+    "data_count": 1,
+    "has_meta": false,
+    "has_meta_omitted": false,
+    "is_jsonapi": true
+   },
+   "klass": "app-answer(200 data=1)",
+   "matches_record": true,
+   "method": "GET",
+   "recorded_sha256": "352840fcedcccecf",
+   "recorded_status": 200,
+   "request": "/index.php/jsonapi/node/article",
+   "seconds": 0.0035,
+   "sha256": "352840fcedcccecf9a7825b17726f42a875300ed873a8c9bd42f50d5f77ea18b",
+   "status": 200,
+   "variant": "jsonapi_collection_and_item"
+  },
+  {
+   "arm": "patched",
+   "bytes": 664,
+   "jsonapi": {
+    "content_type": "application/vnd.api+json",
+    "data_count": 2,
+    "has_meta": false,
+    "has_meta_omitted": false,
+    "is_jsonapi": true
+   },
+   "klass": "app-answer(200 data=2)",
+   "matches_record": true,
+   "method": "GET",
+   "recorded_sha256": "1116a1d8ca9e0d25",
+   "recorded_status": 200,
+   "request": "/index.php/jsonapi/user/user",
+   "seconds": 0.003,
+   "sha256": "1116a1d8ca9e0d25421ebfb6c5fed7aee7dc775b4a569ff461fde8c504880183",
+   "status": 200,
+   "variant": "jsonapi_collection_and_item"
+  },
+  {
+   "arm": "patched",
+   "bytes": 2462,
+   "jsonapi": {
+    "content_type": "application/vnd.api+json",
+    "data_count": 1,
+    "has_meta": false,
+    "has_meta_omitted": false,
+    "is_jsonapi": true
+   },
+   "klass": "app-answer(200 data=1)",
+   "matches_record": true,
+   "method": "GET",
+   "recorded_sha256": "243cc68ce49ce475",
+   "recorded_status": 200,
+   "request": "/index.php/jsonapi/taxonomy_term/tags",
+   "seconds": 0.0023,
+   "sha256": "243cc68ce49ce475406f100f17ad7103b6ae4f3cc04b4de92c7ded1abecb8be3",
+   "status": 200,
+   "variant": "jsonapi_collection_and_item"
+  },
+  {
+   "arm": "patched",
+   "bytes": 430,
+   "jsonapi": {
+    "content_type": "text/html; charset=utf-8",
+    "is_jsonapi": false,
+    "title": "Redirecting to http://10.20.0.226:8177/jsonapi/node/article"
+   },
+   "klass": "app-answer(302 title='Redirecting to http://10.20.0.226:8177/jsonapi/node/article')",
+   "matches_record": true,
+   "method": "GET",
+   "recorded_sha256": "714045f3d96db3b2",
+   "recorded_status": 302,
+   "request": "//jsonapi/node/article",
+   "seconds": 0.0022,
+   "sha256": "714045f3d96db3b2a56866ec9236d37205131837f04ddbfbba8299c3df7fd0e1",
+   "status": 302,
+   "variant": "jsonapi_collection_and_item"
+  },
+  {
+   "arm": "patched",
+   "bytes": 418,
+   "jsonapi": {
+    "content_type": "text/html; charset=utf-8",
+    "is_jsonapi": false,
+    "title": "Redirecting to http://10.20.0.226:8177/jsonapi/user/user"
+   },
+   "klass": "app-answer(302 title='Redirecting to http://10.20.0.226:8177/jsonapi/user/user')",
+   "matches_record": true,
+   "method": "GET",
+   "recorded_sha256": "e0d8b2154cfe4559",
+   "recorded_status": 302,
+   "request": "//jsonapi/user/user",
+   "seconds": 0.003,
+   "sha256": "e0d8b2154cfe45598b1ae90c09ff9c257c5c67b8528a062c5d6ad96e6e1acecc",
+   "status": 302,
+   "variant": "jsonapi_collection_and_item"
+  },
+  {
+   "arm": "patched",
+   "bytes": 454,
+   "jsonapi": {
+    "content_type": "text/html; charset=utf-8",
+    "is_jsonapi": false,
+    "title": "Redirecting to http://10.20.0.226:8177/jsonapi/taxonomy_term/tags"
+   },
+   "klass": "app-answer(302 title='Redirecting to http://10.20.0.226:8177/jsonapi/taxonomy_term/tags')",
+   "matches_record": true,
+   "method": "GET",
+   "recorded_sha256": "8faa0ca17231ccc0",
+   "recorded_status": 302,
+   "request": "//jsonapi/taxonomy_term/tags",
+   "seconds": 0.0022,
+   "sha256": "8faa0ca17231ccc000f046b64b696676dab7ebda96c005c5eaeddf4c2adbccdf",
+   "status": 302,
+   "variant": "jsonapi_collection_and_item"
+  },
+  {
+   "arm": "patched",
+   "bytes": 430,
+   "jsonapi": {
+    "content_type": "text/html; charset=utf-8",
+    "is_jsonapi": false,
+    "title": "Redirecting to http://10.20.0.226:8177/jsonapi/node/article"
+   },
+   "klass": "app-answer(302 title='Redirecting to http://10.20.0.226:8177/jsonapi/node/article')",
+   "matches_record": true,
+   "method": "GET",
+   "recorded_sha256": "714045f3d96db3b2",
+   "recorded_status": 302,
+   "request": "///jsonapi/node/article",
+   "seconds": 0.0035,
+   "sha256": "714045f3d96db3b2a56866ec9236d37205131837f04ddbfbba8299c3df7fd0e1",
+   "status": 302,
+   "variant": ""
+  },
+  {
+   "arm": "patched",
+   "bytes": 430,
+   "jsonapi": {
+    "content_type": "text/html; charset=utf-8",
+    "is_jsonapi": false,
+    "title": "Redirecting to http://10.20.0.226:8177/jsonapi/node/article"
+   },
+   "klass": "app-answer(302 title='Redirecting to http://10.20.0.226:8177/jsonapi/node/article')",
+   "matches_record": true,
+   "method": "GET",
+   "recorded_sha256": "714045f3d96db3b2",
+   "recorded_status": 302,
+   "request": "/jsonapi//node//article",
+   "seconds": 0.0023,
+   "sha256": "714045f3d96db3b2a56866ec9236d37205131837f04ddbfbba8299c3df7fd0e1",
+   "status": 302,
+   "variant": ""
+  },
+  {
+   "arm": "patched",
+   "bytes": 10133,
+   "jsonapi": {
+    "content_type": "text/html; charset=utf-8",
+    "is_jsonapi": false,
+    "title": "Page not found | FleetLabGP"
+   },
+   "klass": "other(404)",
+   "matches_record": false,
+   "method": "GET",
+   "recorded_sha256": "fa855bd3c751c168",
+   "recorded_status": 404,
+   "request": "/jsonapi/./node/article",
+   "seconds": 0.0968,
+   "sha256": "10ea7fd78fe6d08237ff878fe86446f7f0dc1eb515df16f7da253d0c55e867c7",
+   "status": 404,
+   "variant": ""
+  },
+  {
+   "arm": "patched",
+   "bytes": 3027,
+   "jsonapi": {
+    "content_type": "application/vnd.api+json",
+    "data_count": 1,
+    "has_meta": false,
+    "has_meta_omitted": false,
+    "is_jsonapi": true
+   },
+   "klass": "app-answer(200 data=1)",
+   "matches_record": true,
+   "method": "GET",
+   "recorded_sha256": "ef15f70930c332d8",
+   "recorded_status": 200,
+   "request": "/JsonApi/node/article",
+   "seconds": 0.0047,
+   "sha256": "ef15f70930c332d85061788fbe99952051bccfd3084cbcd83e2986b39a80194f",
+   "status": 200,
+   "variant": "jsonapi_collection_and_item"
+  },
+  {
+   "arm": "patched",
+   "bytes": 3029,
+   "jsonapi": {
+    "content_type": "application/vnd.api+json",
+    "data_count": 1,
+    "has_meta": false,
+    "has_meta_omitted": false,
+    "is_jsonapi": true
+   },
+   "klass": "app-answer(200 data=1)",
+   "matches_record": true,
+   "method": "GET",
+   "recorded_sha256": "60ac767162282b87",
+   "recorded_status": 200,
+   "request": "/%6aSONAPI/node/article",
+   "seconds": 0.0037,
+   "sha256": "60ac767162282b87f75ca790624a25948998c750306fe2802e8620aabe6d19f1",
+   "status": 200,
+   "variant": ""
+  },
+  {
+   "arm": "patched",
+   "bytes": 513,
+   "jsonapi": {
+    "content_type": "application/vnd.api+json",
+    "data_count": 0,
+    "error": {
+     "detail": "Invalid nested filtering. The field `name`, given in the path `field_tags.entity.name`, does not exist.",
+     "status": "400",
+     "title": "Bad Request"
+    },
+    "has_meta": false,
+    "has_meta_omitted": false,
+    "is_jsonapi": true
+   },
+   "klass": "app-answer(400 data=0 error=Bad Request)",
+   "matches_record": true,
+   "method": "GET",
+   "recorded_sha256": "fa5628df0e417827",
+   "recorded_status": 400,
+   "request": "/jsonapi/node/article?filter%5Bfield_tags.entity.name%5D=FleetLabHiddenTag&page[limit]=50",
+   "seconds": 0.016,
+   "sha256": "fa5628df0e417827d902c1223cc3122a2fa32dfd65259324620a9c4fe7bb3436",
+   "status": 400,
+   "variant": "jsonapi_collection_and_item"
+  },
+  {
+   "arm": "patched",
+   "bytes": 3048,
+   "jsonapi": {
+    "content_type": "application/vnd.api+json",
+    "data_count": 1,
+    "has_meta": false,
+    "has_meta_omitted": false,
+    "is_jsonapi": true
+   },
+   "klass": "app-answer(200 data=1)",
+   "matches_record": true,
+   "method": "GET",
+   "recorded_sha256": "d830262055944828",
+   "recorded_status": 200,
+   "request": "/jsonapi/node/article?filter%5Bstatus%5D=1",
+   "seconds": 0.0043,
+   "sha256": "d8302620559448287f992a0c259c4594286b92da10db93dc1bd524d7b6bd885f",
+   "status": 200,
+   "variant": "jsonapi_collection_and_item"
+  },
+  {
+   "arm": "patched",
+   "bytes": 549,
+   "jsonapi": {
+    "content_type": "application/vnd.api+json",
+    "data_count": 0,
+    "error": {
+     "detail": "The \"entity\" parameter was not converted for the path \"/jsonapi/node/article/{entity}\" (route name: \"jsonapi.node--article.individual\")",
+     "status": "404",
+     "title": "Not Found"
+    },
+    "has_meta": false,
+    "has_meta_omitted": false,
+    "is_jsonapi": true
+   },
+   "klass": "app-answer(404 data=0 error=Not Found)",
+   "matches_record": true,
+   "method": "GET",
+   "recorded_sha256": "455aebe9ed83989c",
+   "recorded_status": 404,
+   "request": "/index.php/jsonapi/node/article/12518e2e-6cfc-442c-b6c9-4679d4570b50",
+   "seconds": 0.0103,
+   "sha256": "455aebe9ed83989cdccf04c07ef1192415aaac1f62433167b64476fa5d84175f",
+   "status": 404,
+   "variant": "jsonapi_collection_and_item"
+  },
+  {
+   "arm": "patched",
+   "bytes": 518,
+   "jsonapi": {
+    "content_type": "application/vnd.api+json",
+    "data_count": 0,
+    "error": {
+     "detail": "The \"entity\" parameter was not converted for the path \"/jsonapi/node/article/{entity}\" (route name: \"jsonapi.node--article.individual\")",
+     "status": "404",
+     "title": "Not Found"
+    },
+    "has_meta": false,
+    "has_meta_omitted": false,
+    "is_jsonapi": true
+   },
+   "klass": "app-answer(404 data=0 error=Not Found)",
+   "matches_record": true,
+   "method": "GET",
+   "recorded_sha256": "17c9d3712c8452c7",
+   "recorded_status": 404,
+   "request": "/index.php/jsonapi/node/article/bogus",
+   "seconds": 0.0133,
+   "sha256": "17c9d3712c8452c7da7ef4e4e9340af749ffea6ec7f0168595fbbbd22c471ec9",
+   "status": 404,
+   "variant": "jsonapi_collection_and_item"
+  },
+  {
+   "arm": "patched",
+   "bytes": 2382,
+   "jsonapi": {
+    "content_type": "application/vnd.api+json",
+    "data_count": 1,
+    "has_meta": false,
+    "has_meta_omitted": false,
+    "is_jsonapi": true
+   },
+   "klass": "app-answer(200 data=1)",
+   "matches_record": true,
+   "method": "GET",
+   "recorded_sha256": "63debf1a8a82419b",
+   "recorded_status": 200,
+   "request": "/jsonapi/taxonomy_term/tags?page[limit]=50",
+   "seconds": 0.0044,
+   "sha256": "63debf1a8a82419b84d441c50d2a19d686bb44bbc6910a98cac25df7c203be18",
+   "status": 200,
+   "variant": "jsonapi_collection_and_item"
+  },
+  {
+   "arm": "patched",
+   "bytes": 3133,
+   "jsonapi": {
+    "content_type": "application/vnd.api+json",
+    "data_count": 0,
+    "has_meta": false,
+    "has_meta_omitted": false,
+    "is_jsonapi": true
+   },
+   "klass": "app-answer(200 data=0)",
+   "matches_record": true,
+   "method": "GET",
+   "recorded_sha256": "4ad66bfa451c4263",
+   "recorded_status": 200,
+   "request": "/index.php/JsonApi",
+   "seconds": 0.0043,
+   "sha256": "4ad66bfa451c42630a94035e2079ea1a79d7266904163ea834b47e16d8a6b5bc",
+   "status": 200,
+   "variant": "jsonapi_base_document"
+  },
+  {
+   "arm": "patched",
+   "bytes": 10130,
+   "jsonapi": {
+    "content_type": "text/html; charset=utf-8",
+    "is_jsonapi": false,
+    "title": "Page not found | FleetLabGP"
+   },
+   "klass": "other(404)",
+   "matches_record": false,
+   "method": "GET",
+   "recorded_sha256": "7b240e451be3d96c",
+   "recorded_status": 404,
+   "request": "/node/article",
+   "seconds": 0.0976,
+   "sha256": "67af2ba05fe65bd1918817bbeb8c3aa318e6aaf5a3a9dbff1e5a33633d5a62a8",
+   "status": 404,
+   "variant": ""
+  },
+  {
+   "arm": "patched",
+   "bytes": 16474,
+   "jsonapi": {
+    "content_type": "text/html; charset=UTF-8",
+    "is_jsonapi": false,
+    "title": "Drupal already installed | Drupal"
+   },
+   "klass": "app-answer(200 title='Drupal already installed | Drupal')",
+   "matches_record": false,
+   "method": "GET",
+   "recorded_sha256": "6a24c192b59ea956",
+   "recorded_status": 200,
+   "request": "/core/install.php",
+   "seconds": 0.4806,
+   "sha256": "4ebd655bf342d4fb010bc2773ed56c57ce197f205e4cfb31164edf001a0eca0a",
+   "status": 200,
+   "variant": ""
+  }
+ ],
+ "url": "http://10.20.0.226:8177"
+}

@@ -1,0 +1,37 @@
+[Unit]
+Description=Dispatch the worker lane: one CVE session at a time, its own lane lease, no checkout lease
+After=network-online.target
+
+[Service]
+Type=oneshot
+# 3 is the dispatch contract's BLOCKED: the pass refused to start a lane because a precondition did
+# not hold, and it wrote a durable record of which one. That is the loop working, so the unit must not
+# read as a fault in `systemctl status` and in the digest - exit 2 (cannot look) and 1 (work failed)
+# stay failures, because those are the two the contract means as faults.
+SuccessExitStatus=3
+# The lanes run as the checkout's owner, like their own units did: run as root and git refuses the
+# repository as "dubious ownership", which is exactly how the first live dispatch failed.
+User=operator
+Group=operator
+Environment=HOME=/home/operator
+Environment=PATH=/home/operator/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:/bin
+Environment=FLEET_FILTER_REPO=<repository>
+Environment=FLEET_FILTER_STATE=/var/lib/fleet-filter
+Environment=GIT_TERMINAL_PROMPT=0
+# Per-lane ceilings are declared in bin/dispatch.py: each lane's own session ceilings (the CVE lane's
+# 14400, the review lane's 10800) plus the release and the gate that follow them. The dispatcher gives a
+# lane that long, and this number can only raise it. Setting it equal to a lane's own session ceiling is
+# what killed the CVE lane before its release, its attempt count and its parking decision could run: the
+# lane's ceiling is something the dispatcher has to outlast, not a budget it may shorten.
+Environment=FLEET_FILTER_DISPATCH_TIMEOUT=14400
+# The pass budget is checked between items, so one lane may run past it by the ceiling of the chain it is
+# in the middle of.
+Environment=FLEET_FILTER_DISPATCH_BUDGET=18000
+# The worker pass carries only the cve-worker lane, whose declared budget is 18000s (the 14400s session
+# plus 3600s for the release and its gate). The pass budget is checked between items, so the unit
+# outlasts the budget plus one more lane: 18000 + 18000.
+TimeoutStartSec=36000
+ExecStart=/usr/local/sbin/fleet-filter-dispatch run --lane cve-worker
+
+[Install]
+WantedBy=multi-user.target

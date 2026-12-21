@@ -175,6 +175,13 @@ STATE_ENV = _leases.STATE_ENV
 DEFAULT_STATE = _leases.DEFAULT_STATE
 CHECKOUT = _leases.CHECKOUT
 LANE_PREFIX = _leases.LANE_PREFIX
+# Lanes that do not take the checkout lease. The cve-worker session works in tmp/worktrees/<CVE>, and
+# every write it makes to the shared checkout (release-cve's merge and publish) already goes through
+# bin/worktree-lock.sh, so the checkout lease it used to hold for a whole four-hour session served
+# only to stop the maintenance lanes: a 2026-12-20 pass put a 4 h worker session ahead of everything
+# and release PRs piled up behind it. The worker lane runs in its own dispatch pass on its own lane
+# lease; the maintenance lanes keep the checkout lease. See bin/loop-units.py for the two timers.
+CHECKOUT_FREE_LANES = {"cve-worker"}
 LEASE_GRACE = _leases.LEASE_GRACE
 UNREADABLE_GRACE = _leases.UNREADABLE_GRACE
 HEARTBEAT_ENV = _leases.HEARTBEAT_ENV
@@ -707,7 +714,7 @@ def push_private(repo=None, timeout=180, state=None):
             "exit": done.returncode, "detail": detail}
 
 
-def install_runtime(repo=None, timeout=600):
+def install_runtime(repo=None, timeout=600, state=None):
     """Install the runtime scripts when an installed copy differs from the repository, else None.
 
     The timers execute the /usr/local/sbin copies, so a committed fix is not live until
@@ -716,7 +723,25 @@ def install_runtime(repo=None, timeout=600):
     the installed files. `install-runtime.sh --check` is the comparison (exit 1 when any installed
     file differs); the install itself is sudo installs and a daemon-reload, so it runs only when that
     check fails - and this is asked at the end of every pass, so it runs once per change.
+
+    Under the checkout lease, like push_private: the split makes two dispatchers tick at once, and
+    two concurrent `sudo install` + daemon-reload is not a thing to find out about in production. A
+    held lease is a skip with a reason; the install waits for a pass that owns the checkout.
     """
+    state = state or state_dir()
+    lease, _outcome = acquire(CHECKOUT, holder="dispatch:%d:install" % os.getpid(),
+                              ttl=timeout + LEASE_GRACE, state=state)
+    if lease is None:
+        return {"status": "skipped", "detail": "the checkout lease is held by another holder; the "
+                                               "runtime install waits for a pass that owns it"}
+    try:
+        return _install_runtime(repo=repo, timeout=timeout)
+    finally:
+        release(CHECKOUT, state=state)
+
+
+def _install_runtime(repo=None, timeout=600):
+    """Compare installed files with the repository and install when they differ (lease held)."""
     script = os.path.join(repo or repo_dir(), "bin", "install-runtime.sh")
     if not os.path.exists(script):
         return None
@@ -785,14 +810,27 @@ def prune_passes(state, keep=PASSES_KEPT):
     """Delete all but the newest `keep` pass snapshots; return the names removed.
 
     Newest is the last name in sort order, which is why `pass_identifier` starts with a UTC stamp.
+    A snapshot whose pass is still held by a live lease holder (`dispatch:<pid>`, the pid in the pass
+    name's suffix) is never removed: the split lets a maintenance pass tick every ten minutes while a
+    worker session runs for four hours, and the worker reads `item-worked` from its own snapshot at
+    the end of the session - after 24 newer maintenance snapshots had already pruned its directory.
     """
     directory = passes_dir(state)
     try:
         names = sorted(os.listdir(directory))
     except OSError:
         return []
+    live = set()
+    try:
+        for row in _leases.lease_rows(state):
+            if row.get("state") == "live" and str(row.get("holder") or "").startswith("dispatch:"):
+                live.add(str(row.get("holder")).split(":", 1)[1])
+    except Exception:
+        pass
     removed = []
     for name in names[:-keep] if keep > 0 else names:
+        if name.rsplit("-", 1)[-1] in live:
+            continue
         shutil.rmtree(os.path.join(directory, name), ignore_errors=True)
         removed.append(name)
     return removed
@@ -1155,24 +1193,31 @@ def run_order(order, repo=None, state=None, timeout=None, dry_run=False, lanes=N
                   % (item["lane"], len(chain), lane_limit, override))
 
         lane_lease = LANE_PREFIX + item["lane"]
-        checkout, checkout_outcome = acquire(CHECKOUT, holder="dispatch:%d" % os.getpid(),
-                                            ttl=lease_ttl, state=state)
-        if checkout is None:
-            # Somebody else owns the pass: taking no work at all is the only safe reading of that,
-            # because two dispatchers working one checkout is what the lease exists to refuse. No
-            # outcome is recorded - this dispatcher did nothing, and a row here would count a
-            # contended tick as work.
-            sys.stderr.write("dispatch: another dispatcher holds the checkout lease; "
-                             "no work taken\n")
-            return 0, outcomes, "checkout-lease-held"
+        # A checkout-free lane takes only its own lane lease, so it never blocks a maintenance pass
+        # (and is never blocked by one holding the checkout for a drift gate).
+        if item["lane"] in CHECKOUT_FREE_LANES:
+            checkout, checkout_outcome = None, "lane-only"
+        else:
+            checkout, checkout_outcome = acquire(CHECKOUT, holder="dispatch:%d" % os.getpid(),
+                                                ttl=lease_ttl, state=state)
+            if checkout is None:
+                # Somebody else owns the pass: taking no work at all is the only safe reading of that,
+                # because two dispatchers working one checkout is what the lease exists to refuse. No
+                # outcome is recorded - this dispatcher did nothing, and a row here would count a
+                # contended tick as work.
+                sys.stderr.write("dispatch: another dispatcher holds the checkout lease; "
+                                 "no work taken\n")
+                return 0, outcomes, "checkout-lease-held"
         held, _lane_outcome = acquire(lane_lease, holder="dispatch:%d" % os.getpid(),
                                       ttl=lease_ttl, state=state)
         if held is None:
             # Not a failure: somebody else is already running this lane, and two copies of one lane
             # is exactly what the lease exists to refuse.
-            release(CHECKOUT, state=state)
+            if checkout is not None:
+                release(CHECKOUT, state=state)
             print("dispatch: %s is already running; skipping its item" % lane_lease)
             continue
+        leases_taken = [lane_lease] + ([CHECKOUT] if checkout is not None else [])
         started = utcnow()
         code, detail = 0, ""
         steps = []
@@ -1185,12 +1230,12 @@ def run_order(order, repo=None, state=None, timeout=None, dry_run=False, lanes=N
         except OSError:
             pass
         os.makedirs(os.path.dirname(worked_file), exist_ok=True)
-        guard.begin(fields, [lane_lease, CHECKOUT])
+        guard.begin(fields, leases_taken)
 
         def lane_started(proc):
             """Record the lane's process group in both leases, and let the guard stop it on a signal."""
             guard.watch(proc)
-            for resource in (lane_lease, CHECKOUT):
+            for resource in leases_taken:
                 renew(resource, ttl=lease_ttl, state=state, pgid=proc.pid)
 
         entry = None
@@ -1201,15 +1246,15 @@ def run_order(order, repo=None, state=None, timeout=None, dry_run=False, lanes=N
                 record_outcome(state, dict(fields, at=stamp(started), cve=item.get("cve"),
                                            exit=None, outcome="started", seconds=0, detail="",
                                            steps=[]))
-                with lease_heartbeat([lane_lease, CHECKOUT], lease_ttl, state=state):
+                with lease_heartbeat(leases_taken, lease_ttl, state=state):
                     # Every step of the chain runs in order under its own ceiling; the first non-zero
                     # stops it, because a worker that did not get its item queued has nothing to work.
                     for position, step in enumerate(chain):
                         argv = step.split()
                         script = snapshot_files.get(argv[0]) or os.path.join(repo, argv[0])
                         step_limit = step_timeout(item["lane"], step, position, len(chain))
-                        renew(lane_lease, ttl=lease_ttl, state=state)
-                        renew(CHECKOUT, ttl=lease_ttl, state=state)
+                        for resource in leases_taken:
+                            renew(resource, ttl=lease_ttl, state=state)
                         began = utcnow()
                         code, detail = invoke(script, repo=repo, timeout=step_limit, state=state,
                                               extra_args=argv[1:] + item_arguments(item, position),
@@ -1379,7 +1424,10 @@ def main(argv=None):
     # naming why - when the pass would have run that lane at all. `order` and `status` ask the same
     # question without the journal write, and `--dry-run` runs nothing.
     lanes = set(args.lane) if args.lane else None
-    order = work_order(repo=repo, state=state, consult_selector=True,
+    # A worker-only pass does not need the review selector (that is the maintenance pass's question; the
+    # selector call mints a token) and does not install the runtime - the maintenance pass does both.
+    worker_only = bool(lanes) and lanes <= CHECKOUT_FREE_LANES
+    order = work_order(repo=repo, state=state, consult_selector=not worker_only,
                        record_skips=not args.dry_run and (not lanes or "cve-worker" in lanes))
     if args.force_due:
         # A manual pass on the named lanes (the check above guarantees a name): their cadence is the
@@ -1406,7 +1454,8 @@ def main(argv=None):
     pushed = push_private(repo=repo, state=state)
     if pushed:
         print("dispatch: private remote %s (%s)" % (pushed["status"], pushed["detail"][:80]))
-    installed = install_runtime(repo=repo)
+    installed = None if worker_only or why == "checkout-lease-held" else \
+        install_runtime(repo=repo, state=state)
     if installed:
         print("dispatch: runtime %s (%s)" % (installed["status"], installed["detail"][:120]))
     print("dispatch: %s (%d item(s) recorded)" % (why, len(outcomes)))

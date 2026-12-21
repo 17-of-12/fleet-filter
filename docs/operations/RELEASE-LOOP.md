@@ -82,6 +82,40 @@ corrupting the pipeline.
 | `github-audit` | weekly | eight repository security settings, read from the API fields that carry them |
 | `scratch-prune` | daily 04:37 | reaps `tmp/`: the scratch every tool writes and none of them reaped - 48 h for tool scratch, 30 days for packets and captures (friction-131) |
 
+## Two dispatchers, one janitor, one probe
+
+Every lane used to run from one serial pass under one checkout lease. A cve-worker session can run for
+four hours, so review, drift, intake, triage, friction and the record repair waited behind it - nine
+release pull requests piled up from 2026-12-17 to 2026-12-21 while one worker session after another held
+the lease. The lanes are now split by what they need:
+
+- `fleet-filter-worker-dispatch.timer` (20 min) runs `dispatch.py run --lane cve-worker`. That lane
+  takes only its own `lane:cve-worker` lease (its shared-checkout writes already go through
+  `bin/worktree-lock.sh`), so a session never blocks the maintenance pass.
+- `fleet-filter-dispatch.timer` (10 min) runs the maintenance lanes - `pr-review`, `publish-drift`,
+  `candidate-intake`, `cve-triage`, `friction` and `reconcile` - under the checkout lease.
+- The `reconcile` lane (30 min) is the one owner of lifecycle repair: `bin/reconcile-published.py
+  --apply` (record to published when the manifest is on public main), `bin/close-published-releases.py`
+  (close a release pull request whose CVE is already published; close a stale release pull request whose
+  gate is not green or whose verdict failed and requeue its CVE; republish a `released` record with no
+  pull request through `release-cve.sh --pr-only`), and `bin/loop-state.py reconcile` (queue hygiene:
+  retire a live `.json` beside its `.json.done`, drop orphan `.attempts`).
+- `bin/pipeline-health.py` answers "is anything stuck" as one exit status over records, queue, lanes,
+  pull requests, drift and unpushed commits. `fleet-filter-stuck-watch.timer` runs it every 15 minutes
+  and appends one block per run to `/var/lib/fleet-filter/stuck-watch.log`: `== <time>` followed by
+  `NOTHING STUCK (...)` or one `STUCK: <finding>` line each.
+- `bin/certify-clean-day.py` reads that archive: exit 0 when it holds a continuous 24 h stretch of clean
+  samples no more than 20 minutes apart, every cadence lane ran successfully inside it and at least one
+  cve-worker session closed `ran`; exit 1 with the reason otherwise.
+
+Two rules the clean-day window depends on. A dependabot bump merged on public must be carried into the
+private tree first - `bin/pr-review-worker.sh`'s merge path calls `bin/ingest-public-bump.py --pr N`,
+which applies the diff under `bin/worktree-lock.sh` and refuses the merge when it no longer applies,
+because a public-only commit makes `publish-public.sh --verify-stamp` refuse every later publish (PR
+#178, 2026-12-21). And no manual edit or publish in the shared checkout while the clock runs: the probe
+measures the loop's own leases and rows, so a hand-run session collides with a pass and resets the
+stretch (the 18:43Z failures of 2026-12-21 were one).
+
 ## One work item
 
 A queue file is what four producers write and one consumer reads, so it has exactly one
@@ -399,7 +433,7 @@ a port:
 | `FLEET_FILTER_INTAKE_WORK` | `$FLEET_FILTER_STATE/intake` — the candidate lists handed to a session |
 | `FLEET_FILTER_INTAKE_LOCK` | `$FLEET_FILTER_STATE/candidate-intake.lock` |
 | `FLEET_FILTER_DIGEST` | `$FLEET_FILTER_STATE/digest` — where the daily page is written |
-| `FLEET_FILTER_CLONE` | `$FLEET_FILTER_REPO/tmp/public-clone` — the persistent export clone |
+| `FLEET_FILTER_CLONE` | `$FLEET_FILTER_REPO/tmp/public-clone` — the persistent export clone; from a `git worktree` checkout, the main checkout's copy, because `tmp/` is ignored and a worktree has none of its own (friction-170) |
 | `FLEET_FILTER_PUBLISH_LOCK` | `$FLEET_FILTER_STATE/publish-if-drift.lock` |
 | `FLEET_FILTER_GATE_LOG` | `$FLEET_FILTER_STATE/publish-if-drift-gate.log` |
 | `FLEET_FILTER_TOKEN_FILE` | where an installation token is written (mode 0600) |
