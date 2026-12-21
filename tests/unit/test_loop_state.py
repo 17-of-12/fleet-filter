@@ -104,6 +104,57 @@ class Records(unittest.TestCase):
         self.assertIsNone(observation["suggested"])
 
 
+class QueueHygiene(unittest.TestCase):
+    """Duplicate and orphan queue files are swept by reconcile; real work is left alone."""
+
+    def setUp(self):
+        """A scratch queue and a scratch lifecycle directory."""
+        os.makedirs(str(REPO / "tmp"), exist_ok=True)
+        self.tmp = tempfile.mkdtemp(dir=str(REPO / "tmp"))
+        self.old_records, self.old_state = STATE.RECORDS, STATE.STATE
+        STATE.RECORDS = os.path.join(self.tmp, "lifecycle")
+        STATE.STATE = self.tmp
+        self.queue = os.path.join(self.tmp, "workqueue")
+        os.makedirs(self.queue)
+        os.makedirs(STATE.RECORDS)
+
+    def tearDown(self):
+        """Restore module paths and remove the scratch tree."""
+        STATE.RECORDS, STATE.STATE = self.old_records, self.old_state
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def record(self, cve, state_name):
+        """Write one lifecycle record at the given state."""
+        with open(os.path.join(STATE.RECORDS, cve + ".json"), "w") as handle:
+            json.dump({"cve": cve, "state": state_name, "state_at": None, "owner": None,
+                       "attempts": 0, "history": [], "measurements": {}}, handle)
+
+    def test_a_live_item_beside_done_for_a_published_record_is_retired(self):
+        """Reconcile retires the live item beside .json.done when the record is already published."""
+        self.record("CVE-2026-128988", "published")
+        for suffix in (".json", ".json.done"):
+            open(os.path.join(self.queue, "CVE-2026-128988" + suffix), "w").close()
+        done = list(STATE.queue_hygiene(self.queue))
+        self.assertEqual(["CVE-2026-128988"], [cve for cve, _ in done])
+        self.assertFalse(os.path.exists(os.path.join(self.queue, "CVE-2026-128988.json")))
+
+    def test_an_orphan_attempt_counter_for_a_finished_record_is_removed(self):
+        """Reconcile deletes an attempt counter whose item is gone and whose record is not working."""
+        self.record("CVE-2026-150185", "published")
+        open(os.path.join(self.queue, "CVE-2026-150185.attempts"), "w").close()
+        self.assertEqual(["CVE-2026-150185"], [cve for cve, _ in STATE.queue_hygiene(self.queue)])
+        self.assertFalse(os.path.exists(os.path.join(self.queue, "CVE-2026-150185.attempts")))
+
+    def test_a_working_items_attempts_and_item_are_left_alone(self):
+        """A working record keeps its live item and its attempt counter untouched."""
+        self.record("CVE-2026-154269", "working")
+        open(os.path.join(self.queue, "CVE-2026-154269.json"), "w").close()
+        open(os.path.join(self.queue, "CVE-2026-154269.attempts"), "w").close()
+        self.assertEqual([], list(STATE.queue_hygiene(self.queue)))
+        self.assertTrue(os.path.exists(os.path.join(self.queue, "CVE-2026-154269.json")))
+        self.assertTrue(os.path.exists(os.path.join(self.queue, "CVE-2026-154269.attempts")))
+
+
 class Observation(unittest.TestCase):
     """The measurement must not confuse "not started" with "gave up" - a rehearsal caught that."""
 

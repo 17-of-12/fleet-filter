@@ -1,0 +1,11 @@
+JSON:API base: /jsonapi
+FILTER filter[field_tags.name]=FleetLabHiddenTag
+  /jsonapi/node/article -> HTTP 400 (Content-Type: application/vnd.api+json); cannot assess
+FILTER filter[field_tags.name]=FleetLabVisibleTag
+  /jsonapi/node/article -> HTTP 400 (Content-Type: application/vnd.api+json); cannot assess
+OMITTED /jsonapi/node/article
+  /jsonapi/node/article -> HTTP 200, 1 resource(s) returned
+  meta.omitted[item--Zkeknqa] -> http://10.20.0.226:8176/jsonapi/node/article/44fec380-451d-4b56-af05-d3f60a635b17 -> HTTP 403
+  DISCLOSURE PROVEN: collection disclosed a resource identifier that JSON:API access control denies (HTTP 403)
+VERDICT: OMITTED-RESOURCE DISCLOSURE OBSERVED (on a fixed build this needs jsonapi.debug enabled)
+NOTE: 2 inconclusive check(s) were recorded; see output above

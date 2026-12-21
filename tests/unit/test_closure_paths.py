@@ -112,21 +112,35 @@ class AStuckReleaseDoesNotBlockPublishing(unittest.TestCase):
 
     def test_the_publisher_ages_a_stale_release(self):
         """Deferring to a branch that never merges is not a guard, it is a stop."""
-        source = read("bin", "publish-if-drift.sh")
+        drift = read("bin", "publish-if-drift.sh")
         # The resolver lives once, in bin/repo-python.sh, and the script sources it: fifteen copies of
         # this function drifted apart (release-cve.sh needed an argument, rehearse-failures.sh a
         # default for an unset $REPO), so the check is that the publisher still has one.
-        self.assertIn('. "${REPO}/bin/repo-python.sh"', source)
-        self.assertIn('"$(repo_python)" "${REPO}/bin/release-pr-age.py"', source)
-        self.assertIn("release-pr-age.py", source)
+        self.assertIn('. "${REPO}/bin/repo-python.sh"', drift)
+        # The aging itself moved from the bash guard into the Python janitor (reconcile lane), which
+        # owns the whole release-PR lifecycle and runs every 30 minutes rather than only on a drift
+        # pass the guard could block.
+        source = read("bin", "close-published-releases.py")
         self.assertIn("FLEET_FILTER_RELEASE_STALE_HOURS", source)
         # Requeued rather than parked: a red release PR is usually red from a lane defect that has since
         # been fixed, and the loop can re-cut its own work. When no CVE can be read from the branch or
         # the title, the pull request is closed with a comment and no loop-state record is written -
         # there is no key to park, so nothing is requeued into the wrong item either.
-        self.assertIn("--to decided --force", source)
+        self.assertIn('"--to", "decided", "--force"', source)
         self.assertIn("re-cut after stale release", source)
-        self.assertIn("could not measure the age of", source)
+        self.assertIn("could not close", source)
+
+    def test_release_cve_has_a_pr_only_repair(self):
+        """A session that merged to main and died before the PR leaves released + no PR; this repairs it."""
+        source = read("bin", "release-cve.sh")
+        self.assertIn("--pr-only)", source)
+        self.assertIn('if [ "$PR_ONLY" -eq 0 ]; then', source)
+
+    def test_the_guard_never_downgrades_a_published_record(self):
+        """CVE-2026-128988 was forced published->decided by the guard and requeued though it was out."""
+        source = read("bin", "close-published-releases.py")
+        self.assertIn('if record_state(cve, args.state) == "published":', source)
+        self.assertIn("already reads `published`", source)
 
     def test_finished_work_is_reconciled_by_the_ledger(self):
         """A `.json.done` queue entry and a `working` record is a record nobody closed.
@@ -141,17 +155,15 @@ class AStuckReleaseDoesNotBlockPublishing(unittest.TestCase):
         self.assertIn("def ledger_status(", source)
         self.assertIn('record["state"] == "working"', source)
 
-    def test_the_age_helper_reports_hours_and_number(self):
-        """The guard needs two numbers: how long, and which pull request to close."""
-        source = read("bin", "release-pr-age.py")
-        self.assertIn("%.1f %d", source)
-
     def test_the_guard_believes_the_close_before_it_acts(self):
         """Acting on a pull request that is still open re-recorded the same decision on every later run."""
-        source = read("bin", "publish-if-drift.sh")
-        self.assertIn("${CLOSED:0:1}", source)
-        self.assertLess(source.index("-o /dev/null -w '%{http_code}' -X PATCH"),
-                        source.index("--to decided --force"),
+        source = read("bin", "close-published-releases.py")
+        # close_pull raises on any non-2xx answer (urlopen), so the record is only written once the
+        # close is confirmed: the comment-and-close precedes the loop-state record in the aging loop.
+        self.assertIn("def close_pull", source)
+        self.assertIn("with urllib.request.urlopen(request, timeout=30) as response:", source)
+        self.assertLess(source.index("Closed automatically: measured open"),
+                        source.index('"loop-state.py"'),
                         "the close has to be confirmed before the record is written")
 
     def test_the_guard_reads_the_gate_before_it_closes(self):
@@ -162,9 +174,12 @@ class AStuckReleaseDoesNotBlockPublishing(unittest.TestCase):
         possible - a check-run read for the `gate` check, before the close, and a posted comment that
         names which measurement it used.
         """
-        source = read("bin", "publish-if-drift.sh")
+        source = read("bin", "close-published-releases.py")
         self.assertIn("/check-runs?per_page=100", source)
-        self.assertIn('r.get("name") == "gate"', source)
+        self.assertIn('"gate")', source)
+        self.assertLess(source.index("/check-runs?per_page=100"),
+                        source.index("Closed automatically: measured open"),
+                        "the gate has to be measured before the pull request is closed")
 
     def test_the_stale_measurement_reads_the_review_verdict_too(self):
         """A green gate is not a merge candidate on its own: the verdict is the other half.
@@ -175,25 +190,17 @@ class AStuckReleaseDoesNotBlockPublishing(unittest.TestCase):
         the rehearsal replays it end to end; pinned here is the shape: the same check-run read looks for
         `agent-review`, and the close reason carries whichever measurement decided it.
         """
-        source = read("bin", "publish-if-drift.sh")
-        self.assertIn('r.get("name") == "agent-review"', source)
+        source = read("bin", "close-published-releases.py")
+        self.assertIn('"agent-review")', source)
         self.assertIn("verdict_said in FAILING", source)
         # The reason is one string for both measurements, and the record quotes it: a reason that can
         # only say "the gate was red" is a lie when the gate was green and the verdict was not.
         self.assertIn("the agent-review verdict is %s", source)
-        self.assertIn('${AGE_HOURS}h: ${GATE_STATE}; re-cut from current main', source)
-        self.assertIn('limit, and ${GATE_STATE}', source)
+        self.assertIn("closed after %.0fh: %s; re-cut from current main", source)
+        self.assertIn("limit, and %s", source)
         self.assertNotIn("without a green gate", source,
                          "the record claims a red gate for a close the verdict decided")
-        # The close request is the one that ends with a line continuation; the reads above it end in
-        # `2>/dev/null`. Anchoring on that keeps the assertion about the release close, not the drift
-        # one earlier in the same file.
-        release_close = source.index('pulls/${STALE_PR}" \\\n')
-        self.assertLess(source.index("/check-runs?per_page=100"), release_close,
-                        "the gate has to be measured before the pull request is closed")
-        self.assertLess(source.index("GATE_STATE=${GATE_VERDICT#close }"), release_close)
-        self.assertIn("measured the gate as not green", source)
-        self.assertIn("GATE_STATE", source)
+        self.assertIn("the gate is not green - it reported %s", source)
 
     def test_a_failed_drift_measurement_is_not_reported_as_a_number(self):
         """rev-list succeeds against a stale ref, so the fetch result is part of the measurement."""

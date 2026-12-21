@@ -1,0 +1,98 @@
+[
+  {
+    "group": "baseline",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/node/article",
+    "ua": "curl/8.14.1",
+    "note": "declared by nothing (a variant-1 negative: the Drupal HTML route for the same node) - the listener proxies it and the victim answers"
+  },
+  {
+    "group": "baseline",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/user/login",
+    "ua": "curl/8.14.1",
+    "note": "declared by nothing - a Drupal page route, proxied so the session shows the site still being served"
+  },
+  {
+    "group": "baseline",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/jsonapi/node/page",
+    "ua": "curl/8.14.1",
+    "note": "declared by nothing (a variant-1 negative: a content type this site does not have, 404 10131 on both arms) - the request a `^/jsonapi/.*` rule would have claimed and this one does not"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/jsonapi",
+    "ua": "cve-2026-154269-probe",
+    "note": "declared by jsonapi_base_document at tier [2] only - recorded, never inline-answered, so this row must be proxied even though the entry claims it"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/jsonapi/node/article",
+    "ua": "cve-2026-154269-probe",
+    "note": "declared by jsonapi_collection_and_item at tier [1, 2] - the read the disclosure lives in"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/jsonapi/user/user",
+    "ua": "cve-2026-154269-probe",
+    "note": "declared by jsonapi_collection_and_item - the collection with nothing restricted to omit (631 bytes on both arms)"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/jsonapi/taxonomy_term/tags",
+    "ua": "cve-2026-154269-probe",
+    "note": "declared by jsonapi_collection_and_item - the second collection whose meta.omitted publishes an identifier (2895 with, 2363 without)"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/jsonapi/node/article/44fec380-451d-4b56-af05-d3f60a635b17",
+    "ua": "cve-2026-154269-probe",
+    "note": "declared by jsonapi_collection_and_item - the very identifier the vulnerable arm's meta.omitted discloses, which the origin answers 403"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/JsonApi/node/article",
+    "ua": "cve-2026-154269-probe",
+    "note": "declared by jsonapi_collection_and_item - the case spelling, claimed by the regex literal rather than by the matcher's fold"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/index.php/jsonapi/node/article",
+    "ua": "cve-2026-154269-probe",
+    "note": "declared by jsonapi_collection_and_item - the front-controller spelling (also under another entry's literal /index.php, so its claim key is shared)"
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "//jsonapi/node/article",
+    "ua": "cve-2026-154269-probe",
+    "note": "declared by jsonapi_collection_and_item - the merged-slash spelling the gateway does not collapse away"
+  },
+  {
+    "group": "after",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/node/article",
+    "ua": "curl/8.14.1",
+    "note": "post-drain bystander row: the same request as the baseline one, answered after the map was rendered, to show the quarantine landed on 127.0.0.3 and not on the site"
+  }
+]

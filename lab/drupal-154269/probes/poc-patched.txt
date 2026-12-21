@@ -1,0 +1,9 @@
+JSON:API base: /jsonapi
+FILTER filter[field_tags.name]=FleetLabHiddenTag
+  /jsonapi/node/article -> HTTP 400 (Content-Type: application/vnd.api+json); cannot assess
+FILTER filter[field_tags.name]=FleetLabVisibleTag
+  /jsonapi/node/article -> HTTP 400 (Content-Type: application/vnd.api+json); cannot assess
+OMITTED /jsonapi/node/article
+  /jsonapi/node/article -> HTTP 200, 1 resource(s) returned
+  no meta member
+VERDICT: ERROR (no bypass or disclosure proven; target or endpoint could not be fully assessed)

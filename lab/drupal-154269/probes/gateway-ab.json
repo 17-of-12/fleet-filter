@@ -1,0 +1,42 @@
+{
+ "arms": [
+  {
+   "arm": "with",
+   "backend": "http://10.20.0.226:8176",
+   "detection_sha256": "78c530594dbfe58f66512347453707016e89e23a629a92f8473f0ac68b2c5e84",
+   "inline": 23,
+   "inline_by_variant": {
+    "jsonapi_collection_and_item": 23
+   },
+   "mismatch": [],
+   "policy_sha256": "89efbb687762c242b92889081f3a4e91e2857f0b8755728c51bac7ac1d6bb609",
+   "port": 8876,
+   "probes": 41,
+   "proxied": 18,
+   "spool_entries": 23,
+   "unanswered": []
+  },
+  {
+   "arm": "without",
+   "backend": "http://10.20.0.226:8176",
+   "detection_sha256": "d21e3bffcbf764421d21e53b31caebbba2aa8b81b0a8a3aa77382582b2eb202f",
+   "inline": 8,
+   "inline_by_variant": {
+    "(undeclared)": 1,
+    "jsonapi_base_document": 2,
+    "jsonapi_collection_and_item": 5
+   },
+   "mismatch": [
+    " GET/core/install.php"
+   ],
+   "policy_sha256": "06ece1ce3fa8ba528f9182ad659d6bd6cdead22a5864a67f3d0612799bb4683e",
+   "port": 8877,
+   "probes": 41,
+   "proxied": 33,
+   "spool_entries": 8
+  }
+ ],
+ "cve": "CVE-2026-154269",
+ "generated": "2026-12-21T11:38:33Z",
+ "run": "data/lab/poc-runs/CVE-2026-154269-20261221T113900Z"
+}

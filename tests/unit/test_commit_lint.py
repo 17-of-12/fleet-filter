@@ -10,6 +10,7 @@ import importlib.util
 import io
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -22,13 +23,24 @@ def load(repo=None):
     """Import bin/commit-lint.py, whose name is not a module identifier.
 
     With a repo argument the module is loaded as though it lived there, because REPO - and therefore
-    where it reads .commit-lint-baseline and runs git - is decided at import time from the environment.
+    where it reads .commit-lint-baseline and runs git - is decided at import time. Friction-169 moved
+    that decision from the environment to the tree the file stands in, so the only honest way to load
+    the linter as a checkout's copy is to put the file in that checkout: a copy is written to
+    `<repo>/bin/commit-lint.py` and loaded from there. The variable is still set for the duration, so a
+    `repo` that is a plain directory rather than a checkout - the installed-copy shape - resolves to the
+    same answer through the fallback, and no test can pass by asking one mechanism and asserting what
+    the other answered.
     """
+    path = os.path.join(ROOT, "bin", "commit-lint.py")
+    if repo is not None:
+        os.makedirs(os.path.join(str(repo), "bin"), exist_ok=True)
+        path = os.path.join(str(repo), "bin", "commit-lint.py")
+        shutil.copyfile(os.path.join(ROOT, "bin", "commit-lint.py"), path)
     previous = os.environ.get("FLEET_FILTER_REPO")
     if repo is not None:
         os.environ["FLEET_FILTER_REPO"] = str(repo)
     try:
-        spec = importlib.util.spec_from_file_location("commit_lint", os.path.join(ROOT, "bin", "commit-lint.py"))
+        spec = importlib.util.spec_from_file_location("commit_lint", path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
     finally:
@@ -172,21 +184,32 @@ class TheRange(unittest.TestCase):
 
 
 class WhichCheckoutGetsLinted(unittest.TestCase):
-    """friction-158: `--repo` names the history; the environment no longer decides it.
+    """friction-158 and friction-169: the checkout is answered once, and it is the one being run.
 
-    bin/check.sh:395 derived its root from its own path and ran this file, which derived its repository
-    from $FLEET_FILTER_REPO. In a lane worktree those are two trees, so the gate published a verdict
-    about the main checkout while the branch it was gating went unread - a 74-character subject
-    (9001e6c8) passed the gate that exists to refuse it, and nothing edited inside the worktree could
-    fix the copy the gate read. Three tests, one per thing the fix had to keep: the flag outranks the
-    variable, the variable still answers when no flag is passed (the contract
-    bin/install-runtime.sh:60's installed copy at /usr/local/sbin/fleet-filter-commit-lint depends on,
-    and the half a fix that deleted the variable would have broken - friction-35's shape), and the three
-    checkout names move together rather than one of them still reading the old answer.
+    bin/check.sh derived its root from its own path and ran this file, which derived its repository from
+    $FLEET_FILTER_REPO. In a lane worktree those are two trees, so the gate published a verdict about
+    the main checkout while the branch it was gating went unread - a 74-character subject (9001e6c8)
+    passed the gate that exists to refuse it, and nothing edited inside the worktree could fix the copy
+    the gate read. friction-158 added `--repo`; friction-169 is the same release failing the same way
+    afterwards, on the half a flag cannot fix - the CVE-2026-151056 lane ran the gate in its worktree
+    with $FLEET_FILTER_REPO pointing at the primary checkout, and certified six commits of somebody
+    else's history while its own 91-character subject (0c60dd30) sat unread until main moved onto it and
+    turned the release red.
+
+    Four tests, one per answer the resolution now gives: the flag outranks everything, the checkout the
+    script stands in outranks the variable (the friction-169 half - before it, this call linted the clean
+    tree the environment named and exited 0), the variable still answers for an installed copy that has
+    no tree above it (the contract bin/install-runtime.sh:60's /usr/local/sbin/fleet-filter-commit-lint
+    depends on, and the half a fix that deleted the variable would have broken - friction-35's shape),
+    and the three checkout names move together rather than one of them still reading the old answer.
     """
 
-    def scratch(self, subject):
-        """A throwaway repository holding exactly one commit, `subject`; returns its path."""
+    def scratch(self, subject, with_linter=False):
+        """A throwaway repository holding exactly one commit, `subject`; returns its path.
+
+        With with_linter the commit also carries a copy of bin/commit-lint.py, so the linter can be run
+        the way a checkout runs its own copy rather than the way check.sh names a file with --repo.
+        """
         repo = tempfile.mkdtemp(prefix="commit-lint-scratch-")
         self.addCleanup(subprocess.run, ["rm", "-rf", repo], stdout=subprocess.DEVNULL)
         git = ["git", "-C", repo]
@@ -195,17 +218,28 @@ class WhichCheckoutGetsLinted(unittest.TestCase):
         with open(os.path.join(repo, "f"), "w") as handle:
             handle.write("f")
         subprocess.run(git + ["add", "f"], check=True, stdout=subprocess.DEVNULL)
+        if with_linter:
+            os.makedirs(os.path.join(repo, "bin"), exist_ok=True)
+            shutil.copyfile(os.path.join(ROOT, "bin", "commit-lint.py"),
+                            os.path.join(repo, "bin", "commit-lint.py"))
+            subprocess.run(git + ["add", "bin/commit-lint.py"], check=True, stdout=subprocess.DEVNULL)
         subprocess.run(git + ["-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit",
                               "-q", "-m", subject], check=True, stdout=subprocess.DEVNULL)
         return repo
 
-    def run_lint(self, args, **env_overrides):
-        """Run the real bin/commit-lint.py the way a caller does, with the environment it hands it."""
-        return subprocess.run([sys.executable, os.path.join(ROOT, "bin", "commit-lint.py")] + args,
-                              capture_output=True, text=True, env=dict(os.environ, **env_overrides))
+    def run_lint(self, args, script=None, **env_overrides):
+        """Run a bin/commit-lint.py the way a caller does, with the environment it hands it.
+
+        `script` is the copy to run; it defaults to this repository's own, which is what bin/check.sh
+        passes --repo to. Friction-169's question is what a copy that lives somewhere else answers, so
+        the caller has to be able to name the file, not only the checkout.
+        """
+        return subprocess.run([sys.executable, script or os.path.join(ROOT, "bin", "commit-lint.py")]
+                              + args, capture_output=True, text=True,
+                              env=dict(os.environ, **env_overrides))
 
     def test_the_flag_overrides_the_checkout_the_environment_names(self):
-        """The reported failure, run as the gate runs it: a clean tree cannot answer for a dirty one."""
+        """The friction-158 failure, run as the gate runs it: a clean tree cannot answer for a dirty one."""
         dirty = self.scratch("Bad subject")  # refused on two counts: no prefix, and a capital
         clean = self.scratch("chore: nothing to report")
         done = self.run_lint(["--repo", dirty, "--range", "HEAD"], FLEET_FILTER_REPO=clean)
@@ -213,16 +247,41 @@ class WhichCheckoutGetsLinted(unittest.TestCase):
         self.assertIn("Bad subject", done.stdout,
                       "the tree named by FLEET_FILTER_REPO answered for the one passed to --repo")
 
-    def test_without_the_flag_the_environment_still_names_the_checkout(self):
-        """The conservative half: a precedence was added, the old answer was not removed.
+    def test_the_checkout_the_script_stands_in_beats_the_environment(self):
+        """friction-169: no flag, and the release still graded the wrong six commits.
 
-        The installed copy has no tree above it to ask, so $FLEET_FILTER_REPO is a contract the systemd
-        units rely on; a fix that fixed check.sh by deleting the fallback would have broken it silently.
+        The linter is run from inside the dirty checkout - what `cd $WORKTREE && bin/check.sh --all` does,
+        and what `bin/release-cve.sh:141` did while $FLEET_FILTER_REPO named the pre-merge primary. The
+        tree the file stands in is the answer; the environment's clean checkout is not consulted, so this
+        refuses 0c60dd30's shape instead of certifying it. Run against the previous resolve_repo, this
+        exits 0: the environment's tree answered for the caller's own.
         """
-        dirty = self.scratch("Bad subject")
-        done = self.run_lint(["--range", "HEAD"], FLEET_FILTER_REPO=dirty)
+        dirty = self.scratch("Bad subject", with_linter=True)
+        clean = self.scratch("chore: nothing to report")
+        done = self.run_lint(["--range", "HEAD"], script=os.path.join(dirty, "bin", "commit-lint.py"),
+                             FLEET_FILTER_REPO=clean)
         self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
-        self.assertIn("Bad subject", done.stdout)
+        self.assertIn("Bad subject", done.stdout,
+                      "the environment named a checkout, so the checkout the script stands in was never read")
+
+    def test_an_installed_copy_with_no_tree_above_it_asks_the_environment(self):
+        """The contract the friction-158 test asserted, now asserted where it is actually true.
+
+        /usr/local/sbin/fleet-filter-commit-lint is a plain copy in a directory that is not a repository,
+        and the systemd units set $FLEET_FILTER_REPO for exactly that case - so the variable answers when
+        and only when there is no tree to ask. Asserting it through the installed shape is what keeps
+        friction-35's lesson (a contract deleted while another one was added) from being paid twice.
+        """
+        sbin = tempfile.mkdtemp(prefix="commit-lint-scratch-")
+        self.addCleanup(subprocess.run, ["rm", "-rf", sbin], stdout=subprocess.DEVNULL)
+        shutil.copyfile(os.path.join(ROOT, "bin", "commit-lint.py"),
+                        os.path.join(sbin, "fleet-filter-commit-lint"))
+        dirty = self.scratch("Bad subject")
+        done = self.run_lint(["--range", "HEAD"], script=os.path.join(sbin, "fleet-filter-commit-lint"),
+                             FLEET_FILTER_REPO=dirty)
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn("Bad subject", done.stdout,
+                      "$FLEET_FILTER_REPO stopped answering for the installed copy that has no tree of its own")
 
     def test_the_three_checkout_names_move_together(self):
         """REPO, PUBLISHED_CLONE and BASELINE all follow the one answer - see `configure`.

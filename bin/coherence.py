@@ -145,7 +145,12 @@ RECORDS = (
                   "bin/install-runtime.sh": "provisioner: creates the state directories",
                   "bin/journal.py": "records the reclaim stream in journal.jsonl; the "
                                     "leases/reclaimed.log path in its LEGACY table is that stream's "
-                                    "old file, and it never creates, renews or releases a lease"},
+                                    "old file, and it never creates, renews or releases a lease",
+                  "bin/pipeline-health.py": "reads the table through bin/leases.py "
+                                            "(`_load('leases.py')` then `leases.lease_state`) to answer "
+                                            "whether a lease holder is alive; it never creates, renews "
+                                            "or releases a lease - the 2026-12-21 probe used to ask "
+                                            "`/proc/<pid>` and called a renewed checkout lease dead"},
         "fact": {"owner": "bin/leases.py", "appenders": {},
                  "claim": "the checkout lease and every lane lease are leases.py's alone"},
     },
@@ -197,7 +202,19 @@ RECORDS = (
                       "runs bin/reconcile-published.py as a chain step; writes nothing itself",
                   "bin/prune-scratch.py":
                       "deletes stale scratch files whose names match a pattern list, including the "
-                      "worktree-lifecycle-* copies tests leave behind; never reads or writes a record"},
+                      "worktree-lifecycle-* copies tests leave behind; never reads or writes a record",
+                  "bin/pipeline-health.py":
+                      "globs every lifecycle record to judge what is stuck (a `working` record with no "
+                      "session and no queue item, a release with no pull); writes its own log line and "
+                      "never the record",
+                  "bin/close-published-releases.py":
+                      "reads one CVE's record to tell a published release from a leftover pull, then "
+                      "closes the pull through the GitHub API; it never writes the JSON "
+                      "(bin/loop-state.py owns it) - the fix for the nine leftover release pulls of "
+                      "2026-12-17..21",
+                  "bin/prs-needing-review.py":
+                      "reads a pull's CVE record to skip a leftover whose state already reads "
+                      "published, and writes only its own pid file in the state directory"},
         "fact": {"owner": "bin/loop-state.py", "appenders": {},
                  "claim": "loop-state.py is the only module allowed to move a record"},
     },
@@ -271,7 +288,13 @@ RECORDS = (
                     "bin/digest.py", "bin/loop-state.py", "bin/queue-item.py"),
         "roles": {"bin/cve-backlog.py": "reference: names the queue path",
                   "bin/cve-daily.sh": "reference: names the queue path",
-                  "bin/publish-if-drift.sh": "reference: names the queue path"},
+                  "bin/publish-if-drift.sh": "reference: names the queue path",
+                  "bin/close-published-releases.py":
+                      "requeues a stale release's CVE through bin/queue-item.py (never writing the "
+                      "JSON itself) and reads the queue path for FLEET_FILTER_QUEUE",
+                  "bin/pipeline-health.py": "reference: reads the queue to notice a `working` record "
+                                            "whose queue item is gone; never adds, claims or removes "
+                                            "an item"},
         "fact": None,
     },
     {
