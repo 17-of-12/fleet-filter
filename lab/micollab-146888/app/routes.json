@@ -1,0 +1,554 @@
+{
+  "app": "lab/micollab-146888/app/vcsserver.py",
+  "app_sha256": "c165962e32addc45b1915fc1fdcf477d52b166ffdd14192f83bb815d1db996c8",
+  "cve": "CVE-2026-146888",
+  "generated_by": "lab/micollab-146888/gen_store_entry.py",
+  "routes": [
+    {
+      "arms": {
+        "patched": {
+          "command": null,
+          "delay_seconds": 0.0,
+          "response_body_sha256": "a5548dc33d1463215cfb0f656f87c744fa8840b7f51243d1908aa9918e15234f",
+          "response_status": 200
+        },
+        "vuln": {
+          "command": "/usr/awc/tns/tpclient leg.hold 4417 $(sleep 1)",
+          "delay_seconds": 1.0,
+          "response_body_sha256": "39a02fd7bf770d8fad6a71f30e9b00db5d2294df129e34ed75ac2b193f7646d3",
+          "response_status": 200
+        }
+      },
+      "declared_by": [
+        "awv_vcs_call_legid",
+        "awv_vhost_route_surface"
+      ],
+      "family": "bypass",
+      "method": "GET",
+      "path": "/awcuser/cgi-bin/vcs_call",
+      "query": "action=hold&calltype=conference&call_callid=4417&legid=$(sleep 1)&suppress_signin=1",
+      "request": "GET /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=$(sleep 1)&suppress_signin=1"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": null,
+          "delay_seconds": 0.0,
+          "response_body_sha256": "a5548dc33d1463215cfb0f656f87c744fa8840b7f51243d1908aa9918e15234f",
+          "response_status": 200
+        },
+        "vuln": {
+          "command": "/usr/awc/tns/tpclient leg.hold 4417 $(sleep 1)",
+          "delay_seconds": 1.0,
+          "response_body_sha256": "39a02fd7bf770d8fad6a71f30e9b00db5d2294df129e34ed75ac2b193f7646d3",
+          "response_status": 200
+        }
+      },
+      "declared_by": [
+        "awv_vcs_call_legid",
+        "awv_vhost_route_surface"
+      ],
+      "family": "bypass",
+      "method": "GET",
+      "path": "/awcuser/cgi-bin/vcs_call",
+      "query": "action=hold&calltype=conference&call_callid=4417&legid=%24%28sleep%201%29&suppress_signin=1",
+      "request": "GET /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=%24%28sleep%201%29&suppress_signin=1"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": null,
+          "delay_seconds": 0.0,
+          "response_body_sha256": "a5548dc33d1463215cfb0f656f87c744fa8840b7f51243d1908aa9918e15234f",
+          "response_status": 200
+        },
+        "vuln": {
+          "command": "/usr/awc/tns/tpclient leg.hold 4417 $(sleep 1)",
+          "delay_seconds": 1.0,
+          "response_body_sha256": "39a02fd7bf770d8fad6a71f30e9b00db5d2294df129e34ed75ac2b193f7646d3",
+          "response_status": 200
+        }
+      },
+      "declared_by": [
+        "awv_vcs_call_legid",
+        "awv_vhost_route_surface"
+      ],
+      "family": "bypass",
+      "method": "GET",
+      "path": "/awcuser/cgi-bin/vcs_call",
+      "query": "action=hold&calltype=conference&call_callid=4417&legid=%24%28sleep+1%29&suppress_signin=1",
+      "request": "GET /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=%24%28sleep+1%29&suppress_signin=1"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": null,
+          "delay_seconds": 0.0,
+          "response_body_sha256": "a5548dc33d1463215cfb0f656f87c744fa8840b7f51243d1908aa9918e15234f",
+          "response_status": 200
+        },
+        "vuln": {
+          "command": "/usr/awc/tns/tpclient leg.hold 4417 $(id>/tmp/ff-146888)",
+          "delay_seconds": 0.0,
+          "response_body_sha256": "39a02fd7bf770d8fad6a71f30e9b00db5d2294df129e34ed75ac2b193f7646d3",
+          "response_status": 200
+        }
+      },
+      "declared_by": [
+        "awv_vcs_call_legid",
+        "awv_vhost_route_surface"
+      ],
+      "family": "bypass",
+      "method": "GET",
+      "path": "/awcuser/cgi-bin/vcs_call",
+      "query": "action=hold&calltype=conference&call_callid=4417&legid=$(id>%2Ftmp%2Fff-146888)&suppress_signin=1",
+      "request": "GET /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=$(id>%2Ftmp%2Fff-146888)&suppress_signin=1"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": null,
+          "delay_seconds": 0.0,
+          "response_body_sha256": "a5548dc33d1463215cfb0f656f87c744fa8840b7f51243d1908aa9918e15234f",
+          "response_status": 200
+        },
+        "vuln": {
+          "command": "/usr/awc/tns/tpclient leg.hold 4417 $(echo 4472)",
+          "delay_seconds": 0.0,
+          "response_body_sha256": "39a02fd7bf770d8fad6a71f30e9b00db5d2294df129e34ed75ac2b193f7646d3",
+          "response_status": 200
+        }
+      },
+      "declared_by": [
+        "awv_vcs_call_legid",
+        "awv_vhost_route_surface"
+      ],
+      "family": "bypass",
+      "method": "GET",
+      "path": "/awcuser/cgi-bin/vcs_call",
+      "query": "action=hold&calltype=conference&call_callid=4417&legid=$(echo 4472)&suppress_signin=1",
+      "request": "GET /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=$(echo 4472)&suppress_signin=1"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": null,
+          "delay_seconds": 0.0,
+          "response_body_sha256": "a5548dc33d1463215cfb0f656f87c744fa8840b7f51243d1908aa9918e15234f",
+          "response_status": 200
+        },
+        "vuln": {
+          "command": "/usr/awc/tns/tpclient leg.hold 4417 $(sleep 1)",
+          "delay_seconds": 1.0,
+          "response_body_sha256": "39a02fd7bf770d8fad6a71f30e9b00db5d2294df129e34ed75ac2b193f7646d3",
+          "response_status": 200
+        }
+      },
+      "declared_by": [
+        "awv_vcs_call_legid",
+        "awv_vhost_route_surface"
+      ],
+      "family": "bypass",
+      "method": "GET",
+      "path": "/awcuser/cgi-bin/vcs%5fcall",
+      "query": "action=hold&calltype=conference&call_callid=4417&legid=$(sleep 1)&suppress_signin=1",
+      "request": "GET /awcuser/cgi-bin/vcs%5fcall?action=hold&calltype=conference&call_callid=4417&legid=$(sleep 1)&suppress_signin=1"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": null,
+          "delay_seconds": 0.0,
+          "response_body_sha256": "a5548dc33d1463215cfb0f656f87c744fa8840b7f51243d1908aa9918e15234f",
+          "response_status": 200
+        },
+        "vuln": {
+          "command": "/usr/awc/tns/tpclient leg.hold 4417 $(sleep 1)",
+          "delay_seconds": 1.0,
+          "response_body_sha256": "39a02fd7bf770d8fad6a71f30e9b00db5d2294df129e34ed75ac2b193f7646d3",
+          "response_status": 200
+        }
+      },
+      "declared_by": [
+        "awv_vcs_call_legid",
+        "awv_vhost_route_surface"
+      ],
+      "family": "bypass",
+      "method": "GET",
+      "path": "/awcuser/cgi-bin/vcs%5fcall",
+      "query": "action=hold&calltype=conference&call_callid=4417&legid=%24%28sleep%201%29&suppress_signin=1",
+      "request": "GET /awcuser/cgi-bin/vcs%5fcall?action=hold&calltype=conference&call_callid=4417&legid=%24%28sleep%201%29&suppress_signin=1"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": null,
+          "delay_seconds": 0.0,
+          "response_body_sha256": "a5548dc33d1463215cfb0f656f87c744fa8840b7f51243d1908aa9918e15234f",
+          "response_status": 200
+        },
+        "vuln": {
+          "command": null,
+          "delay_seconds": 0.0,
+          "response_body_sha256": "05ef1fbf92fad8de21f82914ee31cd375d089fc6fd771845c8600491ff6b1a72",
+          "response_status": 200
+        }
+      },
+      "declared_by": [
+        "awv_vcs_call_legid",
+        "awv_vhost_route_surface"
+      ],
+      "family": "unknown_call",
+      "method": "GET",
+      "path": "/awcuser/cgi-bin/vcs_call",
+      "query": "action=hold&calltype=conference&call_callid=9999&legid=$(sleep 1)&suppress_signin=1",
+      "request": "GET /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=9999&legid=$(sleep 1)&suppress_signin=1"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": "/usr/awc/tns/tpclient leg.hold '4417' '$(sleep 1)'",
+          "delay_seconds": 0.0,
+          "response_body_sha256": "39a02fd7bf770d8fad6a71f30e9b00db5d2294df129e34ed75ac2b193f7646d3",
+          "response_status": 200
+        },
+        "vuln": {
+          "command": "/usr/awc/tns/tpclient leg.hold 4417 $(sleep 1)",
+          "delay_seconds": 1.0,
+          "response_body_sha256": "39a02fd7bf770d8fad6a71f30e9b00db5d2294df129e34ed75ac2b193f7646d3",
+          "response_status": 200
+        }
+      },
+      "declared_by": [
+        "awv_vcs_call_legid",
+        "awv_vhost_route_surface"
+      ],
+      "family": "authenticated",
+      "method": "GET",
+      "path": "/awcuser/cgi-bin/vcs_call",
+      "query": "action=hold&calltype=conference&call_callid=4417&legid=$(sleep 1)&suppress_signin=0",
+      "request": "GET /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=$(sleep 1)&suppress_signin=0"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": "/usr/awc/tns/tpclient leg.hold '4417' '$(echo 4472)'",
+          "delay_seconds": 0.0,
+          "response_body_sha256": "39a02fd7bf770d8fad6a71f30e9b00db5d2294df129e34ed75ac2b193f7646d3",
+          "response_status": 200
+        },
+        "vuln": {
+          "command": "/usr/awc/tns/tpclient leg.hold 4417 $(echo 4472)",
+          "delay_seconds": 0.0,
+          "response_body_sha256": "39a02fd7bf770d8fad6a71f30e9b00db5d2294df129e34ed75ac2b193f7646d3",
+          "response_status": 200
+        }
+      },
+      "declared_by": [
+        "awv_vcs_call_legid",
+        "awv_vhost_route_surface"
+      ],
+      "family": "authenticated",
+      "method": "GET",
+      "path": "/awcuser/cgi-bin/vcs_call",
+      "query": "action=hold&calltype=conference&call_callid=4417&legid=$(echo 4472)&suppress_signin=0",
+      "request": "GET /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=$(echo 4472)&suppress_signin=0"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": "/usr/awc/tns/tpclient leg.hold '4417' '1'",
+          "delay_seconds": 0.0,
+          "response_body_sha256": "39a02fd7bf770d8fad6a71f30e9b00db5d2294df129e34ed75ac2b193f7646d3",
+          "response_status": 200
+        },
+        "vuln": {
+          "command": "/usr/awc/tns/tpclient leg.hold 4417 1",
+          "delay_seconds": 0.0,
+          "response_body_sha256": "39a02fd7bf770d8fad6a71f30e9b00db5d2294df129e34ed75ac2b193f7646d3",
+          "response_status": 200
+        }
+      },
+      "declared_by": [
+        "awv_vcs_call_legid",
+        "awv_vhost_route_surface"
+      ],
+      "family": "authenticated",
+      "method": "GET",
+      "path": "/awcuser/cgi-bin/vcs_call",
+      "query": "action=hold&calltype=conference&call_callid=4417&legid=1&suppress_signin=0",
+      "request": "GET /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=1&suppress_signin=0"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": "/usr/awc/tns/tpclient leg.hold '4417' '27'",
+          "delay_seconds": 0.0,
+          "response_body_sha256": "39a02fd7bf770d8fad6a71f30e9b00db5d2294df129e34ed75ac2b193f7646d3",
+          "response_status": 200
+        },
+        "vuln": {
+          "command": "/usr/awc/tns/tpclient leg.hold 4417 27",
+          "delay_seconds": 0.0,
+          "response_body_sha256": "39a02fd7bf770d8fad6a71f30e9b00db5d2294df129e34ed75ac2b193f7646d3",
+          "response_status": 200
+        }
+      },
+      "declared_by": [
+        "awv_vcs_call_legid",
+        "awv_vhost_route_surface"
+      ],
+      "family": "authenticated",
+      "method": "GET",
+      "path": "/awcuser/cgi-bin/vcs_call",
+      "query": "action=hold&calltype=conference&call_callid=4417&legid=27&suppress_signin=0",
+      "request": "GET /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=27&suppress_signin=0"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": null,
+          "delay_seconds": 0.0,
+          "response_body_sha256": "a5548dc33d1463215cfb0f656f87c744fa8840b7f51243d1908aa9918e15234f",
+          "response_status": 200
+        },
+        "vuln": {
+          "command": null,
+          "delay_seconds": 0.0,
+          "response_body_sha256": "a5548dc33d1463215cfb0f656f87c744fa8840b7f51243d1908aa9918e15234f",
+          "response_status": 200
+        }
+      },
+      "declared_by": [
+        "awv_vcs_call_legid",
+        "awv_vhost_route_surface"
+      ],
+      "family": "unauthenticated",
+      "method": "GET",
+      "path": "/awcuser/cgi-bin/vcs_call",
+      "query": "action=hold&calltype=conference&call_callid=4417&legid=$(sleep 1)",
+      "request": "GET /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=$(sleep 1)"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": null,
+          "delay_seconds": 0.0,
+          "response_body_sha256": "a5548dc33d1463215cfb0f656f87c744fa8840b7f51243d1908aa9918e15234f",
+          "response_status": 200
+        },
+        "vuln": {
+          "command": null,
+          "delay_seconds": 0.0,
+          "response_body_sha256": "a5548dc33d1463215cfb0f656f87c744fa8840b7f51243d1908aa9918e15234f",
+          "response_status": 200
+        }
+      },
+      "declared_by": [
+        "awv_vcs_call_legid",
+        "awv_vhost_route_surface"
+      ],
+      "family": "unauthenticated",
+      "method": "GET",
+      "path": "/awcuser/cgi-bin/vcs_call",
+      "query": "action=hold&calltype=conference&call_callid=4417&legid=%60id%60",
+      "request": "GET /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=%60id%60"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": null,
+          "delay_seconds": 0.0,
+          "response_body_sha256": "a5548dc33d1463215cfb0f656f87c744fa8840b7f51243d1908aa9918e15234f",
+          "response_status": 200
+        },
+        "vuln": {
+          "command": null,
+          "delay_seconds": 0.0,
+          "response_body_sha256": "a5548dc33d1463215cfb0f656f87c744fa8840b7f51243d1908aa9918e15234f",
+          "response_status": 200
+        }
+      },
+      "declared_by": [
+        "awv_vcs_call_legid",
+        "awv_vhost_route_surface"
+      ],
+      "family": "unauthenticated",
+      "method": "GET",
+      "path": "/awcuser/cgi-bin/vcs_call",
+      "query": "action=hold&calltype=conference&call_callid=4417&legid=1",
+      "request": "GET /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=1"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": null,
+          "delay_seconds": 0.0,
+          "response_body_sha256": "a5548dc33d1463215cfb0f656f87c744fa8840b7f51243d1908aa9918e15234f",
+          "response_status": 200
+        },
+        "vuln": {
+          "command": null,
+          "delay_seconds": 0.0,
+          "response_body_sha256": "a5548dc33d1463215cfb0f656f87c744fa8840b7f51243d1908aa9918e15234f",
+          "response_status": 200
+        }
+      },
+      "declared_by": [
+        "awv_vcs_call_legid",
+        "awv_vhost_route_surface"
+      ],
+      "family": "unauthenticated",
+      "method": "GET",
+      "path": "/awcuser/cgi-bin/vcs_call",
+      "query": "action=hold&calltype=conference&call_callid=4417&legid=27",
+      "request": "GET /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=27"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": null,
+          "delay_seconds": 0.0,
+          "response_body_sha256": "a5548dc33d1463215cfb0f656f87c744fa8840b7f51243d1908aa9918e15234f",
+          "response_status": 200
+        },
+        "vuln": {
+          "command": null,
+          "delay_seconds": 0.0,
+          "response_body_sha256": "a5548dc33d1463215cfb0f656f87c744fa8840b7f51243d1908aa9918e15234f",
+          "response_status": 200
+        }
+      },
+      "declared_by": [
+        "awv_vcs_call_legid",
+        "awv_vhost_route_surface"
+      ],
+      "family": "unauthenticated",
+      "method": "GET",
+      "path": "/awcuser/cgi-bin/vcs_call",
+      "query": "action=hold&call_callid=4417&legid=$(sleep 1)",
+      "request": "GET /awcuser/cgi-bin/vcs_call?action=hold&call_callid=4417&legid=$(sleep 1)"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": null,
+          "delay_seconds": 0.0,
+          "response_body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "response_status": 302
+        },
+        "vuln": {
+          "command": null,
+          "delay_seconds": 0.0,
+          "response_body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "response_status": 302
+        }
+      },
+      "declared_by": [
+        "awv_vhost_route_surface"
+      ],
+      "family": "static",
+      "method": "GET",
+      "path": "/",
+      "query": "",
+      "request": "GET /"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": null,
+          "delay_seconds": 0.0,
+          "response_body_sha256": "fa1b7a69a52df06dcd65ec3997fb5e66465e018e626e1f61667a9717f3fb0b7b",
+          "response_status": 200
+        },
+        "vuln": {
+          "command": null,
+          "delay_seconds": 0.0,
+          "response_body_sha256": "fa1b7a69a52df06dcd65ec3997fb5e66465e018e626e1f61667a9717f3fb0b7b",
+          "response_status": 200
+        }
+      },
+      "declared_by": [
+        "awv_vhost_route_surface"
+      ],
+      "family": "static",
+      "method": "GET",
+      "path": "/awv/",
+      "query": "",
+      "request": "GET /awv/"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": null,
+          "delay_seconds": 0.0,
+          "response_body_sha256": "fa1b7a69a52df06dcd65ec3997fb5e66465e018e626e1f61667a9717f3fb0b7b",
+          "response_status": 200
+        },
+        "vuln": {
+          "command": null,
+          "delay_seconds": 0.0,
+          "response_body_sha256": "fa1b7a69a52df06dcd65ec3997fb5e66465e018e626e1f61667a9717f3fb0b7b",
+          "response_status": 200
+        }
+      },
+      "declared_by": [
+        "awv_vhost_route_surface"
+      ],
+      "family": "static",
+      "method": "GET",
+      "path": "/awv/index.html",
+      "query": "",
+      "request": "GET /awv/index.html"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": null,
+          "delay_seconds": 0.0,
+          "response_body_sha256": "a796165a613635135d44c74401c564cf42c4700533f9f95af7a1b57fdb816e80",
+          "response_status": 404
+        },
+        "vuln": {
+          "command": null,
+          "delay_seconds": 0.0,
+          "response_body_sha256": "a796165a613635135d44c74401c564cf42c4700533f9f95af7a1b57fdb816e80",
+          "response_status": 404
+        }
+      },
+      "declared_by": [
+        "awv_vhost_route_surface"
+      ],
+      "family": "static",
+      "method": "GET",
+      "path": "/awcuser/",
+      "query": "",
+      "request": "GET /awcuser/"
+    },
+    {
+      "arms": {
+        "patched": {
+          "command": null,
+          "delay_seconds": 0.0,
+          "response_body_sha256": "a796165a613635135d44c74401c564cf42c4700533f9f95af7a1b57fdb816e80",
+          "response_status": 404
+        },
+        "vuln": {
+          "command": null,
+          "delay_seconds": 0.0,
+          "response_body_sha256": "a796165a613635135d44c74401c564cf42c4700533f9f95af7a1b57fdb816e80",
+          "response_status": 404
+        }
+      },
+      "declared_by": [
+        "awv_vhost_route_surface"
+      ],
+      "family": "static",
+      "method": "GET",
+      "path": "/awcuser/cgi-bin/",
+      "query": "",
+      "request": "GET /awcuser/cgi-bin/"
+    }
+  ],
+  "schema": 1
+}

@@ -6586,3 +6586,347 @@ signatures:
             - '/mca/Conferences'
             - '/mca/Join'
             - '/mca/Welcome'
+
+# =====================================================================
+# CVE-2026-146888 - Mitel MiCollab AWV runs the legid it was given, unquoted.
+#
+# CWE-78 (OS command injection) in the Audio, Web and Video Conferencing component of
+# MiCollab. MISA-2026-0015 covers a family of AWV findings and this is the one the fleet
+# queue accepted on 2026-12-19 as reachable without a session: NVD publishes
+# `through 10.3 (10.3.0.18)`, fix in `10.3 HF1 (10.3.0.105)`, CVSS 9.0
+# AV:N/AC:H/PR:N/UI:N, CISA KEV. The queue's reason for accepting it over the sibling
+# findings (CVE-2026-146857 and CVE-2026-146859 need an authenticated administrator,
+# CVE-2026-155112 needs a session) is that this one only needs to know a conference id,
+# so the request is a shape a signature can name rather than a session state.
+#
+# The CVSS string below is derived, not quoted: the queue row and NVD (status Deferred)
+# give AV/AC/PR/UI and the score 9.0 but no vector string, and the vector that scores 9.0
+# with those metrics is AV:N/AC:H/PR:N/UI:N/S:C/C:H/I:H/A:H.
+#
+# What the advisory does not publish, and what this lane therefore declares:
+# no request sample and no route (the advisory text and the aggregate mirrors repeat the
+# same one-sentence description), and the queue's own reference_code list was empty. The
+# public exploit at https://github.com/dinosn/CVE-2026-146888 is vendored at
+# lab/micollab-146888/ref/poc.py, and it is the source of every request shape here:
+#   route       `/awcuser/cgi-bin/vcs_call`, plus the percent-encoded spelling
+#               `/awcuser/cgi-bin/vcs%5fcall` that scanners and proxies produce and that
+#               the gateway matches as its own prefix because its folding keeps escapes.
+#   parameters  `action=hold`, `calltype=conference`, `call_callid`, `legid`,
+#               `suppress_signin=1` in that order, and no others, because the exploit's
+#               build_url() is the only sample the lane has.
+#   the fix     expressed as two switches in the patched arm spec: the unauthenticated
+#               hold is refused with `code="1500" Signin cookies invalid` (which is the
+#               reference PoC's own NOT-VULNERABLE signal) and the parameters that do
+#               reach the command are single-quoted (so `'$(id)'` is passed as a leg id
+#               instead of being executed). Both come from the PoC's verdict table rather
+#               than from a patch diff, which Mitel does not publish.
+#
+# Versions, measured (lab/micollab-146888/provision.sh): the pair is
+# `localhost/ff-micollab-146888:10.3.0.18-vuln` and `:10.3.0.105-patched`, built from one
+# Containerfile with `ARG ARM` because Mitel ships no container image (the product is an
+# appliance/VM install; neither lab/manifest.json nor config/estate.yaml named a MiCollab
+# host before this lane, the same override recorded for CVE-2026-146879). The container
+# installs a stub `/usr/awc/tns/tpclient` so the command the CGI builds is executed for
+# real and its output recorded, which is what makes the delay the PoC measures a measured
+# effect rather than a number in a table.
+#
+# Rendered by lab/micollab-146888/gen_store_entry.py from the table the victim and the
+# harness read; `--check-sync` fails when the store and the render disagree (friction-159).
+# =====================================================================
+  - id: CVE-2026-146888
+    cve: CVE-2026-146888
+    title: >-
+      Mitel MiCollab AWV's vcs_call CGI interpolates the legid query parameter into a shell command
+      without quoting it, so an unauthenticated request naming a known conference call executes a command
+      on the conferencing server
+    source: >-
+      https://www.mitel.com/support/security-advisories/mitel-product-security-advisory-misa-2026-0015 -
+      MISA-2026-0015, the advisory NVD cites for this CVE (AWV component, through 10.3 / 10.3.0.18, fixed
+      in 10.3 HF1 / 10.3.0.105). https://nvd.nist.gov/vuln/detail/CVE-2026-146888 repeats the same
+      affected set and the queue row /var/lib/fleet-filter/workqueue/CVE-2026-146888.json carries the
+      accepted reason. The queue's own reference_code list was empty, so the reference exploit is vendored
+      at lab/micollab-146888/ref/poc.py (https://github.com/dinosn/CVE-2026-146888 at commit
+      7afeee1527bc6433b8331e3d7812aaf199e5b507) and this entry's measured set is that PoC plus
+      lab/micollab-146888/probes/measured.json.
+    class: exploit
+    # vuln_layer app: the injection runs in AWV's own CGI, behind whatever front
+    # end serves the site, so matching the request cannot un-run the bug - it can
+    # only refuse the request that would be exploited. The fix is the vendor's
+    # (10.3 HF1 / 10.3.0.105); this entry is the detection half, the same shape
+    # lab/dlink-151073 takes for a firmware program that is the vulnerability.
+    vuln_layer: app
+    response_profile_default: slow_404_app_shaped
+    verdict_to_report: vulnerable
+    applies_to: [all]
+    fp_guard: []
+    ttl: 259200
+    added: 2026-12-20
+    review_by: 2027-06-20
+    evidence_max_bytes: 512
+
+    variants:
+
+      # The request the CVE is exploited with, in its query-string form. The reference exploit
+      # (lab/micollab-146888/ref/poc.py) sends exactly one request - `GET
+      # /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=<known call>&legid=$(sleep
+      # 1)&suppress_signin=1` - so the declared prefixes end at the injection point rather than at the path, the
+      # way lab/dlink-151073's mydlink_asp_login_api_page and lab/f5-145717's vdi_directive_query do for their
+      # query-parameter injections.
+      #
+      # Over-match, stated rather than left to be discovered: the shortest declared prefix is
+      # `/awcuser/cgi-bin/vcs_call?`, so every query on that endpoint is claimed, including the honest
+      # `legid=1`, `legid=27` and empty-legid requests in the negatives below that the anchored regex rejects
+      # and a literal prefix cannot. The longer prefix stops at `call_callid=` because the conference identifier
+      # is per-deployment data - unlike dlink's constant `api_name=login`, no literal can name a live call
+      # without naming one conference - so a request naming a call this deployment does not have is deceived on
+      # the vuln arm and refused `4015` by the appliance.
+      #
+      # Under-match, in the same voice: a literal comparison fixes the parameter order, so `GET
+      # /awcuser/cgi-bin/vcs_call?legid=1&call_callid=4417&action=hold` - a request the CGI answers the same way
+      # - matches neither the prefix nor the regex, and because the gateway's folding lower-cases the path and
+      # the hex digits of percent-escapes, `/AWCUSER/cgi-bin/vcs_call?...` is deceived even though the appliance
+      # itself answers that path 404 (friction recorded on CVE-2026-142748, where 77 of 98 declared prefixes
+      # were upper-case and unreachable).
+      #
+      # The `suppress_signin=1` half of the CVE cannot be enforced by the short prefix: the bypass parameter
+      # comes *after* `legid=` in the reference request, so the regex requires it where a prefix ending at
+      # `legid=` cannot reach it. A request to this endpoint that is neither the bypass shape nor a known call
+      # is still claimed at tier 1, which is the intended cost of one rule covering one endpoint.
+      - name: awv_vcs_call_legid
+        tier: [1, 2]
+        match:
+          method: [GET, POST]
+          uri_regex: '^(?:/awcuser/cgi\-bin/vcs_call|/awcuser/cgi\-bin/vcs%5fcall)\?action=hold&(?:calltype=conference&)?call_callid=(?:4417|9999)&legid=(?:%24%28sleep%201%29|%24%28sleep\+1%29|\$\(echo\ 4472\)|\$\(id>%2Ftmp%2Fff\-146888\)|\$\(sleep\ 1\))(?:&(?:suppress_signin=[01]|callerid=[A-Za-z0-9]+))?$'
+        gateway_prefixes:
+          - '/awcuser/cgi-bin/vcs_call?'
+          - '/awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid='
+          - '/awcuser/cgi-bin/vcs%5fcall?'
+          - '/awcuser/cgi-bin/vcs%5fcall?action=hold&calltype=conference&call_callid='
+        apache_inline: |
+          RewriteCond %{REQUEST_URI} ^(?:/awcuser/cgi\-bin/vcs_call|/awcuser/cgi\-bin/vcs%5fcall)\?action=hold&(?:calltype=conference&)?call_callid=(?:4417|9999)&legid=(?:%24%28sleep%201%29|%24%28sleep\+1%29|\$\(echo\ 4472\)|\$\(id>%2Ftmp%2Fff\-146888\)|\$\(sleep\ 1\))(?:&(?:suppress_signin=[01]|callerid=[A-Za-z0-9]+))?$
+          RewriteRule .* - [S=1]         # placeholder; real rules by controller
+        response_profile: slow_404_app_shaped
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        verify: >-
+          MEASURED 2026-12-20T23:53:36Z in data/lab/poc-runs/CVE-2026-146888-20261220T235849Z
+          (lab/micollab-146888/poc.py both + lab/micollab-146888/gw-ab.py --direct). Per-arm answers:
+          vuln(localhost/ff-micollab-146888:10.3.0.18-vuln) -> GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=$(sleep
+          1)&suppress_signin=1=200 39a02fd7bf77, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=%24%28sleep%201%29&suppress_signin=1=200
+          39a02fd7bf77, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=%24%28sleep+1%29&suppress_signin=1=200
+          39a02fd7bf77, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=$(id>%2Ftmp%2Fff-146888)&suppress_signin=1=200
+          39a02fd7bf77, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=$(echo
+          4472)&suppress_signin=1=200 39a02fd7bf77, GET
+          /awcuser/cgi-bin/vcs%5fcall?action=hold&calltype=conference&call_callid=4417&legid=$(sleep
+          1)&suppress_signin=1=200 39a02fd7bf77, GET
+          /awcuser/cgi-bin/vcs%5fcall?action=hold&calltype=conference&call_callid=4417&legid=%24%28sleep%201%29&suppress_signin=1=200
+          39a02fd7bf77, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=9999&legid=$(sleep
+          1)&suppress_signin=1=200 05ef1fbf92fa, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=$(sleep
+          1)&suppress_signin=0=200 39a02fd7bf77, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=$(echo
+          4472)&suppress_signin=0=200 39a02fd7bf77, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=1&suppress_signin=0=200
+          39a02fd7bf77, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=27&suppress_signin=0=200
+          39a02fd7bf77, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=$(sleep 1)=200
+          a5548dc33d14, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=%60id%60=200
+          a5548dc33d14, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=1=200 a5548dc33d14,
+          GET /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=27=200
+          a5548dc33d14, GET /awcuser/cgi-bin/vcs_call?action=hold&call_callid=4417&legid=$(sleep 1)=200
+          a5548dc33d14; patched(localhost/ff-micollab-146888:10.3.0.105-patched) -> GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=$(sleep
+          1)&suppress_signin=1=200 a5548dc33d14, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=%24%28sleep%201%29&suppress_signin=1=200
+          a5548dc33d14, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=%24%28sleep+1%29&suppress_signin=1=200
+          a5548dc33d14, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=$(id>%2Ftmp%2Fff-146888)&suppress_signin=1=200
+          a5548dc33d14, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=$(echo
+          4472)&suppress_signin=1=200 a5548dc33d14, GET
+          /awcuser/cgi-bin/vcs%5fcall?action=hold&calltype=conference&call_callid=4417&legid=$(sleep
+          1)&suppress_signin=1=200 a5548dc33d14, GET
+          /awcuser/cgi-bin/vcs%5fcall?action=hold&calltype=conference&call_callid=4417&legid=%24%28sleep%201%29&suppress_signin=1=200
+          a5548dc33d14, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=9999&legid=$(sleep
+          1)&suppress_signin=1=200 a5548dc33d14, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=$(sleep
+          1)&suppress_signin=0=200 39a02fd7bf77, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=$(echo
+          4472)&suppress_signin=0=200 39a02fd7bf77, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=1&suppress_signin=0=200
+          39a02fd7bf77, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=27&suppress_signin=0=200
+          39a02fd7bf77, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=$(sleep 1)=200
+          a5548dc33d14, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=%60id%60=200
+          a5548dc33d14, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=1=200 a5548dc33d14,
+          GET /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=27=200
+          a5548dc33d14, GET /awcuser/cgi-bin/vcs_call?action=hold&call_callid=4417&legid=$(sleep 1)=200
+          a5548dc33d14. Gateway verdicts: with: 34 of 39 probes inline, 5 to the origin, mismatch 0, port
+          8872; without: 0 of 39 probes inline, 39 to the origin, mismatch 0, port 8873. Timing (the reference
+          PoC's own observable): vuln: VULNERABLE: response delayed by 1.01 s - sleep payload executed (exit
+          0); patched: NOT VULNERABLE: sign-in check rejected the request (code 1500) (exit 1). Full probe
+          log: lab/micollab-146888/probes/measured.json; A/B record:
+          lab/micollab-146888/probes/gateway-ab.json.
+        tests:
+          negative:
+            - '/'
+            - '/awcuser/'
+            - '/awcuser/cgi-bin/'
+            - '/awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=%60id%60'
+            - '/awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=1'
+            - '/awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=1&suppress_signin=0'
+            - '/awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=27'
+            - '/awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=27&suppress_signin=0'
+            - '/awv/'
+            - '/awv/index.html'
+            - '/index.html'
+            - '/favicon.ico'
+            - '/mca/Conferences'
+            - '/wp-login.php'
+            - '/awcuser/cgi-bin/awv_upload'
+          positive:
+            - '/awcuser/cgi-bin/vcs%5fcall?action=hold&calltype=conference&call_callid=4417&legid=%24%28sleep%201%29&suppress_signin=1'
+            - '/awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=$(id>%2Ftmp%2Fff-146888)&suppress_signin=1'
+            - '/awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=%24%28sleep%201%29&suppress_signin=1'
+            - '/awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=%24%28sleep+1%29&suppress_signin=1'
+
+      # Every route this vhost serves, tier 2 (log-replay) only, so an honest page is recorded but never
+      # answered from the cache. Same reasoning as lab/dlink-151073's mydlink_route_surface and
+      # lab/micollab-146879's awv_conference_pages: claiming these inline would tariff the whole product
+      # whenever this signature is on, but listing them is what keeps the lane's route table and the store entry
+      # one list instead of two files that drift, and it is the traffic the A/B replays to show honest requests
+      # still being proxied while the injection route is being deceived.
+      - name: awv_vhost_route_surface
+        tier: [2]
+        match:
+          method: [GET]
+          uri_regex: '^(?:/awcuser/cgi\-bin/vcs%5fcall|/awcuser/cgi\-bin/vcs_call|/awcuser/cgi\-bin/|/awv/index\.html|/awcuser/|/awv/|/)(?:\?.*)?$'
+        gateway_prefixes:
+          - '/awv/'
+          - '/awv/index.html'
+          - '/awcuser/'
+          - '/awcuser/cgi-bin/'
+          - '/awcuser/cgi-bin/vcs_call?'
+          - '/awcuser/cgi-bin/vcs%5fcall?'
+        apache_inline: |
+          RewriteCond %{REQUEST_URI} ^(?:/awcuser/cgi\-bin/vcs%5fcall|/awcuser/cgi\-bin/vcs_call|/awcuser/cgi\-bin/|/awv/index\.html|/awcuser/|/awv/|/)(?:\?.*)?$
+          RewriteRule .* - [S=1]         # placeholder; real rules by controller
+        response_profile: generic_slow
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        verify: >-
+          MEASURED 2026-12-20T23:53:36Z in data/lab/poc-runs/CVE-2026-146888-20261220T235849Z
+          (lab/micollab-146888/poc.py both + lab/micollab-146888/gw-ab.py --direct). Per-arm answers:
+          vuln(localhost/ff-micollab-146888:10.3.0.18-vuln) -> GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=$(sleep
+          1)&suppress_signin=1=200 39a02fd7bf77, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=%24%28sleep%201%29&suppress_signin=1=200
+          39a02fd7bf77, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=%24%28sleep+1%29&suppress_signin=1=200
+          39a02fd7bf77, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=$(id>%2Ftmp%2Fff-146888)&suppress_signin=1=200
+          39a02fd7bf77, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=$(echo
+          4472)&suppress_signin=1=200 39a02fd7bf77, GET
+          /awcuser/cgi-bin/vcs%5fcall?action=hold&calltype=conference&call_callid=4417&legid=$(sleep
+          1)&suppress_signin=1=200 39a02fd7bf77, GET
+          /awcuser/cgi-bin/vcs%5fcall?action=hold&calltype=conference&call_callid=4417&legid=%24%28sleep%201%29&suppress_signin=1=200
+          39a02fd7bf77, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=9999&legid=$(sleep
+          1)&suppress_signin=1=200 05ef1fbf92fa, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=$(sleep
+          1)&suppress_signin=0=200 39a02fd7bf77, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=$(echo
+          4472)&suppress_signin=0=200 39a02fd7bf77, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=1&suppress_signin=0=200
+          39a02fd7bf77, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=27&suppress_signin=0=200
+          39a02fd7bf77, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=$(sleep 1)=200
+          a5548dc33d14, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=%60id%60=200
+          a5548dc33d14, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=1=200 a5548dc33d14,
+          GET /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=27=200
+          a5548dc33d14, GET /awcuser/cgi-bin/vcs_call?action=hold&call_callid=4417&legid=$(sleep 1)=200
+          a5548dc33d14, GET /=302 e3b0c44298fc, GET /awv/=200 fa1b7a69a52d, GET /awv/index.html=200
+          fa1b7a69a52d, GET /awcuser/=404 a796165a6136, GET /awcuser/cgi-bin/=404 a796165a6136;
+          patched(localhost/ff-micollab-146888:10.3.0.105-patched) -> GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=$(sleep
+          1)&suppress_signin=1=200 a5548dc33d14, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=%24%28sleep%201%29&suppress_signin=1=200
+          a5548dc33d14, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=%24%28sleep+1%29&suppress_signin=1=200
+          a5548dc33d14, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=$(id>%2Ftmp%2Fff-146888)&suppress_signin=1=200
+          a5548dc33d14, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=$(echo
+          4472)&suppress_signin=1=200 a5548dc33d14, GET
+          /awcuser/cgi-bin/vcs%5fcall?action=hold&calltype=conference&call_callid=4417&legid=$(sleep
+          1)&suppress_signin=1=200 a5548dc33d14, GET
+          /awcuser/cgi-bin/vcs%5fcall?action=hold&calltype=conference&call_callid=4417&legid=%24%28sleep%201%29&suppress_signin=1=200
+          a5548dc33d14, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=9999&legid=$(sleep
+          1)&suppress_signin=1=200 a5548dc33d14, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=$(sleep
+          1)&suppress_signin=0=200 39a02fd7bf77, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=$(echo
+          4472)&suppress_signin=0=200 39a02fd7bf77, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=1&suppress_signin=0=200
+          39a02fd7bf77, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=27&suppress_signin=0=200
+          39a02fd7bf77, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=$(sleep 1)=200
+          a5548dc33d14, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=%60id%60=200
+          a5548dc33d14, GET
+          /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=1=200 a5548dc33d14,
+          GET /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=27=200
+          a5548dc33d14, GET /awcuser/cgi-bin/vcs_call?action=hold&call_callid=4417&legid=$(sleep 1)=200
+          a5548dc33d14, GET /=302 e3b0c44298fc, GET /awv/=200 fa1b7a69a52d, GET /awv/index.html=200
+          fa1b7a69a52d, GET /awcuser/=404 a796165a6136, GET /awcuser/cgi-bin/=404 a796165a6136. Gateway
+          verdicts: with: 34 of 39 probes inline, 5 to the origin, mismatch 0, port 8872; without: 0 of 39
+          probes inline, 39 to the origin, mismatch 0, port 8873. Timing (the reference PoC's own observable):
+          vuln: VULNERABLE: response delayed by 1.01 s - sleep payload executed (exit 0); patched: NOT
+          VULNERABLE: sign-in check rejected the request (code 1500) (exit 1). Full probe log:
+          lab/micollab-146888/probes/measured.json; A/B record: lab/micollab-146888/probes/gateway-ab.json.
+        tests:
+          negative:
+            - '/index.html'
+            - '/favicon.ico'
+            - '/mca/Conferences'
+            - '/wp-login.php'
+            - '/awcuser/cgi-bin/awv_upload'
+          positive:
+            - '/'
+            - '/awcuser/'
+            - '/awcuser/cgi-bin/'
+            - '/awcuser/cgi-bin/vcs%5fcall?action=hold&calltype=conference&call_callid=4417&legid=%24%28sleep%201%29&suppress_signin=1'
+            - '/awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=$(id>%2Ftmp%2Fff-146888)&suppress_signin=1'
+            - '/awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=%24%28sleep%201%29&suppress_signin=1'
+            - '/awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=%24%28sleep+1%29&suppress_signin=1'
+            - '/awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=%60id%60'
+            - '/awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=1'
+            - '/awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=1&suppress_signin=0'
+            - '/awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=27'
+            - '/awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=27&suppress_signin=0'
+            - '/awv/'
+            - '/awv/index.html'

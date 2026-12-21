@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "updated": "2026-12-20",
+ "updated": "2026-12-21",
  "hosts": [
   {
    "name": "ff-apache01",
@@ -684,6 +684,26 @@
       8171
      ],
      "note": "Added from the same Containerfile with ARM=patched (image id 9c3579f782e1978f034afbf212b2e2d7e990da134d43c5fd5b6443d30a35d6e9): one field of the arm spec differs - `credentials.embedded_accepted: false` - so the same 22 routes answer and the embedded credential is refused `401 {\"error\":\"Authorization failed\"}` while the deployment's own credential and the public pages still answer 200. The version is quoted from the advisory (`10.3 HF1`), not inferred, which is the difference from lab/pingam-133146's patched arm."
+    },
+    {
+     "container": "ff-micollab-146888-vuln",
+     "image": "localhost/ff-micollab-146888:10.3.0.18-vuln",
+     "version": "10.3.0.18",
+     "cve": "CVE-2026-146888",
+     "ports": [
+      8172
+     ],
+     "note": "Added 2026-12-21 from lab/micollab-146888/provision.sh (image id 5893e34adf34e6d1171e76ae2311453029b12e38fe493438cbf41188955c2cd7). The MiCollab Audio, Web and Video Conferencing (AWV) `vcs_call` surface for CVE-2026-146888 (command injection in the unquoted `legid` parameter, MISA-2026-0015 family, CVSS 9.0 `AV:N/AC:H/PR:N/UI:N` - the `AC:H` is the prior knowledge of an active conference id the exploit needs): app/vcsserver.py answers the route table its store entry renders and runs the command that table builds through `/bin/sh`, so `GET /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=%24%28sleep%201%29&suppress_signin=1` answers `200` after 1.004 s with the injected sleep executing, where the patched twin answers the same request `200` in 0.0015 s with `code=\"1500\" message=\"Signin cookies invalid\"`. Mitel ships no container image for MiCollab (appliance/VM install), so this is a built victim the way ff-micollab-146879, ff-pingam-133146 and ff-apim-139934 are; the 10.3.0.18 tag is the last release NVD's affected range names, and the arm's answer set - not a vendor byte - is the evidence. The container runs as root where the appliance's CGI runs as `www`, which the runbook records as a fidelity gap. 8172 is this CVE's vulnerable port (8173 is its patched twin; 8170/8171 are CVE-2026-146879, 8168/8169 CVE-2026-133146, 8165 CVE-2026-151113). lab/apps/micollab.md records what the emulation proves and what it does not."
+    },
+    {
+     "container": "ff-micollab-146888-patched",
+     "image": "localhost/ff-micollab-146888:10.3.0.105-patched",
+     "version": "10.3.0.105",
+     "cve": "CVE-2026-146888",
+     "ports": [
+      8173
+     ],
+     "note": "Added from the same Containerfile with ARM=patched (image id 1c817b777816d653a3867f8391b167a8c7ee086aa7b3d28e08bc2b1945076709): two fields of the arm spec differ - `unauthenticated_hold_allowed: false` and `legid_escaping: true` - so the same 22 routes answer, the unauthenticated `action=hold` is refused `code=\"1500\" message=\"Signin cookies invalid\"` before any command is built, and the command the authenticated request does build quotes the legid (`tpclient leg.hold 4417 '$(echo 4472)'` where the vulnerable arm hands it `4472`). The version is quoted from the advisory (`10.3 HF1`), not inferred."
     }
    ]
   },
