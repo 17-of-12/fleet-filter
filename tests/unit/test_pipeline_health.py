@@ -94,6 +94,18 @@ class AFailedLaneWithARetryInFlight(unittest.TestCase):
         ]
         self.assertTrue([f for f in self.probe(rows) if "last run failed" in f])
 
+    def test_a_cadence_lane_mid_retry_is_not_called_starved(self):
+        """The 2026-12-22 13:17-13:47Z shape: a retry 42 minutes into its gate, last success 5 h back."""
+        rows = [
+            row("publish-drift", "ran", "2026-12-22T08:00:00+00:00",
+                finished_at="2026-12-22T08:00:00+00:00", detail="public tree is current"),
+            row("publish-drift", "failed", "2026-12-22T11:43:13+00:00",
+                finished_at="2026-12-22T12:23:07+00:00", detail="the publish failed"),
+            row("publish-drift", "started", "2026-12-22T13:13:22+00:00"),
+        ]
+        findings = self.probe(rows)
+        self.assertEqual([f for f in findings if "last ran successfully" in f], [])
+
     def test_a_completed_retry_is_not_stuck_either(self):
         """A retry that finished `ran` replaces the failed row, so there is nothing to report."""
         rows = [
