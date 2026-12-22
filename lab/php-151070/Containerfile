@@ -111,9 +111,7 @@ RUN set -eux; \
     # code argument - every further quoted chunk on the command line is $argv, not code - so a fact\
     # written in the second chunk silently never appears while the step still succeeds. Re-read the\
     # file and require the keys to be there.\
-    php -r '$f=json_decode(file_get_contents("/var/www/html/facts.json"),true);' \
-           'foreach (["server_version","extensions_loaded","client_api","php_version"] as $k)' \
-           '{ if (!array_key_exists($k,$f) || $f[$k]===null || $f[$k]==="") { echo "facts.json missing $k\n"; exit(1);} }'; \
+    php -r '$f=json_decode(file_get_contents("/var/www/html/facts.json"),true);foreach (["server_version","extensions_loaded","client_api","php_version"] as $k) { if (!array_key_exists($k,$f) || $f[$k]===null || $f[$k]==="") { echo "facts.json missing $k\n"; exit(1);} }'; \
     # 6. the route files the store declares variants for must be the files that exist, and they must\
     #    parse on this php (a src/ edited against another arm's version fails here, not in a request).\
     php -l /var/www/html/index.php > /dev/null; \

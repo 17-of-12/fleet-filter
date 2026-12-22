@@ -39,8 +39,9 @@ How it checks
   two Containerfiles that carry a `php_major_minor` gate, so the suite cannot go green by having read
   nothing.
 * `test_the_reported_spelling_is_still_flagged` runs the checker on both texts from the ledger - the one
-  that was written and the one that replaced it - and on a scratch file, so the fix itself is under test
-  rather than only present on disk.
+  that was written and the one that replaced it - and
+  `test_the_same_code_in_a_scratch_file_is_still_caught` re-runs them from a scratch Containerfile, so
+  the fix itself is under test rather than only present on disk.
 
 What it deliberately does not check
 -----------------------------------
@@ -125,7 +126,7 @@ def containerfiles(root=ROOT):
 
 
 def php_programs(text):
-    """Every PHP program the text hands to `php -r`, in the order the file runs them."""
+    """Every PHP program the text hands to `php -r`, single-quoted ones before double-quoted ones."""
     return SINGLE_QUOTED_PHP.findall(text) + DOUBLE_QUOTED_PHP.findall(text)
 
 
