@@ -514,9 +514,33 @@ def documented_products(text):
 # gain a file on its own.
 WRITE_PATTERNS = (re.compile(r'\$\{?OUT\}?/([A-Za-z0-9_.\-]+)'), re.compile(r'\(\s*out\s*/\s*"([^"]+)"\s*\)'))
 
+# The list the script keeps for itself (friction item 185): `PRODUCTS=(diff.patch ... )`, wrapped over
+# two lines, so the pattern takes everything up to the closing parenthesis.
+PRODUCTS_DECL = re.compile(r"^PRODUCTS=\(([^)]*)\)", re.M)
+
+
+def declared_products(text=None):
+    """The script's own answer to "what does --out hold" - the names in its `PRODUCTS` array.
+
+    Before the array existed, the only place a test could learn the product set was the header comment -
+    the text `--help` prints, which `SkillDocumented` compares against the skill - so PR #169's packet
+    could hold nine of the ten products and pass every test in this file: a document checked against a
+    document says nothing about the directory (friction item 35's shape again). A script that states its
+    products in code can be held to them by a test, which is what `ScriptDocumented` now does in both
+    directions, and the header and the write sites stay checked too so the three cannot drift one at a
+    time (friction item 129 did the same job for `meta.json`'s fields).
+    """
+    match = PRODUCTS_DECL.search(script_text() if text is None else text)
+    return set() if match is None else set(match.group(1).split())
+
 
 def written_products(text):
-    """Every file name the script writes into --out, read out of the script itself."""
+    """Every file name the script writes into --out: what it declares, plus what its write sites name."""
+    return declared_products(text) | write_site_products(text)
+
+
+def write_site_products(text):
+    """The purely textual answer: every file name the write patterns find anywhere in the script."""
     found = set()
     for pattern in WRITE_PATTERNS:
         found.update(pattern.findall(text))
@@ -867,6 +891,23 @@ class ScriptDocumented(unittest.TestCase):
         text = script_text()
         stale = sorted(documented_products(text) - written_products(text))
         self.assertEqual([], stale, "in the header but never written: %s" % ", ".join(stale))
+
+    def test_the_products_the_script_declares_are_the_products_it_documents(self):
+        """friction item 185: ten names in the header, ten in the skill - and the built packet had nine.
+
+        The two tests above compare documents (and, since this change, the script's own `PRODUCTS` array)
+        with each other; this one pins the array itself, because a product added to the header and not to
+        the array - or dropped from the array while the header keeps promising it - is the same defect in
+        the one place the script now consults to answer what it wrote.
+        """
+        text = script_text()
+        declared, documented = declared_products(text), documented_products(text)
+        self.assertEqual(10, len(declared),
+                         "the script declares %d products: %s" % (len(declared), ", ".join(sorted(declared))))
+        self.assertEqual([], sorted(declared - documented),
+                         "declared by the script but not in the header: %s" % ", ".join(sorted(declared - documented)))
+        self.assertEqual([], sorted(documented - declared),
+                         "in the header but not declared: %s" % ", ".join(sorted(documented - declared)))
 
     def test_help_prints_the_whole_header(self):
         """--help printed a fixed line range, so the header grew past it and the usage line disappeared."""
@@ -1763,10 +1804,14 @@ class ExcludedPathsMarked(unittest.TestCase):
 
 
 # The bin/ modules a throwaway root has to *contain* for the script to run as itself: `--check` runs
-# `packet-freshness.py`, the builder calls `private-commits.py` and `diff-index.py`, and published.txt's
-# rename rows come from `export-public.py` (friction item 141). Linked rather than copied, so the test
-# runs the same code a review runs and cannot pass by testing a fixture that only exists in the test.
-LINKED_MODULES = ("packet-freshness.py", "private-commits.py", "diff-index.py", "export-public.py")
+# `packet-freshness.py`, the builder calls `private-commits.py` and `diff-index.py`, published.txt's
+# rename rows come from `export-public.py` (friction item 141), and the reuse path fills products with
+# `packet-tests.py` and `upstream-checksums.py` (friction item 185) - a fixture whose root lacks them can
+# only ever report a product missing, which is the defect rather than a reason to skip checking it.
+# Linked rather than copied, so the test runs the same code a review runs and cannot pass by testing a
+# fixture that only exists in the test.
+LINKED_MODULES = ("packet-freshness.py", "private-commits.py", "diff-index.py", "export-public.py",
+                  "packet-tests.py", "upstream-checksums.py")
 
 
 def stub_repo_root(root, diff_body="stub diff\n"):
@@ -1789,6 +1834,15 @@ def stub_repo_root(root, diff_body="stub diff\n"):
                      "print('faketoken')\n")
     for stub in ("publish-review.py", "github-token.py"):
         os.chmod(os.path.join(root, "bin", stub), 0o755)
+    # A tests/ tree, because `bin/packet-tests.py` - which the reuse path now runs (friction item 185) -
+    # answers from `$repo/tests` and exits 2 with nothing written when there is none. One stub file naming
+    # `bin/thing.py` is enough to make the answer real for the packets the fixtures here describe, and it
+    # costs a reuse run a tenth of a second to measure.
+    os.makedirs(os.path.join(root, "tests", "unit"), exist_ok=True)
+    with open(os.path.join(root, "tests", "unit", "test_stub.py"), "w") as handle:
+        handle.write("# Stub test file for bin/thing.py (friction item 185).\n"
+                     "import unittest\n\n\nclass Stub(unittest.TestCase):\n"
+                     "    def test_stub(self):\n        self.assertTrue(True)\n")
     return root
 
 
@@ -1813,6 +1867,26 @@ def write_pull(path, pull):
     with open(path, "w") as handle:
         json.dump(pull, handle, indent=2)
     return path
+
+
+# The rest of a packet's products, for a fixture that has to be a whole packet rather than the two files
+# the reuse rule used to look at (friction item 185). The names come from the script's own declaration, so
+# a fixture cannot be complete by the test's definition and incomplete by the script's.
+def packet_products(paths=("bin/thing.py",), omit=()):
+    """Every documented product except meta.json, as the content a fixture would have written."""
+    content = {
+        "diff.patch": "the diff this packet was built from\n",
+        "commits.txt": "stub commits\n",
+        "commits.json": "[]\n",
+        "files.txt": "".join("M %s\n" % name for name in paths),
+        "files.json": json.dumps([{"filename": name, "status": "modified",
+                                    "additions": 1, "deletions": 0} for name in paths], indent=2) + "\n",
+        "structure.txt": "stub structure\n",
+        "published.txt": "stub published\n",
+        "checksums.txt": "stub checksums\n",
+        "tests.txt": "stub tests\n",
+    }
+    return {name: text for name, text in sorted(content.items()) if name not in set(omit)}
 
 
 # The line in a packet's diff.patch that carries the hash of the patch under it (friction item 80). The

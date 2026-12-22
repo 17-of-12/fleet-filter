@@ -23,10 +23,14 @@ CLI cannot ask for is a form nobody uses.
   * the shape friction-184 reported (PR #168, a stack of whole-tree export snapshots whose tip tree holds
     every path main has, plus its own): the refusal has to carry the cost of the `--squash` it asks for,
     because the session that hit it had to go and measure it by hand before it could answer - see
-    `ExportSnapshotStack`, whose fixture is that repository in miniature.
+    `ExportSnapshotStack`, whose fixture is that repository in miniature. The print itself is asserted in
+    `CommandShape`: the first version of that feature computed the numbers into a message `main()` cut at
+    500 characters, so the measurement was returned and never shown.
 """
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import pathlib
@@ -202,6 +206,9 @@ class ExportSnapshotStack(unittest.TestCase):
         """The refusal still refuses (the rebase fails on the branch's first commit) and now measures."""
         ok, message = RECUT.rebase_onto(self.repo, self.head, "release/recut-168", main_sha=self.main)
         self.assertFalse(ok, message)
+        self.assertEqual(message.splitlines()[0], RECUT.refusal("", (2, 1, 0, 0)).splitlines()[0],
+                         "the measurement leads: main() prints the head of the message, so anything "
+                         "placed behind git's stderr is the part a person never reads")
         self.assertIn("could not apply %s" % self.first[:7], message,
                       "the git error names the branch's first commit, as the report quoted it doing")
         self.assertIn("--squash", message, "and it still names the form the caller has to choose")
@@ -249,6 +256,51 @@ class ExportSnapshotStack(unittest.TestCase):
         head = git(extra, "rev-parse", "HEAD")
         self.assertEqual(RECUT.tree_cost(extra, base, head), (0, 0, 0, 1),
                          "one renamed path, and no add or delete invented to describe it")
+
+    def test_rename_detection_is_pinned_rather_than_inherited_from_the_clone(self):
+        """A clone configured `diff.renames=false` reports the same `git mv` as an add *and* a delete.
+
+        The counts are the caller's evidence, so they cannot depend on the operator's git config: the
+        command pins `-c diff.renames=true`. Both halves are asserted here - the number the tool reports
+        and the number an unpinned `git diff` would have reported in the same repository.
+        """
+        extra = empty_repo()
+        self.addCleanup(shutil.rmtree, extra, True)
+        pathlib.Path(extra, "old.txt").write_text("content\n")
+        git(extra, "add", "-A")
+        git(extra, "commit", "-qm", "base")
+        base = git(extra, "rev-parse", "HEAD")
+        git(extra, "mv", "old.txt", "new.txt")
+        git(extra, "commit", "-qm", "rename")
+        head = git(extra, "rev-parse", "HEAD")
+        git(extra, "config", "diff.renames", "false")
+        self.assertEqual(git(extra, "-c", "diff.renames=false", "diff", "--name-status", base, head),
+                         "A\tnew.txt\nD\told.txt",
+                         "what git says in a repository with rename detection turned off")
+        self.assertEqual(RECUT.tree_cost(extra, base, head), (0, 0, 0, 1),
+                         "and what the tool reports there anyway, because it pins the setting")
+
+    def test_a_type_change_is_counted_as_a_modification_and_not_dropped(self):
+        """`T` (a file replaced by a symlink) has no letter in the tuple; it counts as a modification.
+
+        The alternative is the defect the docstring argues against for every other status: a path that
+        changed, reported as though it had not.
+        """
+        extra = empty_repo()
+        self.addCleanup(shutil.rmtree, extra, True)
+        pathlib.Path(extra, "f.txt").write_text("content\n")
+        git(extra, "add", "-A")
+        git(extra, "commit", "-qm", "base")
+        base = git(extra, "rev-parse", "HEAD")
+        pathlib.Path(extra, "f.txt").unlink()
+        os.symlink("f.txt", os.path.join(extra, "f.txt"))
+        git(extra, "add", "-A")
+        git(extra, "commit", "-qm", "f.txt becomes a symlink")
+        head = git(extra, "rev-parse", "HEAD")
+        self.assertEqual(git(extra, "-c", "diff.renames=true", "diff", "--name-status", base, head),
+                         "T\tf.txt", "git reports a type change as T, and T is not one of A, M, D or R")
+        self.assertEqual(RECUT.tree_cost(extra, base, head), (0, 1, 0, 0),
+                         "so it is reported as a modification rather than vanish from the count")
 
 
 class MergedContent(unittest.TestCase):
@@ -304,7 +356,11 @@ class CommandShape(unittest.TestCase):
     """The CLI can ask for the forms: `--squash` parses and is passed down to rebase_onto."""
 
     def _run(self, argv, rebase_return=(True, "the-form")):
-        """Call main() with the API and the git runner replaced by recorders; return everything."""
+        """Call main() with the API and the git runner replaced by recorders; return everything.
+
+        Everything includes stdout: the output is half of what a refusal is worth, and a test that reads
+        only the exit code cannot tell a printed refusal from a silent one.
+        """
         commands, bodies = [], []
 
         def fake_api(path, method="GET", body=None):
@@ -339,13 +395,15 @@ class CommandShape(unittest.TestCase):
                 mock.patch.object(RECUT, "run", side_effect=fake_run), \
                 mock.patch.object(RECUT.os.path, "isdir", return_value=True), \
                 mock.patch.object(RECUT, "rebase_onto", return_value=rebase_return) as rebase:
-            code = RECUT.main(argv)
-        return code, commands, rebase, bodies
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = RECUT.main(argv)
+        return code, commands, rebase, bodies, out.getvalue()
 
     def test_squash_is_passed_down_and_the_branch_it_cut_is_pushed(self):
         """`--pr 23 --squash`: the flag reaches rebase_onto and its branch is what gets pushed."""
-        code, commands, rebase, bodies = self._run(["--pr", "23", "--squash"],
-                                                    rebase_return=(True, RECUT.SQUASHED))
+        code, commands, rebase, bodies, _out = self._run(["--pr", "23", "--squash"],
+                                                          rebase_return=(True, RECUT.SQUASHED))
         self.assertEqual(code, 0)
         self.assertEqual(rebase.call_args.args, (CLONE, HEAD, "release/recut-23"))
         self.assertTrue(rebase.call_args.kwargs.get("squash"), "the flag has to reach the function")
@@ -357,18 +415,35 @@ class CommandShape(unittest.TestCase):
 
     def test_without_the_flag_the_default_still_rebases(self):
         """The default invocation is unchanged: no squash, and the rebase form is what is reported."""
-        code, _commands, rebase, _bodies = self._run(["--pr", "23"], rebase_return=(True, RECUT.REBASED))
+        code, _commands, rebase, _bodies, _out = self._run(["--pr", "23"],
+                                                            rebase_return=(True, RECUT.REBASED))
         self.assertEqual(code, 0)
         self.assertFalse(rebase.call_args.kwargs.get("squash", False))
         self.assertIn(RECUT.REBASED, _bodies[0]["body"])
 
     def test_a_refusal_is_exit_1_and_no_push(self):
         """When rebase_onto refuses, nothing is pushed and the pull request is left open."""
-        code, commands, _rebase, bodies = self._run(
+        code, commands, _rebase, bodies, _out = self._run(
             ["--pr", "23", "--squash"], rebase_return=(False, "the branch conflicts with main"))
         self.assertEqual(code, 1)
         self.assertEqual(commands, [["git", "fetch", "--quiet", "origin", "main", "pull/23/head"]])
         self.assertEqual(bodies, [], "no new pull request, no comment, no close")
+
+    def test_a_refusal_is_printed_whole_so_the_counts_survive(self):
+        """The message is printed as it is, so the measurement cannot be cut off behind git's stderr.
+
+        Verified on #185: the refusal was 771 characters, the first 500 of which were git's own output,
+        and this class - the only one that reaches `main()` - asserted the exit code without reading what
+        was printed, so the feature shipped inert. The message here is the real one, built by the code
+        under test, and the assertion is that all of it arrives.
+        """
+        message = RECUT.refusal("error: could not apply %s. second snapshot" % HEAD, (2, 1, 0, 0))
+        code, _commands, _rebase, _bodies, out = self._run(["--pr", "23", "--squash"],
+                                                            rebase_return=(False, message))
+        self.assertEqual(code, 1)
+        self.assertIn(message, out, "the whole refusal, not the first 500 characters of it")
+        self.assertIn("2 added, 1 modified, 0 deleted, 0 renamed path(s)", out,
+                      "the numbers friction-184 asked for are what a person actually sees")
 
 
 if __name__ == "__main__":

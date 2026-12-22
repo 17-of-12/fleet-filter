@@ -126,6 +126,23 @@
 #                   lookup is bin/packet-tests.py, and the file names the paths that have no test at all
 #                   instead of leaving "nothing here" to be mistaken for "nothing to run"
 #
+# Completeness: the ten names above are the packet, and the script holds them as a list now (friction
+# item 185: PR #169's packet shipped nine of the ten and exited 0 - the header, the skill and the test
+# that compares those two documents agreed with each other and none of them looked at the directory, so
+# the friction-35 lookup this packet exists to replace was hand-redone by every session after it, and the
+# missing file was the one bin/packet-tests.py had already been asked to produce). A build that leaves one
+# out is a failed build rather than a smaller packet, and the run ends by naming the gap:
+#   review-packet: tmp/review-169 holds 9 of the 10 documented products, missing: tests.txt
+# A packet already in --out that is being reused gets the two products whose input is the packet itself -
+# checksums.txt and tests.txt, written by bin/upstream-checksums.py and bin/packet-tests.py from
+# files.json - filled in before the reuse is reported, because rebuilding is not the only answer to a
+# file one command writes, and past 300 changed files rebuilding is no answer at all (friction item 60).
+# The other eight come from the API and the clone, so a reuse names them missing instead of rebuilding a
+# packet it has just called current. `--check` still writes nothing, and its exit code still answers only
+# the freshness question (friction item 41). What would change the call: a per-product fallback for those
+# eight - the way bin/upstream-checksums.py answers `unavailable` instead of going quiet - so a missing
+# structure.txt could be rewritten from the clone instead of only reported.
+#
 # Usage: review-packet.sh --pr 12 --out tmp/review-12
 #        review-packet.sh --pr 12 --out tmp/review-12 --check
 #                   ask only whether the packet in --out still matches pull request 12 (friction item
@@ -195,6 +212,115 @@ if [ -z "${FLEET_FILTER_CLONE:-}" ] && [ -e "$REPO/.git" ]; then
         CLONE="$main/tmp/public-clone"
     fi
 fi
+
+# The products `--out` is supposed to hold, declared as one list (friction item 185).
+#
+# Before this the ten names lived in two documents and ten write sites, which is how a build of PR #169
+# ended up holding nine files with exit status 0: the packet-tests.py call further down ran, could not
+# answer, printed its complaint and wrote nothing, while the header, the skill and the test that pins the
+# header against the skill agreed with each other without ever looking at the directory - friction item
+# 35's shape, a check that reads one artefact and vouches for the rest. `report_products` now compares
+# this list against the directory on every path that ends a run, and `write_derived_products` fills in the
+# two products whose input is the packet itself before a packet is called reused.
+#
+# Declared rather than parsed back out of the header comment for the reason `meta.json`'s fields are
+# listed in backticks instead of described (friction item 129): a name a test can read is a name a test
+# can hold the writer to, and this repository already prefers repeating a small expression in the form
+# each caller needs (bin/commit-lint.py:104, bin/check.sh:144) over inventing a library neither can
+# source. tests/unit/test_review_packet.py::ScriptDocumented pins this list against the header entry and
+# against the write sites in both directions, so a product can no longer be added, renamed or dropped in
+# one place only.
+PRODUCTS=(diff.patch commits.txt commits.json files.txt files.json meta.json structure.txt
+          published.txt checksums.txt tests.txt)
+
+# missing_products DIR - every documented product DIR does not hold, or holds empty, one per line. An
+# empty file counts as absent: bin/packet-tests.py and bin/upstream-checksums.py write a report or
+# nothing, so a zero-byte product is a step that ran and answered nothing (friction item 33).
+missing_products() {
+    local name
+    for name in "${PRODUCTS[@]}"; do
+        if [ ! -s "$1/$name" ]; then
+            printf '%s\n' "$name"
+        fi
+    done
+}
+
+# report_products DIR - one line saying whether DIR holds the list above, and the exit status that goes
+# with it: 0 when nothing is missing, 1 when something is, so no caller has to read the line to find out.
+# Every path that ends a run prints it; `--check` is the one answer that does not, because its output and
+# its exit code are the freshness answer and nothing else (friction item 41).
+report_products() {
+    local dir="$1" present=0 missing="" name
+    for name in "${PRODUCTS[@]}"; do
+        if [ -s "$dir/$name" ]; then
+            present=$((present + 1))
+        else
+            missing="$missing $name"
+        fi
+    done
+    if [ -n "$missing" ]; then
+        printf 'review-packet: %s holds %s of the %s documented products, missing:%s\n' \
+               "$dir" "$present" "${#PRODUCTS[@]}" "$missing"
+        return 1
+    fi
+    printf 'review-packet: %s holds all %s documented products\n' "$dir" "${#PRODUCTS[@]}"
+    return 0
+}
+
+# write_derived_products DIR [FORCE] - the two products whose only input is the packet itself:
+# checksums.txt (bin/upstream-checksums.py) and tests.txt (bin/packet-tests.py), each of which takes
+# `--packet DIR --out DIR/<name>` and reads DIR/files.json. Writing them needs no API call, no clone and
+# no rebuild, so the build calls this with FORCE - its files.json is new, so both answers are new - and a
+# reuse calls it without FORCE, which fills only what is missing (friction item 185: the missing
+# tests.txt cost every later session the hand-run grep the packet exists to answer, and this is that grep
+# as a call). The extraction is also the friction item 12 rule applied to the script: one answer, one
+# expression, and no way for the build and the reuse to disagree about how a product is produced.
+#
+# Neither step may cost the packet it is writing into, exactly as before the extraction. For each one:
+# exit 0 is silent; exit 1 is a finding about the content ("a pin disagrees with the registry", "a
+# changed code path has no test naming it") and is printed where findings are printed; any other exit is
+# "the helper could not answer" (friction item 33), also printed and also not fatal - `report_products`
+# is what turns a missing product into a loud result.
+write_derived_products() {
+    local dir="$1" force="${2:-}" status=0 summary=""
+
+    # Upstream checksums for every lockfile the pull request changes (friction item 9): the one hard check
+    # on a version-pin bump, put into the packet so a reviewer neither leaves it to run the query nor
+    # rediscovers that crates.io answers HTTP 403 to a request with no User-Agent. The request, the scope
+    # (only the pins this diff changes), the exit codes and the wording all live in
+    # bin/upstream-checksums.py; a mismatch is a finding and an unreachable registry is an outage, and
+    # neither is a reason to lose the products already written.
+    if [ -n "$force" ] || [ ! -s "$dir/checksums.txt" ]; then
+        status=0
+        summary=$(python3 "$REPO/bin/upstream-checksums.py" --packet "$dir" --repo "$REPO" \
+                      --out "$dir/checksums.txt" 2>&1) || status=$?
+        case "$status" in
+            0) : ;;
+            1) printf 'review-packet: %s\n' "$summary" >&2 ;;
+            *) printf 'review-packet: upstream checksums could not be checked (exit %s): %s\n' \
+                  "$status" "${summary:-no output}" >&2 ;;
+        esac
+    fi
+
+    # The tests this pull request obliges a reviewer to run (friction items 35 and 125): the rule - every
+    # test file that names a changed path, looked up by file name and never by path - used to live in two
+    # worker prompts, so every session re-derived it by hand and the reviewer it was written for, a stage 1
+    # reviewer confined to the packet, ran two of the six files that cover PR #132. A rule a reviewer has
+    # to leave the packet to apply is a rule the packet does not have.
+    if [ -n "$force" ] || [ ! -s "$dir/tests.txt" ]; then
+        status=0
+        summary=$(python3 "$REPO/bin/packet-tests.py" --packet "$dir" --repo "$REPO" \
+                      --out "$dir/tests.txt" 2>&1) || status=$?
+        case "$status" in
+            0) : ;;
+            1) printf 'review-packet: %s\n' "$summary" >&2 ;;
+            *) printf 'review-packet: the test lookup could not answer (exit %s): %s\n' \
+                  "$status" "${summary:-no output}" >&2 ;;
+        esac
+    fi
+    return 0
+}
+
 PR=""
 OUT=""
 CHECK=0
@@ -354,6 +480,11 @@ if [ -f "$OUT/meta.json" ]; then
     # that passes because it looks at one file instead of at everything it claims to cover).
     if [ "$status" = "0" ] && [ -s "$OUT/diff.patch" ]; then
         echo "review-packet: $answer - $OUT is current, reusing it without a rebuild"
+        # Friction item 185: the diff.patch test above is the same shape as the defect it was written
+        # over - one file vouching for nine. Fill in the two products this directory can answer for
+        # itself, then say what it holds, so a reused packet is never silently a partial one.
+        write_derived_products "$OUT"
+        report_products "$OUT" || :
         exit 0
     fi
     # 3 is `stale_base` (friction item 166): the stamp still describes the pull request's head and only its
@@ -366,6 +497,8 @@ if [ -f "$OUT/meta.json" ]; then
     if [ "$status" = "3" ] && [ -s "$OUT/diff.patch" ]; then
         printf 'review-packet: %s - %s is reused, the fix is bin/recut-pr.py and not a rebuild\n' \
                "$answer" "$OUT"
+        write_derived_products "$OUT"
+        report_products "$OUT" || :
         exit 0
     fi
     if [ "$status" = "0" ]; then
@@ -957,49 +1090,11 @@ summary = {
 (out / "meta.json").write_text(json.dumps(summary, indent=2) + "\n")
 PY
 
-# Upstream checksums for every lockfile the pull request changes (friction item 9): the one hard check
-# on a version-pin bump, put into the packet so a reviewer neither leaves it to run the query nor
-# rediscovers that crates.io answers HTTP 403 to a request with no User-Agent. The request, the scope
-# (only the pins this diff changes), the exit codes and the wording all live in bin/upstream-checksums.py;
-# the build survives every one of them, because a mismatch is a finding to review and an unreachable
-# registry is an outage - neither is a reason to lose the products this script has already written.
-checksum_status=0
-checksum_summary=$(python3 "$REPO/bin/upstream-checksums.py" --packet "$OUT" --repo "$REPO" \
-                       --out "$OUT/checksums.txt") || checksum_status=$?
-# Exit 1 is "a pin disagrees with the registry": a finding about the content, so it is reported where
-# findings are reported and the packet still stands. Exit 2 is "no answer" (unreadable packet, cannot
-# write, registry unreachable). Only exit 0 is silent, so neither result is mistaken for a clean pass.
-case "$checksum_status" in
-    0) : ;;
-    1) printf 'review-packet: %s\n' "$checksum_summary" >&2 ;;
-    *) printf 'review-packet: upstream checksums could not be checked (exit %s): %s\n' \
-          "$checksum_status" "$checksum_summary" >&2 ;;
-esac
-
-# The tests this pull request obliges a reviewer to run (friction item 125).
-#
-# Friction item 35 is the reason the set exists at all: a fix to bin/prs-needing-review.py changed
-# get()'s exit code, the fix's own new test passed, and tests/unit/test_pr_queue.py - the file that
-# pins that contract - went red in CI, costing a second republish round and a red gate on the fix.
-# The rule was written into two worker prompts as a grep to run by hand, which is how it stayed:
-# friction item 125 is a stage 1 reviewer, correctly confined to the packet, running two of the six
-# test files that cover PR #132 - and the one that fails on this host was not one of the two. A rule
-# a reviewer has to leave the packet to apply is a rule the packet does not have, so the answer moved
-# into bin/packet-tests.py and is written here like the two products above it.
-#
-# The same containment rule as the checksum step applies: every answer is reported and none of them
-# costs the packet. Exit 1 is "these changed paths have no test naming them" - a finding about the
-# content, printed where findings are printed - and exit 2 is "the lookup could not answer", which is
-# never allowed to read as a pass (friction item 33).
-tests_status=0
-tests_summary=$(python3 "$REPO/bin/packet-tests.py" --packet "$OUT" --repo "$REPO" \
-                    --out "$OUT/tests.txt") || tests_status=$?
-case "$tests_status" in
-    0) : ;;
-    1) printf 'review-packet: %s\n' "$tests_summary" >&2 ;;
-    *) printf 'review-packet: the test lookup could not answer (exit %s): %s\n' \
-          "$tests_status" "$tests_summary" >&2 ;;
-esac
+# checksums.txt and tests.txt, the two products bin/upstream-checksums.py and bin/packet-tests.py
+# assemble from the packet's own files.json - written by `write_derived_products` above, which the reuse
+# path calls too so a packet cannot be reported current while it is missing one of them (friction item
+# 185). `force` because this build has just replaced files.json, so both answers are new ones.
+write_derived_products "$OUT" force
 
 # The private commits the export was built from, appended below the pull request's own commits.
 #
@@ -1027,3 +1122,11 @@ if ! python3 "$REPO/bin/private-commits.py" --repo "$REPO" --paths-file "$OUT/fi
 fi
 
 echo "review-packet: $OUT (diff $(wc -l <"$OUT/diff.patch") lines, $(wc -l <"$OUT/files.txt") files, $(wc -l <"$OUT/commits.txt") commit line(s))"
+
+# The last word is the product list, not the three counts above (friction item 185). A build of PR #169
+# printed this line over nine of the ten products and exited 0 - the line describes the diff, the file
+# list and the commits, and says nothing about the other seven - so the shape of the defect was "the
+# summary and the directory were two different answers". A build that leaves a documented product out now
+# exits 1 after printing both lines, which is the same rule bin/check.sh applies to a fix that runs only
+# its own new test: a run that cannot hand over everything it promises did not build the packet.
+report_products "$OUT" || exit 1
