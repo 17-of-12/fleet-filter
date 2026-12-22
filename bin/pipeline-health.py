@@ -288,6 +288,13 @@ def check_journal(rows, now, pass_live, findings, retries=()):
         findings.append("no lane has finished in %.0f minutes and no pass is running - the dispatcher "
                         "pass or its timer is dead" % ((now - last_pass) / 60))
     for lane, cadence in sorted(scheduled.items()):
+        # A cadence lane with an attempt in flight is not starved, whatever its last success was: the
+        # dispatcher is running it now. 2026-12-22 13:17-13:47Z logged three STUCK samples against
+        # publish-drift for starvation while its retry (started 13:13) was 42 minutes into a gate run
+        # that then succeeded at 13:56 - the same false reading as the failed-last-run rule, in the
+        # other branch of this function.
+        if lane in retries:
+            continue
         last_ran = last_success.get(lane)
         overdue = CADENCE_GRACE_MINUTES * 60 + cadence
         if last_ran is None:

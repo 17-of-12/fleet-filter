@@ -1414,19 +1414,30 @@ class LeaseIdentity(unittest.TestCase):
     def test_the_lease_is_renewed_while_the_lane_runs(self):
         """A real pass over a lane that outlives the heartbeat interval: the expiry moves forward.
 
-        The lane reads the checkout lease's `expires_at` when it starts and again 1.6s later, so the
+        The lane reads the checkout lease's `expires_at` when it starts and again after it moves, so the
         assertion is about the file on disk during the run, not about the renewal function in isolation.
         """
         state = scratch()
         self.addCleanup(shutil.rmtree, str(state), True)
         samples = Path(state) / "expiry.txt"
+        # Two samples and the wait between them live in the reader, which polls until the value moves or
+        # 8s pass. The first version slept a fixed 1.6s between two reads and failed the gate twice
+        # under load (2026-12-22 19:46Z and 20:04Z) with both samples identical - the heartbeat thread
+        # had not been scheduled inside that window. The question is the same one - does the expiry move
+        # while the lane runs - asked with a deadline instead of a race against the scheduler.
         reader = write_python(Path(state) / "read-expiry.py",
-                              "import json, sys\n"
-                              "print(json.load(open(sys.argv[1])).get('expires_at'))\n")
+                              "import json, sys, time\n"
+                              "first = json.load(open(sys.argv[1])).get('expires_at')\n"
+                              "second = first\n"
+                              "deadline = time.time() + 8.0\n"
+                              "while time.time() < deadline:\n"
+                              "    time.sleep(0.05)\n"
+                              "    second = json.load(open(sys.argv[1])).get('expires_at')\n"
+                              "    if second != first:\n"
+                              "        break\n"
+                              "print(first, second)\n")
         body = ("%s %s \"$FLEET_FILTER_STATE/leases/checkout.json\" >> %s\n"
-                "sleep 1.6\n"
-                "%s %s \"$FLEET_FILTER_STATE/leases/checkout.json\" >> %s\n"
-                "exit 0\n" % (sys.executable, reader, samples, sys.executable, reader, samples))
+                "exit 0\n" % (sys.executable, reader, samples))
         repo = fake_checkout(state, body)
         # A cadence lane holds the checkout lease (a cve-worker pass no longer takes it), so the lease
         # this test samples belongs to publish-drift.
