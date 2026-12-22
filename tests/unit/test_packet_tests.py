@@ -179,10 +179,11 @@ def header(text, prefix):
 def sections(text):
     """tests.txt as {changed path: [test paths]}, the way the file spells them (`== path`, then rows).
 
-    A row is `  <test path>  <what its run printed>`; this takes the path half, so the assertions about
-    which files a change obliges stay separate from the assertions about what running them printed
-    (`results_of`). The separator is the two spaces `render` writes rather than a whitespace split, so a
-    path containing a space stays one field.
+    A row is `  <test path>  <what its run printed>  [<which tree it was measured in>]`; this takes the
+    path half, so the assertions about which files a change obliges stay separate from the assertions
+    about what running them printed (`results_of`) and from the assertions about which tree they came
+    from (`trees_of`). The separator is the two spaces `render` writes rather than a whitespace split, so
+    a path containing a space stays one field.
     """
     found, current = {}, None
     for line in text.splitlines():
@@ -200,15 +201,38 @@ def results_of(text):
     Before friction item 140 there was nothing here to parse: a row was a file name and the file said no
     more about it. One entry per listed test file is the point, so a missing entry is a failing test
     here rather than a line somebody has to notice by eye.
+
+    Since friction item 175 a row carries a third column, the tree the run came from; this returns the
+    middle column alone, so every assertion written against `result` still compares what the runner
+    printed and nothing else (`trees_of` is the other half).
     """
     results, current = {}, None
     for line in text.splitlines():
         if line.startswith("== "):
             current = line[3:].strip()
         elif current is not None and line.startswith("  ") and not line.startswith("  ("):
-            test, _, result = line.strip().partition("  ")
-            results[test] = result
+            test, _, rest = line.strip().partition("  ")
+            results[test] = rest.partition("  ")[0]
     return results
+
+
+def trees_of(text):
+    """tests.txt as {test path: the tree named on its row} - friction item 175's half of every row.
+
+    `Ran 10 tests / OK` measured the published file and `Ran 12 tests / OK` measured the private one, and
+    the packet used to print whichever one it happened to run without saying which (friction item 175). A
+    row with no bracket - the older two-column shape - maps to the empty string, so a test can assert
+    "this row names its tree" instead of eyeballing the file.
+    """
+    trees, current = {}, None
+    for line in text.splitlines():
+        if line.startswith("== "):
+            current = line[3:].strip()
+        elif current is not None and line.startswith("  ") and not line.startswith("  ("):
+            test, _, rest = line.strip().partition("  ")
+            _, _, bracket = rest.partition("  ")
+            trees[test] = bracket[1:-1] if bracket.startswith("[") and bracket.endswith("]") else bracket
+    return trees
 
 
 class TheLookupIsByNameNotByPath(unittest.TestCase):
@@ -481,6 +505,235 @@ class TheReportNamesTheObjectItMeasures(unittest.TestCase):
         self.assertEqual(["# head: %s" % self.head], header(text, "# head:"))
         self.assertEqual([], header(text, "# subject:"))
         self.assertEqual([], header(text, "# coverage:"))
+        self.assertEqual([], header(text, "# measured:"),
+                         "a render that names no trees must not claim one (friction item 175)")
+
+    def test_the_measured_line_names_the_tree_the_numbers_came_from(self):
+        """friction item 175: `# head:` says which commit, `# measured:` says which directory.
+
+        This fixture's clone publishes no `tests/` at all, so the only tree there is to measure is the
+        checkout - and the line has to say so, in the same header that already names the subject, instead
+        of leaving a reader to work out from `# head:` that the numbers cannot be the pull request's.
+        """
+        self.meta()
+        text = self.report()
+        self.assertEqual(["# head: %s" % self.head,
+                          "# subject: %s (pull request #150, read from %s)"
+                          % (self.published, os.path.join(self.packet, "meta.json"))],
+                         header(text, "# head:") + header(text, "# subject:"))
+        self.assertEqual(["# measured: private %s at %s (%d test file(s), cache %s)"
+                          % (self.head[:12], self.checkout, 1,
+                             os.path.join(self.checkout, "var", "cache", "packet-tests.json"))],
+                         header(text, "# measured:"),
+                         "the header must name the tree the numbers came from, next to the one it names "
+                         "the commit for (friction item 175)")
+
+
+class ThePublishedTreeIsTheOneMeasured(unittest.TestCase):
+    """friction item 175: the evidence was measured on the private HEAD the PR does not contain.
+
+    `tmp/review-163/tests.txt:8` printed `# head: 8e34b4f6f357...` for a packet whose subject is
+    `5e49e2632453...`, and every one of its 38 `Ran n tests / OK` rows was measured in the private
+    checkout - `tests/unit/test_publish_public_gate.py` has twelve methods there and ten as published, so
+    the twelve was true of a file the pull request does not contain and a stage 2 pass had to re-measure
+    the published copy to know which version a finding applied to. The fix is three rules about where a
+    measurement may come from and one rule about what it says about itself, and each is pinned here:
+    the subject's own tree when this host has one (`--repo` at that head, the clone's working tree, or a
+    cached worktree of it), the private checkout for whatever the export does not carry, and a label on
+    every row naming the tree its number came from.
+    """
+
+    def setUp(self):
+        """A private checkout and a published clone, where the shared test file has two different sizes.
+
+        The two trees have to disagree about something measurable, or the fixture cannot tell a published
+        measurement from a private one: `tests/unit/test_a.py` holds two tests in the published tree and
+        five in the private one, so the number on the row *is* the proof of which file ran. The private
+        tree also holds `tests/unit/test_private_only.py`, which the export excludes - the other half of
+        the fixture, because dropping the private tree outright would lose the tests only it has.
+        """
+        self.root = scratch()
+        self.checkout = os.path.join(self.root, "checkout")
+        self.private_head = git_repo(self.checkout, {"bin/one.py": "ONE = 1\n",
+                                                     "tests/unit/test_a.py": runnable("one.py", tests=5),
+                                                     "tests/unit/test_private_only.py":
+                                                         runnable("one.py", tests=1)})
+        self.packet = os.path.join(self.checkout, "packet")
+        write(os.path.join(self.packet, "files.json"), json.dumps([{"filename": "bin/one.py"}]))
+        self.clone = os.path.join(self.root, "public-clone")
+        self.published_head = git_repo(self.clone, {"bin/one.py": "ONE = 1\n",
+                                                    "tests/unit/test_a.py": runnable("one.py", tests=2),
+                                                    ".published-tree":
+                                                        "Private commit: %s\n" % self.private_head})
+        write(os.path.join(self.packet, "meta.json"),
+              json.dumps({"number": 163, "head": self.published_head[:12],
+                          "head_sha": self.published_head, "private_head": self.private_head,
+                          "public_clone": self.clone}))
+
+    def ask(self, repo, packet, extra=()):
+        """Run the script for `packet`/`repo`, refuse a run that could not answer, and return its tests.txt."""
+        status, stdout, stderr = run("--packet", packet, "--repo", repo, "--out", "-", *extra)
+        self.assertEqual(status, 0, "the lookup could not answer: %s" % stderr.strip())
+        return stdout
+
+    def report(self, extra=()):
+        """Ask for the fixture packet, built over the fixture checkout."""
+        return self.ask(self.checkout, self.packet, extra)
+
+    def test_the_published_copy_is_the_one_that_runs_and_says_so(self):
+        """The defect, as one assertion: the row must carry the published file's number, not the private one's.
+
+        `tests.txt` used to answer `Ran 5 tests / OK` here - the private file - for a pull request whose
+        file runs two; it now answers the published number and prints the tree it came from beside it, so
+        a stage 2 pass never has to re-measure the published file to know which version a finding
+        described.
+        """
+        text = self.report()
+        self.assertEqual("Ran 2 tests / OK", results_of(text)["tests/unit/test_a.py"],
+                         "the private copy's result was reported for the pull request's own file")
+        self.assertEqual("published %s" % self.published_head[:12],
+                         trees_of(text)["tests/unit/test_a.py"])
+
+    def test_the_checkout_itself_is_the_subject_tree_when_it_is_checked_out_at_that_head(self):
+        """Rule 1: a checkout already at the subject head is measured as itself, not copied beside itself.
+
+        The script already answers from `--repo`; making a worktree of the same commit next to it would be
+        friction item 12's second answer to a question git answers in one command - and would cost a
+        `git worktree add` to say so.
+        """
+        root = scratch()
+        head = git_repo(root, {"bin/one.py": "ONE = 1\n", "tests/unit/test_a.py": runnable("one.py",
+                                                                                             tests=4)})
+        packet = os.path.join(root, "packet")
+        write(os.path.join(packet, "files.json"), json.dumps([{"filename": "bin/one.py"}]))
+        write(os.path.join(packet, "meta.json"),
+              json.dumps({"number": 163, "head": head[:12], "head_sha": head, "private_head": head,
+                          "public_clone": self.clone}))
+        self.assertEqual(os.path.abspath(root),
+                         MODULE.subject_tree(root, MODULE.subject_of(packet)),
+                         "a checkout at the subject head is that tree; a copy of it is a second answer")
+        text = self.ask(root, packet)
+        self.assertEqual(["# measured: published %s at %s (1 test file(s), cache %s)"
+                          % (head[:12], os.path.abspath(root),
+                             os.path.join(root, "var", "cache", "packet-tests.json"))],
+                         header(text, "# measured:"))
+
+    def test_a_head_the_clone_holds_but_nobody_checked_out_is_made_once_and_reused(self):
+        """Rule 3: a cached worktree of the published head, built once and reused while it still matches.
+
+        `git worktree add` and not `git archive | tar`: the tests are run *from* the tree under review and
+        several of them ask git about their own checkout (`bin/commit-lint.py`, `bin/recut-pr.sh`), so an
+        extraction inside another checkout answers about the enclosing repository - the class of bug
+        `bin/review-packet.sh:166` documents for the lane worktrees and `bin/check.sh:141` refuses to
+        guess at. The reuse is checked by mtime: a rebuilt tree would have a new one.
+        """
+        root = scratch()
+        checkout = os.path.join(root, "checkout")
+        private = git_repo(checkout, {"bin/one.py": "ONE = 1\n",
+                                      "tests/unit/test_a.py": runnable("one.py", tests=5)})
+        clone = os.path.join(root, "public-clone")
+        published = git_repo(clone, {"bin/one.py": "ONE = 1\n",
+                                     "tests/unit/test_a.py": runnable("one.py", tests=2),
+                                     ".published-tree": "Private commit: %s\n" % private})
+        add_commits(clone, {"docs/next.md": "later\n"})  # the clone moves on; its tree is not the subject
+        write(os.path.join(checkout, "packet", "files.json"), json.dumps([{"filename": "one.py"}]))
+        write(os.path.join(checkout, "packet", "meta.json"),
+              json.dumps({"number": 163, "head": published[:12], "head_sha": published,
+                          "private_head": private, "public_clone": clone}))
+        cached = os.path.join(checkout, "var", "cache", "published-tree", published)
+        self.assertEqual(cached, MODULE.subject_tree(checkout, {"head": published,
+                                                                "public_clone": clone}))
+        created = os.path.getmtime(cached)
+        self.assertEqual(cached, MODULE.subject_tree(checkout, {"head": published,
+                                                               "public_clone": clone}))
+        self.assertEqual(created, os.path.getmtime(cached), "the cached tree was rebuilt, not reused")
+        text = self.ask(checkout, os.path.join(checkout, "packet"))
+        self.assertEqual("Ran 2 tests / OK", results_of(text)["tests/unit/test_a.py"])
+        self.assertEqual("published %s" % published[:12], trees_of(text)["tests/unit/test_a.py"])
+
+    def test_a_relative_repo_still_names_the_absolute_tree(self):
+        """`--repo .` and `--repo /abs/path` are one checkout; only one spelling found the cached tree.
+
+        The first version joined the `repo` string as given, so `git -C <clone> worktree add ./var/...`
+        put the worktree inside the clone - git resolves a relative path against its own `-C` directory -
+        and the tree it had just built was not where the script then looked for it, so the measurement
+        fell back to the private checkout in silence. `bin/review-packet.sh` passes `--repo "$REPO"` and
+        a person standing in the checkout types `.`: the path is made absolute before anything is joined
+        onto it, which is what the live run at `--repo .` proved was missing.
+        """
+        root = scratch()
+        checkout = os.path.join(root, "checkout")
+        private = git_repo(checkout, {"bin/one.py": "ONE = 1\n"})
+        clone = os.path.join(root, "public-clone")
+        subject = git_repo(clone, {"bin/one.py": "ONE = 1\n",
+                                   ".published-tree": "Private commit: %s\n" % private})
+        add_commits(clone, {"docs/next.md": "later\n"})           # the clone's tree is no longer the head
+        here = os.getcwd()
+        os.chdir(checkout)
+        try:
+            found = MODULE.subject_tree(".", {"head": subject, "public_clone": clone})
+        finally:
+            os.chdir(here)
+        self.assertEqual(os.path.join(checkout, "var", "cache", "published-tree", subject), found,
+                         "a relative --repo built the published tree somewhere it did not then look")
+
+    def test_the_cache_holds_a_bounded_number_of_published_trees(self):
+        """The worktree cache has a size limit, and the call is written down rather than discovered.
+
+        Every cached tree is 16 MiB and a registration in the shared clone's `.git`, so an unbounded cache
+        is litter; `PUBLISHED_TREE_KEEP` is the documented limit and the newest tree is the one kept.
+        """
+        root = scratch()
+        checkout = os.path.join(root, "checkout")
+        git_repo(checkout, {"bin/one.py": "ONE = 1\n"})
+        clone = os.path.join(root, "public-clone")
+        git_repo(clone, {"bin/one.py": "ONE = 1\n"})
+        heads = [add_commits(clone, {"docs/page-%d.md" % n: "page %d\n" % n})
+                 for n in range(MODULE.PUBLISHED_TREE_KEEP + 2)]
+        for head in heads[:-1]:                       # every head but the one the clone is checked out at
+            self.assertTrue(MODULE.subject_tree(checkout, {"head": head, "public_clone": clone}), head)
+        cached = os.listdir(os.path.join(checkout, "var", "cache", "published-tree"))
+        self.assertEqual(MODULE.PUBLISHED_TREE_KEEP, len(cached),
+                         "the published-tree cache grew past the documented keep")
+        self.assertIn(heads[-2], cached, "the newest cached tree is not the one that survived")
+
+    def test_the_export_excludes_test_files_and_the_union_says_which_ones(self):
+        """The private tree is not dropped: the export omits test files, and every row says where it came from.
+
+        Measuring only the published tree would have answered `no test file names it` for paths whose
+        tests exist only in the private checkout - the friction item 33 mistake again - so the lookup
+        searches both and the rows keep the two apart.
+        """
+        text = self.report()
+        self.assertEqual(["tests/unit/test_a.py", "tests/unit/test_private_only.py"],
+                         sections(text)["bin/one.py"],
+                         "a test only the private checkout carries went missing with the private tree")
+        self.assertEqual("Ran 1 test / OK", results_of(text)["tests/unit/test_private_only.py"])
+        self.assertEqual({"published %s" % self.published_head[:12],
+                          "private %s" % self.private_head[:12]}, set(trees_of(text).values()))
+        self.assertEqual(["# measured: published %s at %s (1 test file(s), cache %s)"
+                          % (self.published_head[:12], self.clone,
+                             os.path.join(self.clone, "var", "cache", "packet-tests.json")),
+                          "# measured: private %s at %s (2 test file(s), cache %s)"
+                          % (self.private_head[:12], self.checkout,
+                             os.path.join(self.checkout, "var", "cache", "packet-tests.json"))],
+                         header(text, "# measured:"))
+
+    def test_an_explicit_tests_dir_is_the_only_tree_measured(self):
+        """`--tests-dir` means only that directory, which is what the flag has always documented.
+
+        The union is the default, not an obligation: a caller that names a tests tree out loud knows which
+        files it wants measured, and silently measuring a second tree would make `--tests-dir` mean
+        something other than what it says.
+        """
+        text = self.report(("--tests-dir", os.path.join(self.checkout, "tests")))
+        self.assertEqual("Ran 5 tests / OK", results_of(text)["tests/unit/test_a.py"],
+                         "an explicit tests dir was measured alongside one the caller did not name")
+        self.assertEqual(["# measured: private %s at %s (2 test file(s), cache %s)"
+                          % (self.private_head[:12], self.checkout,
+                             os.path.join(self.checkout, "var", "cache", "packet-tests.json"))],
+                         header(text, "# measured:"))
+
 
 
 class TheResultsAreRecorded(unittest.TestCase):
@@ -517,13 +770,44 @@ class TheResultsAreRecorded(unittest.TestCase):
                              "wrong reading of a run that printed %r and exited %d" % (output, code))
 
     def test_a_passing_file_is_recorded_on_the_row_that_names_it(self):
-        """The row is `file  result`, and the result is that file's own run, not a guess about it."""
+        """The row is `file  result  [tree]`, and the result is that file's own run, not a guess about it.
+
+        Two columns are friction item 140's and the third is friction item 175's; a caller that measures
+        one tree still has to name it, so the tree is asserted here rather than only where the two trees
+        differ.
+        """
         root, packet = fake_checkout(scratch(), {"unit/test_a.py": runnable("one.py", tests=3)},
                                      ["bin/one.py"])
         text, _counts, results = MODULE.build(packet, root)
-        self.assertEqual({"status": "ok", "result": "Ran 3 tests / OK"},
+        self.assertEqual({"status": "ok", "result": "Ran 3 tests / OK",
+                          "tree": "private %s" % MODULE.head_of(root)[:12]},
                          results["tests/unit/test_a.py"])
         self.assertEqual("Ran 3 tests / OK", results_of(text)["tests/unit/test_a.py"])
+        self.assertEqual("private %s" % MODULE.head_of(root)[:12],
+                         trees_of(text)["tests/unit/test_a.py"])
+
+    def test_the_interpreter_is_named_in_full_because_the_run_changes_directory(self):
+        """`run_one` sets `cwd` to the tree the tests came from, so a relative interpreter stops existing.
+
+        `--repo .` used to produce the runner `./.venv/bin/python`, which is fine while the run happens in
+        the caller's directory and wrong as soon as it happens in the published tree - every published
+        file then answered `(cannot run ./.venv/bin/python: No such file or directory)` (friction item
+        175). A path is resolved before it is used; a bare name stays a PATH lookup, and `--python` still
+        wins over both.
+        """
+        root = scratch()
+        os.makedirs(os.path.join(root, ".venv", "bin"))
+        os.symlink(sys.executable, os.path.join(root, ".venv", "bin", "python"))
+        here = os.getcwd()
+        os.chdir(root)
+        try:
+            self.assertEqual(os.path.join(root, ".venv", "bin", "python"), MODULE.runner_for("."),
+                             "a relative --repo named an interpreter the run could not reach")
+            self.assertEqual("python3", MODULE.runner_for(root, "python3"),
+                             "a bare interpreter name is a PATH lookup, not a path to resolve")
+            self.assertEqual(os.path.join(root, "venvs", "python"), MODULE.runner_for(root, "venvs/python"))
+        finally:
+            os.chdir(here)
 
     def test_a_failing_file_is_recorded_without_changing_the_exit_status(self):
         """The call this fix makes: report red, and leave the deciding to `bin/check.sh` (see `module`)."""
