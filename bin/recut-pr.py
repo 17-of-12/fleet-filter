@@ -113,14 +113,39 @@ def tree_cost(clone, base_sha, head_sha):
 
     A rename (`R100\told\tnew`) is counted apart from the three: it is neither an add nor a change of
     the path the caller is choosing between, and reading `R100` as a status letter would silently drop
-    every renamed path from the count.
+    every renamed path from the count. A type change (`T`, a file replaced by a symlink, a mode-only
+    edit git reports this way) is counted with the modifications: the path did change, and dropping a
+    status the tuple has no bucket for is the same defect as reading `R100` as one letter - a number
+    that reads confidently and is not the measurement.
+
+    Rename detection is pinned with `-c diff.renames=true` rather than inherited from the clone: a
+    repository configured `diff.renames=false` reports the same `git mv` as `A new.txt` *and*
+    `D old.txt`, so the reported cost would depend on the operator's git config instead of on the trees.
     """
-    counts = {"A": 0, "M": 0, "D": 0, "R": 0}
-    for line in run(["git", "diff", "--name-status", base_sha, head_sha], cwd=clone).splitlines():
+    counts = {"A": 0, "M": 0, "D": 0, "R": 0, "T": 0}
+    for line in run(["git", "-c", "diff.renames=true", "diff", "--name-status", base_sha, head_sha],
+                    cwd=clone).splitlines():
         fields = line.split("\t")
         if fields and fields[0][:1] in counts:
             counts[fields[0][:1]] += 1
-    return counts["A"], counts["M"], counts["D"], counts["R"]
+    return counts["A"], counts["M"] + counts["T"], counts["D"], counts["R"]
+
+
+def refusal(git_error, cost):
+    """Compose the refusal of a conflicting re-cut, so the CLI cannot print the answer without the cost.
+
+    Verified on #185: the first version appended the counts *after* git's rebase stderr, and `main()`
+    prints `message[:500]`. On the shape the report described, git's stderr alone is 474 characters, so
+    the numbers began at character 721 - computed, formatted, returned, and never shown. The measurement
+    leads and the git error follows, which is also the order a person reads it in: what the squash costs,
+    why the tool will not choose it, then the raw git output behind it.
+    """
+    added, modified, deleted, renamed = cost
+    return ("measured against main that is %d added, %d modified, %d deleted, %d renamed path(s)\n"
+            "main and the branch disagree about content, so no form of re-cut is mechanical: re-run "
+            "with --squash to re-cut the branch's tree as one commit over main, which is the call that "
+            "the branch's copy of every path wins.\n%s"
+            % (added, modified, deleted, renamed, git_error))
 
 
 def commit_over_main(clone, tree, main_sha, head_sha, branch, subject):
@@ -175,13 +200,8 @@ def rebase_onto(clone, head_sha, branch, main_sha=None, squash=False):
                              "Re-cut onto main: the branch could not be rebased, so its content was "
                              "merged with main's in one commit.")
             return True, MERGED
-        added, modified, deleted, renamed = tree_cost(clone, main_sha, head_sha)
-        return False, ("%s\nmain and the branch disagree about content, so no form of re-cut is "
-                       "mechanical: re-run with --squash to re-cut the branch's tree as one commit over "
-                       "main, which is the call that the branch's copy of every path wins - measured "
-                       "against main that is %d added, %d modified, %d deleted, %d renamed path(s)."
-                       % (done.stderr.strip() or done.stdout.strip(), added, modified, deleted,
-                          renamed))
+        return False, refusal(done.stderr.strip() or done.stdout.strip(),
+                              tree_cost(clone, main_sha, head_sha))
     tree = run(["git", "rev-parse", "%s^{tree}" % head_sha], cwd=clone)
     commit_over_main(clone, tree, main_sha, head_sha, branch,
                      "Re-cut %s onto main as one commit of its tree." % branch)
@@ -230,7 +250,9 @@ def main(argv=None):
 
     ok, message = rebase_onto(clone, head_sha, branch, main_sha=main_sha, squash=args.squash)
     if not ok:
-        print("recut: the branch conflicts with main; a person has to resolve it:\n" + message[:500])
+        # Printed whole. The 500-character cut here is what made the first version of the measured
+        # refusal inert (see `refusal`): the message is the deliverable, and it is short.
+        print("recut: the branch conflicts with main; a person has to resolve it:\n" + message)
         return 1
     auth_push(clone, branch)
 

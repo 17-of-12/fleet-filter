@@ -1019,10 +1019,10 @@ class TheBuilderRunsTheLookupItDocuments(unittest.TestCase):
         """A script that names a module and a script that runs it are two different things."""
         text = read(os.path.join(ROOT, "bin", "review-packet.sh"))
         collapsed = " ".join(text.split())
-        self.assertIn('"$REPO/bin/packet-tests.py" --packet "$OUT" --repo "$REPO"', collapsed,
+        self.assertIn('"$REPO/bin/packet-tests.py" --packet "$dir" --repo "$REPO"', collapsed,
                       "bin/review-packet.sh documents tests.txt without running bin/packet-tests.py")
-        self.assertIn('--out "$OUT/tests.txt")', collapsed,
-                      "bin/packet-tests.py is run without writing its answer to $OUT/tests.txt")
+        self.assertIn('--out "$dir/tests.txt"', collapsed,
+                      "bin/packet-tests.py is run without writing its answer to $dir/tests.txt")
 
 
 if __name__ == "__main__":
