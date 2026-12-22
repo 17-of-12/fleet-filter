@@ -101,6 +101,28 @@ def tree_merge(clone, base_sha, head_sha):
     return done.stdout.splitlines()[0].strip()
 
 
+def tree_cost(clone, base_sha, head_sha):
+    """Count what swapping `base_sha`'s tree for `head_sha`'s costs: (added, modified, deleted, renamed).
+
+    Friction-184. When the rebase conflicts *and* the two trees conflict, the tool refuses and asks for
+    `--squash`, but it printed no number to weigh, so the session on #168 had to run the diff itself
+    (`0 deletions, 117 additions, 16 modifications` against main) before it could tell that taking the
+    branch's tree cost nothing - and only then land the release. A refusal that asks a person to decide
+    has to carry what that person decides on, so the refusal now reports the measurement instead of
+    leaving it to be re-derived.
+
+    A rename (`R100\told\tnew`) is counted apart from the three: it is neither an add nor a change of
+    the path the caller is choosing between, and reading `R100` as a status letter would silently drop
+    every renamed path from the count.
+    """
+    counts = {"A": 0, "M": 0, "D": 0, "R": 0}
+    for line in run(["git", "diff", "--name-status", base_sha, head_sha], cwd=clone).splitlines():
+        fields = line.split("\t")
+        if fields and fields[0][:1] in counts:
+            counts[fields[0][:1]] += 1
+    return counts["A"], counts["M"], counts["D"], counts["R"]
+
+
 def commit_over_main(clone, tree, main_sha, head_sha, branch, subject):
     """Point `branch` at one commit of `tree`; return the sha. Parents are main and head_sha.
 
@@ -134,7 +156,9 @@ def rebase_onto(clone, head_sha, branch, main_sha=None, squash=False):
       different commits.
     * squash (`--squash`, and the only form a real content conflict can take) - one commit of the
       branch's own tree over main. That is a decision, not a mechanical step: it says the branch's copy
-      of every path wins over main's, so the tool refuses to make it silently and asks for the flag.
+      of every path wins over main's, so the tool refuses to make it silently and asks for the flag,
+      and the refusal carries the numbers the decision needs (`tree_cost`, friction-184) rather than
+      making the caller measure the cost of its own answer.
     """
     run(["git", "checkout", "--quiet", "-B", branch, head_sha], cwd=clone)
     if main_sha is None:
@@ -151,10 +175,13 @@ def rebase_onto(clone, head_sha, branch, main_sha=None, squash=False):
                              "Re-cut onto main: the branch could not be rebased, so its content was "
                              "merged with main's in one commit.")
             return True, MERGED
+        added, modified, deleted, renamed = tree_cost(clone, main_sha, head_sha)
         return False, ("%s\nmain and the branch disagree about content, so no form of re-cut is "
                        "mechanical: re-run with --squash to re-cut the branch's tree as one commit over "
-                       "main, which is the call that the branch's copy of every path wins."
-                       % (done.stderr.strip() or done.stdout.strip()))
+                       "main, which is the call that the branch's copy of every path wins - measured "
+                       "against main that is %d added, %d modified, %d deleted, %d renamed path(s)."
+                       % (done.stderr.strip() or done.stdout.strip(), added, modified, deleted,
+                          renamed))
     tree = run(["git", "rev-parse", "%s^{tree}" % head_sha], cwd=clone)
     commit_over_main(clone, tree, main_sha, head_sha, branch,
                      "Re-cut %s onto main as one commit of its tree." % branch)
