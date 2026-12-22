@@ -50,6 +50,31 @@ repository is deliberately *not* consulted - its `HEAD` is wherever the publishe
 prints it, and it was neither main nor the PR head in the report), its path varies between a worktree and
 the shared checkout (friction item 150), and `--main` is the seam for a caller who measured it.
 
+The measured tip becomes a field (friction item 181)
+----------------------------------------------------
+Friction item 148 moved the base answer off the payload and onto `GET /git/refs/heads/<base>`, and
+friction item 166 gave that answer its own status - but the *value* stayed in the prose. PR #166's
+meta.json named `base 52f52a5feaf5` and `head d31fe262543b`; the same run answered `main is now
+12f72cbad621`, and `12f72cbad621` was in no field of the file the run had just read, so a reviewer
+confined to the packet could not check the one claim that made the packet stale or tell private main
+(`9c4de188afcb`) from public main. Stage 2 re-derived it from the clone, which sat at `6404dc5fb223` -
+neither value - and reported 555/556 files where the real count was 556/556, 15 differing paths where
+the real number was 16, and a main blob of `affee072` that is `0aec90a8`. A measured value that exists
+only inside a sentence is friction item 129's defect on a new field: prose cannot be diffed against a
+dict, so the number a check computes and the number a record carries go on being different things.
+
+So the tip the base half answers with is now read in one place - `base_tip()` - and named in both places
+that have to agree: this module's answer carries it as `base_tip` in both output shapes, and
+`bin/review-packet.sh` writes the value it measured into `meta.json` next to `base`. A packet's own
+`base_tip` is the *last* source in `base_tip()`'s precedence - the caller's `--main` and the live
+payload's `base.sha` both describe the pull request better than its packet does - but it is now a source,
+so a packet that records two different base values says so instead of leaving the reader to fetch a third.
+
+What would change the call: `--check` still writes nothing, so a pre-181 packet only gains the field when
+it is next built - which for a pull request past 300 files means a re-cut and not a rebuild (friction
+item 60) - and nothing here back-fills old packets, because a value written by a repair is not a value
+the build measured.
+
 The third status: the base on its own (friction item 166)
 ---------------------------------------------------------
 Both halves used to answer with one status - any reason from either half was `stale`/exit 1 - and
@@ -253,6 +278,13 @@ def recorded(meta):
         # the same way. A packet has never recorded a full `base_sha`, and it has never recorded a base
         # *ref* - that one stays None here and is read off the live payload by `base_ref()`.
         "base_sha": (meta.get("base_sha") or "").strip() or sha_field(meta.get("base")),
+        # The base *tip* (friction item 181): the current value of the base branch as measured by
+        # `fetch_base_tip()`, written beside `base` by `bin/review-packet.sh` and absent from every
+        # pre-181 packet, which reads as "" rather than as a moved base. `base_sha` above is the base the
+        # pull request was cut from and lags (friction item 148 recorded GitHub naming `e628941a0d8e`
+        # for two commits after main moved); this is the branch itself, so the two together are the
+        # "built on X, now Y" pair the reason line prints - in fields, not only in prose.
+        "base_tip": (meta.get("base_tip") or "").strip(),
         "base_ref": None,
         "mergeable_state": meta.get("mergeable_state"),
         "generated_at": meta.get("generated_at"),
@@ -296,6 +328,33 @@ def read_meta(source):
         return {}
 
 
+def base_tip(packet, live, main=None):
+    """The base branch tip an answer is measured against - in one place (friction item 181).
+
+    Three candidates exist and they disagree in documented ways, so the order lives here instead of being
+    written out at each use site - which used to be two (`base_reasons()` computed the tip and `assess()`
+    printed a sentence about it while the packet itself carried neither). Friction item 181 is the report
+    that the prose and the record were two different things; a function is what keeps them one:
+
+      * `main` - the caller's own measurement, which is what `--main` means and what `main()` fills in
+        from `fetch_base_tip()` for a live check (friction item 148: the ref endpoint answers, because
+        the payload's `base.sha` was shown to lag the branch by two commits on PR 151);
+      * `live["base_sha"]` - the payload's own base, the answer for `--pull` with no `--main`;
+      * `packet["base_tip"]` - what the packet itself recorded, the only value left when a saved payload
+        carries no base at all.
+
+    A candidate shorter than `MIN_ABBREVIATION` is skipped rather than returned: something that cannot
+    name a commit cannot be a tip, and returning it would turn "I cannot tell" into "the base moved"
+    (friction item 33's rule for every reader in this project). With no candidate at all the answer is
+    "", which adds no reason and leaves the head half's answer standing on its own.
+    """
+    for value in ((main or "").strip(), (live or {}).get("base_sha") or "",
+                  (packet or {}).get("base_tip") or ""):
+        if is_sha(value):
+            return value
+    return ""
+
+
 def base_reasons(packet, live, main=None):
     """Every way the pull request's base has moved out from under the packet, and what to do about it.
 
@@ -316,7 +375,7 @@ def base_reasons(packet, live, main=None):
     base, so the reason says which fix it means.
     """
     reasons = []
-    tip = (main or "").strip() or live.get("base_sha") or ""
+    tip = base_tip(packet, live, main)
     if is_sha(tip) and is_sha(packet["base_sha"]) and not same_sha(packet["base_sha"], tip):
         reasons.append("base moved: the packet was built on %s, %s is now %s; the pull request needs "
                        "bin/recut-pr.py, not a rebuilt packet"
@@ -397,9 +456,14 @@ def assess(packet_meta, live_pull, main=None):
 
     Every reason names the fix it means - rebuild the packet, or re-cut the pull request with
     `bin/recut-pr.py` - and `EXIT_CODES` turns the status into the code a gate branches on.
+
+    The answer also names the base tip it measured, as `base_tip` (friction item 181): the value
+    `base_reasons()` compared, in the JSON as well as inside the reason sentence, so a caller reading the
+    machine-readable half gets the same number the prose printed.
     """
     packet, live = recorded(read_meta(packet_meta)), from_pull(live_pull)
-    unknown = {"status": "unknown", "packet": packet, "live": live}
+    unknown = {"status": "unknown", "packet": packet, "live": live,
+               "base_tip": base_tip(packet, live, main)}
 
     if not is_sha(live["head_sha"]):
         return dict(unknown, reasons=["the pull request answer carries no head commit sha"])
@@ -528,6 +592,12 @@ def fetch_base_tip(pull, token=None, repo_root=REPO_ROOT):
     branch is named from the payload's own `base.ref` so a pull request opened against a base other than
     `main` is not measured against the wrong branch; the `main` fallback is what `bin/recut-pr.py`
     hard-codes.
+
+    Two callers ask, and since friction item 181 they get the value from this one call: `main()` feeds the
+    answer into `base_tip()` so the check's output names it in a field and not only in a sentence, and
+    `bin/review-packet.sh` writes it into the packet as `base_tip` next to the `base` it was measured from.
+    Before that the number was printed and thrown away, which is why PR #166's reviewer went and measured
+    it again - in a clone that held neither the old nor the new value.
     """
     ref = base_ref(pull) or "main"
     data, error = fetch("/repos/%s/%s/git/refs/heads/%s"

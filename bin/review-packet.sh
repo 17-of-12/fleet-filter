@@ -36,6 +36,18 @@
 # reported and the build continues on the labelled private fallback, because a packet with a fallback
 # still answers its other questions while an aborting one answers none.
 #
+# The refresh asks for two refs now, one `git fetch` each (friction item 181), because the head was not
+# the only ref a packet needs and could not prove: `refs/pull/$PR/head`, and `refs/heads/<base>` - `main`
+# unless a --pull payload names another ref, the same preference bin/packet-freshness.py's base_ref()
+# applies when it decides which ref to ask GitHub about. One command listing both refspecs is shorter and
+# wrong: measured on this host, `git fetch origin refs/heads/main refs/heads/nosuch` exits 128 with
+# `fatal: couldn't find remote ref` and fetches *neither* ref, so a base branch that stops existing would
+# cost the head fetch this paragraph exists for, and two refspecs in one FETCH_HEAD leave the
+# `... is now an object there` sha ambiguous. The base ref is fetched as
+# `+refs/heads/<base>:refs/remotes/origin/<base>`, which refreshes the clone's view of the branch without
+# moving its HEAD or its own `main` - the value published.txt prints and the invariant
+# tests/unit/test_review_packet.py pins for every build in that class.
+#
 # Produces, under --out:
 #   diff.patch      the content, behind the header that stamps those bytes (friction item 80): the
 #                   pull request, the exact command that produced the file, what those bytes were then
@@ -57,11 +69,18 @@
 #   commits.json    the same commits as data: sha, author, message
 #   files.txt       per-file change counts, every page of them
 #   files.json      the same file list as data, straight from the API
-#   meta.json       every key the builder writes, by name: `number` `title` `base` `head` `head_sha`
-#                   `generated_at` `pr_updated_at` `head_ref` `public_clone` `public_clone_has_head`
-#                   `private_head` `structure_sources` `commits` `changed_files` `files_listed`
-#                   `mergeable_state` `ahead` `behind` `compare_error` `body`. The three age fields are
-#                   computed by bin/packet-freshness.py (friction item 41), `head_ref` is the branch
+#   meta.json       every key the builder writes, by name: `number` `title` `base` `base_tip`
+#                   `head` `head_sha` `generated_at` `pr_updated_at` `head_ref` `public_clone`
+#                   `public_clone_has_head` `private_head` `structure_sources` `commits`
+#                   `changed_files` `files_listed` `mergeable_state` `ahead` `behind`
+#                   `compare_error` `body`. The three age fields are computed by
+#                   bin/packet-freshness.py (friction item 41), and `base_tip` is the other half of what
+#                   that module measures: the current tip of the base branch, which the check has always
+#                   printed and the packet never stored until now - PR #166 answered "the packet was
+#                   built on 52f52a5feaf5, main is now 12f72cbad621" from a meta.json that named only the
+#                   first half of that sentence, so the claim that made the packet stale was the one thing
+#                   its reviewer could not verify (friction item 181). It is "" when the ref cannot be
+#                   read. `head_ref` is the branch
 #                   stage 3 republishes (friction item 28), `public_clone` and `public_clone_has_head`
 #                   answer "can I hash a file as published" (friction item 4), `private_head` and
 #                   `structure_sources` say which tree structure.txt was cut from (friction item 48),
@@ -225,6 +244,26 @@ fi
 # Only --check can read the number out of the packet, so this sits after it and not before it.
 [ -n "$PR" ] || die "--pr is required"
 
+# BASE_REF - the branch whose tip the packet records as `base_tip`, needed by the fetch below and nothing
+# else (friction item 181). `main` unless a --pull payload names a different ref, read through
+# bin/packet-freshness.py's own base_ref() rather than re-typed here: the rule for a `base` that may be a
+# string or an object is the friction item 12 kind of thing that goes wrong when it is written twice, and
+# the module is the one implementation. A live build has no payload in hand at this point, and `main` is
+# not a guess about this project - bin/recut-pr.py:210 posts `"base": "main"` for every re-cut and
+# bin/publish-review.py:506 calls any other base a stale one. The value that goes *into* meta.json is
+# fetched from the API by the builder below, so this only decides which branch the *clone* is refreshed
+# from, and an unreadable payload falls back to `main` instead of failing the build over a ref name.
+BASE_REF="main"
+if [ -n "$PULL" ]; then
+    BASE_REF=$(python3 -c 'import importlib.util, json, sys
+spec = importlib.util.spec_from_file_location("packet_freshness", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+sys.stdout.write(module.base_ref(json.load(open(sys.argv[2]))) or "")' \
+        "$REPO/bin/packet-freshness.py" "$PULL" 2>/dev/null) || BASE_REF=""
+    [ -n "$BASE_REF" ] || BASE_REF="main"  # a payload that spells `base` as a bare sha names no ref
+fi
+
 # Fetch the pull request's own head commit into the persistent public clone (friction item 101), so the
 # outline the builder writes below can be cut from the published blob instead of from whatever the
 # private checkout happens to hold. Three outcomes, one of which is the only one the script can control:
@@ -247,8 +286,33 @@ fi
 # than second-guessing which URL it was cloned from. A ref fetch (refs/pull/$PR/head) adds objects and
 # FETCH_HEAD; it moves no branch and touches no working tree, so it cannot disturb a publication in
 # progress next door.
+
+# fetch_ref REF [DESTINATION] CONSEQUENCE - ask origin for one ref, and report it either way in the one
+# shape every fetch here is reported in. Factored out of the head-only fetch friction item 101 added at
+# the moment friction item 181 added a second ref to fetch: two copies of "fetch it, flatten git's
+# complaint, print one line" is the friction item 12 shape, and two refs reported in two different voices
+# leave a caller unable to tell which one failed. `DESTINATION` is where the ref lands - empty means
+# FETCH_HEAD only, which is what the head ref wants (friction item 101: the head must not move a branch);
+# for the base it is `refs/remotes/origin/<base>`, so the clone's view of the branch is refreshed and its
+# checked-out `main` is not. Always returns 0: a failed fetch is reported, it never aborts the build.
+fetch_ref() {
+    local ref="$1" destination="${2:-}" consequence="$3" spec="$1" status=0 detail=""
+    [ -n "$destination" ] && spec="$ref:$destination"
+    detail=$(git -C "$CLONE" fetch --quiet origin "$spec" 2>&1) || status=$?
+    if [ "$status" != "0" ]; then
+        # git answers a failed fetch with several lines; flattening keeps the one-line-per-decision shape
+        # the rest of the script's reporting has, instead of dropping a stack of git text mid-log.
+        printf 'review-packet: could not fetch %s from origin into %s: %s - %s\n' \
+               "$ref" "$CLONE" "$(printf '%s' "${detail:-git fetch exited $status}" | tr -s '[:space:]' ' ')" \
+               "$consequence" >&2
+        return 0
+    fi
+    printf 'review-packet: refreshed %s: %s is now an object there (%s)\n' "$CLONE" \
+           "$(git -C "$CLONE" rev-parse FETCH_HEAD 2>/dev/null || echo 'unknown sha')" \
+           "${destination:-$ref}"
+}
+
 refresh_public_clone() {
-    local ref="refs/pull/${PR}/head" status=0 detail=""
     # `.git` is the test, not `git rev-parse --git-dir`: git walks *up* from a directory to find the
     # enclosing repository, so any path inside a working tree answers "yes" and the private checkout's own
     # probe (git_probe below) would vouch for a directory that only looks like a clone.
@@ -256,16 +320,12 @@ refresh_public_clone() {
         printf 'review-packet: no git repository at %s, nothing to fetch into - structure.txt will fall back to the private checkout\n' "$CLONE" >&2
         return 0
     fi
-    detail=$(git -C "$CLONE" fetch --quiet origin "$ref" 2>&1) || status=$?
-    if [ "$status" != "0" ]; then
-        # git answers a failed fetch with several lines; flattening keeps the one-line-per-decision shape
-        # the rest of the script's reporting has, instead of dropping a stack of git text mid-log.
-        printf 'review-packet: could not fetch %s from origin into %s: %s - structure.txt may fall back to the private checkout\n' \
-               "$ref" "$CLONE" "$(printf '%s' "${detail:-git fetch exited $status}" | tr -s '[:space:]' ' ')" >&2
-        return 0
-    fi
-    printf 'review-packet: refreshed %s: %s is now an object there (%s)\n' "$CLONE" \
-           "$(git -C "$CLONE" rev-parse FETCH_HEAD 2>/dev/null || echo 'unknown sha')" "$ref"
+    # The head the packet describes (friction item 101) and the branch whose tip it records
+    # (friction item 181), one fetch each; the header's Refresh: paragraph is why they cannot share one.
+    fetch_ref "refs/pull/${PR}/head" "" "structure.txt may fall back to the private checkout"
+    fetch_ref "refs/heads/$BASE_REF" "refs/remotes/origin/$BASE_REF" \
+              "the clone keeps its old origin/$BASE_REF, the value friction item 181 was filed over"
+    return 0
 }
 
 # A packet already in --out is a claim, not a fact (friction item 64): reuse it only if it can prove it
@@ -577,6 +637,13 @@ public_url = "https://github.com/17-of-12/fleet-filter.git"
 # Where the head sits relative to the base (friction item 129) - asked here, next to the two commits it
 # is measured between, and written into the summary below.
 ahead, behind, compare_error = branch_position(meta["base"]["sha"], head)
+# The base branch's *current* tip, the other value a freshness check compares (friction item 181): asked
+# through bin/packet-freshness.py's own `fetch_base_tip()`, the same call `--check` answers with, so the
+# number the reason sentence prints ("the packet was built on X, main is now Y") is the number the packet
+# carries instead of one the reviewer has to go and measure again - PR #166's stage 2 re-measured it from
+# a clone sitting at neither value and reported 555/556 files where the count was 556/556. "" when the ref
+# cannot be read, the way `compare_error` above says why `ahead` and `behind` are null.
+base_tip = freshness.fetch_base_tip(meta, token)[0] or ""
 
 
 def git_probe(cwd, *args):
@@ -841,6 +908,9 @@ summary = {
     "number": meta["number"],
     "title": meta.get("title"),
     "base": meta["base"]["sha"][:12],
+    # Where the base branch is now, next to the `base` it was cut from (friction item 181) - computed
+    # above, where the git record is assembled, and documented in the header entry as `base_tip`.
+    "base_tip": base_tip,
     "head": meta["head"]["sha"][:12],
     # The packet's own age, from bin/packet-freshness.py (friction item 41): `generated_at` is when the
     # packet was taken, `head_sha` is the whole head commit - the value `bin/publish-review.py --head`

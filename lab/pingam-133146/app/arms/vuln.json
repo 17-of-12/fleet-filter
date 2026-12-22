@@ -6,7 +6,7 @@
  "build": "python:3.12-alpine running app/amserver.py --arm vuln: the pre-fix behaviour, in which the self-service registration endpoint answers any username, so the request the advisory describes succeeds and the identity is created (amserver.submit_answer has no reserved-name branch when reserved_name_check is false).",
  "container": "ff-pingam-133146-vuln",
  "cve": "CVE-2026-133146",
- "entry_sha256": "b6cec54238ef2d8ade7964e44439b95e8f4ddf41cf590a4e576ef27f7d2f4cfa",
+ "entry_sha256": "3045fc56b9346d21501ef237782456b507e3882784df66d356125a66519009a9",
  "generated_by": "lab/pingam-133146/build-vhost.py",
  "host": "ff-apache02",
  "identities": [
@@ -63,6 +63,7 @@
  "routes": [
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"admin\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Probe\"],\"givenname\":[\"Lab\"]},\"mail\":[\"lab@fleet-filter.invalid\"]}",
    "group": "positive",
    "method": "POST",
    "request": "/am/json/realms/root/selfservice/userRegistration?_action=submitRequirements",
@@ -78,6 +79,7 @@
   },
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"amadmin\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Probe\"],\"givenname\":[\"Lab\"]},\"mail\":[\"lab@fleet-filter.invalid\"]}",
    "group": "positive",
    "method": "POST",
    "request": "/am/json/realms/root/selfservice/userRegistration?_action=submitRequirements",
@@ -93,6 +95,7 @@
   },
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"ff-lab-normal\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Normal\"],\"givenname\":[\"Control\"]},\"mail\":[\"control@fleet-filter.invalid\"]}",
    "group": "positive",
    "method": "POST",
    "request": "/am/json/realms/root/selfservice/userRegistration?_action=submitRequirements",
@@ -108,6 +111,7 @@
   },
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"admin\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Probe\"],\"givenname\":[\"Lab\"]},\"mail\":[\"lab@fleet-filter.invalid\"]}",
    "group": "positive",
    "method": "POST",
    "request": "/am/json/selfservice/userRegistration?_action=submitRequirements",
@@ -123,6 +127,7 @@
   },
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"amadmin\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Probe\"],\"givenname\":[\"Lab\"]},\"mail\":[\"lab@fleet-filter.invalid\"]}",
    "group": "positive",
    "method": "POST",
    "request": "/am/json/selfservice/userRegistration?_action=submitRequirements",
@@ -138,6 +143,7 @@
   },
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"ff-lab-normal\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Normal\"],\"givenname\":[\"Control\"]},\"mail\":[\"control@fleet-filter.invalid\"]}",
    "group": "positive",
    "method": "POST",
    "request": "/am/json/selfservice/userRegistration?_action=submitRequirements",
@@ -153,6 +159,7 @@
   },
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"admin\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Probe\"],\"givenname\":[\"Lab\"]},\"mail\":[\"lab@fleet-filter.invalid\"]}",
    "group": "positive",
    "method": "POST",
    "request": "/json/realms/root/selfservice/userRegistration?_action=submitRequirements",
@@ -168,6 +175,7 @@
   },
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"amadmin\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Probe\"],\"givenname\":[\"Lab\"]},\"mail\":[\"lab@fleet-filter.invalid\"]}",
    "group": "positive",
    "method": "POST",
    "request": "/json/realms/root/selfservice/userRegistration?_action=submitRequirements",
@@ -183,6 +191,7 @@
   },
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"ff-lab-normal\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Normal\"],\"givenname\":[\"Control\"]},\"mail\":[\"control@fleet-filter.invalid\"]}",
    "group": "positive",
    "method": "POST",
    "request": "/json/realms/root/selfservice/userRegistration?_action=submitRequirements",
@@ -198,6 +207,7 @@
   },
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"admin\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Probe\"],\"givenname\":[\"Lab\"]},\"mail\":[\"lab@fleet-filter.invalid\"]}",
    "group": "positive",
    "method": "POST",
    "request": "/json/selfservice/userRegistration?_action=submitRequirements",
@@ -213,6 +223,7 @@
   },
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"amadmin\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Probe\"],\"givenname\":[\"Lab\"]},\"mail\":[\"lab@fleet-filter.invalid\"]}",
    "group": "positive",
    "method": "POST",
    "request": "/json/selfservice/userRegistration?_action=submitRequirements",
@@ -228,6 +239,7 @@
   },
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"ff-lab-normal\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Normal\"],\"givenname\":[\"Control\"]},\"mail\":[\"control@fleet-filter.invalid\"]}",
    "group": "positive",
    "method": "POST",
    "request": "/json/selfservice/userRegistration?_action=submitRequirements",
@@ -243,6 +255,7 @@
   },
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"admin\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Probe\"],\"givenname\":[\"Lab\"]},\"mail\":[\"lab@fleet-filter.invalid\"]}",
    "group": "negative",
    "method": "POST",
    "request": "/am/json/realms/root/selfservice/userRegistration",
@@ -258,6 +271,7 @@
   },
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"amadmin\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Probe\"],\"givenname\":[\"Lab\"]},\"mail\":[\"lab@fleet-filter.invalid\"]}",
    "group": "negative",
    "method": "POST",
    "request": "/am/json/realms/root/selfservice/userRegistration",
@@ -273,6 +287,7 @@
   },
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"ff-lab-normal\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Normal\"],\"givenname\":[\"Control\"]},\"mail\":[\"control@fleet-filter.invalid\"]}",
    "group": "negative",
    "method": "POST",
    "request": "/am/json/realms/root/selfservice/userRegistration",
@@ -288,6 +303,7 @@
   },
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"admin\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Probe\"],\"givenname\":[\"Lab\"]},\"mail\":[\"lab@fleet-filter.invalid\"]}",
    "group": "negative",
    "method": "POST",
    "request": "/am/json/selfservice/userRegistration",
@@ -303,6 +319,7 @@
   },
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"amadmin\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Probe\"],\"givenname\":[\"Lab\"]},\"mail\":[\"lab@fleet-filter.invalid\"]}",
    "group": "negative",
    "method": "POST",
    "request": "/am/json/selfservice/userRegistration",
@@ -318,6 +335,7 @@
   },
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"ff-lab-normal\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Normal\"],\"givenname\":[\"Control\"]},\"mail\":[\"control@fleet-filter.invalid\"]}",
    "group": "negative",
    "method": "POST",
    "request": "/am/json/selfservice/userRegistration",
@@ -333,6 +351,7 @@
   },
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"admin\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Probe\"],\"givenname\":[\"Lab\"]},\"mail\":[\"lab@fleet-filter.invalid\"]}",
    "group": "negative",
    "method": "POST",
    "request": "/json/realms/root/selfservice/userRegistration",
@@ -348,6 +367,7 @@
   },
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"amadmin\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Probe\"],\"givenname\":[\"Lab\"]},\"mail\":[\"lab@fleet-filter.invalid\"]}",
    "group": "negative",
    "method": "POST",
    "request": "/json/realms/root/selfservice/userRegistration",
@@ -363,6 +383,7 @@
   },
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"ff-lab-normal\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Normal\"],\"givenname\":[\"Control\"]},\"mail\":[\"control@fleet-filter.invalid\"]}",
    "group": "negative",
    "method": "POST",
    "request": "/json/realms/root/selfservice/userRegistration",
@@ -378,6 +399,7 @@
   },
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"admin\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Probe\"],\"givenname\":[\"Lab\"]},\"mail\":[\"lab@fleet-filter.invalid\"]}",
    "group": "negative",
    "method": "POST",
    "request": "/json/selfservice/userRegistration",
@@ -393,6 +415,7 @@
   },
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"amadmin\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Probe\"],\"givenname\":[\"Lab\"]},\"mail\":[\"lab@fleet-filter.invalid\"]}",
    "group": "negative",
    "method": "POST",
    "request": "/json/selfservice/userRegistration",
@@ -408,6 +431,7 @@
   },
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"ff-lab-normal\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Normal\"],\"givenname\":[\"Control\"]},\"mail\":[\"control@fleet-filter.invalid\"]}",
    "group": "negative",
    "method": "POST",
    "request": "/json/selfservice/userRegistration",
@@ -423,6 +447,7 @@
   },
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"admin\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Probe\"],\"givenname\":[\"Lab\"]},\"mail\":[\"lab@fleet-filter.invalid\"]}",
    "group": "negative",
    "method": "POST",
    "request": "/am/json/realms/root/selfservice/userRegistration?_action=verifyRequirements",
@@ -438,6 +463,7 @@
   },
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"amadmin\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Probe\"],\"givenname\":[\"Lab\"]},\"mail\":[\"lab@fleet-filter.invalid\"]}",
    "group": "negative",
    "method": "POST",
    "request": "/am/json/realms/root/selfservice/userRegistration?_action=verifyRequirements",
@@ -453,6 +479,7 @@
   },
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"ff-lab-normal\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Normal\"],\"givenname\":[\"Control\"]},\"mail\":[\"control@fleet-filter.invalid\"]}",
    "group": "negative",
    "method": "POST",
    "request": "/am/json/realms/root/selfservice/userRegistration?_action=verifyRequirements",
@@ -468,6 +495,7 @@
   },
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"admin\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Probe\"],\"givenname\":[\"Lab\"]},\"mail\":[\"lab@fleet-filter.invalid\"]}",
    "group": "negative",
    "method": "POST",
    "request": "/am/json/realms/root/users",
@@ -483,6 +511,7 @@
   },
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"amadmin\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Probe\"],\"givenname\":[\"Lab\"]},\"mail\":[\"lab@fleet-filter.invalid\"]}",
    "group": "negative",
    "method": "POST",
    "request": "/am/json/realms/root/users",
@@ -498,6 +527,7 @@
   },
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"ff-lab-normal\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Normal\"],\"givenname\":[\"Control\"]},\"mail\":[\"control@fleet-filter.invalid\"]}",
    "group": "negative",
    "method": "POST",
    "request": "/am/json/realms/root/users",
@@ -513,6 +543,7 @@
   },
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"admin\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Probe\"],\"givenname\":[\"Lab\"]},\"mail\":[\"lab@fleet-filter.invalid\"]}",
    "group": "negative",
    "method": "POST",
    "request": "/json/realms/root/users",
@@ -528,6 +559,7 @@
   },
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"amadmin\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Probe\"],\"givenname\":[\"Lab\"]},\"mail\":[\"lab@fleet-filter.invalid\"]}",
    "group": "negative",
    "method": "POST",
    "request": "/json/realms/root/users",
@@ -543,6 +575,7 @@
   },
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"ff-lab-normal\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Normal\"],\"givenname\":[\"Control\"]},\"mail\":[\"control@fleet-filter.invalid\"]}",
    "group": "negative",
    "method": "POST",
    "request": "/json/realms/root/users",
@@ -558,6 +591,7 @@
   },
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"admin\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Probe\"],\"givenname\":[\"Lab\"]},\"mail\":[\"lab@fleet-filter.invalid\"]}",
    "group": "negative",
    "method": "POST",
    "request": "/am/ui-login/",
@@ -573,6 +607,7 @@
   },
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"amadmin\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Probe\"],\"givenname\":[\"Lab\"]},\"mail\":[\"lab@fleet-filter.invalid\"]}",
    "group": "negative",
    "method": "POST",
    "request": "/am/ui-login/",
@@ -588,6 +623,7 @@
   },
   {
    "answer": "rules",
+   "body": "{\"type\":\"selfRegistration\",\"userName\":\"ff-lab-normal\",\"userPassword\":{\"value\":\"Passw0rd!~ff-lab\"},\"coreIntlAttributes\":{\"sn\":[\"Normal\"],\"givenname\":[\"Control\"]},\"mail\":[\"control@fleet-filter.invalid\"]}",
    "group": "negative",
    "method": "POST",
    "request": "/am/ui-login/",
@@ -603,6 +639,7 @@
   },
   {
    "answer": "table",
+   "body": null,
    "group": "positive",
    "method": "GET",
    "request": "/am/json/realms/root/selfservice/userRegistration",
@@ -618,6 +655,7 @@
   },
   {
    "answer": "table",
+   "body": null,
    "group": "positive",
    "method": "GET",
    "request": "/am/json/selfservice/userRegistration",
@@ -633,6 +671,7 @@
   },
   {
    "answer": "table",
+   "body": null,
    "group": "positive",
    "method": "GET",
    "request": "/json/realms/root/selfservice/userRegistration",
@@ -648,6 +687,7 @@
   },
   {
    "answer": "table",
+   "body": null,
    "group": "positive",
    "method": "GET",
    "request": "/json/selfservice/userRegistration",
@@ -663,6 +703,7 @@
   },
   {
    "answer": "table",
+   "body": null,
    "group": "negative",
    "method": "GET",
    "request": "/am/json/realms/root/selfservice/userRegistration?_action=submitRequirements",
@@ -678,6 +719,7 @@
   },
   {
    "answer": "table",
+   "body": null,
    "group": "negative",
    "method": "GET",
    "request": "/am/json/selfservice/userRegistration?_action=submitRequirements",
@@ -693,6 +735,7 @@
   },
   {
    "answer": "table",
+   "body": null,
    "group": "negative",
    "method": "GET",
    "request": "/json/realms/root/selfservice/userRegistration?_action=submitRequirements",
@@ -708,6 +751,7 @@
   },
   {
    "answer": "table",
+   "body": null,
    "group": "negative",
    "method": "GET",
    "request": "/json/selfservice/userRegistration?_action=submitRequirements",
@@ -723,6 +767,7 @@
   },
   {
    "answer": "rules",
+   "body": null,
    "group": "negative",
    "method": "GET",
    "request": "/am/json/realms/root/users",
@@ -738,6 +783,7 @@
   },
   {
    "answer": "rules",
+   "body": null,
    "group": "negative",
    "method": "GET",
    "request": "/json/realms/root/users",
@@ -753,6 +799,7 @@
   },
   {
    "answer": "table",
+   "body": null,
    "group": "negative",
    "method": "GET",
    "request": "/am/ui-login/",
@@ -768,6 +815,7 @@
   },
   {
    "answer": "rules",
+   "body": null,
    "group": "app",
    "method": "GET",
    "request": "/am/json/realms/root/users",
@@ -783,6 +831,7 @@
   },
   {
    "answer": "rules",
+   "body": null,
    "group": "app",
    "method": "GET",
    "request": "/am/json/realms/root/users?_queryFilter=*",
@@ -798,6 +847,7 @@
   },
   {
    "answer": "rules",
+   "body": null,
    "group": "app",
    "method": "GET",
    "request": "/json/realms/root/users",
@@ -813,6 +863,7 @@
   },
   {
    "answer": "rules",
+   "body": null,
    "group": "app",
    "method": "GET",
    "request": "/json/realms/root/users?_queryFilter=*",
@@ -828,6 +879,7 @@
   },
   {
    "answer": "table",
+   "body": null,
    "group": "app",
    "method": "GET",
    "request": "/am/ui-login/",
@@ -843,6 +895,7 @@
   },
   {
    "answer": "table",
+   "body": null,
    "group": "app",
    "method": "GET",
    "request": "/",
@@ -858,7 +911,7 @@
   }
  ],
  "server": "PingAM 8.1.1 amserver (self-service registration journey)",
- "store_sha256": "b0c7c94bc34712a118e649f1f610e6f044c6f17044c91d6db29f678c80c91141",
+ "store_sha256": "4ccd9a2c3378d535ca4b59dd4e9a7f64e4e327fd9fd981bb786331cdf891941d",
  "submit_paths": [
   "/am/json/realms/root/selfservice/userRegistration",
   "/am/json/selfservice/userRegistration",

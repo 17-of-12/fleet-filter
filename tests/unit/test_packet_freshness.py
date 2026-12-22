@@ -33,6 +33,15 @@ touched - a diff fetch, which fails outright past 300 files - to learn nothing i
 `StatusVocabulary` class pins the widened answer: `stale`/1 rebuild, `stale_base`/3 re-cut, and which of
 the two a packet that is stale in both halves gets.
 
+Friction item 181 is the same file's fourth report, and it is not about the verdict but about the
+evidence: PR #166's check answered "the packet was built on 52f52a5feaf5, main is now 12f72cbad621" and
+the packet it was asked about had no field for the second sha, so a reviewer holding the packet could not
+check the claim that made it stale and spent the next round measuring it from a clone that was at neither
+value. `fetch_base_tip()` had computed the number and `render()` had printed it; nothing stored it. The
+`BaseTip` class below pins the module's half of the fix (`base_tip()` resolving the candidates, and
+`assess()`/`--json` carrying the value in a field as well as in a sentence); the packet's half - writing
+it into `meta.json` - is pinned by `tests/unit/test_review_packet.py`.
+
 What is pinned
 --------------
 * `stamp()` - the exact fields `bin/review-packet.sh` merges into `meta.json` (friction item 41's fix),
@@ -47,6 +56,9 @@ What is pinned
 * `base_reasons()` and both of its sources - the base sha a packet recorded against the base tip named by
   `--main` or by the payload, and `mergeable_state`, with one case per state so that only `behind` and
   `dirty` can ever call a pull request unmergeable (friction item 148);
+* `base_tip()` - the one order the base tip is resolved in (`--main`, the payload's `base.sha`, the
+  packet's own `base_tip`), and the same value in `assess()`'s answer, so the number in the reason and the
+  number in the record cannot be two different numbers (friction item 181);
 * the command line - the exit status for each answer, the refusal to call an unreadable packet fresh, and
   `--main` reaching the answer (friction items 41, 148 and 166).
 """
@@ -98,6 +110,24 @@ PR151 = {
 # measure in tmp/public-clone to learn what the packet should have printed.
 MAIN_AFTER_151 = "7f065aec6dfb" + "4" * 28
 
+# PR #166 exactly as friction item 181 recorded it: 556 changed files, `mergeable_state: "dirty"`, a
+# packet built on base `52f52a5feaf5` with head `d31fe262543b`, and a check that answered "main is now
+# 12f72cbad621" - a value no field of that packet carried, so the next stage re-measured it from a clone
+# parked at `6404dc5fb223`, which is neither the base nor the tip, and got the file counts wrong besides.
+PR166 = {
+    "number": 166,
+    "title": "signatures: CVE-2026-150739",
+    "head": {"ref": "release/cve-2026-150739", "sha": "d31fe262543be5e94919b9940fd62022a986f75b"},
+    "base": {"ref": "main", "sha": "52f52a5feaf5" + "0" * 28},
+    "updated_at": "2026-12-18T23:05:03Z",
+    "changed_files": 556,
+    "commits": 2,
+    "mergeable_state": "dirty",
+}
+
+# main as measured by `fetch_base_tip()` on that run - the sha the verdict named and the packet omitted.
+MAIN_AFTER_166 = "12f72cbad621" + "0" * 28
+
 
 def scratch():
     """A throwaway directory on the repository's disk; /tmp here is a quota-limited tmpfs."""
@@ -123,7 +153,10 @@ def summary_packet(root, pull, generated_at="2026-12-04T12:21:04Z", **overrides)
     """
     summary = {"number": pull["number"], "title": pull["title"],
                "base": pull["base"]["sha"][:12], "head": pull["head"]["sha"][:12],
-               "head_ref": pull["head"]["ref"], "public_clone": "/nonexistent/clone",
+               # The builder fills this from `fetch_base_tip()` (friction item 181) and this fixture cannot
+               # ask the API, so it starts empty - the pre-181 shape - and a case that wants a value passes
+               # one, which is what keeps `BaseTip` testing the real field instead of a copy of the rule.
+               "base_tip": "", "head_ref": pull["head"]["ref"], "public_clone": "/nonexistent/clone",
                "public_clone_has_head": False, "commits": pull["commits"],
                "changed_files": pull["changed_files"], "mergeable_state": "blocked",
                "body": "Automated publish."}
@@ -412,6 +445,130 @@ class BaseFreshness(unittest.TestCase):
         live = FRESHNESS.from_pull(PR151)
         self.assertEqual((PR151["base"]["sha"], "main", "behind"),
                          (live["base_sha"], live["base_ref"], live["mergeable_state"]))
+
+
+class BaseTip(unittest.TestCase):
+    """The field friction item 181 filed for: the base tip a check measured, kept instead of printed.
+
+    PR #166's `bin/review-packet.sh --pr 166` answered "base moved: the packet was built on
+    52f52a5feaf5, main is now 12f72cbad621" - and `tmp/review-166/meta.json` had fields for `base`
+    52f52a5feaf5 and `head` d31fe262543b and none for the tip it had just fetched, while `published.txt`
+    named a clone at 6404dc5fb223, which is neither. So the one claim that made the packet stale could not
+    be checked from the packet, the reviewer could not tell private main (9c4de188afcb) from public main,
+    and stage 2 re-derived it from the stale clone and reported 555/556 files where the real count was
+    556/556. That is friction item 129's shape - a value in prose and not in the record - on the
+    freshness field: `fetch_base_tip()` computes a number, `render()` prints it inside a sentence, and
+    nothing stores it. `bin/review-packet.sh` writing the value into meta.json and the header advertising
+    it are pinned by `tests/unit/test_review_packet.py`; this class pins the module's half - that the
+    answer names the same tip its reason sentence printed, in both output shapes.
+    """
+
+    def setUp(self):
+        """A throwaway directory shared by the cases in this test."""
+        self.tmp = scratch()
+
+    def tearDown(self):
+        """Remove the throwaway files written by this case."""
+        import shutil
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def packet(self, pull=PR166, **overrides):
+        """PR #166's packet, written the way the builder writes one, with whatever this case needs changed."""
+        return summary_packet(os.path.join(self.tmp, "packet-%s" % self.id()), pull, **overrides)
+
+    def recorded(self, pull=PR166, **overrides):
+        """The same packet read back through the module, the way `assess()` reads it (friction item 12).
+
+        `recorded()` takes the mapping and `assess()` takes the directory through `read_meta()`; passing a
+        directory to `recorded()` is the mistake this helper exists to prevent - it answers `{}` for
+        anything it cannot parse, so the assertion below would have been checking an empty packet.
+        """
+        return FRESHNESS.recorded(FRESHNESS.read_meta(self.packet(pull, **overrides)))
+
+    def test_the_tip_the_answer_names_is_the_tip_the_reason_sentence_printed(self):
+        """The report in one assertion: `base_tip` and the reason carry the same sha, not two shas.
+
+        Before the fix the number lived only inside "main is now 12f72cbad621", so checking it meant
+        running the measurement again - the cost the friction entry was filed over. Now the field and the
+        sentence come from one call to `base_tip()` (friction item 12's rule: read the value that gets
+        used, not one that happens to be nearby), so they cannot disagree.
+
+        `main=` is the value the live check passed - the sha `fetch_base_tip()` read off
+        `GET /git/refs/heads/main`, which is the measurement the report quoted. The packet here is
+        PR #166's own: `base 52f52a5feaf5`, `mergeable_state dirty`, and no tip of its own.
+        """
+        assessment = FRESHNESS.assess(self.packet(), PR166, main=MAIN_AFTER_166)
+        self.assertEqual("stale_base", assessment["status"], json.dumps(assessment["reasons"]))
+        self.assertEqual(MAIN_AFTER_166, assessment["base_tip"],
+                         "the answer does not carry the tip its own reason named")
+        joined = " ".join(assessment["reasons"])
+        self.assertIn("12f72cbad621", joined, "the reason does not name the tip the field carries")
+        self.assertIn("52f52a5feaf5", joined, "the reason does not name the base the packet recorded")
+        self.assertIn("bin/recut-pr.py", joined, "the reason names the fix a moved base needs")
+
+    def test_every_source_of_the_tip_answers_and_in_one_documented_order(self):
+        """Where the tip comes from, decided once: `--main`, then the payload, then the packet.
+
+        The first two are the order friction item 148 settled (the caller's measurement, else the pull
+        request's own `base.sha`, because the ref endpoint was proven able to disagree with the packet);
+        `base_tip()`'s third candidate is the field friction item 181 added, and it only answers when
+        neither of the first two can - a live answer describes the pull request better than its packet
+        does, and the packet is all there is when the payload names no base. Anything `is_sha()` rejects is
+        passed over rather than returned, so "I cannot tell" never becomes "the base moved" (friction
+        item 33) - the invariant `BaseFreshness` pins for the reason half.
+        """
+        other = "abcdef012345" + "0" * 28
+        live = FRESHNESS.from_pull(PR166)
+        recorded = self.recorded(base_tip=MAIN_AFTER_166)
+        self.assertEqual(MAIN_AFTER_166, recorded["base_tip"],
+                         "the tip the builder wrote is not the tip the module reads back")
+        bare = FRESHNESS.recorded({"number": 166})  # a pre-181 packet: neither base nor tip
+        for label, packet, main, live_sha, expected in (
+                ("the caller's --main wins over the payload and the packet", recorded, other,
+                 PR166["base"]["sha"], other),
+                ("with no --main, the payload's base wins over the packet's tip", recorded, None,
+                 PR166["base"]["sha"], PR166["base"]["sha"]),
+                ("a payload with no base falls back to what the packet recorded", recorded, None, "",
+                 MAIN_AFTER_166),
+                ("a --main too short to be a sha is passed over, not returned", recorded, "abc123",
+                 PR166["base"]["sha"], PR166["base"]["sha"]),
+                ("no side names a base at all", bare, None, "", "")):
+            with self.subTest(case=label):
+                self.assertEqual(expected, FRESHNESS.base_tip(packet, dict(live, base_sha=live_sha),
+                                                              main=main))
+
+    def test_a_pre_fix_packet_without_the_field_still_answers_and_reports_no_tip(self):
+        """Every packet built before this fix read as "no tip", which is not the same as "the base moved".
+
+        Friction item 33's rule again, on a field that used not to exist: an absent value has to stay an
+        absent answer. `BaseFreshness.test_a_base_no_side_can_name_is_never_reported_as_moved` pins that
+        for the reason half; this pins it for the field, because defaulting it to `None` or to the
+        packet's own `base` would report a tip the builder never measured.
+        """
+        self.assertEqual("", FRESHNESS.recorded({"number": 166})["base_tip"],
+                         "a packet with no `base_tip` field must read as empty, not as a guessed tip")
+        self.assertEqual("", FRESHNESS.assess(packet_dir(os.path.join(self.tmp, "bare"),
+                                                         {"number": 166}), {"number": 166})["base_tip"],
+                         "an unknown answer invented a tip out of nothing")
+
+    def test_json_reports_the_tip_alongside_the_verdict_it_was_measured_with(self):
+        """`--json` is the half a gate parses; the text half only ever mentioned the tip in a sentence.
+
+        The first call reproduces PR #166's check (the packet records the tip, the payload names no base)
+        and the second passes `--main`, which is the documented seam for a caller that measured the branch
+        itself - the answer has to report *that* value, not the one in the file.
+        """
+        packet = self.packet(base_tip=MAIN_AFTER_166)
+        pull = os.path.join(self.tmp, "pr-166.json")
+        with open(pull, "w") as handle:
+            json.dump({k: v for k, v in PR166.items() if k != "base"}, handle)
+        code, printed, _ = run_cli("--packet", packet, "--pull", pull, "--json")
+        self.assertEqual(3, code, printed)
+        self.assertEqual(MAIN_AFTER_166, json.loads(printed)["base_tip"], printed)
+        code, printed, _ = run_cli("--packet", packet, "--pull", pull,
+                                   "--main", "abcdef012345" + "0" * 28, "--json")
+        self.assertEqual("abcdef012345" + "0" * 28, json.loads(printed)["base_tip"],
+                         "--main changed the verdict but not the tip the answer reports")
 
 
 class StatusVocabulary(unittest.TestCase):

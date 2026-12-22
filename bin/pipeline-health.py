@@ -106,6 +106,42 @@ def journal(state):
     return rows
 
 
+def retrying(state):
+    """Lanes whose newest journal row is a `started` row: an attempt the dispatcher already began.
+
+    A lane that failed and is being retried is not stuck - the loop is answering the failure. The
+    probe used to read only completed rows, so a failed row stayed the lane's last row for the
+    whole cadence grace (five hours for publish-drift) while the retry ran and passed: five STUCK
+    samples on 2026-12-22 10:02-11:02Z over a lane that recovered on its own at 11:06Z.
+    """
+    started = {}
+    finished = {}
+    try:
+        with open(os.path.join(state, "journal.jsonl")) as handle:
+            for line in handle:
+                if not line.strip():
+                    continue
+                try:
+                    record = json.loads(line).get("rec") or {}
+                except ValueError:
+                    continue
+                lane = record.get("lane") or ""
+                outcome = record.get("outcome")
+                at = stamp(record.get("at"))
+                if not lane or at is None:
+                    continue
+                if outcome == "started":
+                    if at > started.get(lane, 0):
+                        started[lane] = at
+                elif outcome is not None:
+                    done = stamp(record.get("finished_at")) or at
+                    if done > finished.get(lane, 0):
+                        finished[lane] = done
+    except OSError:
+        pass
+    return {lane for lane, at in started.items() if at > finished.get(lane, 0)}
+
+
 def records(state):
     """Every lifecycle record, keyed by CVE id."""
     found = {}
@@ -190,7 +226,7 @@ def check_queue(state, now, session_live, findings):
                         % (oldest[1], (now - oldest[0]) / 60))
 
 
-def check_journal(rows, now, pass_live, findings):
+def check_journal(rows, now, pass_live, findings, retries=()):
     """A failed last run of any lane, a dead dispatcher, and a cadence lane that has stopped running.
 
     A live pass can be a four-hour session that finishes no lane, so the staleness rule only applies
@@ -216,6 +252,10 @@ def check_journal(rows, now, pass_live, findings):
         scheduled = {}
     for lane, row in sorted(last.items()):
         if row.get("outcome") in ("failed", "timeout") and lane:
+            # A retry already in flight is the loop's answer to the failure, not a stall. Without
+            # this the probe logged STUCK every 15 min for the whole of a retry that then passed.
+            if lane in retries:
+                continue
             at = stamp(row.get("finished_at") or row.get("at")) or now
             # A failed last row is only a finding while it is fresh for that lane's own rhythm: a
             # scheduled lane is expected to run again inside cadence + grace, and the two non-cadence
@@ -321,7 +361,7 @@ def main(argv=None):
                           for p in pulls if isinstance(p, dict)]
         check_records(args.state, now, session_live, open_pull_text, findings)
         check_queue(args.state, now, session_live, findings)
-        check_journal(rows, now, pass_live, findings)
+        check_journal(rows, now, pass_live, findings, retrying(args.state))
         check_pulls(pulls, now, findings)
         check_drift(args.repo, pass_live, session_live, findings)
     except Exception as problem:

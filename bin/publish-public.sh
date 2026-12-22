@@ -40,6 +40,21 @@
 #   the private HEAD differ from that base by the fix. Refusing is the conservative half - a publish
 #   nobody can review is worse than a publish that waits - and `--allow-stale-base` or
 #   `FLEET_FILTER_PUBLISH_BASE=0` publishes anyway, naming the widening on the line it prints.
+# * ...and a run that gates nothing refuses to move a ref whose head the gate record says passed
+#   (friction item 122, PR #130). What the entry recorded: PR #130's head 979422d had `gate=success`;
+#   the stage-3 republish pushed 4397424 - the export of 51b1f41, which also carried the content of
+#   main's 72bcfe9 - that head's gate went to failure, and the PASS stayed where it was, pinned to a
+#   commit the pull request no longer merges from, so the merge was refused (`publish-review: #130
+#   cannot merge: agent-review=success, gate=failure`). The entry's last clause is the part still true
+#   here: "publish-review/publish-public never compare the new head's gate with the reviewed one before
+#   asking for the merge". The republish half has since been closed above - `3555cb3` runs the gate on
+#   the committed export before the push, so a red export is never pushed, and 154 gave that gate a
+#   flag and a memory - and the verdict half by 100's `head_checks` read in bin/publish-review.py. What
+#   is left is the one path where a head moves with no measurement of its own: `--no-gate`. Step 0c now
+#   asks the record what the head being replaced carries before it says what replaces it, and a run that
+#   gates nothing may only move an unmeasured head unless the caller names the override -
+#   `--allow-ungated-replace`, the flag form of `FLEET_FILTER_PUBLISH_HEAD_GATE=0`. A branch this run
+#   creates is not a head it replaces, so a first publish - gated or not - is untouched by the rule.
 # * The message is the caller's, so the log says why the release happened - and it is composed into the
 #   shape bin/commit-lint.py enforces before it is committed. The first version of this script passed
 #   --message straight to git, so a caller's one-line sentence became the subject, and the published
@@ -65,6 +80,8 @@
 #   bin/publish-public.sh --worktree DIR --message MSG --no-gate   # publish without running the gate
 #   bin/publish-public.sh --worktree DIR --pr --branch BR --message MSG --allow-stale-base
 #                                                          # republish onto a branch that moved off main (171)
+#   bin/publish-public.sh --worktree DIR --pr --branch BR --message MSG --no-gate --allow-ungated-replace
+#                                                          # ship ungated over a head that was gated (122)
 #
 # Environment the gate reads, all of it now listed here instead of only inside the script (154):
 #   FLEET_FILTER_EXPORT_GATE          1 (run it) | 0 (skip, the same thing --no-gate does)
@@ -75,7 +92,9 @@
 #   FLEET_FILTER_VERIFY_STAMP         1 (refuse a tree that moved) | 0 (publish it anyway, friction-143)
 # Environment the branch check reads, same shape (171):
 #   FLEET_FILTER_PUBLISH_BASE         1 (refuse a branch off main) | 0 (publish anyway, --allow-stale-base)
-#
+# Environment the head-gate check reads, same shape (122):
+#   FLEET_FILTER_PUBLISH_HEAD_GATE    1 (an ungated run may not move a head with a recorded pass) |
+#                                     0 (publish anyway, --allow-ungated-replace)
 # Exit status is 0 when the push succeeded or there was nothing to publish, 1 on any failure.
 
 set -euo pipefail
@@ -113,8 +132,26 @@ case "$BASE_POLICY" in
          exit 1 ;;
 esac
 
+# The head-gate check, on by default; --allow-ungated-replace is the flag form of
+# FLEET_FILTER_PUBLISH_HEAD_GATE=0, one switch with two spellings like the two above (154's rule).
+# 1 refuses a run that gates nothing while the ref it is about to move carries a recorded pass, because
+# that pass is the verdict the pull request merges on and an unmeasured head cannot inherit it
+# (friction-122, PR #130).
+HEAD_GATE_POLICY="${FLEET_FILTER_PUBLISH_HEAD_GATE:-1}"
+case "$HEAD_GATE_POLICY" in
+    1|0) ;;
+    *) echo "publish-public: FLEET_FILTER_PUBLISH_HEAD_GATE must be 1 or 0, got '$HEAD_GATE_POLICY'" >&2;
+         exit 1 ;;
+esac
+
 die() { echo "publish-public: $*" >&2; exit 1; }
 note() { echo "publish-public: $*" >&2; }
+
+# The record's path and its reuse window, named here rather than inside step 3b (where they lived until
+# friction-122) because step 0c now has to read the same file: two copies of one path is how one of them
+# drifts, and the 154 suite pins the override variable to this exact location.
+GATE_CACHE="${FLEET_FILTER_EXPORT_GATE_CACHE:-${FLEET_FILTER_STATE:-/var/lib/fleet-filter}/export-gate.cache}"
+GATE_CACHE_TTL="${FLEET_FILTER_EXPORT_GATE_CACHE_TTL:-86400}"
 
 # The gate's memory (friction item 154): one line per tree the export gate has passed -
 #
@@ -131,6 +168,13 @@ gate_cache_lookup() {  # CACHE TREE NOW TTL -> "<commit> <age_seconds>", or noth
     awk -v tree="$2" -v now="$3" -v ttl="$4" \
         'BEGIN { n = ttl + 0 } n > 0 && $1 == "pass" && $2 == tree && $4 + 0 > 0 && now - $4 <= n \
             { printf "%s %d\n", $3, now - $4; exit }' "$1" 2>/dev/null || true
+}
+
+# What the record says about a tree, ignoring the TTL: `pass`, or nothing. The TTL bounds how long a pass
+# may be *reused* (154), not how long it stays true - a verdict does not expire because a day passed - so
+# the head-gate check (122) asks this instead of gate_cache_lookup, whose whole job is reuse.
+gate_record_lookup() {  # CACHE TREE -> "pass", or nothing
+    awk -v tree="$2" '$1 == "pass" && $2 == tree { print $1; exit }' "$1" 2>/dev/null || true
 }
 
 gate_cache_record() {  # CACHE TREE COMMIT NOW TTL -> 0 when the pass is in the file
@@ -159,12 +203,13 @@ while [ $# -gt 0 ]; do
         --pr) VIA_PR=1; shift ;;
         --no-gate) GATE=0; shift ;;
         --allow-stale-base) BASE_POLICY=0; shift ;;
-        # The range is the header block: lines 3 to the end of the comment (79), which moved when the
+        --allow-ungated-replace) HEAD_GATE_POLICY=0; shift ;;
+        # The range is the header block: lines 3 to the end of the comment (98), which moved when the
         # message rule above was written, when the stacking rule joined the design list, again when
-        # that rule was credited to friction item 71, again for the gate note friction item 154, and
-        # again for the base rule friction item 171. A fixed range is how --help silently drops the
-        # usage lines.
-        --help|-h) sed -n '3,79p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        # that rule was credited to friction item 71, again for the gate note friction item 154,
+        # again for the base rule friction item 171, and again for the head-gate rule friction
+        # item 122. A fixed range is how --help silently drops the usage lines.
+        --help|-h) sed -n '3,98p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "unknown argument: $1" ;;
     esac
 done
@@ -294,6 +339,52 @@ elif [ "${FLEET_FILTER_VERIFY_STAMP:-1}" = 1 ]; then
 fi
 note "stamp: ${STAMP}"
 
+# 0c. The gate answer the head being replaced carries, next to the answer this run produces for the head
+#     replacing it - the comparison friction item 122 says the tool never made ("publish-review/
+#     publish-public never compare the new head's gate with the reviewed one before asking for the
+#     merge", PR #130: head 979422d green, republish 4397424 red, the PASS left on a commit the pull
+#     request no longer merges from). The push in step 4 is what asks for the merge, so the two answers
+#     are compared long before it and the head being replaced is read from the ref the checkout above
+#     just synced rather than from a stale local guess.
+#
+#     Two ways exist for a head to move - stack onto a branch's existing head (71) and move main (the
+#     direct publish) - and both are checked. A `--pr` whose branch the remote does not have creates a
+#     head instead of replacing one, so there is nothing to inherit and the run says so. With the gate
+#     on, step 3b decides the new head's answer and refuses before pushing if it is a failure, so the
+#     only way to move a head with no answer of its own is `--no-gate`; that is what the rule refuses,
+#     escape-hatched by `--allow-ungated-replace` / `FLEET_FILTER_PUBLISH_HEAD_GATE=0` the same way 143
+#     and 171 are, because a refusal nobody can decline stops every later release after one mismatch.
+if [ -n "$STACK_ON" ]; then
+    REF="$BRANCH"
+    HEAD_BEFORE=$(git rev-parse --quiet --verify "$STACK_ON" 2>/dev/null) ||
+        die "head-gate: cannot name $STACK_ON in $WORKTREE; refusing to replace an unnamed head (122)"
+elif [ "$VIA_PR" -eq 1 ]; then
+    REF="${BRANCH:-the branch this run names}"
+    HEAD_BEFORE=""
+else
+    REF="main"
+    HEAD_BEFORE=$(git rev-parse --quiet --verify HEAD 2>/dev/null) ||
+        die "head-gate: cannot name main in $WORKTREE; refusing to replace an unnamed head (122)"
+fi
+GATE_BEFORE=""
+if [ -n "$HEAD_BEFORE" ]; then
+    HEAD_BEFORE_TREE=$(git rev-parse --quiet --verify "${HEAD_BEFORE}^{tree}" 2>/dev/null) ||
+        die "head-gate: cannot name the tree of ${HEAD_BEFORE}; refusing to replace it (122)"
+    GATE_BEFORE=$(gate_record_lookup "$GATE_CACHE" "$HEAD_BEFORE_TREE")
+fi
+
+if [ -z "$HEAD_BEFORE" ]; then
+    note "head-gate: $REF does not exist yet, so this run creates a head rather than replacing one (122)"
+elif [ "$GATE" = 1 ]; then
+    note "head-gate: $REF ${HEAD_BEFORE:0:12} carries ${GATE_BEFORE:-no recorded gate} in ${GATE_CACHE}; this run gates the export that replaces it (122)"
+elif [ -n "$GATE_BEFORE" ] && [ "$HEAD_GATE_POLICY" = 1 ]; then
+    die "head-gate: $REF's head ${HEAD_BEFORE:0:12} carries a recorded ${GATE_BEFORE} in ${GATE_CACHE} and this run gates nothing (FLEET_FILTER_EXPORT_GATE=${GATE}; --no-gate), so the verdict pinned to that head would be carried onto a head no gate has read - PR #130's head 979422d was green, its republish 4397424 was red and the merge was refused (122). Run the gate, or pass --allow-ungated-replace / FLEET_FILTER_PUBLISH_HEAD_GATE=0 to publish ungated anyway."
+elif [ -n "$GATE_BEFORE" ]; then
+    note "head-gate: $REF ${HEAD_BEFORE:0:12} carries a recorded pass and this run gates nothing; publishing anyway (--allow-ungated-replace / FLEET_FILTER_PUBLISH_HEAD_GATE=0)"
+else
+    note "head-gate: $REF ${HEAD_BEFORE:0:12} carries no recorded gate, so an ungated run replaces an unmeasured head with another (122)"
+fi
+
 # 1. Fresh export. Built every time, so the published tree cannot drift from the private one.
 if [ -z "$EXPORT_DIR" ]; then
     mkdir -p "$SCRATCH"
@@ -376,8 +467,8 @@ if [ "$GATE" = 1 ]; then
     # Kept in a file as well as on stderr: the drift lane pipes this script through `tail -3`, so a
     # failed gate arrived as "the publish failed" with every failing line cut off (2026-12-16).
     EXPORT_GATE_LOG="${FLEET_FILTER_EXPORT_GATE_LOG:-${FLEET_FILTER_STATE:-/var/lib/fleet-filter}/export-gate.log}"
-    GATE_CACHE="${FLEET_FILTER_EXPORT_GATE_CACHE:-${FLEET_FILTER_STATE:-/var/lib/fleet-filter}/export-gate.cache}"
-    GATE_CACHE_TTL="${FLEET_FILTER_EXPORT_GATE_CACHE_TTL:-86400}"
+    # GATE_CACHE and GATE_CACHE_TTL come from the block beside the switches at the top of the file, so
+    # step 0c and this step read one path rather than two spellings of it (friction-122 moved them).
     GATE_TIMEOUT="${FLEET_FILTER_EXPORT_GATE_TIMEOUT:-1200}"
     # The key is the tree the gate reads, not the commit that carries it. A retry of a release that
     # was committed and never pushed - the state friction-154 describes - commits the same bytes with

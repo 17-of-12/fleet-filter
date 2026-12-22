@@ -9,7 +9,10 @@ use: `lab/dlink-151073/build-vhost.py` and `lab/apim-139934/build-vhost.py`):
                            victim's route table - because the entry and the victim have to be one
                            list (the `lab/iis-145705` correction: the store declared one tree and the
                            running vhost served another; the `lab/dotnet-142748` correction: a
-                           generator that reads a *copy* cannot fail when the two drift).
+                           generator that reads a *copy* cannot fail when the two drift). Every row
+                           comes from `gen_store_entry.route_row`, which carries the request body as
+                           both `body` and `request_body` - the two names this lane's artefacts used
+                           to disagree about (friction-179).
     app/arms/<arm>.json    the arm: identity (product, version, the image and container it runs in,
                            the port it is published on), the arm switch (`reserved_name_check`), the
                            realm state it starts from (`identities`), the requirements document it
@@ -131,7 +134,10 @@ def build(explicit_entry=None, path=None):
                  "arm specs from the same entry; the Containerfile checks the copy it baked. The "
                  "`app_surface` rows are the victim's own other routes (the identity read the exploit's "
                  "effect is observed in, the login page, the redirect) - not part of the signature, but "
-                 "the A/B needs a benign control the rule must not claim."),
+                 "the A/B needs a benign control the rule must not claim. Every row carries its request "
+                 "body as both `body` and `request_body` - one value from one constructor, "
+                 "gen_store_entry.route_row, because the two artefacts used to name it differently "
+                 "and a harness reading the wrong one sent an empty body (friction-179)."),
         "routes": routes,
     }
     return specs, routes_doc, entry_text
@@ -141,7 +147,9 @@ def staged_routes(entry_text):
     """Routes from an entry *file* rather than the repository store (the staging pattern).
 
     `gen_store_entry.variant_requests` reads the store, so `--entry` would otherwise read a different
-    document than the one being built: parse the staged text and reuse the same code path.
+    document than the one being built: parse the staged text and reuse the same code path - including
+    `gse.route_row`, so a staged build and a store build cannot disagree about how a row is spelled
+    (friction-179).
     """
     import yaml
     document = yaml.safe_load(entry_text)
@@ -158,15 +166,13 @@ def staged_routes(entry_text):
                 for method in (variant.get("match", {}) or {}).get("method", ["GET"]):
                     if method == "POST":
                         for _name, body in amserver.REGISTRATION_BODIES:
-                            routes.append({"method": "POST", "request": fixture, "body": body,
-                                           "variant": variant["name"], "group": group})
+                            routes.append(gse.route_row("POST", fixture, body, variant["name"],
+                                                        group))
                     else:
-                        routes.append({"method": "GET", "request": fixture, "body": None,
-                                       "variant": variant["name"], "group": group})
+                        routes.append(gse.route_row("GET", fixture, None, variant["name"], group))
     del spec_variant
     for request in gse.app_surface_requests():
-        routes.append({"method": "GET", "request": request, "body": None,
-                       "variant": "app_surface", "group": "app"})
+        routes.append(gse.route_row("GET", request, None, "app_surface", "app"))
     return routes
 
 
@@ -176,6 +182,11 @@ def build_rows(spec, routes):
     `answer_live()` is called with the spec *before* its rows exist, so the answer comes from the rules
     rather than from the row being written (the `lab/dlink-151073/build-vhost.py:build_rows` pattern),
     and `--self-test` later recomputes the same function and must produce the same bytes.
+
+    The row's own five fields come from `gse.route_row`, the same constructor `variant_requests` uses:
+    it used to rename `body` to `request_body` here while `app/routes.json` kept `body`, which is
+    friction-179 - a harness reading one artefact's name out of the other sent an empty body and the
+    vuln arm answered `400 No user name was supplied.` to every registration POST.
     """
     rows = []
     scratch = dict(spec)
@@ -183,10 +194,9 @@ def build_rows(spec, routes):
     for route in routes:
         status, data = amserver.answer_live(scratch, route["method"], route["request"],
                                             route.get("body"))
-        row = {"method": route["method"], "request": route["request"],
-               "request_body": route.get("body"), "variant": route["variant"],
-               "group": route["group"], "status": int(status),
-               "answer": row_kind(route["method"], route["request"])}
+        row = gse.route_row(route["method"], route["request"], route.get("body"),
+                            route["variant"], route["group"])
+        row.update({"status": int(status), "answer": row_kind(route["method"], route["request"])})
         try:
             row["response"] = data.decode("utf-8")
         except UnicodeDecodeError:

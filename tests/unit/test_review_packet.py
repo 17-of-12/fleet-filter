@@ -976,6 +976,33 @@ class MetaJsonFields(unittest.TestCase):
                       "the header no longer states that body is the whole body, which is the half of "
                       "friction item 147 a reader could not check")
 
+    def test_base_tip_is_the_number_the_builder_measured_not_a_second_copy_of_base(self):
+        """friction item 181: the check printed "main is now 12f72cbad621" and the packet kept no field for it.
+
+        `bin/packet-freshness.py` computes the base tip and `render()` puts it inside one sentence - "the
+        packet was built on 52f52a5feaf5, main is now 12f72cbad621" - and PR #166's meta.json carried
+        `base`, `head` and nothing else, so the only claim that made the packet stale could not be checked
+        from the packet: stage 2 measured main out of a clone parked at `6404dc5fb223`, which is neither
+        the base nor the tip, and reported 555/556 changed files where the pull request has 556. The set
+        comparisons above catch a key the two documents disagree about; this pins the *value*, the way
+        `test_body_is_the_whole_pull_request_body_not_a_prefix_of_it` does, because a `base_tip` written as
+        `meta["base"]["sha"]` or as `head_sha` would satisfy the header and still not be the tip.
+
+        The call recorded here: the builder asks `fetch_base_tip()` itself - the same call `--check`
+        answers with - rather than letting the shell hand it a number, and writes the empty string when the
+        API cannot be asked rather than a guess. What would change the call: a build that ran the freshness
+        check first could pass that answer down instead of asking twice, which is a wider interface than
+        the report asks for and is recorded in the `Refresh:` paragraph instead.
+        """
+        self.assertIn("base_tip", written_meta_keys(),
+                      "friction item 181: the verdict names a base tip that meta.json has no field for")
+        self.assertEqual("base_tip", written_meta_field("base_tip").strip(),
+                         "meta.json's `base_tip` is not the value the builder measured")
+        self.assertIn('base_tip = freshness.fetch_base_tip(meta, token)[0] or ""', folded_shell(),
+                      "the builder no longer measures the tip through bin/packet-freshness.py, so the "
+                      "packet's field and the check's answer can be two different numbers - friction "
+                      "item 12's rule: read the value that gets used, not one that happens to be nearby")
+
     def test_the_advertised_summary_is_the_object_written_to_meta_json(self):
         """friction item 12 again: read the dict that is written, not a dict that happens to exist."""
         text = script_text()
@@ -2142,6 +2169,16 @@ class PublicCloneRefresh(unittest.TestCase):
     second half of that is asserted here, because a packet build that moved the publisher's clone would
     be a new way to break a release.
 
+    Friction item 181 widened that refresh to the base branch too. `bin/packet-freshness.py` measures the
+    current tip of the base ref and puts it in its staleness verdict, and PR #166's packet recorded
+    `base 52f52a5feaf5` without the `main is now 12f72cbad621` it had just measured, so a reviewer holding
+    the packet could not tell private main from public main and spent the next round re-deriving it from a
+    clone at `6404dc5fb223` - neither value. The builder now writes that tip into `meta.json` as
+    `base_tip` (pinned in `MetaJsonFields`) and refreshes `refs/remotes/origin/<base>` in the same step,
+    so the value a packet reports and the clone a reviewer checks come from one fetch. The two cases that
+    end in `_the_base_branch_...` below pin that, each of them also pinning the clone's own HEAD staying
+    where the publisher left it.
+
     Every case builds its own throwaway root, because the thing under test is a mutation of the clone: a
     single shared fixture would let the first fetch answer every later case, which is friction item 46's
     shape - a suite that reports green by running the interesting part once.
@@ -2198,6 +2235,10 @@ class PublicCloneRefresh(unittest.TestCase):
                           "--pull", self.pull_path, *flags,
                           **({"FLEET_FILTER_CLONE": clone} if clone else {}))
 
+    def clone_ref(self, ref):
+        """The full sha one ref of the clone resolves to, or '' when the clone has no such ref."""
+        return (git_output(self.clone, "rev-parse", ref) or "").strip()
+
     def read(self, out_name, name):
         """One file from a packet directory in this fixture's root."""
         with open(os.path.join(self.root, "tmp", out_name, name)) as handle:
@@ -2232,6 +2273,65 @@ class PublicCloneRefresh(unittest.TestCase):
         self.assertIn("refreshed", out.lower(), "the fetch happened without being reported: %r" % out)
         self.assertEqual("stub diff\n", self.read_diff("review-121"),
                          "it fetched and then did not build: the diff is not the fixture's")
+
+    def test_a_build_also_refreshes_the_base_branch_whose_tip_it_records(self):
+        """friction item 181: the packet now reports a measured base tip, so the clone has to know it too.
+
+        PR #166's check answered "main is now 12f72cbad621" and its meta.json recorded no such field, so
+        stage 2 measured main out of `tmp/public-clone`, found `6404dc5fb223` - neither the base
+        `52f52a5feaf5` nor the tip - and reported the wrong head-vs-main counts from it. That half of the
+        defect is a clone whose `refs/remotes/origin/main` was never refreshed: the builder fetches only
+        `refs/pull/<pr>/head`, which adds objects and `FETCH_HEAD` and leaves every branch alone, so the
+        clone's view of `main` ages for as long as nobody publishes from it.
+
+        The call recorded here: refresh the base ref in the same step, as its own `git fetch` with an
+        explicit destination (`+refs/heads/<base>:refs/remotes/origin/<base>`), not as a second refspec on
+        the head's fetch. Two reasons, both measured on this host with git 2.53.0 - a multi-refspec fetch
+        aborts *entirely* if any named ref is missing on the remote (`couldn't find remote ref`, the other
+        refs left where they were), which would lose the head fetch friction item 101 exists to guarantee
+        whenever a pull request's base branch has been deleted; and it leaves several lines in FETCH_HEAD,
+        which would make the sha the head fetch reports ambiguous. What would change the call: a git that
+        fetched refspecs independently, at which point one command is the simpler reading.
+        """
+        self.assertEqual(self.base, self.clone_ref("refs/remotes/origin/main"),
+                         "the fixture's clone does not start on the pull request's base; the case proves "
+                         "nothing about the fetch")
+        head_before = git_head(self.clone)
+        status, out, err = self.build("review-121")
+        self.assertNotEqual(0, status, "a build that cannot reach the API exited green")
+        self.assertEqual(self.head, self.clone_ref("refs/remotes/origin/main"),
+                         "the build refreshed the head and left the branch the packet describes behind: %s%s"
+                         % (out.strip()[:240], err.strip()[:240]))
+        self.assertEqual(head_before, git_head(self.clone),
+                         "refreshing the base moved the clone's own HEAD; a packet build must not republish")
+        self.assertIn("refs/remotes/origin/main", out,
+                      "the base fetch happened without saying which ref it moved: %r" % out.strip()[:300])
+
+    def test_a_pull_request_on_another_base_refreshes_that_branch_instead(self):
+        """The ref comes from the pull request, not from the word `main` typed into the script.
+
+        `bin/packet-freshness.py`'s `base_ref()` is the one implementation of "the ref a pull request
+        targets" (friction item 148 settled it, including the `base` that is a bare sha and the one that is
+        an object), so the shell reads the `--pull` payload through that function instead of re-typing the
+        rule. A fixture whose payload names `release/next` proves the read rather than the default: the
+        clone gains `refs/remotes/origin/release/next` and its `origin/main` stays exactly where it was.
+        """
+        git(self.public, "branch", "release/next", self.head)  # the branch the payload names as its base
+        alt = write_pull(os.path.join(self.root, "pull-121-next.json"),
+                         dict(self.pull, base={"ref": "release/next", "sha": self.head}))
+        head_before = git_head(self.clone)
+        status, out, err = run_script(self.root, "--pr", str(self.PR_NUMBER),
+                                      "--out", os.path.join(self.root, "tmp", "review-121-next"),
+                                      "--pull", alt, FLEET_FILTER_CLONE=self.clone)
+        self.assertNotEqual(0, status, "a build that cannot reach the API exited green")
+        self.assertEqual(self.head, self.clone_ref("refs/remotes/origin/release/next"),
+                         "the payload's base ref was not fetched; the script used a hardcoded main: %s%s"
+                         % (out.strip()[:240], err.strip()[:240]))
+        self.assertEqual(self.base, self.clone_ref("refs/remotes/origin/main"),
+                         "the script refreshed `main` anyway, which is the second copy of the base-ref "
+                         "rule friction item 148 was filed over")
+        self.assertEqual(head_before, git_head(self.clone),
+                         "the fetch moved the clone's own HEAD; a packet build must not republish")
 
     def test_no_fetch_builds_without_touching_the_clone(self):
         """`--no-fetch` is the documented opt-out, so it has to be observable, not just accepted.
