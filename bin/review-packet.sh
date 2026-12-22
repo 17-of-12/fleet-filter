@@ -297,7 +297,11 @@ fi
 # checked-out `main` is not. Always returns 0: a failed fetch is reported, it never aborts the build.
 fetch_ref() {
     local ref="$1" destination="${2:-}" consequence="$3" spec="$1" status=0 detail=""
-    [ -n "$destination" ] && spec="$ref:$destination"
+    # The `+` the header documents at :47 - and that tests/unit/test_review_packet.py quotes as the
+    # call being made - is the half that makes the base fetch a force-update. Without it git refuses a
+    # non-fast-forward, so a base branch that was force-pushed left refs/remotes/origin/<base> on the
+    # old sha anyway: the symptom friction item 181 was filed over, now pinned (friction item 200).
+    [ -n "$destination" ] && spec="+$ref:$destination"
     detail=$(git -C "$CLONE" fetch --quiet origin "$spec" 2>&1) || status=$?
     if [ "$status" != "0" ]; then
         # git answers a failed fetch with several lines; flattening keeps the one-line-per-decision shape

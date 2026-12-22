@@ -48,6 +48,33 @@ class AFailedLaneWithARetryInFlight(unittest.TestCase):
                                 probe.retrying(state))
         return findings
 
+    def retrying(self, rows, now=None):
+        """What the probe counts as an in-flight retry for a journal holding `rows`."""
+        with tempfile.TemporaryDirectory() as state:
+            with open(os.path.join(state, "journal.jsonl"), "w") as handle:
+                for entry in rows:
+                    handle.write(json.dumps(entry) + "\n")
+            return load_probe().retrying(state, now)
+
+    def test_a_started_row_older_than_a_session_is_not_a_retry_in_flight(self):
+        """The exemption used to have no end, so a killed attempt silenced its lane forever.
+
+        The shape: `started` written, the session killed before its outcome was written (the janitor
+        group-kills timed-out republishes), so the row never gains a completion and every later
+        failure of that lane was excused by an attempt that stopped existing. Past the four-hour
+        session ceiling the row is a dead attempt, which is why check_journal's caller passes it a
+        clock.
+        """
+        rows = [
+            row("publish-drift", "failed", "2026-12-21T06:45:00+00:00",
+                finished_at="2026-12-21T07:00:00+00:00", detail="the gate failed"),
+            row("publish-drift", "started", "2026-12-21T07:30:00+00:00"),
+        ]
+        self.assertIn("publish-drift", self.retrying(rows),
+                      "an open `started` row stopped counting as in flight at all")
+        self.assertNotIn("publish-drift", self.retrying(rows, 1797937200.0),
+                         "a `started` row 27 h old still exempts its lane, 27 h after the attempt died")
+
     def test_a_retry_already_started_is_not_stuck(self):
         """The shape of 2026-12-22 10:02-11:02Z: failed at 09:53:48Z, retry started 10:40:58Z."""
         rows = [
