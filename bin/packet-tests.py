@@ -37,10 +37,21 @@ The rule, stated here because every caller depends on it being one rule
     is friction item 33's rule that "I could not look" and "there is nothing here" are different
     answers from "it is fine", and it is what the review prompt asks for ("say so in the notes
     instead of treating the new test as proof");
-  * the repository asked is the private checkout (`--repo`, default `$FLEET_FILTER_REPO`, then this
-    script's own repository - the same resolution `bin/review-packet.sh:96` uses). The packet
-    describes the published tree; the gate runs the private tests, and the contract that went red in
-    friction-35 lives in the private tree, so the private tree is the one worth answering from;
+  * the trees asked are the pull request's own tree first and the private checkout second (`--repo`,
+    default `$FLEET_FILTER_REPO`, then this script's own repository - the same resolution
+    `bin/review-packet.sh:96` uses). The bullet used to read "the repository asked is the private
+    checkout ... the private tree is the one worth answering from", and friction item 175 is what that
+    cost: `tmp/review-163/tests.txt:8` measured the private head `8e34b4f6f357` and reported
+    `tests/unit/test_publish_public_gate.py` at `Ran 12 tests / OK` - twelve methods in the private
+    file - while the file the pull request published at `5e49e2632453` has ten, so every one of the 38
+    rows described a tree the pull request does not contain and a stage 2 pass had to re-measure the
+    published file to know which version a finding applied to. The published tree is measured as well
+    now (`subject_tree`: the checkout named, the clone's working tree, or a cached worktree of the
+    published head), the private tree answers only for the test files the export does not carry, and
+    every row prints the tree its number came from. Dropping the private tree outright would have traded
+    one wrong answer for `no test file names it` on five code paths that do have a test - eight test
+    files exist only in the private checkout of that packet - which friction item 33 calls a different
+    answer than "it is fine";
   * the report names the object it reports on, not only the commit it measured: `# head:` is the commit
     the tests ran at, `# subject:` is the published head the packet was built for (`meta.json`'s
     `head_sha`, or `--subject-head`), and `# coverage:` answers yes, no or unknown to the question those
@@ -143,6 +154,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -177,6 +189,18 @@ DEFAULT_TIMEOUT = 300
 # Where a repository's measured results are kept, under the gitignored `var/` (`"var/"`,
 # `.gitignore:23`). One document per checkout, keyed on the commit it was measured at.
 CACHE_RELATIVE = ("var", "cache", "packet-tests.json")
+
+# Where a checkout keeps the published tree it measures (friction item 175): one directory per commit
+# under the same gitignored `var/`, so a published head is checked out once per commit instead of once
+# per packet - and never inside the tree it is measuring.
+PUBLISHED_TREE_DIR = ("var", "cache", "published-tree")
+
+# How many cached published trees to keep. One is enough for a caller that reviews one pull request at
+# a time and costs a fresh `git worktree add` (~9s, measured on this host) on every switch between two;
+# three covers a session that looks at a pull request, its recut and the next one, and the directory
+# still cannot grow without bound. What would change the call: a runner that reviews ten pull requests
+# in one pass wants the number raised, not the cache removed.
+PUBLISHED_TREE_KEEP = 3
 
 # The script that answers "which private commit is this published tree" (friction item 102). It is
 # loaded rather than paraphrased for the reason `bin/friction.py:54` gives for `bin/journal.py`: an
@@ -290,6 +314,178 @@ def test_files(tests_dir, repo=""):
     return sorted(found)
 
 
+def git(clone, *args):
+    """Run git inside `clone`; the `CompletedProcess`, or None when git itself cannot start.
+
+    The one shape three of these calls need, and the one answer they all give to "git is not here": a
+    directory that is not a repository and a missing git binary both mean "no answer", and none of the
+    callers may raise - friction item 33 wants a weaker answer rather than a missing report, which is
+    also why `head_of` answers "" instead of throwing.
+    """
+    try:
+        return subprocess.run(["git", "-C", clone] + list(args), capture_output=True, text=True)
+    except OSError:
+        return None
+
+
+def worktree_for(clone, head, destination):
+    """Make `destination` a detached worktree of `head` taken from `clone`; True when it is one.
+
+    `git worktree add` rather than `git archive | tar` because the tests are run *from* the directory
+    the report is about and several of them ask git about their own tree: a plain extraction sitting
+    inside another checkout answers with the enclosing repository - the class of bug
+    `bin/review-packet.sh:166` documents for the lane worktrees and `bin/check.sh:141` refuses to guess
+    at - so the measurement would describe a repository that is not the one under review. `--detach`
+    because nothing of ours moves a branch on someone else's clone; `--force` because the directory is
+    ours and may hold the wreckage of an earlier attempt.
+    """
+    done = git(clone, "worktree", "add", "--force", "--detach", destination, head)
+    return bool(done) and done.returncode == 0 and head_of(destination) == head
+
+
+def remove_tree(clone, path):
+    """Delete one cached published tree: through the clone that registered it, or with `rmtree`.
+
+    `git worktree remove` is the clean path - it leaves nothing behind in the clone's own `.git` - and it
+    fails on a directory that clone does not own (one made by an older layout, one handed to
+    `--subject-tree`). There the directory is deleted outright and `git worktree prune` forgets the
+    registration, which is the difference between a cache and litter.
+    """
+    done = git(clone, "worktree", "remove", "--force", path)
+    if done is not None and done.returncode == 0:
+        return                                        # git deleted it and forgot the registration
+    if os.path.isdir(path):                           # a directory git would not remove: delete, prune
+        shutil.rmtree(path, ignore_errors=True)
+        git(clone, "worktree", "prune")
+
+
+def prune_published_trees(repo, clone, keep=PUBLISHED_TREE_KEEP):
+    """Forget the cached published trees a checkout no longer needs, keeping the `keep` newest ones.
+
+    The newest is the one just created or reused, so the limit costs one re-`git worktree add` (~9s,
+    measured) for a caller that cycles through more pull requests than `keep` - the price of not leaving
+    an ever-growing row of 16 MiB worktrees under a checkout nobody cleans. The call is written up on
+    `PUBLISHED_TREE_KEEP` itself.
+    """
+    base = os.path.join(repo, *PUBLISHED_TREE_DIR)
+    try:
+        cached = sorted((os.path.join(base, name) for name in os.listdir(base)),
+                        key=lambda path: os.path.getmtime(path), reverse=True)
+    except OSError:
+        return
+    for path in cached[keep:]:
+        remove_tree(clone, path)
+
+
+def subject_tree(repo, subject):
+    """The directory that *is* the published tree the packet reviews, or "" when this host has none.
+
+    Friction item 175's half of the answer - the other half is the row that prints this name. The three
+    sources, and why they are tried in this order:
+
+      * `--repo` itself when it is checked out at the subject head: a reviewer who fetches the pull
+        request has the real thing in hand, and copying it beside itself would be friction item 12's
+        second answer to a question git already answers;
+      * the clone `meta.json` names when *its* working tree is that head - `published.txt`'s
+        `git -C <clone> show <head>:path`, turned into a directory, at no cost and with no new state;
+      * otherwise a cached worktree of the head taken out of that clone, at
+        `<repo>/var/cache/published-tree/<head>`, created once per commit and reused while git there
+        still reads back as that commit.
+
+    Everything else - a packet with no `meta.json`, a clone that cannot read the head, a worktree that
+    could not be made - answers "" and the caller keeps measuring the private checkout, which is exactly
+    what this script did before the fix and what `# coverage:` then calls `no` (friction item 146).
+    """
+    head = (subject or {}).get("head", "")
+    if not head:
+        return ""
+    repo = os.path.abspath(repo)
+    if same_commit(head_of(repo), head):
+        return repo
+    clone = (subject or {}).get("public_clone", "")
+    if not clone or not os.path.isdir(clone):
+        return ""
+    if same_commit(head_of(clone), head):
+        return os.path.abspath(clone)
+    # Absolute, always: `git -C <clone> worktree add ./var/...` resolves a relative destination against
+    # the *clone*, not the caller, so `--repo .` (how `bin/review-packet.sh` and a person in the checkout
+    # both spell it) would have built the tree somewhere else and then not find it - the silent fallback
+    # this whole fix exists to remove.
+    cached = os.path.join(repo, *PUBLISHED_TREE_DIR, head)
+    if os.path.isdir(cached):
+        if head_of(cached) == head:
+            return cached
+        remove_tree(clone, cached)                       # a leftover that is not this commit
+    if not worktree_for(clone, head, cached):
+        return ""
+    prune_published_trees(repo, clone)
+    return cached
+
+
+def tree_label(tree):
+    """What one measured tree is called on a row: `published 5e49e2632453`, `private 8e34b4f6f357`.
+
+    Twelve characters is the width `published.txt` and `meta.json` use for a displayed head
+    (friction item 41 wants the whole sha wherever a sha *is* the answer, and `# measured:` prints the
+    full one); the short form is what fits on a row whose job is to point, not to be copied. A tree with
+    a kind and no commit - a plain directory, not a checkout - is labelled with its kind alone, which is
+    still a truer answer than a row that names no tree at all.
+    """
+    return " ".join(part for part in (tree.get("kind", ""), (tree.get("head") or "")[:12]) if part)
+
+
+def measured_trees(repo, subject, tests_dir=""):
+    """The trees whose tests answer the lookup, best first, as [{kind, root, head, tests, files}].
+
+    One tree when the caller names a `--tests-dir` (the documented invocation, and the answer that
+    `tests/unit/test_packet_tests.py` pins: asking that directory means asking only it). Otherwise the
+    subject's tree - if this host can provide one - and then the private checkout, which is *not*
+    dropped: the export excludes test files (friction item 12's list), so answering from the published
+    tree alone would print `no test file names it` for paths whose tests exist privately - a new wrong
+    answer bought with the old one. For a test file present in both, the earlier tree wins, because the
+    earlier tree is the one under review.
+    """
+    def tree(kind, root, head, tests):
+        """One entry: the tree's name, its commit, and every `test_*.py` under it, read once."""
+        return {"kind": kind, "root": root, "head": head, "tests": tests,
+                "files": test_files(tests, root)}
+
+    if tests_dir:
+        if not os.path.isdir(tests_dir):
+            raise IOError("no tests tree at %s" % tests_dir)
+        root = relative_root(repo, tests_dir)
+        kind = "private" if os.path.abspath(root) == os.path.abspath(repo) else "tests-dir"
+        return [tree(kind, root, head_of(root), tests_dir)]
+    trees = []
+    subject_root = subject_tree(repo, subject)
+    subject_tests = os.path.join(subject_root, "tests") if subject_root else ""
+    if subject_tests and os.path.isdir(subject_tests):
+        trees.append(tree("published", subject_root, subject["head"], subject_tests))
+    private_tests = os.path.join(repo, "tests")
+    if os.path.isdir(private_tests):
+        private_root = relative_root(repo, private_tests)
+        if not any(existing["root"] == private_root for existing in trees):
+            trees.append(tree("private", private_root, head_of(repo), private_tests))
+    if not trees:
+        raise IOError("no tests tree at %s" % private_tests)
+    return trees
+
+
+def merge_files(trees):
+    """([(<test file>, <content>)] over every tree, sorted), {<test file>: the tree it came from}.
+
+    The first tree to hold a path owns it, which is how a row gets to name the tree it measured: the same
+    relative path in two trees is two versions of one file, and friction item 175 is the report saying
+    which one it used instead of leaving a reviewer to guess and go re-measure.
+    """
+    files, origins = {}, {}
+    for entry in trees:
+        for relative, content in entry["files"]:
+            if relative not in files:
+                files[relative], origins[relative] = content, entry
+    return sorted(files.items()), origins
+
+
 def lookup(paths, files):
     """[(changed path, [test paths that name it]), ...] - the whole friction-35 rule in one function.
 
@@ -325,7 +521,7 @@ def result_for(results, test):
     A missing entry used to be impossible - every row was a file name with nothing to say - and now it is
     the one way this report could go quietly short again, so it is answered in words instead of raising.
     """
-    return results.get(test) or {"status": "unmeasured", "result": "(no result recorded)"}
+    return results.get(test) or {"status": "unmeasured", "result": "(no result recorded)", "tree": ""}
 
 
 def result_counts(results):
@@ -344,7 +540,7 @@ def result_counts(results):
 
 
 def runner_for(repo, override=""):
-    """The interpreter every listed test file is run with.
+    """The interpreter every listed test file is run with, as an absolute path when it is a path.
 
     `bin/check.sh:63` sets `VENV="${VENV:-${REPO_ROOT}/.venv}"` and runs every suite through it (rule
     15), so the packet's numbers come from the interpreter the gate's numbers come from - a second
@@ -352,12 +548,18 @@ def runner_for(repo, override=""):
     a symlink to the shared venv and `os.path.isfile` follows it, so a lane's checkout resolves to the
     same interpreter as the main one without this file knowing about worktrees. With no venv to use - a
     fresh clone, a fixture - the script's own interpreter answers, and `--python` overrides both.
+
+    Absolute, because `run_one` runs the file with `cwd` set to the tree the tests came from: since
+    friction item 175 that tree is often the published one, and a `./.venv/bin/python` named from
+    somewhere else stops existing as soon as the process moves - the live run at `--repo .` answered
+    every published file `(cannot run ./.venv/bin/python: No such file or directory)`. A bare name
+    (`python3`) is left alone, because that is a PATH lookup, not a path.
     """
     if override:
-        return override
+        return override if os.sep not in override else os.path.abspath(override)
     venv_python = os.path.join(repo, ".venv", "bin", "python")
     if os.path.isfile(venv_python) and os.access(venv_python, os.X_OK):
-        return venv_python
+        return os.path.abspath(venv_python)
     return sys.executable
 
 
@@ -623,7 +825,7 @@ def run_one(runner, path, timeout=DEFAULT_TIMEOUT, cwd=""):
     return observed("%s\n%s" % (done.stdout or "", done.stderr or ""), done.returncode)
 
 
-def measure(tests, files, repo, tests_dir, runner, timeout=DEFAULT_TIMEOUT, head=None):
+def measure(tests, files, repo, tests_dir, runner, timeout=DEFAULT_TIMEOUT, head=None, tree=None):
     """{test path: {'status', 'result'}} for every test the lookup named - one run per file per commit.
 
     Three cases, in this order, and the order is the whole policy (the docstring's third and fourth
@@ -642,10 +844,17 @@ def measure(tests, files, repo, tests_dir, runner, timeout=DEFAULT_TIMEOUT, head
     measured - the report would freeze at whatever the first caller managed to do. Entries the cache
     already held for this commit are carried along, so a packet that names different files than the last
     one adds to the record instead of replacing it.
+
+    Every entry also carries `tree` - the `tree_label(...)` of the tree these files were read and run in
+    (friction item 175) - because the same relative path exists in more than one tree and a number has to
+    say which file produced it. The label is deliberately not part of `result`: `result` is the runner's
+    own line verbatim, which is what friction item 140 asks for and what
+    `tests/unit/test_packet_tests.py::TheResultsAreRecorded` compares against.
     """
     root = relative_root(repo, tests_dir)
     contents = dict(files)
     head = head_of(repo) if head is None else head
+    label = tree_label(tree or {"root": root})
     document = read_cache(cache_path(repo)) if head else {}
     reusable = document.get("results", {}) if (document.get("head") == head
                                                and document.get("runner") == runner) else {}
@@ -663,10 +872,13 @@ def measure(tests, files, repo, tests_dir, runner, timeout=DEFAULT_TIMEOUT, head
             to_run.append(test)
     for test in to_run:
         results[test] = run_one(runner, os.path.join(root, test), timeout, root)
+    for entry in results.values():
+        entry.setdefault("tree", label)
     stored = dict(reusable)
     for test, entry in results.items():
         if entry.get("status") in ("ok", "failed"):
-            stored[test] = dict(entry, sha256=digests[test])
+            stored[test] = {"status": entry["status"], "result": entry["result"],
+                            "sha256": digests[test]}
     if head and stored:
         write_cache(cache_path(repo), {"head": head, "runner": runner, "measured_at": utc_now(),
                                        "results": dict(sorted(stored.items()))})
@@ -696,7 +908,23 @@ def subject_lines(subject):
     return [subject_line, "# coverage: %s (friction item 146): %s" % (word, why)]
 
 
-def provenance_lines(repo, head, runner, timeout, subject=None):
+def measured_lines(trees):
+    """The `# measured:` header lines - one per tree the numbers were taken from (friction item 175).
+
+    `# repo:`, `# head:` and `# subject:` name commits; they never told a reader which *directory* the
+    runs happened in, which is the thing `tmp/review-163/tests.txt` got wrong and the thing a reviewer of
+    a published tree needs in order to check it (`ls` it, run the file there). One line per tree, in the
+    order the report trusts them, each naming the tree, its root, how many test files it contributed and
+    where its measurements are cached. Nothing is printed when the caller renders without trees.
+    """
+    if not trees:
+        return []
+    return ["# measured: %s at %s (%d test file(s), cache %s)"
+            % (tree_label(entry), entry["root"], len(entry["files"]), cache_path(entry["root"]))
+            for entry in trees]
+
+
+def provenance_lines(repo, head, runner, timeout, subject=None, trees=None):
     """The header lines that say what was measured, what it was measured *for*, and where.
 
     Friction item 140's other half. A result with no commit is a number anybody can contradict - PR
@@ -709,21 +937,42 @@ def provenance_lines(repo, head, runner, timeout, subject=None):
     at `96d5ed18...`, and a reader had nothing in the file to compare it against. The commit line is
     now followed by the subject line and the coverage verdict (`subject_lines`) before the runner line,
     so the two commits a packet can name are both in front of the reader who has to decide whether the
-    results mean anything. `subject=None` is the older call and prints neither extra line.
+    results mean anything. `subject=None` is the older call and prints neither extra line; `trees=None`
+    is the same older call and prints no `# measured:` line, so a caller that cannot say which trees it
+    measured does not claim a tree it did not.
     """
+    measured = measured_lines(trees)
     if head:
         return (["# head: %s" % head]
                 + subject_lines(subject)
+                + measured
                 + ["# run: %s, %ds per file, results cached in %s"
                    % (runner, timeout, cache_path(repo))])
     return (["# head: unknown (git could not read %s)" % repo]
             + subject_lines(subject)
+            + measured
             + ["# run: %s, %ds per file, results not cached (no commit to key a measurement on)"
                % (runner, timeout)])
 
 
+def row_for(test, entry):
+    """One body row: `  <test file>  <what its run printed>  [<the tree that run came from>]`.
+
+    The first two columns are friction item 140's shape - and the two spaces between them are the
+    separator `tests/unit/test_packet_tests.py` splits on, so a test can assert the file list and the
+    results separately. The third column is friction item 175's: the packet measured the private head and
+    was read as a verdict on a published one, so a number now travels with the tree it was measured in -
+    `Ran 10 tests / OK  [published 5e49e2632453]` for a file read from the pull request's own tree,
+    `Ran 12 tests / OK  [private 8e34b4f6f357]` for one the export does not carry. An entry with no tree
+    to name - the older `render(...)` call, a caller that passed no trees - prints the two columns it
+    always had rather than inventing a label.
+    """
+    result, label = entry.get("result", ""), entry.get("tree", "")
+    return "  %s  %s" % (test, "%s  [%s]" % (result, label) if label else result)
+
+
 def render(rows, files, repo, tests_dir, source, results, head="", runner="", timeout=DEFAULT_TIMEOUT,
-           subject=None):
+           subject=None, trees=None):
     """tests.txt as (text, counts): the rule at the top, then one section per changed path.
 
     The header repeats the command the prose used to ask a session to run, with the blanks filled in,
@@ -733,11 +982,9 @@ def render(rows, files, repo, tests_dir, source, results, head="", runner="", ti
     request they are supposed to be about (`provenance_lines`, friction items 140 and 146), before it
     states either set of numbers.
 
-    Every row is `  <test file>  <what its run printed>`: the file name alone was the old shape and the
-    reason friction item 140 exists, and a reviewer comparing a commit body's claim with the packet has
-    to read both from the same line. The two spaces between them are the separator
-    `tests/unit/test_packet_tests.py` splits on, so a test can assert the file list and the results
-    separately instead of teaching one assertion to understand both.
+    Every row is `  <test file>  <what its run printed>  <which tree it was run from>` - `row_for`, and
+    the third column is the one friction item 175 added - and a reviewer comparing a commit body's claim
+    with the packet has to read both from the same line.
     """
     counts = counts_of(rows)
     measured = result_counts(results)
@@ -750,7 +997,7 @@ def render(rows, files, repo, tests_dir, source, results, head="", runner="", ti
         "#   " + LOOKUP_COMMAND.format(name="<name>", tests_dir=tests_dir),
         "# repo: %s" % repo,
     ]
-    lines.extend(provenance_lines(repo, head, runner, timeout, subject))
+    lines.extend(provenance_lines(repo, head, runner, timeout, subject, trees))
     lines.extend([
         "# paths looked up: %d (from %s)" % (counts["paths"], source),
         "# test files searched: %d test_*.py file(s) under %s" % (len(files), tests_dir),
@@ -763,7 +1010,7 @@ def render(rows, files, repo, tests_dir, source, results, head="", runner="", ti
     for path, found in rows:
         lines.append("== %s" % path)
         for test in found:
-            lines.append("  %s  %s" % (test, result_for(results, test)["result"]))
+            lines.append(row_for(test, result_for(results, test)))
         if not found:
             lines.append("  (no test file names it)")
     return "\n".join(lines) + "\n", counts
@@ -771,18 +1018,23 @@ def render(rows, files, repo, tests_dir, source, results, head="", runner="", ti
 
 def build(packet, repo, paths_file="", tests_dir="", python="", timeout=DEFAULT_TIMEOUT,
           subject_head=""):
-    """(text, counts, results) for one packet - or one `--paths-file` - answered from `repo`'s tree.
+    """(text, counts, results) for one packet - or one `--paths-file` - answered from the trees it reviews.
 
     Raises OSError for every case where there is no answer to write: a missing path list, one that names
-    no paths, a tests tree that does not exist, an unreadable list. The caller turns those into exit 2,
-    which is the difference between "nothing names this file" and "I could not look" (friction item 33).
+    no paths, no tests tree at all, an unreadable list. The caller turns those into exit 2, which is the
+    difference between "nothing names this file" and "I could not look" (friction item 33). Since
+    friction item 175 the lookup is answered from the *pull request's* tree when this host has one and
+    from the private checkout for whatever the export does not carry (`measured_trees`), not from the
+    private checkout always - so "the tree the answer came from" is a fact the report carries per row
+    rather than one a reviewer has to re-measure to discover.
 
-    Everything the lookup names is then measured (`measure`), which is the part friction item 140 asked
-    for: the report used to name the files and stop, so a commit body's "8 passed / 9 subtests" could be
-    contradicted and confirmed from the same packet in the same breath.
+    Everything the lookup names is then measured, once per tree (`measure`), which is the part friction
+    item 140 asked for: the report used to name the files and stop, so a commit body's "8 passed / 9
+    subtests" could be contradicted and confirmed from the same packet in the same breath.
 
     The report is then labelled with the object it is about (`subject_of`, `coverage_of` - friction item
-    146), because measured at a commit and measured *for* a pull request are two different facts and
+    146) and with the trees it measured (`measured_lines` - friction item 175), because measured at a
+    commit, measured *for* a pull request, and measured *in* a directory are three different facts and
     `tests.txt` used to print only the first one.
     """
     if paths_file:
@@ -791,20 +1043,24 @@ def build(packet, repo, paths_file="", tests_dir="", python="", timeout=DEFAULT_
         paths, source = paths_from(packet)
     if not paths:
         raise IOError("the path list %s names no paths" % source)
-    tests_dir = tests_dir or os.path.join(repo, "tests")
-    if not os.path.isdir(tests_dir):
-        raise IOError("no tests tree at %s" % tests_dir)
-    files = test_files(tests_dir, repo)
-    if not files:
-        raise IOError("no test_*.py files under %s" % tests_dir)
-    rows = lookup(paths, files)
-    runner = runner_for(repo, python)
-    head = head_of(repo)
-    results = measure(sorted({test for _, found in rows for test in found}), files, repo, tests_dir,
-                      runner, timeout, head)
     subject = subject_of(packet, subject_head)
+    trees = measured_trees(repo, subject, tests_dir)
+    files, origins = merge_files(trees)
+    if not files:
+        raise IOError("no test_*.py files under %s" % trees[0]["tests"])
+    rows = lookup(paths, files)
+    runner = runner_for(repo, python)                      # the venv, whichever tree the tests live in
+    head = head_of(repo)                                   # the label `# head:` has always printed
+    wanted = sorted({test for _, found in rows for test in found})
+    results = {}
+    for entry in trees:
+        subset = [test for test in wanted if origins.get(test) is entry]
+        if subset:
+            results.update(measure(subset, files, entry["root"], entry["tests"], runner, timeout,
+                                   entry["head"], entry))
     subject["coverage"], subject["why"] = coverage_of(subject, head, repo)
-    text, counts = render(rows, files, repo, tests_dir, source, results, head, runner, timeout, subject)
+    text, counts = render(rows, files, repo, trees[0]["tests"], source, results, head, runner, timeout,
+                          subject, trees)
     return text, counts, results
 
 
@@ -817,8 +1073,12 @@ def build_parser():
     parser.add_argument("--paths-file", default="",
                         help="a path list to use instead of a packet's (files.json or files.txt shape)")
     parser.add_argument("--repo", default=repo_default(),
-                        help="the checkout whose tests tree answers the lookup")
-    parser.add_argument("--tests-dir", default="", help="the tests tree to search (default <repo>/tests)")
+                        help="the checkout to ask (its .venv runs the tests, its var/cache holds the "
+                             "measurements, and a published tree it needs is cached under there - "
+                             "friction item 175)")
+    parser.add_argument("--tests-dir", default="",
+                        help="search only this tests tree, instead of the pull request's own tree plus "
+                             "this checkout's (the default, friction item 175)")
     parser.add_argument("--subject-head", default="",
                         help="the published commit these results are about (friction item 146); default "
                              "<packet>/meta.json's head_sha, then its head")
