@@ -36,16 +36,24 @@ class AFailedLaneWithARetryInFlight(unittest.TestCase):
     lane's last row for the whole cadence grace and broke the clean-day stretch by measurement alone.
     """
 
-    def probe(self, rows):
-        """The findings check_journal reports for a journal holding `rows`."""
+    # 2026-12-22T11:00:00Z. This was a literal inside probe(), so a fixture whose rows sat at another
+    # instant passed without measuring anything (friction 35's shape, in the probe whose job is to
+    # decide whether the loop is stuck): see test_a_cadence_lane_mid_retry_is_not_called_starved.
+    # Named here, and handed to check_journal AND to retrying(), so the clock the findings are
+    # computed at and the clock the in-flight retries are judged by cannot disagree.
+    NOW = 1797937200.0
+
+    def probe(self, rows, now=None):
+        """The findings check_journal reports for a journal holding `rows`, evaluated at `now`."""
+        clock = self.NOW if now is None else now
         with tempfile.TemporaryDirectory() as state:
             with open(os.path.join(state, "journal.jsonl"), "w") as handle:
                 for entry in rows:
                     handle.write(json.dumps(entry) + "\n")
             probe = load_probe()
             findings = []
-            probe.check_journal(probe.journal(state), 1797937200.0, False, findings,
-                                probe.retrying(state))
+            probe.check_journal(probe.journal(state), clock, False, findings,
+                                probe.retrying(state, clock))
         return findings
 
     def retrying(self, rows, now=None):
@@ -94,8 +102,22 @@ class AFailedLaneWithARetryInFlight(unittest.TestCase):
         ]
         self.assertTrue([f for f in self.probe(rows) if "last run failed" in f])
 
+    # The instant the 13:17/13:32/13:47Z samples were taken at; 13:32Z is inside the gate the fixture
+    # describes, 2026-12-22T13:32:00+00:00.
+    MID_GATE = 1797946320.0
+
     def test_a_cadence_lane_mid_retry_is_not_called_starved(self):
-        """The 2026-12-22 13:17-13:47Z shape: a retry 42 minutes into its gate, last success 5 h back."""
+        """The 2026-12-22 13:17-13:47Z shape, asked at 13:32Z: a retry in flight, last success 5 h 32 m back.
+
+        The first version ran this fixture on the class default clock, 11:00Z, where its own rows are
+        in the future and the last success is 180 min old - under the 300 min (CADENCE_GRACE_MINUTES
+        240 + cadence 60) the rule needs - so it passed with the `if lane in retries: continue` it
+        was written for deleted; measured, the class reports `Ran 6 tests ... OK (skipped=1)` either
+        way.  At 13:32Z the pre-fix probe says `cadence lane publish-drift last ran successfully 332
+        min ago (cadence 60 min)` and the fix has to silence it, which is what the pair of assertions
+        below checks: the first pins the premise (an attempt really is in flight at that clock), the
+        second pins the finding that premise is supposed to suppress.
+        """
         rows = [
             row("publish-drift", "ran", "2026-12-22T08:00:00+00:00",
                 finished_at="2026-12-22T08:00:00+00:00", detail="public tree is current"),
@@ -103,8 +125,10 @@ class AFailedLaneWithARetryInFlight(unittest.TestCase):
                 finished_at="2026-12-22T12:23:07+00:00", detail="the publish failed"),
             row("publish-drift", "started", "2026-12-22T13:13:22+00:00"),
         ]
-        findings = self.probe(rows)
-        self.assertEqual([f for f in findings if "last ran successfully" in f], [])
+        self.assertIn("publish-drift", self.retrying(rows, self.MID_GATE),
+                      "the fixture has no attempt in flight at 13:32Z, so it tests nothing")
+        self.assertEqual([f for f in self.probe(rows, self.MID_GATE) if "last ran successfully" in f],
+                         [])
 
     def test_a_completed_retry_is_not_stuck_either(self):
         """A retry that finished `ran` replaces the failed row, so there is nothing to report."""
