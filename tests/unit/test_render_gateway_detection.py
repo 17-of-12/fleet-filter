@@ -116,6 +116,63 @@ check(rgd.classify_variant("CVE-1", {"name": "declared", "tier": [1],
                                      "tests": {"positive": ["/a?c", "/b?c"]}})[1] == "enforced",
       "a declared prefix that does prefix a fixture is accepted")
 
+# --- header_value: the literal has to survive the gateway's shape tokenizer (friction-182) --------
+# `Shape::parse` (gateway/src/policy/mod.rs:433) splits a shape line on whitespace and each token
+# on its first `=`, so a header value with a space in it is not one predicate but two. CVE-2026-
+# 146879 first declared `Basic bWl0ZWw6bWl0ZWw=`; the renderer called it enforced, emitted
+# `... header_value=Authorization=Basic bWl0ZWw6bWl0ZWw=`, and the gateway refused the policy with
+# `[detection] shape has unknown predicate "bWl0ZWw6bWl0ZWw"` - the lane's first `gw-ab.py --run`
+# died at load, and nothing in the check sweep could see it. The store now declares the credential
+# (`bWl0ZWw6bWl0ZWw=`), which the containment matcher also matches, and the renderer refuses
+# anything it cannot put in one token instead of reporting it green.
+check(rgd.is_header_value_literal("bWl0ZWw6bWl0ZWw=") is True,
+      "the credential literal is a renderable value")
+check(rgd.is_header_value_literal("Basic bWl0ZWw6bWl0ZWw=") is False,
+      "a value with a space is refused (the shape the gateway read as two predicates)")
+check(rgd.is_header_value_literal("a\tb") is False and rgd.is_header_value_literal("a\nb") is False,
+      "a tab or a newline is whitespace to the Rust tokenizer as well")
+check(rgd.is_header_value_literal("") is False and rgd.is_header_value_literal(None) is False
+      and rgd.is_header_value_literal(7) is False,
+      "empty, None and a non-string are refused (the check that used to be the only one)")
+check(rgd.header_value_token({"header": "Authorization", "header_value": "bWl0ZWw6bWl0ZWw="})
+      == "header_value=Authorization=bWl0ZWw6bWl0ZWw=",
+      "the token is the `header_value=<Field>=<literal>` form the gateway splits back apart")
+check(rgd.header_value_token({"header": "Authorization",
+                             "header_value": "Basic bWl0ZWw6bWl0ZWw="}) is None,
+      "an unrenderable pair yields no token rather than a line the parser rejects")
+check(rgd.header_value_token({"header_value": "x"}) is None,
+      "a header_value with no header name yields no token (shape_line used to raise KeyError)")
+check(rgd.classify_variant("CVE-2026-146879",
+                           {"name": "awv_service_account_authorization", "tier": [1, 2],
+                            "match": {"header": "Authorization",
+                                      "header_value": "Basic bWl0ZWw6bWl0ZWw="}})[1] == "unsupported",
+      "the shape the store used to carry is reported unsupported, not enforced")
+check("whitespace" in str(rgd.classify_variant(
+    "CVE-2026-146879", {"name": "awv_service_account_authorization", "tier": [1, 2],
+                        "match": {"header": "Authorization",
+                                  "header_value": "Basic bWl0ZWw6bWl0ZWw="}})[3]),
+      "and the refusal says why, so the fix is to declare the literal, not to guess")
+check(rgd.classify_variant("CVE-2026-146879",
+                           {"name": "awv_service_account_authorization", "tier": [1, 2],
+                            "match": {"header": "Authorization",
+                                      "header_value": "bWl0ZWw6bWl0ZWw="}})[1] == "enforced",
+      "the declared form the store carries now is enforced")
+check(rgd.shape_line("CVE-2026-146879", {"name": "awv_service_account_authorization",
+                                         "tier": [1, 2],
+                                         "match": {"header": "Authorization",
+                                                   "header_value": "bWl0ZWw6bWl0ZWw="}})
+      == "CVE-2026-146879:awv_service_account_authorization header_value=Authorization=bWl0ZWw6bWl0ZWw=",
+      "and shape_line renders exactly the line the shipped policy carries")
+check(rgd.shape_line("CVE-2026-146879", {"name": "awv_service_account_authorization",
+                                         "tier": [1, 2],
+                                         "match": {"header": "Authorization",
+                                                   "header_value": "Basic bWl0ZWw6bWl0ZWw="}})
+      is None,
+      "shape_line emits nothing for a value the classifier refuses (the two used to disagree)")
+check(rgd.shape_line("CVE-1", {"name": "noheader", "tier": [1],
+                              "match": {"header_value": "x"}}) is None,
+      "shape_line on a header_value with no header returns None instead of raising KeyError")
+
 # --- render against the real store --------------------------------------------------------------------
 store_text = open(STORE).read()
 rendered, enforced, rows = rgd.render(store_text, STORE)
@@ -130,6 +187,42 @@ for prefix in (p for _, prefixes in enforced for p in prefixes):
     check(rgd.toml_string(prefix) in rendered, "enforced prefix is present: %s" % prefix)
 check(all(prefix == rgd.fold_uri(prefix) for _, prefixes in enforced for prefix in prefixes),
       "every enforced prefix is emitted in the form the gateway compares against (no dead rule)")
+check("header_value=Authorization=bWl0ZWw6bWl0ZWw=" in rendered,
+      "CVE-2026-146879's header value is rendered from the credential literal the store declares")
+
+# The contract friction-182 was missing, stated over the store rather than over one variant: every
+# shape line the renderer produces has to be a line `Shape::parse` accepts, which means at least one
+# predicate token and no token whose key the gateway does not know. Tokenised here the way the Rust
+# parser tokenises (`split_whitespace`, i.e. `str.split()`), so an entry that renders a value with a
+# space - or any other way the projection and the parser come apart - fails the sweep instead of
+# failing a gateway start, which is where the last one was noticed.
+GATEWAY_PREDICATES = {"protocol", "method", "ct", "cl", "header_prefix", "header_value",
+                      "min_headers"}
+
+
+def shape_line_parses(line):
+    """True when gateway/src/policy/mod.rs::Shape::parse would accept `line`.
+
+    Mirrors the parser: first whitespace-separated token is the claim key, every remaining token
+    must be `key=value` with a key it knows, and a line with no predicates is refused because it
+    would match everything.
+    """
+    tokens = line.split()
+    if len(tokens) < 2:
+        return False
+    return all("=" in token and token.split("=", 1)[0] in GATEWAY_PREDICATES
+               for token in tokens[1:])
+
+
+store_variants = [(sig["id"], variant)
+                  for sig in rgd.yaml.safe_load(store_text)["signatures"]
+                  for variant in (sig.get("variants") or [])]
+rendered_shape_lines = [line for line in (rgd.shape_line(sid, variant) for sid, variant in store_variants)
+                        if line]
+check(rendered_shape_lines,
+      "the store projects shape lines at all (so the parseability check below is not vacuous)")
+check(all(shape_line_parses(line) for line in rendered_shape_lines),
+      "every shape line the renderer emits is parseable by the gateway (%d lines checked)" % len(rendered_shape_lines))
 check(sum(1 for line in rendered.split("\n") if line.strip() == "[detection]") == 1,
       "exactly one [detection] table header is emitted")
 try:

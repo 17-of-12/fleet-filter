@@ -58,6 +58,8 @@ PULL_IDLE_MINUTES = 300          # an open pull request untouched this long is a
 PASS_STALE_MINUTES = 45          # no lane has finished for this long and no pass is live: dead dispatch
 CADENCE_GRACE_MINUTES = 240      # cadence lanes wait behind a running pass; past cadence + this, stuck
 WORKER_QUEUE_MINUTES = 360       # a queued CVE waiting six hours with no worker session is starvation
+RUN_MAX_MINUTES = 240            # a `started` row older than a session's four hours is a killed
+                                 # attempt, not a retry in flight (see retrying)
 
 
 def call(path, value):
@@ -106,13 +108,20 @@ def journal(state):
     return rows
 
 
-def retrying(state):
-    """Lanes whose newest journal row is a `started` row: an attempt the dispatcher already began.
+def retrying(state, now=None, max_age_minutes=None):
+    """Lanes whose newest journal row is a `started` row, as `{lane: started_at}`.
 
     A lane that failed and is being retried is not stuck - the loop is answering the failure. The
     probe used to read only completed rows, so a failed row stayed the lane's last row for the
     whole cadence grace (five hours for publish-drift) while the retry ran and passed: five STUCK
     samples on 2026-12-22 10:02-11:02Z over a lane that recovered on its own at 11:06Z.
+
+    The exemption has to end sometime. A `started` row is written when an attempt begins and its
+    outcome when it ends, so a dispatcher killed in between leaves a row that never gets a
+    completion - and the first version compared the two rows with no clock at all, so that row
+    exempted its lane from the "last run failed" finding forever. `now` ages the row against a
+    session's own ceiling (RUN_MAX_MINUTES, overridable for tests); without `now` the caller has
+    declared no clock and every open `started` row counts, the pre-fix reading.
     """
     started = {}
     finished = {}
@@ -139,7 +148,15 @@ def retrying(state):
                         finished[lane] = done
     except OSError:
         pass
-    return {lane for lane, at in started.items() if at > finished.get(lane, 0)}
+    cap = max_age_minutes if max_age_minutes is not None else RUN_MAX_MINUTES
+    in_flight = {}
+    for lane, at in started.items():
+        if at <= finished.get(lane, 0):
+            continue                                  # the attempt was completed; nothing in flight
+        if now is not None and now - at > cap * 60:
+            continue                                  # older than a session can run: a killed attempt
+        in_flight[lane] = at
+    return in_flight
 
 
 def records(state):
@@ -361,7 +378,7 @@ def main(argv=None):
                           for p in pulls if isinstance(p, dict)]
         check_records(args.state, now, session_live, open_pull_text, findings)
         check_queue(args.state, now, session_live, findings)
-        check_journal(rows, now, pass_live, findings, retrying(args.state))
+        check_journal(rows, now, pass_live, findings, retrying(args.state, now))
         check_pulls(pulls, now, findings)
         check_drift(args.repo, pass_live, session_live, findings)
     except Exception as problem:

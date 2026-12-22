@@ -111,6 +111,52 @@ def is_header_name(text):
     return bool(text) and all((c.isascii() and c.isalnum()) or c in "-_." for c in text)
 
 
+def is_header_value_literal(text):
+    """True when `text` can be a header-value literal in a shape line: a non-empty string with no
+    whitespace in it.
+
+    Why whitespace specifically (friction-182): `Shape::parse` (gateway/src/policy/mod.rs:433)
+    splits a shape line on whitespace and then splits each token on its first `=`, so a value with
+    a space in it is not one predicate but two -
+
+        CVE-2026-146879:awv_service_account_authorization header_value=Authorization=Basic bWl0ZWw6bWl0ZWw=
+
+    is the line the renderer produced when CVE-2026-146879 declared `Basic bWl0ZWw6bWl0ZWw=`, and
+    the gateway refused to load it with `[detection] shape has unknown predicate
+    "bWl0ZWw6bWl0ZWw"`. Nothing in the renderer caught it, because the header_value branch only
+    validated the *name*, so the entry rendered green and the failure surfaced as the first
+    `gw-ab.py --run` of that lane dying at policy load. The store's answer was to declare the
+    credential (`bWl0ZWw6bWl0ZWw=`) rather than the `Basic <cred>` form - free, because
+    `gateway/src/main.rs:1601` matches the value by *containment*, so the credential literal still
+    matches `Basic bWl0ZWw6bWl0ZWw=` and `basic bWl0ZWw6bWl0ZWw=`. The renderer cannot fold the
+    value into one token by quoting it (the parser has no quoting), and rewriting the store's value
+    behind the author's back would change what the entry claims, so the projection refuses and says
+    what to declare instead - the same "refuse, do not silently no-op" rule `literal_prefix`
+    applies to a `/` prefix.
+    """
+    return isinstance(text, str) and bool(text) and not any(char.isspace() for char in text)
+
+
+def header_value_token(match):
+    """Render a match block's `header_value=<Field>=<literal>` token, or None if the gateway
+    could not parse it.
+
+    The single place the two header_value validations are read, so that `classify_variant` (which
+    reports the state and the reason) and `shape_line` (which writes the line) cannot disagree -
+    they used to, and the disagreement was the defect: the shape side interpolated
+    `match["header"]` and `match["header_value"]` with no check at all, which is both how a value
+    with a space got emitted and how a `header_value` with no `header` raised KeyError during a
+    render. The gateway lowercases the field name and the literal at parse time
+    (gateway/src/policy/mod.rs:484-512), which is why one literal covers `j:%7B%7D` and
+    `j:%7b%7d` while the store still declares the spelling the vendor published.
+    """
+    name = match.get("header")
+    value = match.get("header_value")
+    if not is_header_name(name) or not is_header_value_literal(value):
+        return None
+    return "header_value=%s=%s" % (name, value)
+
+
 def variant_reference(signature_id, variant):
     """Return the `ID:variant` reference the gateway policy uses for this variant."""
     return "%s:%s" % (signature_id, variant.get("name", "unnamed"))
@@ -172,8 +218,12 @@ def classify_variant(signature_id, variant):
             return reference, "unsupported", [], (
                 "header_value needs a `header` name to look the value up under; got %r" % (name,)
             )
-        if not isinstance(value, str) or not value:
-            return reference, "unsupported", [], "header_value must be a non-empty string"
+        if not is_header_value_literal(value):
+            return reference, "unsupported", [], (
+                "header_value %r is not a renderable literal (must be a non-empty string with no "
+                "whitespace - the gateway splits a shape line on whitespace, so declare the "
+                "literal itself rather than `Basic <credential>`; see friction-182)" % (value,)
+            )
         if set(match) - {"header", "header_value", "method", "protocol",
                            "content_type_present", "content_length_in"}:
             return reference, "unsupported", [], (
@@ -291,11 +341,16 @@ def shape_line(signature_id, variant):
     if match.get("header_count_at_least"):
         tokens.append("min_headers=%d" % int(match["header_count_at_least"]))
     if "header_value" in match:
-        # `header_value=<Name>=<literal>`. The gateway lowercases the name (HTTP field names are
-        # case-insensitive, and hyper hands matchers lowercase names) and ASCII-case-folds the
-        # value before searching it, which is why one literal covers `j:%7B%7D` and `j:%7b%7d`
-        # while the store still declares the spelling the vendor published.
-        tokens.append("header_value=%s=%s" % (match["header"], match["header_value"]))
+        # Rendered through `header_value_token`, the same helper `classify_variant` uses to decide
+        # whether the variant is enforceable. Emitting a line for a pair that helper rejects is how
+        # friction-182 reached a gateway: the shape side interpolated the raw strings, so a value
+        # with a space in it produced a line the parser refuses (`shape has unknown predicate`) and
+        # a variant with no `header` raised KeyError. An unrenderable pair means no shape line here,
+        # and the render's `# not enforced by the gateway:` comment carries the reason.
+        token = header_value_token(match)
+        if token is None:
+            return None
+        tokens.append(token)
     return " ".join(tokens)
 
 
