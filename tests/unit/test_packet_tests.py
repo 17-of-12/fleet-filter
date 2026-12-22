@@ -734,6 +734,30 @@ class ThePublishedTreeIsTheOneMeasured(unittest.TestCase):
                              os.path.join(self.checkout, "var", "cache", "packet-tests.json"))],
                          header(text, "# measured:"))
 
+    def test_the_header_names_every_tree_the_lookup_searched(self):
+        """The header paired one tree's directory with every tree's file count and one other tree's cache.
+
+        The PR #183 review found `# test files searched: 130 test_*.py file(s) under
+        .../tmp/public-clone/tests` printed two rows under a `# measured:` line that says that tree
+        holds 119 - the union's count under a single directory's name - and a `# run:` line naming the
+        private cache above rows every one of which is cached in the clone, so the command the header
+        advertises cannot reproduce a `[private ...]` row and the cache it names holds none of the
+        numbers it reports. The header now says how many trees the count spans and prints one lookup
+        command per measured tree.
+        """
+        lines = self.report().splitlines()
+        self.assertIn("# test files searched: 2 test_*.py file(s) across 2 tree(s)", lines,
+                      "one directory's name was printed over the union's file count")
+        for directory in (os.path.join(self.clone, "tests"), os.path.join(self.checkout, "tests")):
+            self.assertIn("#   " + MODULE.LOOKUP_COMMAND.format(name="<name>", tests_dir=directory),
+                          lines, "a measured tree had no command that reproduces its own rows")
+        run_lines = [line for line in lines if line.startswith("# run:")]
+        self.assertEqual(1, len(run_lines), "the header printed more than one run line")
+        self.assertIn("the cache(s) named by the # measured:", run_lines[0],
+                      "the run line named a cache holding none of the reported results")
+        self.assertIn("# coverage: yes (friction item 146): the subject's own published tree (%s) was "
+                      "measured directly" % self.published_head, "\n".join(lines))
+
 
 
 class TheResultsAreRecorded(unittest.TestCase):
