@@ -659,8 +659,52 @@ mod tests {
     /// exact property it was written to prove.
     static FIXTURE_SEQ: AtomicU64 = AtomicU64::new(0);
 
-    /// A fixture path no other test in this process can collide with.
-    fn fixture_path(kind: &str) -> PathBuf {
+    /// A fixture file under `std::env::temp_dir()` owned by one test.
+    ///
+    /// Drop removes the file, so no fixture outlives its test: the old per-test
+    /// `fs::remove_file` calls ran only on the happy path, so a panicking or
+    /// killed `cargo test` leaked every fixture it had made - and this module's
+    /// aged fixtures carry backdated mtimes (one test pushes it ten years back),
+    /// so a leaked file instantly looks ancient. The 2026-12-22 /tmp bloat on
+    /// open-terminal (44,790 `pt-gw-test-*.map` entries, ~9 GB) grew out of
+    /// exactly this: unique names meant nothing was ever reused, and most tests
+    /// never removed their file at all.
+    struct Fixture(PathBuf);
+
+    impl std::ops::Deref for Fixture {
+        type Target = PathBuf;
+        fn deref(&self) -> &PathBuf {
+            &self.0
+        }
+    }
+
+    impl AsRef<Path> for Fixture {
+        fn as_ref(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            // Best effort: the file may already be gone, and a removal failure
+            // must not mask the real test outcome.
+            let _ = fs::remove_file(&self.0);
+        }
+    }
+
+    /// A fixture directory tree under `std::env::temp_dir()` owned by one test
+    /// (the symlink and render-stamp tests); removed whole on drop.
+    struct FixtureDir(PathBuf);
+
+    impl Drop for FixtureDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// A fixture path no other test in this process can collide with; the file
+    /// is removed when the returned guard goes out of scope.
+    fn fixture_path(kind: &str) -> Fixture {
         let mut path = std::env::temp_dir();
         path.push(format!(
             "pt-gw-test-{}-{}-{}.map",
@@ -668,7 +712,7 @@ mod tests {
             FIXTURE_SEQ.fetch_add(1, Ordering::SeqCst),
             kind
         ));
-        path
+        Fixture(path)
     }
 
     /// Build a classifier over a map file the caller already created (so the test controls the name).
@@ -690,7 +734,8 @@ mod tests {
         fs::write(&path, body).expect("write fixture map");
         let classifier = classifier_with_dir(&path);
         // Force the first load now so tests assert against a loaded map rather than a lazily
-        // loaded one; the file is removed by the caller that owns it.
+        // loaded one; the TTL is long, so the classifier keeps answering from the loaded map
+        // even though the Fixture removes its file when this helper returns.
         classifier.classify("203.0.113.1".parse().unwrap());
         classifier
     }
@@ -744,8 +789,7 @@ mod tests {
     fn an_allowlisted_address_is_never_tarpitted_by_a_local_detection() {
         // PTN-06: the memo used to be written before the map's explicit allow (`0`) was consulted,
         // so one signature hit on an authorised scanner tarpitted it for the whole memo TTL.
-        let mut path = std::env::temp_dir();
-        path.push(format!("fleet-filter-gw-allow-{}.map", std::process::id()));
+        let path = fixture_path("allow");
         fs::write(&path, "198.51.100.7 0\n198.51.100.99 1\n").expect("write fixture map");
         let classifier = classifier_with_dir(&path);
         // Load the map the way a request does, then record the detection: the order the gateway
@@ -778,8 +822,7 @@ mod tests {
         // PTN-11: the memo used to keep every row it ever wrote, because an expired entry was only
         // ever *recognised* as expired on lookup and never removed. A zero TTL makes expiry
         // observable without waiting on a clock.
-        let mut path = std::env::temp_dir();
-        path.push(format!("fleet-filter-gw-prune-{}.map", std::process::id()));
+        let path = fixture_path("prune");
         fs::write(&path, "198.51.100.99 1\n").expect("write fixture map");
         let classifier = Classifier::new(
             Some(path.to_string_lossy().to_string()),
@@ -892,8 +935,7 @@ mod tests {
 
     #[test]
     fn unreadable_map_keeps_the_previous_entries_and_is_counted() {
-        let mut path = std::env::temp_dir();
-        path.push(format!("fleet-filter-gw-drift-{}.map", std::process::id()));
+        let path = fixture_path("drift");
         fs::write(&path, "198.51.100.99 1\n").unwrap();
         let classifier = Classifier::new(
             Some(path.to_string_lossy().to_string()),
@@ -917,12 +959,13 @@ mod tests {
             Verdict::Tarpitted
         );
         assert!(classifier.status().contains("load_failures=1"));
-        let _ = fs::remove_file(&path);
+        // No happy-path cleanup: `path` removes its fixture on drop.
     }
 
     #[test]
     fn symlinked_map_is_refused_rather_than_followed() {
         let dir = std::env::temp_dir().join(format!("fleet-filter-gw-sym-{}", std::process::id()));
+        let _guard = FixtureDir(dir.clone());
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let target = dir.join("real.map");
@@ -931,7 +974,7 @@ mod tests {
         std::os::unix::fs::symlink(&target, &link).unwrap();
         let error = read_map_file(&link).expect_err("a symlink must not be treated as a map");
         assert!(error.contains("not a regular file"), "{error}");
-        let _ = fs::remove_dir_all(&dir);
+        // No happy-path cleanup: the FixtureDir removes the tree on drop.
     }
 
     #[test]
@@ -1042,6 +1085,7 @@ mod tests {
             std::process::id(),
             SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
         ));
+        let _guard = FixtureDir(dir.clone());
         fs::create_dir_all(&dir).unwrap();
         let map = dir.join("tarpit-ips.map");
         fs::write(&map, "198.51.100.99 1\n").unwrap();
@@ -1090,7 +1134,7 @@ mod tests {
         let classification = with.classify("198.51.100.99".parse().unwrap());
         assert_eq!(classification.verdict, Verdict::Tarpitted);
         assert_eq!(classification.source, Source::Map);
-        let _ = fs::remove_dir_all(&dir);
+        // No happy-path cleanup: the FixtureDir removes the tree on drop.
     }
 
     #[test]
