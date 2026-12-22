@@ -19,7 +19,11 @@ CLI cannot ask for is a form nobody uses.
   * `--squash` cuts one commit of the branch's tree over main - the hand-made form, with the reviewed
     commit as a second parent so the replaced pull request stays reachable from its replacement;
   * a branch that cannot be replayed but whose content merges is cut as one merged commit with no flag
-    and no person, which is what a superseded drift branch needs.
+    and no person, which is what a superseded drift branch needs;
+  * the shape friction-184 reported (PR #168, a stack of whole-tree export snapshots whose tip tree holds
+    every path main has, plus its own): the refusal has to carry the cost of the `--squash` it asks for,
+    because the session that hit it had to go and measure it by hand before it could answer - see
+    `ExportSnapshotStack`, whose fixture is that repository in miniature.
 """
 
 import importlib.util
@@ -149,6 +153,102 @@ class ContentConflict(unittest.TestCase):
         self.assertEqual(git(extra, "ls-tree", "-r", "--name-only", "release/recut-x").split(),
                          ["shared.txt"], "the branch's tree, exactly - main's own file is the cost of "
                                          "the flag, which is why the flag is what pays for it")
+
+
+class ExportSnapshotStack(unittest.TestCase):
+    """PR #168 (friction-184): a branch that is a stack of export snapshots, and no number to weigh.
+
+    The report's complaint had a second half beyond "the rebase conflicts": the tool refused and asked
+    for a person without saying what that person was choosing between, so the session ran the diff itself
+    and got `0 deletions, 117 additions, 16 modifications` before it could tell that the branch's tree
+    was a superset of main's and safe to cut. The fixture here is that pair in miniature - one base, one
+    snapshot on main, two snapshots on the branch - and the counts the refusal prints are asserted against
+    it, so the measurement the report made by hand is now something the tool produces and a test owns.
+    """
+
+    def setUp(self):
+        """main's export and a branch of two export snapshots, both cut from one base commit."""
+        self.repo = empty_repo()
+        self.addCleanup(shutil.rmtree, self.repo, True)
+        base = add_commit(self.repo, "main", {"index.md": "base\n", "corpus.md": "base\n"}, "base")
+        self.main = add_commit(self.repo, "main", {"index.md": "main\n", "corpus.md": "main\n"},
+                               "main's snapshot")
+        git(self.repo, "checkout", "-q", "-B", "release/cve-168", base)
+        # The branch's first snapshot re-renders index.md (so it cannot be replayed onto main, which
+        # rendered that file differently) and adds its own file; the second carries main's corpus.md and
+        # adds one more, which is what makes main's tree a subset of the branch's.
+        self.first = add_commit(self.repo, "release/cve-168",
+                                {"index.md": "snapshot-one\n", "corpus.md": "base\n",
+                                 "cve-a.md": "a\n"}, "first snapshot")
+        self.head = add_commit(self.repo, "release/cve-168",
+                               {"index.md": "branch\n", "corpus.md": "main\n", "cve-a.md": "a\n",
+                                "cve-b.md": "b\n"}, "second snapshot")
+        git(self.repo, "remote", "add", "origin", self.repo)
+        git(self.repo, "fetch", "-q", "origin")
+
+    def test_the_fixture_is_the_reported_shape(self):
+        """Pin the premise: the tree diff is 2 added, 1 modified, 0 deleted, and nothing merges.
+
+        `0 deleted` is the report's own measurement (its #168 figure was 0 deletions, 117 additions, 16
+        modifications): the branch's tree holds every path main has, so the squash it was asked to
+        approve costs main nothing but the two files it gains. Without this assertion the test below
+        could pass on a fixture that had nothing to do with the report.
+        """
+        self.assertEqual(RECUT.tree_cost(self.repo, self.main, self.head), (2, 1, 0, 0))
+        self.assertEqual(RECUT.tree_merge(self.repo, self.main, self.head), None,
+                         "main and the branch both re-rendered index.md: git cannot merge the two trees")
+
+    def test_the_refusal_reports_the_cost_of_the_squash_it_asks_for(self):
+        """The refusal still refuses (the rebase fails on the branch's first commit) and now measures."""
+        ok, message = RECUT.rebase_onto(self.repo, self.head, "release/recut-168", main_sha=self.main)
+        self.assertFalse(ok, message)
+        self.assertIn("could not apply %s" % self.first[:7], message,
+                      "the git error names the branch's first commit, as the report quoted it doing")
+        self.assertIn("--squash", message, "and it still names the form the caller has to choose")
+        self.assertIn("2 added, 1 modified, 0 deleted, 0 renamed path(s)", message,
+                      "the refusal carries the measurement the session had to take by hand")
+        self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+
+    def test_the_squash_form_lands_the_commit_the_session_built_by_hand(self):
+        """With the flag, the branch moves to the branch's tree parented on main and on the head.
+
+        That is the commit the session made by hand (`git commit-tree 3f053e0b^{tree} -p origin/main`),
+        with the second parent the report says was missing: the reviewed commit stays reachable from the
+        re-cut branch, so a verdict pinned to it still points at content that is on the branch.
+        """
+        ok, message = RECUT.rebase_onto(self.repo, self.head, "release/recut-168", main_sha=self.main,
+                                        squash=True)
+        self.assertTrue(ok, message)
+        self.assertEqual(message, RECUT.SQUASHED)
+        new = git(self.repo, "rev-parse", "release/recut-168")
+        self.assertEqual(git(self.repo, "rev-parse", "%s^{tree}" % new),
+                         git(self.repo, "rev-parse", "%s^{tree}" % self.head),
+                         "the tree is the one that was reviewed, every path of it")
+        self.assertEqual(git(self.repo, "log", "-1", "--format=%P", new).split(),
+                         [self.main, self.head])
+        self.assertEqual(sorted(git(self.repo, "ls-tree", "-r", "--name-only", new).split()),
+                         ["corpus.md", "cve-a.md", "cve-b.md", "index.md"],
+                         "main's paths and the branch's own, both present")
+
+    def test_a_rename_is_counted_as_a_rename_and_not_dropped(self):
+        """git writes a rename as `R100<TAB>old<TAB>new`; reading only the first letter would drop it.
+
+        The counts the refusal prints are the caller's evidence, so a status code that silently
+        disappears from them is the same defect friction-35 filed for a wrong exit code - a number that
+        reads confidently and is not the measurement.
+        """
+        extra = empty_repo()
+        self.addCleanup(shutil.rmtree, extra, True)
+        pathlib.Path(extra, "old.txt").write_text("content\n")
+        pathlib.Path(extra, "notes.md").write_text("n\n")
+        git(extra, "add", "-A")
+        git(extra, "commit", "-qm", "base")
+        base = git(extra, "rev-parse", "HEAD")
+        git(extra, "mv", "old.txt", "new.txt")
+        git(extra, "commit", "-qm", "rename")
+        head = git(extra, "rev-parse", "HEAD")
+        self.assertEqual(RECUT.tree_cost(extra, base, head), (0, 0, 0, 1),
+                         "one renamed path, and no add or delete invented to describe it")
 
 
 class MergedContent(unittest.TestCase):
