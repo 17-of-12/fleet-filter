@@ -407,6 +407,13 @@ def subject_tree(repo, subject):
         return ""
     if same_commit(head_of(clone), head):
         return os.path.abspath(clone)
+    # A commit name, not a path. `head` comes from `meta.json` or `--subject-head` and becomes a
+    # directory name below, so a value that is not a hex sha (`/tmp/x`, `../elsewhere`) would be joined
+    # out of the cache and then deleted by `remove_tree`, which falls through to `shutil.rmtree` on any
+    # directory git will not remove - a recursive delete whose argument nobody validated. Anything not
+    # sha-shaped answers "this host has no published tree" instead of naming a directory it cannot own.
+    if not re.fullmatch(r"[0-9a-fA-F]{7,40}", head):
+        return ""
     # Absolute, always: `git -C <clone> worktree add ./var/...` resolves a relative destination against
     # the *clone*, not the caller, so `--repo .` (how `bin/review-packet.sh` and a person in the checkout
     # both spell it) would have built the tree somewhere else and then not find it - the silent fallback
@@ -685,7 +692,7 @@ def same_commit(one, other):
     return bool(one) and bool(other) and (one == other or one.startswith(other) or other.startswith(one))
 
 
-def coverage_of(subject, measured, repo):
+def coverage_of(subject, measured, repo, trees=None):
     """('yes' | 'no' | 'unknown', one sentence saying why) - do these results cover the change (146)?
 
     A published head and a private head never share a sha - an export is `git archive` re-committed, not
@@ -699,9 +706,21 @@ def coverage_of(subject, measured, repo):
         them measured at a private commit without the `ruff==0.17.7` the pull request was about;
       * `unknown` - no published head is named, or the named tree names no private commit. Both are
         "I could not tell", printed as such rather than left out (friction item 33).
+
+    `trees` (friction item 175, PR #183's review) is the list `measured_trees` returned; a `published`
+    entry there whose head is the subject was measured as the change itself, which answers `yes` before
+    the stamp comparison is reached. `trees=None` is every older call and keeps the three rules above.
     """
     if not subject or not subject.get("head"):
         return "unknown", "no published head is named, so the results cannot be placed on a change"
+    # Friction item 175's case, added by the review of PR #183: when one of the measured trees *is* the
+    # subject's published tree, the results contain the change under review no matter what the export
+    # stamp of the private checkout says - and the old answer here was `no` printed beside six rows all
+    # labelled `[published 9e218ca9d1dd]`, which contradicted itself.
+    if any(entry.get("kind") == "published" and same_commit(entry.get("head", ""), subject["head"])
+           for entry in (trees or [])):
+        return "yes", ("the subject's own published tree (%s) was measured directly, so these results "
+                       "measure the change under review" % subject["head"])
     exported = published_export(repo, subject.get("public_clone", ""), subject["head"])
     if not exported:
         return "unknown", "the published tree %s names no private commit (%s)" \
@@ -942,12 +961,16 @@ def provenance_lines(repo, head, runner, timeout, subject=None, trees=None):
     measured does not claim a tree it did not.
     """
     measured = measured_lines(trees)
+    # The cache line used to name one cache - the `repo` checkout's - whatever trees the numbers came
+    # from, so PR #183's report named `<repository>/var/cache/packet-tests.json`
+    # above rows every one of which is cached in the published clone (friction item 175). With trees the
+    # caches are the ones the `# measured:` lines above name; without them, name the one file.
+    caches = "the cache(s) named by the # measured: line(s) above" if trees else cache_path(repo)
     if head:
         return (["# head: %s" % head]
                 + subject_lines(subject)
                 + measured
-                + ["# run: %s, %ds per file, results cached in %s"
-                   % (runner, timeout, cache_path(repo))])
+                + ["# run: %s, %ds per file, results cached in %s" % (runner, timeout, caches)])
     return (["# head: unknown (git could not read %s)" % repo]
             + subject_lines(subject)
             + measured
@@ -988,19 +1011,27 @@ def render(rows, files, repo, tests_dir, source, results, head="", runner="", ti
     """
     counts = counts_of(rows)
     measured = result_counts(results)
+    # One grep per tree the lookup actually searched, and a count that says how many trees it is. The
+    # single line used to pair `tests_dir` - one directory - with `len(files)`, the union over every
+    # tree, so this packet printed "130 test_*.py file(s) under .../public-clone/tests" for a tree
+    # holding 119 (its own `# measured:` lines say 119 and 130 two rows apart), and the grep could not
+    # reproduce a row measured in the other tree (friction item 175, PR #183's review).
+    searched_dirs = [entry["tests"] for entry in trees] if trees else [tests_dir]
     lines = [
         "# tests to run for the paths this pull request changes (friction item 125)",
         "# the rule (friction item 35): every test file that names a changed path, not the one the",
         "# change added - a fix inherits the tests of every file it touches, not only its own",
         "# the lookup is by file *name*, never by path: a test holds \"prs-needing-review.py\", not",
         "# \"bin/prs-needing-review.py\", so one path's answer is:",
-        "#   " + LOOKUP_COMMAND.format(name="<name>", tests_dir=tests_dir),
-        "# repo: %s" % repo,
     ]
+    lines.extend("#   " + LOOKUP_COMMAND.format(name="<name>", tests_dir=one) for one in searched_dirs)
+    lines.append("# repo: %s" % repo)
     lines.extend(provenance_lines(repo, head, runner, timeout, subject, trees))
     lines.extend([
         "# paths looked up: %d (from %s)" % (counts["paths"], source),
-        "# test files searched: %d test_*.py file(s) under %s" % (len(files), tests_dir),
+        ("# test files searched: %d test_*.py file(s) across %d tree(s)"
+         % (len(files), len(trees))) if trees else
+        ("# test files searched: %d test_*.py file(s) under %s" % (len(files), tests_dir)),
         "# summary: %d test file(s) to run, %d of %d code path(s) with no test naming them"
         % (counts["test_files"], counts["code_without_test"], counts["code_paths"]),
         "# results: %d ok, %d failed, %d unmeasured (friction item 140: what running them printed)"
@@ -1058,7 +1089,7 @@ def build(packet, repo, paths_file="", tests_dir="", python="", timeout=DEFAULT_
         if subset:
             results.update(measure(subset, files, entry["root"], entry["tests"], runner, timeout,
                                    entry["head"], entry))
-    subject["coverage"], subject["why"] = coverage_of(subject, head, repo)
+    subject["coverage"], subject["why"] = coverage_of(subject, head, repo, trees)
     text, counts = render(rows, files, repo, trees[0]["tests"], source, results, head, runner, timeout,
                           subject, trees)
     return text, counts, results
