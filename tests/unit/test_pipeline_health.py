@@ -1,5 +1,7 @@
 """The stuck probe: one exit status over records, queue, lanes, pull requests and drift."""
 
+import importlib.util
+import json
 import os
 import pathlib
 import shutil
@@ -9,6 +11,72 @@ import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
+
+
+def load_probe():
+    """bin/pipeline-health.py by path - its file name is not an importable module name."""
+    spec = importlib.util.spec_from_file_location("pipeline_health", str(ROOT / "bin" / "pipeline-health.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def row(lane, outcome, at, **extra):
+    """One journal line: the record a lane writes, wrapped the way journal.jsonl wraps it."""
+    record = {"lane": lane, "outcome": outcome, "at": at}
+    record.update(extra)
+    return {"at": at, "rec": record, "src": "test", "stream": "dispatch", "v": 1}
+
+
+class AFailedLaneWithARetryInFlight(unittest.TestCase):
+    """Five STUCK samples on 2026-12-22 10:02-11:02Z named a lane whose retry was running.
+
+    publish-drift failed at 09:53:48Z, the dispatcher started the next attempt at 10:40:58Z and that
+    attempt passed at 11:06Z. The probe read completed rows only, so the failed row stayed the
+    lane's last row for the whole cadence grace and broke the clean-day stretch by measurement alone.
+    """
+
+    def probe(self, rows):
+        """The findings check_journal reports for a journal holding `rows`."""
+        with tempfile.TemporaryDirectory() as state:
+            with open(os.path.join(state, "journal.jsonl"), "w") as handle:
+                for entry in rows:
+                    handle.write(json.dumps(entry) + "\n")
+            probe = load_probe()
+            findings = []
+            probe.check_journal(probe.journal(state), 1797937200.0, False, findings,
+                                probe.retrying(state))
+        return findings
+
+    def test_a_retry_already_started_is_not_stuck(self):
+        """The shape of 2026-12-22 10:02-11:02Z: failed at 09:53:48Z, retry started 10:40:58Z."""
+        rows = [
+            row("publish-drift", "started", "2026-12-22T09:30:01+00:00"),
+            row("publish-drift", "failed", "2026-12-22T09:30:01+00:00",
+                finished_at="2026-12-22T09:53:48+00:00", detail="the gate failed"),
+            row("publish-drift", "started", "2026-12-22T10:40:58+00:00"),
+        ]
+        self.assertEqual([f for f in self.probe(rows) if "last run failed" in f], [])
+
+    def test_a_failure_with_no_retry_still_fails_the_probe(self):
+        """The rule still catches a lane that failed and was never picked up again."""
+        rows = [
+            row("publish-drift", "started", "2026-12-22T09:30:01+00:00"),
+            row("publish-drift", "failed", "2026-12-22T09:30:01+00:00",
+                finished_at="2026-12-22T09:53:48+00:00", detail="the gate failed"),
+        ]
+        self.assertTrue([f for f in self.probe(rows) if "last run failed" in f])
+
+    def test_a_completed_retry_is_not_stuck_either(self):
+        """A retry that finished `ran` replaces the failed row, so there is nothing to report."""
+        rows = [
+            row("publish-drift", "failed", "2026-12-21T21:11:09+00:00",
+                finished_at="2026-12-21T21:42:55+00:00", detail="the gate failed"),
+            row("publish-drift", "started", "2026-12-22T10:40:58+00:00"),
+            row("publish-drift", "ran", "2026-12-22T10:40:58+00:00",
+                finished_at="2026-12-22T11:06:00+00:00", detail="publish-site: opened #184"),
+        ]
+        self.assertEqual([f for f in self.probe(rows) if "last run failed" in f], [])
 
 
 class Installed(unittest.TestCase):

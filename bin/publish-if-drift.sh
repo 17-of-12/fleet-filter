@@ -133,10 +133,21 @@ if [ -n "$DIRTY" ]; then
 fi
 
 # The gate first. Publishing an unverified tree is worse than publishing late.
+#
+# A failing gate leaves a copy behind and names its failing steps. The log is one file and every
+# attempt overwrites it, so the failure of 2026-12-21 21:11Z and of 2026-12-22 09:30Z both left
+# nothing to read: by the time anyone looked, the retry had written a passing run over the evidence.
+# The journal row carries the step names now, which is what the probe and the friction report show.
 if [ "$DRY_RUN" -eq 0 ]; then
-    PATH="$HOME/.cargo/bin:$PATH" VENV="$REPO/.venv" TIMEOUT=900 bin/check.sh --all \
-        >"$GATE_LOG" 2>&1 \
-        || { echo "publish-if-drift: the gate failed; see $GATE_LOG"; exit 1; }
+    if ! PATH="$HOME/.cargo/bin:$PATH" VENV="$REPO/.venv" TIMEOUT=900 bin/check.sh --all \
+            >"$GATE_LOG" 2>&1; then
+        FAILED_GATE_LOG="${GATE_LOG%.log}.failed.log"
+        cp -f "$GATE_LOG" "$FAILED_GATE_LOG" 2>/dev/null || true
+        FAILED=$(grep 'FAIL$' "$GATE_LOG" \
+            | sed -E 's/[[:space:]]+/ /g; s/ FAIL$//' | head -3 | paste -sd';' -)
+        echo "publish-if-drift: the gate failed (${FAILED:-no failing step named}); see $FAILED_GATE_LOG"
+        exit 1
+    fi
 fi
 
 # Compare trees, not branch names: the public repository is a derived export, so its commits never

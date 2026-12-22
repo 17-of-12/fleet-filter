@@ -23,7 +23,10 @@ list, so nothing can disagree with anything:
                                           command quoted as the source of a number has to print one)
                      -  --write-manifest  write lab/exploits/CVE-2026-133146/manifest.json from the
                                           measured artefacts (--session/--verification-file/
-                                          --deployment-file/--proof-file/--corrections-file)
+                                          --deployment-file/--proof-file/--corrections-file). The
+                                          corrections bin/correction.py recorded on the entry are
+                                          carried over rather than dropped (friction-180);
+                                          `--corrections-file` accepts a list of records or a manifest.
 
 The variant list below is the entry. The URIs come from `app/amserver.py`'s own route constants - the
 two documented path spellings on the two mount prefixes - and the response each variant answers with
@@ -431,11 +434,33 @@ def app_surface_requests():
     return users + [amserver.LOGIN_PATH, "/"]
 
 
+def route_row(method, request, body, variant, group):
+    """One row of the victim's request set, with the request body spelled both ways it is read.
+
+    friction-179. The same field used to be called `body` in the rows this module returned (and
+    therefore in `app/routes.json`, which is those rows written out) while `build-vhost.py` renamed it
+    to `request_body` when it copied the same rows into `app/arms/<arm>.json` - which is the spelling
+    `app/amserver.py` and `bin/lab-session.py` read. A harness that read the artefact's other name sent
+    an empty body, so every registration POST answered `400 No user name was supplied.` on the
+    *vulnerable* victim while the run still exited 0: the matrix looked like a patched arm. See
+    `lab/exploits/CVE-2026-133146/manifest.json` and the corpus entry, which record the run that hit it.
+
+    One constructor, both keys, one value. `request_body` is what the app and the session tool read;
+    `body` is what the sibling lanes' route tables use (`lab/dlink-151073`, `lab/asaftd-131524`) and
+    what `poc.py` falls back to, and keeping both means no consumer can guess wrong. `build-vhost.py`
+    and `poc.py` build or read every row through here, so the pair cannot drift apart - which is the
+    one way "emit both spellings" stays as safe as "emit one".
+    """
+    return {"method": method, "request": request, "body": body, "request_body": body,
+            "variant": variant, "group": group}
+
+
 def variant_requests(path=None):
     """Every request the entry declares, as rows `build-vhost.py` and `poc.py` both consume.
 
     One list, two consumers (the 63030 rule the other lanes carry): the store's fixture lists and the
-    victim's route table cannot drift, because both come from here.
+    victim's route table cannot drift, because both come from here - and every row is built by
+    `route_row()`, so the field names cannot drift either (friction-179).
     """
     entry = entry_document(path)
     routes = []
@@ -450,17 +475,14 @@ def variant_requests(path=None):
                 for method in methods:
                     if method == "POST":
                         for _name, body in amserver.REGISTRATION_BODIES:
-                            routes.append({"method": "POST", "request": fixture, "body": body,
-                                           "variant": variant["name"], "group": group})
+                            routes.append(route_row("POST", fixture, body, variant["name"], group))
                     else:
-                        routes.append({"method": "GET", "request": fixture, "body": None,
-                                       "variant": variant["name"], "group": group})
+                        routes.append(route_row("GET", fixture, None, variant["name"], group))
     # The app's other surfaces: the identity read the exploit's effect is observed in, and the login
     # page. They are not part of the signature, so the entry cannot list them, and the A/B still wants
     # them (a benign control that the with-arm must proxy).
     for request in app_surface_requests():
-        routes.append({"method": "GET", "request": request, "body": None,
-                       "variant": "app_surface", "group": "app"})
+        routes.append(route_row("GET", request, None, "app_surface", "app"))
     return routes
 
 
@@ -596,6 +618,90 @@ def build_manifest(status, sessions, verification, deployment, proof, correction
     }
 
 
+# The keys bin/correction.py writes into every correction record and bin/ledger-lint.py:84 requires of
+# one. `n` is excluded: it is the record's position in the list, and merge_corrections() recomputes it.
+CORRECTION_FIELDS = ("at", "what", "why")
+
+
+def manifest_path() -> str:
+    """This entry's ledger manifest, resolved from EXPLOIT_DIR at call time.
+
+    A function rather than a second constant so that a caller which redirects EXPLOIT_DIR - a test
+    writing into a scratch tree, or a lane run from a worktree - redirects the manifest with it instead
+    of reading the file next to the source. `bin/correction.py:70 manifest_path()` resolves the same way
+    for the same reason; friction-179's commit is the example of a caller that needed the write to land
+    in one specific tree.
+    """
+    return os.path.join(EXPLOIT_DIR, "manifest.json")
+
+
+def read_corrections(path: str) -> list:
+    """Parse one corrections source: a JSON list of records, or a manifest to take the list out of.
+
+    friction-180. The flag accepted exactly one shape - a bare JSON list - and `bin/correction.py`
+    never writes such a file: it appends the log into
+    `lab/exploits/CVE-2026-133146/manifest.json`, the very file this command rewrites. So the path a
+    caller reached for was either a file that does not exist - the `<lane>/corrections.json` convention
+    `lab/apps/micollab.md:428` shows for other lanes - which left main() with a FileNotFoundError
+    traceback and exit 1, or the manifest itself, which put the whole document object into the
+    `corrections` field and made `bin/ledger-lint.py` report "corrections is not a list". Both shapes
+    parse now, and anything else is a one-line refusal naming the path instead of a traceback, the same
+    answer `bin/correction.py` gives for a manifest it cannot read.
+    """
+    try:
+        with open(path, encoding="utf-8") as handle:
+            document = json.load(handle)
+    except FileNotFoundError:
+        raise SystemExit("gen_store_entry: %s does not exist" % path)
+    except ValueError as problem:
+        raise SystemExit("gen_store_entry: %s is not valid JSON: %s" % (path, problem))
+    if isinstance(document, dict):
+        if "corrections" not in document:
+            raise SystemExit("gen_store_entry: %s is a JSON object with no `corrections` key; pass a "
+                             "list of correction records or a manifest that carries one" % path)
+        inner = document["corrections"]
+        if not isinstance(inner, list):
+            raise SystemExit("gen_store_entry: %s: its `corrections` field is not a list - the shape "
+                             "the pre-fix generator wrote when it was handed a manifest; repair the "
+                             "entry rather than overwriting it" % path)
+        document = inner
+    elif not isinstance(document, list):
+        raise SystemExit("gen_store_entry: %s is neither a list of correction records nor a manifest "
+                         "carrying one" % path)
+    for position, item in enumerate(document, 1):
+        if not isinstance(item, dict):
+            raise SystemExit("gen_store_entry: %s: correction %d is not an object" % (path, position))
+        missing = [key for key in CORRECTION_FIELDS if not str(item.get(key) or "").strip()]
+        if missing:
+            raise SystemExit("gen_store_entry: %s: correction %d is missing %s"
+                             % (path, position, ", ".join(missing)))
+    return document
+
+
+def merge_corrections(*sources) -> list:
+    """The union of correction sources, in order, renumbered 1..n (friction-180).
+
+    The decision this encodes: from the generator's side the corrections log is append-only. Two tools
+    write one field - `bin/correction.py` appends into the manifest, this generator owns the file - and
+    that is the defect, so the fix has to make it impossible for a render to answer "no corrections"
+    about an entry whose log is not empty. Replacing the log outright would need a flag that does not
+    exist yet (`--replace-corrections`); adding one, and having it say what was removed, is what would
+    change this call. Deduping on a record's content rather than its `n` is what makes the operation
+    idempotent - passing the manifest in as its own `--corrections-file` changes nothing - and
+    renumbering is what keeps `bin/ledger-lint.py`'s rule (correction k is numbered k) true afterwards.
+    """
+    merged, seen = [], set()
+    for source in sources:
+        for item in source:
+            content = json.dumps({key: value for key, value in item.items() if key != "n"},
+                                 sort_keys=True)
+            if content in seen:
+                continue
+            seen.add(content)
+            merged.append(dict(item))
+    return [dict(item, n=position) for position, item in enumerate(merged, 1)]
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="render the %s store entry and manifest" % CVE)
     parser.add_argument("--check-sync", action="store_true",
@@ -620,7 +726,9 @@ def main(argv=None):
     parser.add_argument("--deployment-file", default="")
     parser.add_argument("--proof-file", default="")
     parser.add_argument("--corrections-file", default="",
-                        help="JSON list of correction records to carry into the manifest")
+                        help="JSON list of correction records, or a manifest to take them from; "
+                             "merged with the ones already recorded rather than replacing them "
+                             "(friction-180)")
     args = parser.parse_args(argv)
 
     variants = list(VARIANTS) if args.all_variants else None
@@ -673,11 +781,21 @@ def main(argv=None):
         verification = json.load(open(args.verification_file)) if args.verification_file else {}
         deployment = json.load(open(args.deployment_file)) if args.deployment_file else {}
         proof = json.load(open(args.proof_file)) if args.proof_file else {}
-        corrections = json.load(open(args.corrections_file)) if args.corrections_file else []
+        # The corrections log lives inside the file about to be rewritten, and bin/correction.py is what
+        # writes it there, so read it back before the render replaces the file (friction-180): the
+        # render answers with every correction the entry has, not with the ones this invocation happened
+        # to be handed.
+        target = manifest_path()
+        recorded = read_corrections(target) if os.path.isfile(target) else []
+        supplied = read_corrections(args.corrections_file) if args.corrections_file else []
+        corrections = merge_corrections(recorded, supplied)
+        if supplied and len(corrections) != len(supplied):
+            print("note: kept %d correction(s) recorded in %s that %s did not name"
+                  % (len(corrections) - len(supplied), target, args.corrections_file), file=sys.stderr)
         manifest = build_manifest(args.status, args.session, verification, deployment, proof,
                                   corrections)
         os.makedirs(EXPLOIT_DIR, exist_ok=True)
-        with open(os.path.join(EXPLOIT_DIR, "manifest.json"), "w", encoding="utf-8") as handle:
+        with open(target, "w", encoding="utf-8") as handle:
             json.dump(manifest, handle, indent=2, sort_keys=True)
             handle.write("\n")
         print("wrote %s/manifest.json (status %s)" % (EXPLOIT_DIR, args.status))

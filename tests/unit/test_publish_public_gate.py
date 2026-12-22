@@ -32,6 +32,16 @@ The script is driven end to end against a bare repository on disk as the public 
 The gate inside the export is a stand-in `bin/check.sh` that records every invocation - its arguments,
 its `TIMEOUT` and its working directory - which is how "was the gate run again?" is answered without
 running the real one.
+
+Friction item 122 (PR #130) is the fourth group, `AnUngatedRunCannotMoveAGatedHead`. The clause that
+entry ends with - "publish-review/publish-public never compare the new head's gate with the reviewed one
+before asking for the merge" - is not answered by the cache above: PR #130's head `979422d` carried
+`gate=success`, the stage-3 republish pushed `4397424` (the export of `51b1f41`, which also carried the
+content of main's `72bcfe9`), that head's gate went to failure, and the PASS stayed pinned to a commit
+the pull request no longer merged from, so the merge was refused. The gate now runs before the push
+(`3555cb3`), so the only remaining way to move a head with no answer of its own is `--no-gate`; step 0c
+compares the two answers and refuses that. The group pins the refusal, the named override, the
+creates-a-head case the rule must not touch, and the line a gated run prints when it is not refusing.
 """
 
 import os
@@ -480,6 +490,164 @@ class AFailedGateIsNotRemembered(PublishedTree):
         self.assertNotEqual(0, code, out)
         self.assertEqual(2, len(self.gate_runs()),
                          "the second run rode a cached failure instead of gating again")
+
+
+class AnUngatedRunCannotMoveAGatedHead(PublishedTree):
+    """Friction item 122 (PR #130): a run that gates nothing may not replace a head that was gated.
+
+    What the entry measured, in its own words: "PR 130's head 979422d had gate=success, the republish
+    pushed 4397424 (my 51b1f41 plus the content of main's 72bcfe9) and the gate went to failure, so the
+    PASS is pinned to a commit the pull request no longer merges from and the merge is refused; publish-
+    review/publish-public never compare the new head's gate with the reviewed one before asking for the
+    merge." The first half of that was closed by `3555cb3` (the gate runs on the committed export before
+    the push) and by the cache above; the comparison the entry's last clause asks for is step 0c, and it
+    matters exactly where a head still moves unmeasured - `--no-gate`.
+
+    The call recorded with the fix, and what would change it: refuse by default rather than warn, because
+    a verdict posted against one head cannot be spent on another, and keep `--allow-ungated-replace` (the
+    flag form of `FLEET_FILTER_PUBLISH_HEAD_GATE=0`) rather than a hard stop, the way 143's stamp check
+    and 154's gate are escape-hatched. A later report showing an ungated republish that legitimately had
+    to move a gated head - a tree the gate cannot run on at all - would turn this into a warning plus a
+    recorded acknowledgement instead of a flag.
+    """
+
+    def gated_head(self, branch=BRANCH_ONE):
+        """Publish `export_one` on `branch` with the gate on, and return the head that publish created."""
+        code, out = self.publish(self.export_one, branch, "publish the first gated export")
+        self.assertEqual(0, code, out)
+        return remote_git_out(self.remote, "rev-parse", "refs/heads/" + branch)
+
+    def head_gate_lines(self, output):
+        """The `head-gate:` lines one run printed - the comparison step 0c makes, and nothing else."""
+        return [line for line in output.splitlines() if line.startswith("publish-public: head-gate:")]
+
+    @staticmethod
+    def override_sentence(branch, sha):
+        """The sentence step 0c prints when the override is taken: one string, both spellings of it.
+
+        `--allow-ungated-replace` and `FLEET_FILTER_PUBLISH_HEAD_GATE=0` are asserted against this one
+        function for the reason `AStandalonePublish` gives for `gate: skipped` - a flag added beside a
+        variable is how the two drift apart, and one string is how the suite notices.
+        """
+        return ("publish-public: head-gate: %s %s carries a recorded pass and this run gates nothing; "
+                "publishing anyway (--allow-ungated-replace / FLEET_FILTER_PUBLISH_HEAD_GATE=0)"
+                % (branch, sha[:12]))
+
+    def test_an_ungated_republish_of_a_head_the_record_gated_is_refused(self):
+        """The entry's shape: the head being replaced was gated, this run measures nothing, so it stops.
+
+        The assertion that matters is not only the refusal but that the remote does not move - a refusal
+        that publishes anyway is the defect being fixed, because that is how the PASS ends up pinned to a
+        commit the pull request no longer merges from.
+        """
+        head = self.gated_head()
+        code, out = self.publish(self.export_two, BRANCH_ONE, "republish without the gate",
+                                 flags=["--no-gate"])
+        self.assertNotEqual(0, code, out)
+        self.assertIn("head-gate:", out)
+        self.assertIn(head[:12], out, "the refusal did not name the head being replaced")
+        self.assertIn("gates nothing", out, "the refusal did not say that this run measures nothing")
+        self.assertIn("--allow-ungated-replace", out, "the refusal did not name its own override")
+        self.assertIn("(122)", out, "the refusal does not say which entry it comes from")
+        self.assertEqual(head, remote_git_out(self.remote, "rev-parse", "refs/heads/" + BRANCH_ONE),
+                         "the refused publish moved the branch anyway")
+        self.assertEqual(1, len(self.gate_runs()), "the refused run ran the gate it had declined")
+        self.assertEqual(["pass %s %s" % (self.tree_of(BRANCH_ONE), head)],
+                         [row.rsplit(" ", 1)[0] for row in self.cache_rows()],
+                         "the refusal left the gate record in a state the first publish did not write")
+
+    def test_the_override_the_refusal_names_ships_the_ungated_publish(self):
+        """The documented opt-out moves the branch, and prints the sentence the refusal named.
+
+        Same rule as `--no-gate`/`FLEET_FILTER_EXPORT_GATE=0` and `--allow-stale-base`/
+        `FLEET_FILTER_PUBLISH_BASE=0`: a refusal the caller cannot decline stops every release after the
+        first mismatch, and a flag the caller cannot find is knowledge rather than interface.
+        """
+        head = self.gated_head()
+        code, out = self.publish(self.export_two, BRANCH_ONE, "republish ungated, acknowledged",
+                                 flags=["--no-gate", "--allow-ungated-replace"])
+        self.assertEqual(0, code, out)
+        self.assertEqual([self.override_sentence(BRANCH_ONE, head)], self.head_gate_lines(out), out)
+        self.assertNotEqual(head, remote_git_out(self.remote, "rev-parse", "refs/heads/" + BRANCH_ONE),
+                            "the override refused to publish anything")
+        self.assertEqual(1, len(self.gate_runs()), "--allow-ungated-replace ran the gate it was told to skip")
+
+    def test_the_environment_spelling_of_the_override_agrees_with_the_flag(self):
+        """`FLEET_FILTER_PUBLISH_HEAD_GATE=0` ships the same publish, with the same sentence.
+
+        The two spellings have to be one switch (the 154 suite holds `--no-gate` and
+        `FLEET_FILTER_EXPORT_GATE=0` to the same line for the same reason): both are asserted against
+        `override_sentence`, so neither can be reworded without the other failing.
+        """
+        head = self.gated_head()
+        code, out = self.publish(self.export_two, BRANCH_ONE, "republish via the variable",
+                                 env_extra={"FLEET_FILTER_EXPORT_GATE": "0",
+                                            "FLEET_FILTER_PUBLISH_HEAD_GATE": "0"})
+        self.assertEqual(0, code, out)
+        self.assertEqual([self.override_sentence(BRANCH_ONE, head)], self.head_gate_lines(out), out)
+        self.assertIn("gate: skipped", out,
+                      "FLEET_FILTER_EXPORT_GATE=0 did not decline the gate the way its flag does")
+        self.assertEqual(1, len(self.gate_runs()), "the ungated override ran the gate a second time")
+
+    def test_a_value_outside_one_and_zero_is_refused_rather_than_guessed(self):
+        """`FLEET_FILTER_PUBLISH_HEAD_GATE=on` is a typo, not a decision - the rule 154 set for its switch."""
+        code, out = self.publish(self.export_one, BRANCH_ONE, "publish with a value that is neither 1 nor 0",
+                                 env_extra={"FLEET_FILTER_PUBLISH_HEAD_GATE": "on"})
+        self.assertNotEqual(0, code, out)
+        self.assertIn("FLEET_FILTER_PUBLISH_HEAD_GATE must be 1 or 0, got 'on'", out)
+        self.assertFalse(remote_has_branch(self.remote, BRANCH_ONE),
+                         "the refused switch still pushed a release")
+
+    def test_a_gated_republish_states_both_answers_it_compared(self):
+        """The anti-weakening case: the check reports the comparison instead of refusing everything.
+
+        Without this line, "always refuse an ungated head" and "always compare" look identical from the
+        outside - and a run that does measure the new head is the ordinary case every release takes.
+        """
+        head = self.gated_head()
+        code, out = self.publish(self.export_two, BRANCH_ONE, "republish with the gate on")
+        self.assertEqual(0, code, out)
+        self.assertEqual(["publish-public: head-gate: %s %s carries pass in %s/export-gate.cache; "
+                          "this run gates the export that replaces it (122)"
+                          % (BRANCH_ONE, head[:12], self.state)], self.head_gate_lines(out), out)
+        self.assertNotEqual(head, remote_git_out(self.remote, "rev-parse", "refs/heads/" + BRANCH_ONE),
+                            "the gated republish did not move the branch")
+        self.assertEqual(2, len(self.gate_runs()), out)
+
+    def test_a_branch_this_run_creates_has_no_head_to_inherit(self):
+        """A first publish does not replace a head, so the rule says so and gets out of the way.
+
+        PR #130's defect is a verdict carried onto a replacement; a branch nobody has opened yet carries
+        no verdict, and refusing there would cost every release the option of publishing ungated.
+        """
+        code, out = self.publish(self.export_one, BRANCH_ONE, "publish ungated, first time",
+                                 flags=["--no-gate"])
+        self.assertEqual(0, code, out)
+        self.assertEqual(["publish-public: head-gate: %s does not exist yet, so this run creates a head "
+                          "rather than replacing one (122)" % BRANCH_ONE], self.head_gate_lines(out), out)
+        self.assertTrue(remote_has_branch(self.remote, BRANCH_ONE), out)
+
+    def test_an_ungated_run_over_an_unmeasured_head_is_allowed(self):
+        """Only a head the record holds a pass for is protected; an unmeasured head may be replaced.
+
+        This is the half that keeps the rule from refusing the world: the first ungated publish leaves no
+        record, so the second one has no verdict to orphan and ships, saying as much.
+        """
+        code, out = self.publish(self.export_one, BRANCH_ONE, "publish ungated", flags=["--no-gate"])
+        self.assertEqual(0, code, out)
+        head = remote_git_out(self.remote, "rev-parse", "refs/heads/" + BRANCH_ONE)
+        code, out = self.publish(self.export_two, BRANCH_ONE, "republish ungated again", flags=["--no-gate"])
+        self.assertEqual(0, code, out)
+        self.assertIn("%s %s carries no recorded gate, so an ungated run replaces an unmeasured head "
+                      "with another (122)" % (BRANCH_ONE, head[:12]), out)
+        self.assertEqual([], self.gate_runs(), "an ungated publish ran the gate")
+
+    def test_the_help_advertises_the_head_gate_switch(self):
+        """122's flag and variable are on `--help`, the way 154's and 171's are."""
+        code, out = run_cmd(["bash", SCRIPT, "--help"])
+        self.assertEqual(0, code, out)
+        for advertised in ("--allow-ungated-replace", "FLEET_FILTER_PUBLISH_HEAD_GATE", "friction item 122"):
+            self.assertIn(advertised, out, "--help does not mention %s" % advertised)
 
 
 if __name__ == "__main__":
