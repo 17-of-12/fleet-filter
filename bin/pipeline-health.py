@@ -289,10 +289,13 @@ def check_journal(rows, now, pass_live, findings, retries=()):
                         "pass or its timer is dead" % ((now - last_pass) / 60))
     for lane, cadence in sorted(scheduled.items()):
         # A cadence lane with an attempt in flight is not starved, whatever its last success was: the
-        # dispatcher is running it now. 2026-12-22 13:17-13:47Z logged three STUCK samples against
-        # publish-drift for starvation while its retry (started 13:13) was 42 minutes into a gate run
-        # that then succeeded at 13:56 - the same false reading as the failed-last-run rule, in the
-        # other branch of this function.
+        # dispatcher is running it now.  On 2026-12-22 the probe logged STUCK at 13:17, 13:32 and
+        # 13:47Z while a publish-drift retry was in flight (started 13:13:22Z, finished 13:56Z) - the
+        # same false reading as the failed-last-run rule above, in the other branch of this function.
+        # The ages those samples quoted (301/316/346 min) cannot come from one last success (they
+        # imply 08:16Z, 08:16Z, 08:01Z), so the exemption keys off the in-flight row, not the
+        # arithmetic; tests/unit/test_pipeline_health.py pins it at 13:32Z, 332 min after the 08:00Z
+        # success the journal records.
         if lane in retries:
             continue
         last_ran = last_success.get(lane)
