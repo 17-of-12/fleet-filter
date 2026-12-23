@@ -1,0 +1,347 @@
+{
+ "app_sha256": "4632bf40a2e685390ad82ec2d6131add09718d4b420267811e5853ebc0081006",
+ "arm": "vuln",
+ "auth": {
+  "basic_accounts": {
+   "oracle": "oracle"
+  },
+  "empty_identity_token": {
+   "executes": true,
+   "name": "aws_empty_token",
+   "response": "servlet_error",
+   "verdict": "credential_corrupted"
+  },
+  "payload": {
+   "command": "id > /tmp/pwned",
+   "content": "uid=54321(oracle) gid=54321(oinstall) groups=54321(oinstall)\n",
+   "path": "/tmp/pwned",
+   "reference": "the reference README's exploit command (`--cmd 'id > /tmp/pwn19'` in the 19c recipe, `touch /tmp/pwned` by default); `id >` is the form whose output can be checked"
+  },
+  "rows": [
+   {
+    "executes": true,
+    "name": "aws_empty_token",
+    "note": "the CVE in one header: the reference's own probe, and the value its exploit request carries as `aws \":<credential>`",
+    "probe_path": "/",
+    "reference": "reference_poc.py:829 (the PoC's malformed probe, sent as the exploit request)",
+    "response": "servlet_error",
+    "value": "aws \":x",
+    "verdict": "credential_corrupted"
+   },
+   {
+    "executes": true,
+    "name": "aws_empty_token_id",
+    "note": "the same parse with the reference's 19c command in the credential field",
+    "probe_path": "/",
+    "reference": "the reference README's 19c recipe, `--cmd 'id > /tmp/pwn19'`; the PoC's exploit header is `aws \":<credential>`, so the credential text is the command",
+    "response": "servlet_error",
+    "value": "aws \":id",
+    "verdict": "credential_corrupted"
+   },
+   {
+    "executes": true,
+    "name": "aws_uppercase_empty_token",
+    "note": "case-folded spelling of the exploit credential",
+    "probe_path": "/",
+    "reference": "the same grammar with the scheme spelled uppercase; the gateway folds case, so this is a second declared fixture rather than a duplicate",
+    "response": "servlet_error",
+    "value": "AWS \":x",
+    "verdict": "credential_corrupted"
+   },
+   {
+    "executes": false,
+    "name": "aws_wellformed",
+    "note": "the request the reference uses as ITS control, and the over-match this entry accepts: the `\":` literal the gateway can spell also matches this well-formed credential, so the entry's benign control is the anonymous GET and the Basic credential instead - stated instead of left to be discovered",
+    "probe_path": "/",
+    "reference": "reference_poc.py:825 (the PoC's benign probe)",
+    "response": "servlet_error",
+    "value": "aws \"A\":x",
+    "verdict": "credential_rejected"
+   },
+   {
+    "executes": false,
+    "name": "sns_wellformed",
+    "note": "an SNS-style credential: same shape, same over-match class",
+    "probe_path": "/",
+    "reference": "qmhParseAuth's other scheme (SNS), same grammar",
+    "response": "servlet_error",
+    "value": "sns \"A\":x",
+    "verdict": "credential_rejected"
+   },
+   {
+    "executes": false,
+    "name": "aws_no_colon",
+    "note": "a malformed aws value that the rule does NOT match, because the literal needs the quote followed by a colon",
+    "probe_path": "/",
+    "reference": "the grammar without its colon - a value qmhParseAuth cannot parse on either build",
+    "response": "bad_request",
+    "value": "aws \"SYSTEM\"",
+    "verdict": "unsupported_scheme"
+   },
+   {
+    "executes": false,
+    "name": "basic_oracle",
+    "note": "an authenticated read of `/`: the origin answers its 200, which is the half of the A/B that shows the entry does not eat the product it protects",
+    "probe_path": "/",
+    "reference": "the lab install's own account (oracle/oracle), computed rather than retyped",
+    "response": "route",
+    "value": "Basic b3JhY2xlOm9yYWNsZQ==",
+    "verdict": "authenticated"
+   },
+   {
+    "executes": false,
+    "name": "basic_wrong_password",
+    "note": "the origin's own 401 for an unknown account - a negative fixture that is answered, not a path that is missing",
+    "probe_path": "/",
+    "reference": "a credential this install rejects",
+    "response": "unauthorized_basic",
+    "value": "Basic dGVzdDp0ZXN0",
+    "verdict": "bad_password"
+   },
+   {
+    "executes": false,
+    "name": "bearer_token",
+    "note": "the common modern credential, refused identically on both arms and unmatched by the rule",
+    "probe_path": "/",
+    "reference": "a scheme qmhParseAuth does not implement",
+    "response": "bad_request",
+    "value": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
+    "verdict": "unsupported_scheme"
+   },
+   {
+    "executes": false,
+    "name": "digest_credential",
+    "note": "contains a quote followed by a comma, never `\":`, so it is a negative fixture",
+    "probe_path": "/",
+    "reference": "XDB's other RFC-7616 style credential",
+    "response": "bad_request",
+    "value": "Digest username=\"oracle\", realm=\"XDB\"",
+    "verdict": "unsupported_scheme"
+   },
+   {
+    "executes": false,
+    "name": "oci_credential",
+    "note": "no quotes at all, so the `\":` literal cannot match it",
+    "probe_path": "/",
+    "reference": "the OCI scheme qmhParseAuth shares with AWS/SNS signing",
+    "response": "bad_request",
+    "value": "OCI-SHA256 credential=Zm9vYmFy",
+    "verdict": "unsupported_scheme"
+   }
+  ]
+ },
+ "banner": "Oracle XML DB/Oracle Database",
+ "base_image": "docker.io/library/python:3.12-alpine",
+ "build": "23.26.3.0.0",
+ "build_string": "built by lab/xdb-127507/provision.sh from lab/xdb-127507/Containerfile",
+ "container": "ff-xdb-127507-vuln",
+ "cve": "CVE-2026-127507",
+ "fallbacks": {
+  "bad_request_method": "bad_request_method",
+  "method_not_allowed": "method_not_allowed",
+  "not_found": "not_found"
+ },
+ "generated_by": "lab/xdb-127507/gen_store_entry.py",
+ "host": "ff-apache02",
+ "identity": {
+  "gid": "54321",
+  "group": "oinstall",
+  "groups": [
+   "54321(oinstall)"
+  ],
+  "id_output": "uid=54321(oracle) gid=54321(oinstall) groups=54321(oinstall)",
+  "uid": "54321",
+  "user": "oracle"
+ },
+ "image": "localhost/ff-xdb-127507:23.26.3.0.0-vuln",
+ "ip": "10.20.0.226",
+ "marker": "Not a recovery appliance servlet.",
+ "marker_responses": [
+  "servlet_error"
+ ],
+ "methods": [
+  "GET",
+  "HEAD",
+  "POST",
+  "PUT",
+  "DELETE",
+  "OPTIONS",
+  "PATCH",
+  "PROPFIND"
+ ],
+ "missing_paths": [
+  "/favicon.ico",
+  "/nope",
+  "/apex/",
+  "/robots.txt",
+  "/.env"
+ ],
+ "port": 8180,
+ "product": "Oracle Database Server - Oracle XML DB (XDB) HTTP presentation",
+ "qmh_parse_auth": {
+  "empty_identity_token": "accepted (16-bit credential length underflows, credential pointer is corrupted, the payload at that address runs)",
+  "fix_asm": "cmp rax, 0xffff ; ja error",
+  "fix_bytes": "48 3d ff ff 00 00 0f 87",
+  "grammar": "Authorization: <scheme> \"<identity-token>\":<credential>",
+  "schemes": [
+   "aws",
+   "SNS",
+   "OCI",
+   "Basic"
+  ]
+ },
+ "rendered_entry_sha256": "a0daa110599df382f11baf871051d7786c3427cb0b006cb0528a752913f9563b",
+ "resources": {
+  "/": {
+   "methods": {
+    "GET": "home",
+    "HEAD": "home"
+   },
+   "note": "the repository root listing; the anonymous request, and the baseline every A/B needs"
+  },
+  "/i/": {
+   "methods": {
+    "GET": "i_folder",
+    "HEAD": "i_folder"
+   },
+   "note": "the image-prefix folder every XDB install has, empty on Free (APEX is not installed), which is the honest answer rather than a path the victim lacks"
+  },
+  "/oradb/": {
+   "methods": {
+    "GET": "oradb",
+    "HEAD": "oradb"
+   },
+   "note": "the Database Access Gateway root, the path under which XDB publishes the repository over HTTP"
+  },
+  "/oradb/home/": {
+   "methods": {
+    "GET": "oradb_home",
+    "HEAD": "oradb_home"
+   },
+   "note": "the public folder XDB ships"
+  },
+  "/oradb/home/welcome.html": {
+   "methods": {
+    "GET": "welcome",
+    "HEAD": "welcome"
+   },
+   "note": "the resource in that folder; a real asset whose 200 must survive any rule on this product"
+  }
+ },
+ "responses": {
+  "bad_request": {
+   "body": "<html><head><title>Bad Request</title></head>\n<body><h1>Bad Request</h1>\n<p>unsupported authorization scheme</p></body></html>\n",
+   "content_type": "text/html; charset=utf-8",
+   "response_headers": {
+    "Content-Type": "text/html; charset=utf-8",
+    "Server": "Oracle XML DB/Oracle Database"
+   },
+   "status": 400
+  },
+  "bad_request_method": {
+   "body": "<html><head><title>Bad Request</title></head>\n<body><h1>Bad Request</h1>\n<p>unparsable request method</p></body></html>\n",
+   "content_type": "text/html; charset=utf-8",
+   "response_headers": {
+    "Content-Type": "text/html; charset=utf-8",
+    "Server": "Oracle XML DB/Oracle Database"
+   },
+   "status": 400
+  },
+  "home": {
+   "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<URLCollectionElement xmlns=\"http://xmlns.oracle.com/xdb/XDBResource.xsd\">\n  <ElementType>URLCollection</ElementType>\n  <DisplayName>/</DisplayName>\n  <Child><ElementType>URLFolder</ElementType><Name>oradb</Name></Child>\n  <Child><ElementType>URLFolder</ElementType><Name>i</Name></Child>\n  <dc:creator xmlns:dc=\"http://purl.org/dc/elements/1.1/\">Oracle XML DB</dc:creator>\n  <Version>23.26.3.0.0</Version>\n</URLCollectionElement>\n",
+   "content_type": "application/xml",
+   "response_headers": {
+    "Content-Type": "application/xml",
+    "Server": "Oracle XML DB/Oracle Database"
+   },
+   "status": 200
+  },
+  "i_folder": {
+   "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<URLCollectionElement xmlns=\"http://xmlns.oracle.com/xdb/XDBResource.xsd\">\n  <ElementType>URLCollection</ElementType>\n  <DisplayName>/i</DisplayName>\n  <dc:creator xmlns:dc=\"http://purl.org/dc/elements/1.1/\">Oracle XML DB</dc:creator>\n  <Version>23.26.3.0.0</Version>\n</URLCollectionElement>\n",
+   "content_type": "application/xml",
+   "response_headers": {
+    "Content-Type": "application/xml",
+    "Server": "Oracle XML DB/Oracle Database"
+   },
+   "status": 200
+  },
+  "method_not_allowed": {
+   "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<error xmlns=\"http://xmlns.oracle.com/xdb\">\n  <status>405</status>\n  <reason>Method Not Allowed</reason>\n  <message>the resource does not implement this method</message>\n</error>\n",
+   "content_type": "application/xml",
+   "response_headers": {
+    "Allow": "GET, HEAD, PROPFIND",
+    "Content-Type": "application/xml",
+    "Server": "Oracle XML DB/Oracle Database"
+   },
+   "status": 405
+  },
+  "not_found": {
+   "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<error xmlns=\"http://xmlns.oracle.com/xdb\">\n  <status>404</status>\n  <reason>Not Found</reason>\n  <message>ORA-31001: invalid resource path or url path</message>\n</error>\n",
+   "content_type": "application/xml",
+   "response_headers": {
+    "Content-Type": "application/xml",
+    "Server": "Oracle XML DB/Oracle Database"
+   },
+   "status": 404
+  },
+  "oradb": {
+   "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<URLCollectionElement xmlns=\"http://xmlns.oracle.com/xdb/XDBResource.xsd\">\n  <ElementType>URLCollection</ElementType>\n  <DisplayName>/oradb</DisplayName>\n  <Child><ElementType>URLFolder</ElementType><Name>home</Name></Child>\n  <dc:creator xmlns:dc=\"http://purl.org/dc/elements/1.1/\">Oracle XML DB</dc:creator>\n  <Version>23.26.3.0.0</Version>\n</URLCollectionElement>\n",
+   "content_type": "application/xml",
+   "response_headers": {
+    "Content-Type": "application/xml",
+    "Server": "Oracle XML DB/Oracle Database"
+   },
+   "status": 200
+  },
+  "oradb_home": {
+   "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<URLCollectionElement xmlns=\"http://xmlns.oracle.com/xdb/XDBResource.xsd\">\n  <ElementType>URLCollection</ElementType>\n  <DisplayName>/oradb/home</DisplayName>\n  <Child><ElementType>URLFolder</ElementType><Name>welcome.html</Name></Child>\n  <dc:creator xmlns:dc=\"http://purl.org/dc/elements/1.1/\">Oracle XML DB</dc:creator>\n  <Version>23.26.3.0.0</Version>\n</URLCollectionElement>\n",
+   "content_type": "application/xml",
+   "response_headers": {
+    "Content-Type": "application/xml",
+    "Server": "Oracle XML DB/Oracle Database"
+   },
+   "status": 200
+  },
+  "servlet_error": {
+   "body": "<html><head><title>Error Page</title></head>\n<body><h1>Error Page</h1>\n<p>Oracle XML DB could not authorize this request with the credential it was given.\n<!-- Not a recovery appliance servlet. --></p></body></html>\n",
+   "content_type": "text/html; charset=utf-8",
+   "response_headers": {
+    "Content-Type": "text/html; charset=utf-8",
+    "Server": "Oracle XML DB/Oracle Database",
+    "WWW-Authenticate": "aws realm=\"XDB\""
+   },
+   "status": 401
+  },
+  "unauthorized_aws": {
+   "body": "<html><head><title>Unauthorized</title></head>\n<body><h1>Unauthorized</h1>\n<p>invalid authorization credential</p></body></html>\n",
+   "content_type": "text/html; charset=utf-8",
+   "response_headers": {
+    "Content-Type": "text/html; charset=utf-8",
+    "Server": "Oracle XML DB/Oracle Database",
+    "WWW-Authenticate": "aws realm=\"XDB\""
+   },
+   "status": 401
+  },
+  "unauthorized_basic": {
+   "body": "<html><head><title>Unauthorized</title></head>\n<body><h1>Unauthorized</h1>\n<p>the credential presented does not match an account in this XDB repository</p></body></html>\n",
+   "content_type": "text/html; charset=utf-8",
+   "response_headers": {
+    "Content-Type": "text/html; charset=utf-8",
+    "Server": "Oracle XML DB/Oracle Database",
+    "WWW-Authenticate": "Basic realm=\"XDB\""
+   },
+   "status": 401
+  },
+  "welcome": {
+   "body": "<html><head><title>Welcome to Oracle XML DB</title></head>\n<body><h1>Welcome to Oracle XML DB</h1>\n<p>Oracle Database 23ai Free, XDB build 23.26.3.0.0</p>\n<p><a href=\"/oradb/home/\">/oradb/home/</a></p></body></html>\n",
+   "content_type": "text/html; charset=utf-8",
+   "response_headers": {
+    "Content-Type": "text/html; charset=utf-8",
+    "Server": "Oracle XML DB/Oracle Database"
+   },
+   "status": 200
+  }
+ },
+ "version": "23.26.3.0.0",
+ "version_note": "NVD's affected range for the 23c line ends at 23.26.3 and the reference PoC's built-in profile is keyed 23.26.3.0.0 (reference_poc.py:86-104, cred_len 0x33EC); the advisory fixes it in 23.26.4. The queue recorded the product as `(no CPE)`, so this string - not a CPE - is step 0's answer."
+}

@@ -37,6 +37,13 @@ The rule, stated here because every caller depends on it being one rule
     name**: a test holds the string `prs-needing-review.py`, never `bin/prs-needing-review.py`, so
     searching for the path matches nothing and the caller reads that as "untested" (the mistake
     `tests/unit/test_review_budget.py` names as the reason the pattern is pinned there);
+  * a test also belongs to a change when it can **build** that name out of strings it holds -
+    `"%s.json" % arm` with `("vuln", "patched")` in the same file - because a contents search, and the
+    documented grep, only ever see a name written in one piece (friction item 199: PR #184 changed
+    `lab/pingam-133146/app/arms/vuln.json` and `app/arms/patched.json`, and
+    `tests/unit/test_pingam_133146_routes.py:57` opens both through `"%s.json" % arm`, so the packet
+    answered both with `no test file names it` while the test that reads them was sitting in the tree
+    it searched - `"vuln.json" in content` is true only when somebody typed the whole name);
   * the search set is every file named `test_*.py` under the tests tree - the same set
     `--include='test_*.py'` selects - and the tests tree is `--tests-dir`, defaulting to
     `<repo>/tests`;
@@ -156,6 +163,7 @@ Exit status is the answer, so a caller reports it instead of guessing it:
 """
 
 import argparse
+import ast
 import hashlib
 import importlib.util
 import json
@@ -500,37 +508,149 @@ def merge_files(trees):
     return sorted(files.items()), origins
 
 
+# The longest string a file may use as the *value* side of `built_names`. A file name is short and
+# written on one line; a docstring is neither, and letting a docstring fill every template in the file
+# doubles the name set without naming one more file. 120 is `ruff.toml`'s own `line-length`, so the
+# project already has a number for "longer than a line of source is not a name" - reusing it here keeps
+# the answer in one place rather than inventing a second ceiling to disagree with the first.
+MAX_NAME_VALUE = 120
+
+
+def source_strings(content):
+    """Every string a Python file spells out, including the ones it only ever finishes at runtime.
+
+    `ast`, not a regex: the parser reads a docstring, an escaped quote inside a string, and an f-string's
+    separate literal parts as strings, and a pattern gets each of those wrong - and a wrong pattern here
+    invents file names, which is the one thing a lookup may not do. Three shapes matter:
+
+      * a plain literal (`"routes.json"`), which is what a contents search already finds;
+      * an f-string, recorded as the template its parts spell (`f"{arm}.json"` -> `"{}.json"`), because
+        the parts are in the source and the finished name is not; and
+      * a `"...".format(...)` call, recorded as the format string in front of the call - its arguments
+        are themselves literals the walk collects anyway.
+
+    Source that will not parse has no strings, which costs this function and not the lookup: `lookup`
+    still searches the raw text, so a file with a syntax error answers with the names written in it
+    rather than disappearing from the answer (friction item 33 wants a weaker answer, never a missing
+    one).
+    """
+    try:
+        tree = ast.parse(content)
+    except (SyntaxError, ValueError):
+        return []
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant):
+            if isinstance(node.value, str):
+                found.append(node.value)
+        elif isinstance(node, ast.JoinedStr):
+            found.append("".join("{}" if isinstance(part, ast.FormattedValue)
+                                 else str(getattr(part, "value", "")) for part in node.values))
+        elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+              and node.func.attr == "format" and isinstance(node.func.value, ast.Constant)
+              and isinstance(node.func.value.value, str)):
+            found.append(node.func.value.value)
+    return found
+
+
+def fills(template, value):
+    """What `template` becomes when `value` is put into it, by each way Python knows; () when neither can.
+
+    `"%d" % "text"` is a `TypeError` and `"{a}.json".format("text")` an `IndexError` - both mean "these
+    two strings do not make one name", not "something is broken", so any failure answers with nothing
+    (friction item 33 again, one failure away from a report that dies instead of hedging).
+    """
+    produced = []
+    if "%" in template:
+        try:
+            produced.append(template % value)
+        except Exception:
+            pass
+    if "{" in template:
+        try:
+            produced.append(template.format(value))
+        except Exception:
+            pass
+    return tuple(produced)
+
+
+def built_names(content):
+    """Every file name one test file can produce: the names it writes out, and the ones it can build.
+
+    friction item 199's half of `lookup`. The rule used to be `name in content`, which finds a name only
+    when somebody typed it in one piece: `tests/unit/test_pingam_133146_routes.py:57` opens
+    `app/arms/vuln.json` and `app/arms/patched.json` through
+    `"%s.json" % arm for arm in ("vuln", "patched")`, so PR #184's packet printed `(no test file names
+    it)` on both paths while the test that reads them was in the tree it searched - and the documented
+    `grep -rl -- "vuln.json"` exits 1 for the same reason. "Names the file" and "opens the file" are one
+    question only while the name is a literal.
+
+    The answer is `source_strings(content)`, closed over the two ways Python finishes a string
+    (`fills`), with every other string in the same file as the value - `"%s.json"` with `"vuln"` gives
+    `"vuln.json"` - all compared as `os.path.basename`, so friction item 35's by-name-never-by-path rule
+    is unchanged and only the set of names a file can hold got bigger.
+
+    Two calls on the honesty of it:
+
+      * it cannot invent a name the file does not contain the pieces of, so a test that merely mentions
+        `foo.py` in prose is claimed here exactly as much as it was before - over-matching two paths
+        that share a basename is friction item 35's own accepted cost, and the fix to that is a
+        directory-aware lookup, not a narrower name set; and
+      * it stops at names the file can spell out of its own literals. A test that learns a file name by
+        reading it out of another file (`json.load(open(manifest))["file"]`) is still invisible to both
+        this function and the grep; that is the next step, not this one. For the same reason a *named*
+        format field is left unfilled (`"{name}.json".format(name=x)`): which string `name` holds is
+        dataflow, and guessing it from a pattern is how a lookup starts inventing files;
+
+    Measured on this checkout: 133 test files, 131k names, 0.46s, and `lookup` calls it once per file
+    per build rather than once per path - the same shape as `test_files`, which also reads the tree once.
+    """
+    strings = source_strings(content)
+    values = [value for value in strings if "\n" not in value and len(value) <= MAX_NAME_VALUE]
+    names = {os.path.basename(string) for string in strings} - {""}
+    for template in strings:
+        if "{" in template and "\n" in template:              # a docstring is never a format string
+            continue
+        for value in values:
+            for filled in fills(template, value):
+                if "\n" not in filled:
+                    names.add(os.path.basename(filled))
+    return names
+
+
 def lookup(paths, files):
     """[(changed path, [test paths to run for it]), ...] - the whole friction-35 rule in one function.
 
-    Two ways a test belongs to a changed path. The first one is the half this function used to leave
-    out, and it is the one that costs a pull request its own test (friction item 196: PR #182 changed
-    `tests/unit/test_container_php_constants.py`; the packet answered that path with
-    `tests/unit/test_container_php_r_code_args.py` alone, so the one test the pull request had changed
-    was the one test the packet never ran):
+    Three ways a test belongs to a changed path, and each one is here because its absence was reported:
 
-      * the changed path is itself a test file the searched trees hold. A module does not contain its
-        own file name - `test_container_php_constants.py` is not a string inside
-        `test_container_php_constants.py` - so a lookup that only reads contents cannot find it, and
-        `bin/check.sh` runs the file anyway; and
-      * otherwise, a test is matched on the changed path's *basename*, never on its directory:
-        `tests/unit/test_pr_queue.py` contains `prs-needing-review.py`, and it contains it in a form
-        that also matches `controller/prs-needing-review.py`, which is the documented behaviour of the
-        grep this replaces (two changed paths sharing a basename share their tests, and the file shows
-        both).
+      * the changed path is itself a test file the searched trees hold (friction item 196: PR #182
+        changed `tests/unit/test_container_php_constants.py`; the packet answered that path with
+        `tests/unit/test_container_php_r_code_args.py` alone, so the one test the pull request had
+        changed was the one test the packet never ran - a module does not contain its own file name,
+        so a lookup that only reads contents cannot find it, and `bin/check.sh` runs the file anyway);
+      * the test's contents contain the changed path's *basename*, never its directory
+        (friction item 35: `tests/unit/test_pr_queue.py` holds `prs-needing-review.py`, and holds it in
+        a form that also matches `controller/prs-needing-review.py`, which is the documented behaviour
+        of the grep this replaces - two changed paths sharing a basename share their tests, and the
+        file shows both); and
+      * the test can *build* that basename from strings it holds - `"%s.json" % arm` with `"vuln"` in
+        the same file - which neither the contents search nor the grep can see (`built_names`, friction
+        item 199, PR #184's `app/arms/vuln.json` and `app/arms/patched.json`).
 
     The first rule only ever adds a file the search set actually contains, because the alternative
     answer to "this path is a test file that is not here" is friction item 33's other mistake -
     promising to run something this host does not have - and a path that is not in `files` stays with
-    the second rule. What would change the call: a test file named outside `test_*.py`
+    the other two. What would change the call: a test file named outside `test_*.py`
     (`check_pr_queue.py`), which `bin/check.sh` and `--include='test_*.py'` both ignore and so is not
     in `files` either - the right answer, since nothing would run it.
     """
     known = {os.path.normpath(relative) for relative, _ in files}
+    built = {relative: built_names(content) for relative, content in files}    # once per file, not per path
     rows = []
     for path in paths:
         name = os.path.basename(path.rstrip("/"))
-        found = {relative for relative, content in files if name and name in content}
+        found = {relative for relative, content in files
+                 if name and (name in content or name in built[relative])}
         if os.path.normpath(path) in known:                   # a test file tests its own change
             found.add(os.path.normpath(path))
         rows.append((path, sorted(found)))
@@ -1037,6 +1157,10 @@ def render(rows, files, repo, tests_dir, source, results, head="", runner="", ti
     Every row is `  <test file>  <what its run printed>  <which tree it was run from>` - `row_for`, and
     the third column is the one friction item 175 added - and a reviewer comparing a commit body's claim
     with the packet has to read both from the same line.
+
+    The header also states the friction item 199 rule (`built_names`), for the reason the 196 line above
+    it exists: a rule the file does not state is a rule nobody can check, and stating only the grep now
+    under-describes the answer - the module reports names the command above cannot find.
     """
     counts = counts_of(rows)
     measured = result_counts(results)
@@ -1056,6 +1180,11 @@ def render(rows, files, repo, tests_dir, source, results, head="", runner="", ti
         "# \"bin/prs-needing-review.py\", so one path's answer is:",
     ]
     lines.extend("#   " + LOOKUP_COMMAND.format(name="<name>", tests_dir=one) for one in searched_dirs)
+    lines.extend([
+        "# a name a test only ever builds at runtime counts too (friction item 199: PR #184's",
+        "# tests/unit/test_pingam_133146_routes.py opens app/arms/vuln.json as \"%s.json\" % arm, which",
+        "# no grep can find, so the module reads the file's own strings and fills its templates)",
+    ])
     lines.append("# repo: %s" % repo)
     lines.extend(provenance_lines(repo, head, runner, timeout, subject, trees))
     lines.extend([

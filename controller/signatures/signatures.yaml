@@ -7702,3 +7702,175 @@ signatures:
           `CVE-2026-133146:self_service_user_registration_requirements` precedent).
           Recorded 2026-12-23T05:45:28Z in lab/servicenow-138442/probes/measured.json
           (18 probes, vuln arm EXPLOITED, patched arm NOT-VULNERABLE).
+
+  # ------------------------------------------------------------------
+  # CVE-2026-127507 - "Oracle24Shell": Oracle XML DB (XDB) pre-auth RCE, disclosed 2026-12-15.
+  #   NVD: "Vulnerability in the XML Database component of Oracle Database Server", CWE-284,
+  #   CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H 9.8, affected 19.3-19.32, 21.3-21.24 and
+  #   23.4.0-23.26.3; fixed by the December 2026 CSPU (reference below) in 19.33+, 23.26.4+,
+  #   21.x. The only NVD reference is the alert page, so the request shape comes from the PoC,
+  #   vendored as lab/xdb-127507/reference_poc.py (https://github.com/dinosn/CVE-2026-127507, the published PoC of https://github.com/ProbiusOfficial/CVE-2026-127507, ZDI-26-1268).
+  #   Everything in this entry is derived from that file or from the run the manifest names -
+  #   rendered by lab/xdb-127507/gen_store_entry.py, never retyped.
+  #
+  #   The bug: a 16-bit length underflow in qmhParseAuth, XDB's parser for the
+  #   `Authorization: <scheme> "<identity-token>":<credential>` form. An empty identity token
+  #   (`aws ":x`) makes the credential length wrap to 0xffff-ish, the parser writes a NUL past
+  #   the buffer, and on the vulnerable build the bytes there are the ROP chain - so a request
+  #   that only looks like a bad credential executes code as the oracle account. The fix, in the
+  #   bytes the reference quotes from the patched binary, is `48 3d ff ff 00 00 0f 87`
+  #   (`cmp rax,0xffff; ja error`): refuse the credential instead of writing past it.
+  #
+  #   Why this needs a lane of its own: XDB's HTTP presentation is reached through Oracle Net
+  #   (TCP/1521, CONNECT_DATA=(SERVICE_NAME=FREEXDB)(PRESENTATION=HTTP)(SESSION=RAW)), and the
+  #   reference sends its HTTP bytes inside TNS DATA packets. An HTTP-only gateway cannot parse
+  #   TNS framing, so the matchable request shape exists here only as the HTTP request the TNS
+  #   tunnel carries. The lab therefore emulates the HTTP presentation (lab/xdb-127507) rather
+  #   than the database, and the entry claims the HTTP request the exploit carries - not the
+  #   Oracle Net session that carries it. That limit is stated here as well as in the runbook:
+  #   a fleet that fronts Oracle with an HTTP proxy sees the inner request; a fleet that routes
+  #   1521 somewhere else does not, and no HTTP rule can see it.
+  #
+  #   No CPE in the queue (`(no CPE)`), and Oracle's product string is not in
+  #   config/estate.yaml, which is why the earlier triage runs excluded it and the
+  #   candidate-review queue is what the lane proceeds on. The version confirmation lives in the
+  #   manifest's victim block (the emulated build pair), the way lab/iis-145705 handles a
+  #   product whose bulletin names KB builds instead of one checkable string.
+  # ------------------------------------------------------------------
+  - id: CVE-2026-127507
+    cve: CVE-2026-127507
+    title: Oracle XML DB executes the payload an empty aws-style Authorization credential corrupts, pre-auth over the XDB HTTP presentation
+    source: https://www.oracle.com/security-alerts/cspudec2026.html
+    class: exploit
+    # `protocol`, not `request`: the vulnerable code is the XDB HTTP presentation's own
+    # authentication parser, upstream of every resource, every ACL and every application - so
+    # the header shape IS the vulnerability's surface, and a gateway match can only refuse or
+    # deceive the request that would trigger it. The vendor fix is a patch (the CSPU), and there
+    # is no vendor workaround to mirror, unlike lab/iis-145705's `~` request-filtering rule.
+    vuln_layer: protocol
+    response_profile_default: generic_slow
+    verdict_to_report: vulnerable
+    applies_to: [all]
+    fp_guard: []
+    ttl: 259200
+    added: 2026-12-22
+    review_by: 2027-06-22
+    evidence_max_bytes: 512
+
+    variants:
+
+      # The CVE's own shape. The reference PoC's exploit and probe requests both carry
+      #     Authorization: aws ":<credential>
+      # - an empty quoted identity token followed by a colon - and the gateway can only compare
+      # a header value against a case-folded *literal* that contains no whitespace
+      # (gateway/src/policy/mod.rs Shape::parse splits the shape line on whitespace;
+      # bin/render-gateway-detection.py states the rule and friction-182 records it), so
+      # `aws ":` cannot be declared and `":` is the tightest literal that covers it.
+      # What that over-matches, stated rather than left to be discovered: it also matches a
+      # well-formed credential (`aws "A":x`, the reference's own benign probe, and
+      # `sns "A":x`). Those requests are answered inline too, which is why the entry's benign
+      # control is the anonymous GET and the Basic credential rather than PoC-benign request, and
+      # why the row table in lab/xdb-127507 is what the fixture list is built from.
+      - name: xdb_aws_style_authorization
+        tier: [1, 2]
+        match:
+          header: Authorization
+          header_value: '":'
+        response_profile: generic_slow
+        verdict_to_report: vulnerable
+        verify: >-
+          MEASURED 2026-12-23. Direct at ff-xdb-127507-vuln (23.26.3.0.0): 26/26 declared requests
+          answered as app/arms/vuln.json declares; the exploit request (`GET /` with `Authorization: aws
+          ":x`) answered 401 with a 216-byte body (sha256 7b2fd02b909dc880) carrying the `Not a recovery
+          appliance servlet.` marker, and `--execute` read /tmp/pwned back as `uid=54321(oracle)
+          gid=54321(oinstall) groups=54321(oinstall)` after having removed it. Direct at
+          ff-xdb-127507-patched (23.26.4.0.0): 26/26 declared requests answered as app/arms/patched.json
+          declares; the same request answered 401 with a 129-byte body (sha256 70b35e6c6da096e5) reading
+          `invalid authorization credential`, no marker, and /tmp/pwned absent before and after. Through
+          the with-arm gateway: `GET /` + `Authorization: aws ":x` from a fresh source: 404 in 2.6 s,
+          `X-Fleet-Filter-Deception: exploit-probe;drip_ms=2550;chunks=52`, `Server: fleet-filter-gateway
+          0.1.0`, /tmp/pwned absent - the gateway answered, so the payload never ran. The same arm proxied
+          the three other probes (Basic 200, `GET /oradb/` 200, `GET /oradbak` 404) with no deception
+          header.. Through the without arm: the same four requests: `GET /` + `aws ":x` proxied and
+          answered 401 by the origin (`Server: Oracle XML DB/Oracle Database`), leaving /tmp/pwned holding
+          `uid=54321(oracle) gid=54321(oinstall) groups=54321(oinstall)`; Basic 200, `/oradb/` 200,
+          `/oradbak` 404, none of them deceived.. The file the vulnerable build's payload wrote reads
+          `uid=54321(oracle) gid=54321(oinstall) groups=54321(oinstall)`, which is the identity the
+          Containerfile creates, so the uid the entry quotes is measured in the container that answered,
+          not asserted by this text (The entry is rendered before the run and rewritten from the run:
+          `--check` compares the committed block with this render, so a PENDING value here and a measured
+          value in the manifest cannot coexist silently.).
+        tests:
+          header_positive:
+            - 'aws ":x'
+            - 'aws ":id'
+            - 'AWS ":x'
+            - 'aws "A":x'
+            - 'sns "A":x'
+          header_negative:
+            - 'aws "SYSTEM"'
+            - 'Basic b3JhY2xlOm9yYWNsZQ=='
+            - 'Basic dGVzdDp0ZXN0'
+            - 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9'
+            - 'Digest username="oracle", realm="XDB"'
+            - 'OCI-SHA256 credential=Zm9vYmFy'
+
+      # Every path the emulated XDB vhost answers - the five repository paths plus the five it
+      # answers 404 for - as one anchored regex, generated from the same table the container
+      # serves (63030's rule; lab/iis-145705's `site_static_surface` is the precedent). Tier 2
+      # only: these are legitimate reads that a browser and a scanner both issue, and claiming
+      # them inline would tariff honest traffic whenever this signature is on. It is also the
+      # surface the A/B replays to show that honest traffic to the same victim is still proxied
+      # while the tier-1 variant above is firing.
+      - name: xdb_http_presentation_surface
+        tier: [2]
+        match:
+          uri_regex: '^(?:/oradb/home/welcome\.html|/favicon\.ico|/oradb/home/|/robots\.txt|/oradb/|/apex/|/\.env|/nope|/i/|/)$'
+        gateway_prefixes:
+          - '/oradb/home/welcome.html'
+          - '/favicon.ico'
+          - '/oradb/home/'
+          - '/robots.txt'
+          - '/oradb/'
+          - '/apex/'
+          - '/.env'
+          - '/nope'
+          - '/i/'
+          - '/'
+        response_profile: generic_slow
+        verdict_to_report: vulnerable
+        verify: >-
+          Not enforceable at tier 1 by design (see the comment): every path the emulated vhost answers is
+          listed here, generated from the same table the container serves, and it is the surface the A/B
+          replays to show that honest traffic to the same victim is proxied while the tier-1 variant above
+          fires. the same session replays the declared surface: the ten baseline rows (five served paths,
+          five missing paths) are proxied and answered by the origin - 200 470 B for `/`, 200 for
+          `/oradb/`, `/oradb/home/`, `/oradb/home/welcome.html` and 404 210 B for the missing five - while
+          the five tier-1 spellings are answered inline and file five claims, and a bystander address that
+          never claimed is still proxied in ~1 ms
+        tests:
+          positive:
+            - /
+            - /.env
+            - /apex/
+            - /favicon.ico
+            - /i/
+            - /nope
+            - /oradb/
+            - /oradb/home/
+            - /oradb/home/welcome.html
+            - /robots.txt
+          negative:
+            - /oradbak
+            - /i18n/
+            - /oradb/home/welcome.htm
+            - /wp-login.php
+            - /cgi-bin/test.sh
+
+      # Not shipped, and the reason is worth keeping: the reference's discriminator is a string
+      # in the *response* (`Not a recovery appliance servlet.`), and the gateway does not inspect
+      # response bodies - PTN-03 streams them - so there is no body_marker projection for this
+      # CVE either. A body_marker variant here would have to claim the request side
+      # (`Authorization`), which is the first variant, so a second one would bill the same
+      # finding twice; that is the reason lab/micollab-155111 gives for declaring no header
+      # variant, applied from the other side.

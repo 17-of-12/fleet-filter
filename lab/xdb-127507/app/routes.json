@@ -1,0 +1,74 @@
+{
+ "arms": {
+  "patched": {
+   "build": "23.26.4.0.0",
+   "container": "ff-xdb-127507-patched",
+   "image": "localhost/ff-xdb-127507:23.26.4.0.0-patched",
+   "port": 8181
+  },
+  "vuln": {
+   "build": "23.26.3.0.0",
+   "container": "ff-xdb-127507-vuln",
+   "image": "localhost/ff-xdb-127507:23.26.3.0.0-vuln",
+   "port": 8180
+  }
+ },
+ "banner": "Oracle XML DB/Oracle Database",
+ "cve": "CVE-2026-127507",
+ "generated_by": "lab/xdb-127507/gen_store_entry.py",
+ "methods": [
+  "GET",
+  "HEAD",
+  "POST",
+  "PUT",
+  "DELETE",
+  "OPTIONS",
+  "PATCH",
+  "PROPFIND"
+ ],
+ "missing_paths": [
+  "/favicon.ico",
+  "/nope",
+  "/apex/",
+  "/robots.txt",
+  "/.env"
+ ],
+ "product": "Oracle Database Server - Oracle XML DB (XDB) HTTP presentation",
+ "resources": {
+  "/": {
+   "methods": {
+    "GET": "home",
+    "HEAD": "home"
+   },
+   "note": "the repository root listing; the anonymous request, and the baseline every A/B needs"
+  },
+  "/i/": {
+   "methods": {
+    "GET": "i_folder",
+    "HEAD": "i_folder"
+   },
+   "note": "the image-prefix folder every XDB install has, empty on Free (APEX is not installed), which is the honest answer rather than a path the victim lacks"
+  },
+  "/oradb/": {
+   "methods": {
+    "GET": "oradb",
+    "HEAD": "oradb"
+   },
+   "note": "the Database Access Gateway root, the path under which XDB publishes the repository over HTTP"
+  },
+  "/oradb/home/": {
+   "methods": {
+    "GET": "oradb_home",
+    "HEAD": "oradb_home"
+   },
+   "note": "the public folder XDB ships"
+  },
+  "/oradb/home/welcome.html": {
+   "methods": {
+    "GET": "welcome",
+    "HEAD": "welcome"
+   },
+   "note": "the resource in that folder; a real asset whose 200 must survive any rule on this product"
+  }
+ }
+}

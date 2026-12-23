@@ -716,6 +716,12 @@ class AGateThatCouldNotRun(PublishedTree):
         The assertions that matter are the exit code and what survives: a run that exits 1 having reset the
         commit is the behaviour the entry had to work around by hand, and a run that pushes is the 122
         mistake in a new place.
+
+        The push is asserted by *sha*, not by `HEAD` - the #191 review's finding, confirmed at
+        `bin/publish-public.sh:622`. The command is run by hand, outside the script's `flock 8` publish
+        lock, and a later run moves that HEAD with `reset --hard`/`checkout -B`; a push of `HEAD` issued
+        after one would move a ref the gate never measured, which is the 122 mistake this branch exists to
+        avoid. Pinning the sha is what makes the printed command move exactly the commit that was gated.
         """
         code, out = self.publish(self.unmeasured_export(), BRANCH_ONE,
                                  "publish while another lane holds the cargo lock")
@@ -731,8 +737,9 @@ class AGateThatCouldNotRun(PublishedTree):
         committed = git(self.worktree, "log", "--format=%h", "-1")
         self.assertIn("the release commit %s stays in" % committed, out,
                       "the deferred run did not name the commit it left in the clone: %s" % out)
-        self.assertIn("git -C %s push origin HEAD:%s" % (self.worktree, BRANCH_ONE), out,
-                      "the deferred run did not print the push that finishes the release")
+        self.assertIn("git -C %s push origin %s:%s" % (self.worktree, committed, BRANCH_ONE), out,
+                      "the deferred run did not print the push that finishes the release, and name the "
+                      "sha it measured (#191 review: HEAD moves under a deferred commit)")
 
         # The deferred commit is not an answer for the next run: the same tree is gated again, the same way
         # a refused gate is re-run (AFailedGateIsNotRemembered), because "could not run" is not "passed".

@@ -615,11 +615,18 @@ if [ "$GATE" = 1 ]; then
             gate_cache_record "$GATE_CACHE" "$TREE" "$(git rev-parse HEAD)" "$(date +%s)" "$GATE_CACHE_TTL" ||
                 note "gate: the pass could not be written to ${GATE_CACHE}; the next run will re-run it"
         elif [ "$GATE_RC" = 75 ]; then
+            # One sha, read once, and named in the push instead of `HEAD`: this branch leaves the commit in a
+            # clone whose HEAD the next run moves (`reset --hard` + `checkout -B` in step 0c), and the push
+            # this run prints is run by hand, outside the `flock 8` publish lock - so by the time somebody
+            # runs it, `HEAD` can name a commit this gate never measured, which is the 122 mistake this very
+            # branch exists to avoid. Naming the sha makes the printed command move exactly what was gated.
+            KEPT_COMMIT=$(git log --format=%h -1)
             note "gate: not measured - bin/check.sh --all in ${WORKTREE} exited 75, its code for a step that"
             note "  could not run (see ${EXPORT_GATE_LOG}); the tree is neither passed nor refused, so this"
-            note "  run will not move ${DEST_REF}: the release commit $(git log --format=%h -1) stays in"
-            note "  ${WORKTREE}, uncached. Finish it once the lock frees with"
-            note "  git -C ${WORKTREE} push origin HEAD:${DEST_REF}   (or re-run; the gate will measure it again)"
+            note "  run will not move ${DEST_REF}: the release commit ${KEPT_COMMIT} stays in"
+            note "  ${WORKTREE}, uncached. Finish it once the lock frees - before a later run resets this"
+            note "  clone, and by the sha below rather than HEAD, which a later run also moves:"
+            note "  git -C ${WORKTREE} push origin ${KEPT_COMMIT}:${DEST_REF}   (or re-run; the gate will measure it again)"
             exit 75
         else
             grep -E 'FAIL|result:' "$EXPORT_GATE_LOG" | head -12 >&2 || true

@@ -30,7 +30,12 @@ exclude = [".venv", "gateway", "archive", "tmp"]
 # the width rule is waived, and only for files whose name says they are vendored. Added for
 # CVE-2026-105519 (lab/iis-145705/reference_poc.py and lab/dotnet-142748/reference_poc.py happen to
 # fit under 120 columns, so this rule was never needed before).
-"lab/*/reference_poc.py" = ["E501"]
+# E741/E703 added for CVE-2026-127507 (lab/xdb-127507/reference_poc.py, vendored byte-for-byte from
+# github.com/dinosn/CVE-2026-127507, sha256 14f47e958b3c2eead11773d0cc4058c13d03c86d3cf974f75284b0353590879c):
+# the upstream file writes `[(l["va"], l["off"], l["filesz"]) for l in self.loads ...]` and one
+# `sequence += 1;`. Renaming `l` or dropping the semicolon changes the bytes the lane README and the
+# manifest cite, which is the same trade the paragraph above makes for E501.
+"lab/*/reference_poc.py" = ["E501", "E741", "E703"]
 # Same argument for a vendored *directory*: `lab/<lane>/ref/` holds the upstream PoC repo
 # vendored file for file, and ref/SOURCE quotes the sha256 of each one, so the file's value is
 # that it is the upstream bytes. lab/php-150630/ref/exploit.py (from

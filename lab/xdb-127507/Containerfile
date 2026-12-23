@@ -1,0 +1,99 @@
+# CVE-2026-127507 - "Oracle24Shell": Vulnerability in the XML Database (XDB) component of Oracle
+# Database Server, affected 19.3-19.32 / 21.3-21.24 / 23.4.0-23.26.3, fixed in 19.33+ / 23.26.4+ /
+# 21.x by the December 2026 CSPU, CVSS 9.8 pre-auth RCE, ZDI-26-1268.
+#
+# Oracle ships no container image for the database (it is an RPM/installer install), and the vulnerable
+# surface here is XDB's HTTP presentation, which the reference PoC reaches through Oracle Net TNS on
+# TCP/1521 (PRESENTATION=HTTP) - framing an HTTP-only gateway cannot parse. So this lane builds the same
+# kind of synthetic victim lab/micollab-155111, lab/apim-139934, lab/dlink-151073 and
+# lab/dotnet-142748 build for products with no runnable image: the HTTP/1.1 surface the entry declares
+# and the behaviour the CVE is about, in one Python file whose answers come from a generated spec.
+#
+# One build arg separates the two images (the lab/iis-145705 and lab/dotnet-142748 pattern), and the
+# thing it switches is the exact subject of the CVE - what the build does with an empty identity token
+# in an aws-style Authorization header:
+#
+#   arms/vuln.json     23.26.3.0.0 - `Authorization: aws ":x` is ACCEPTED, answered with qmh_error's
+#                      page (the body carrying `Not a recovery appliance servlet.`, the string the
+#                      reference PoC greps for) and the credential's payload executed as the oracle
+#                      account: the 16-bit credential-length underflow writes a NUL out of bounds and,
+#                      on an aligned build, the bytes there are the ROP chain.
+#   arms/patched.json  23.26.4.0.0 - the same pages, the same routes, the same answer to every other
+#                      credential; the empty token is now refused with the 401 the fix delivers
+#                      (`48 3d ff ff 00 00 0f 87` = `cmp rax,0xffff; ja error`) and nothing executes.
+#                      The body carries no marker, which is the differential the reference defines.
+#
+# The image also runs as the account XDB runs as. lab/apps/micollab.md records the fidelity gap the
+# 146879 lane left: a container running as root standing in for a process running as the service
+# account, on a CVE whose whole claim is *who* the code runs as. Here the Containerfile creates exactly
+# the identity the arm spec declares (uid=54321(oracle) gid=54321(oinstall) groups=54321(oinstall) -
+# Oracle's installer ids, and the same line the reference's 19c exploit captured with `id >
+# /tmp/pwn19`), runs as it, and `--execute` runs the payload for real and compares the file's content
+# with the line the spec records, so the identity the entry quotes is measured rather than asserted.
+#
+# Build context: lab/xdb-127507/tmp (assembled by provision.sh; `tmp/` is gitignored), which holds this
+# file plus app/{xdbserver.py,routes.json,arms/vuln.json,arms/patched.json}.
+
+ARG BASE_IMAGE=docker.io/library/python:3.12-alpine
+FROM ${BASE_IMAGE}
+
+ARG ARM=vuln
+LABEL org.opencontainers.image.title="ff-xdb-127507-${ARM}" \
+      org.opencontainers.image.description="Oracle XML DB ${ARM} HTTP presentation for CVE-2026-127507" \
+      ff.victim="ff-xdb-127507-${ARM}" \
+      ff.product="oracle-xdb-lab" \
+      ff.cve="CVE-2026-127507" \
+      ff.arm="${ARM}"
+
+# The user the arm spec's `identity` block declares. Created before the COPY so the app can be owned by
+# it, and selected with USER before any RUN that executes application code (an `id` printed by a root
+# shell is not the oracle account's `id`, and on this CVE that line is the evidence).
+# The home-directory flag is `-h`, not shadow-utils' `-d`: the base image is alpine, so this is
+# busybox adduser (v1.38.0), and the first build here failed on `adduser: unrecognized option: d`.
+# The lab/micollab-155111 line is the working spelling.
+RUN set -eu; addgroup -g 54321 oinstall; adduser -D -u 54321 -G oinstall -h /home/oracle \
+             -s /bin/sh oracle
+
+COPY --chown=oracle:oinstall app /app
+
+USER oracle
+WORKDIR /app
+
+# The checks baked into the image, the way lab/dotnet-142748's `nginx -t` line is and
+# lab/micollab-155111's tpclient assertion is: the victim's own code re-answers every row its arm spec
+# declares and the build fails if a byte moved (the lab/apim-139934 failure mode - an answer table built
+# apart from the program that served it). Then each arm is held to its own file, so a vuln.json that lost
+# the fix or a patched.json that grew it fails the build instead of shipping swapped arms; in this lane
+# that one block is the entire difference between "exploited" and "not vulnerable".
+#
+# `--execute` runs the arm's payload for real: on the vuln arm that is `id > /tmp/pwned`, whose content
+# must equal the identity line the spec records (it only can if this image really runs as uid 54321), and
+# on the patched arm there is no payload at all, which the script prints rather than faking. The file is
+# removed again in the same layer: an image that ships /tmp/pwned would let a container answer "the
+# payload ran" before any request had been made, and the harness's whole measurement is that the file
+# appears when the malformed credential arrives and not before.
+RUN set -eu; \
+    grep -q '"generated_by": "lab/xdb-127507/gen_store_entry.py"' /app/routes.json; \
+    python3 -c "import json,sys; d=json.load(open('/app/routes.json')); sys.exit(0 if d['cve']=='CVE-2026-127507' else 1)"; \
+    test "$(id -u)" = 54321; \
+    test "$(id -g)" = 54321; \
+    case "${ARM}" in \
+      vuln) python3 -c "import json,sys; a=json.load(open('/app/arms/vuln.json')); r=json.load(open('/app/routes.json')); sys.exit(0 if a['build']==r['arms']['vuln']['build'] and a['build']=='23.26.3.0.0' and a['auth']['empty_identity_token']['verdict']=='credential_corrupted' and a['auth']['payload']['path']=='/tmp/pwned' else 1)"; \
+              python3 /app/xdbserver.py --arm vuln --self-test; \
+              python3 /app/xdbserver.py --arm vuln --execute; \
+              test -s /tmp/pwned; \
+              rm -f /tmp/pwned ;; \
+      patched) python3 -c "import json,sys; a=json.load(open('/app/arms/patched.json')); r=json.load(open('/app/routes.json')); sys.exit(0 if a['build']==r['arms']['patched']['build'] and a['build']=='23.26.4.0.0' and a['auth']['empty_identity_token']['verdict']=='credential_rejected' and a['auth']['payload'] is None else 1)"; \
+              python3 /app/xdbserver.py --arm patched --self-test; \
+              python3 /app/xdbserver.py --arm patched --execute; \
+              test ! -e /tmp/pwned ;; \
+      *) exit 1 ;; \
+    esac
+
+# The arm is a build arg, so CMD has to read it back from the environment: an exec-form CMD would freeze
+# `--arm vuln` into both images and the patched container would serve the vulnerable spec while its label
+# said otherwise (the lab/apim-139934 bug class).
+ENV FF_ARM=${ARM}
+ENV FF_EXECUTE=1
+EXPOSE 8080
+CMD sh -c 'exec python3 /app/xdbserver.py --arm "$FF_ARM" --serve 8080'
