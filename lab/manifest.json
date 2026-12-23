@@ -802,6 +802,26 @@
      "ports": [
       8181
      ]
+    },
+    {
+     "container": "ff-node-143945-vuln",
+     "image": "localhost/ff-node-143945:26.15.0-vuln",
+     "version": "26.15.0",
+     "cve": "CVE-2026-143945",
+     "ports": [
+      8184
+     ],
+     "note": "Node.js http.Server (upstream poc/http-target.js, vendored verbatim)"
+    },
+    {
+     "container": "ff-node-143945-patched",
+     "image": "localhost/ff-node-143945:26.15.1-patched",
+     "version": "26.15.1",
+     "cve": "CVE-2026-143945",
+     "ports": [
+      8185
+     ],
+     "note": "Node.js http.Server (upstream poc/http-target.js, vendored verbatim)"
     }
    ]
   },

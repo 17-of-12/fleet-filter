@@ -400,11 +400,35 @@ class APublicOnlyChangeIsNotPublishedOver(unittest.TestCase):
         """
         self.publish_one_and_move_the_tree()
         second = self.stamped_export("export-two", dict(EXPORT_ONE, **{
-            "README.md": EXPORT_ONE["README.md"] + "bumped on the public side\n"}), 1_700_000_000)
+            "README.md": EXPORT_ONE["README.md"] + "private side only\n"}), 1_700_000_000)
         code, out = self.publish(second, "publish over a tree that moved without its stamp")
         self.assertNotEqual(0, code, out)
         self.assertIn("the published tree is not the tree its .published-tree claims", out)
         self.assertIn("changed", out)
+        self.assertIn("not in the export", out,
+                      "the refusal did not say that the public edit would be reverted: %s" % out)
+
+    def test_a_ported_public_edit_publishes_and_rewrites_the_stamp(self):
+        """The ingested-bump path: when the export carries the public bytes, nothing is reverted.
+
+        A dependabot bump merged on public and replayed into private is this shape exactly - every path
+        that moved on public is identical in the export (the exporter rewrites apply on both sides) and
+        only `.published-tree` changes. 2026-12-23: a028f07c and 31332f52 merged on public, were replayed
+        into private as c72283da and 7ae05630, and every drift publish still refused with `changed`
+        because the stamp on the public tree predated the bump. The run must publish without
+        FLEET_FILTER_VERIFY_STAMP=0 and carry a stamp describing the tree it wrote.
+        """
+        self.publish_one_and_move_the_tree()
+        second = self.stamped_export("export-two", dict(EXPORT_ONE, **{
+            "README.md": EXPORT_ONE["README.md"] + "bumped on the public side\n"}), 1_700_000_000)
+        code, out = self.publish(second, "publish the ingested public change")
+        self.assertEqual(0, code, out)
+        self.assertIn("carries the public change", out)
+        with open(os.path.join(second, ".published-tree"), encoding="utf-8") as handle:
+            expected = handle.read()
+        _, published = remote_git(self.remote, "show", "%s:.published-tree" % self.remote_tip())
+        self.assertEqual(expected, published,
+                         "the publish that carried the public change did not rewrite the stamp")
 
     def test_the_refusal_is_cleared_by_the_acknowledgement_the_message_names(self):
         """The documented opt-out ships the ported change and re-stamps the tree, so it fires once.

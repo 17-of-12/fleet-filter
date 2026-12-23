@@ -29,9 +29,38 @@ is what the code says" is mechanical, not a claim.
     ./build-vhost.py --print vuln        # print one arm's spec
     ./build-vhost.py --check --out tmp/staging   # the Containerfile's staging pattern
     ./build-vhost.py --entry /tmp/x.yaml --out tmp/staging   # build from a staged entry
+    ./build-vhost.py --store-sha256              # the store digest this build hashes, then exit
 
 `--entry` is how the staging pattern avoids the store/entry chicken-and-egg: `provision.sh` renders
 the entry with `gen_store_entry.py --out`, then builds the specs from that file.
+
+Provenance - what the artefacts embed, and why (friction-205)
+-------------------------------------------------------------
+Both artefacts used to embed `store_sha256`, the digest of the *whole* store file - every lane's entry
+in one number - while `--check` compares the committed bytes against a fresh render. The result: any
+lane that added an entry to the store re-rendered every other lane's artefacts. Adding
+CVE-2026-127507 moved the store from 6312a1f0e459 to db3a3bb2bcb5 and turned this lane's files red in
+a branch that had not touched it (`b7e07e00` is that forced three-line edit), because
+`tests/unit/test_pingam_133146_routes.py` can only ask the store-wide question.
+
+A hash of the whole store is the *controller's* provenance, and the ledger records it per entry
+already (`lab/exploits/*/manifest.json` quotes it next to the policy hash). What a lane's own artefact
+is a function of is one entry and one app file, so that is all it records now:
+
+    entry_sha256   the entry this render consumed - the store's CVE-2026-133146 block as
+                   `gen_store_entry` renders it, which is the number `gen_store_entry.py
+                   --rendered-entry-sha256` prints, or the staged file's bytes when `--entry` names one.
+                   It moves when this lane's entry moves, and not when a sibling's does.
+    app_sha256     the app the answers came from (arm specs, as before).
+
+`--check` still compares each file byte for byte - no field is ignored, which is the conservative
+choice; the alternative was to teach the check to skip a volatile line the way
+`tests/unit/test_topologies.py` skips `generated_at`, and that stops `--check` meaning "this file is
+the render". The store-wide digest did not disappear, it stopped being a line a sibling lane has to
+keep current: `--store-sha256` prints it, honouring `--store`, so a deploy record can still quote it.
+What would change the call: if a reviewer needs a *shipped file* that pins which store revision a
+victim was built from - not the entry - the place for it is that entry's manifest, which is written
+once per CVE, rather than three generated files per CVE that every other CVE invalidates.
 """
 
 import argparse
@@ -80,10 +109,18 @@ def row_kind(method, request):
 
 
 def build(explicit_entry=None, path=None):
-    """(specs, routes_document, entry_text) - everything the lane commits, from one input."""
+    """(specs, routes_document, entry_text) - everything the lane commits, from one input.
+
+    The provenance the artefacts carry is `entry_sha256` - the entry this render consumed - rather than
+    a hash of the whole store, for the reason the module docstring gives (friction-205): the store holds
+    every lane's entry, so embedding its hash made this lane's committed files depend on edits this lane
+    does not own, and `--check` in a sibling's branch then failed here. The store-wide digest is still
+    reachable from here (`--store-sha256`, which honours `--store` exactly as the render does).
+    """
     entry_text = (open(explicit_entry, encoding="utf-8").read() if explicit_entry
                   else gse.render())
     entry_path = explicit_entry or path or gse.DEFAULT_STORE
+    entry_sha256 = hashlib.sha256(entry_text.encode("utf-8")).hexdigest()
     arms = gse.arms_table()
     routes = gse.variant_requests(entry_path) if not explicit_entry else staged_routes(entry_text)
 
@@ -94,8 +131,7 @@ def build(explicit_entry=None, path=None):
             "arm": arm,
             "cve": gse.CVE,
             "generated_by": "lab/pingam-133146/build-vhost.py",
-            "store_sha256": gse.store_sha256(None if not explicit_entry else path),
-            "entry_sha256": hashlib.sha256(entry_text.encode("utf-8")).hexdigest(),
+            "entry_sha256": entry_sha256,
             "app": "app/amserver.py",
             "app_sha256": gse.file_sha256(os.path.join(APP, "amserver.py")),
             "product": facts["product"],
@@ -128,7 +164,7 @@ def build(explicit_entry=None, path=None):
     routes_doc = {
         "generated_by": "lab/pingam-133146/build-vhost.py",
         "cve": gse.CVE,
-        "store_sha256": gse.store_sha256(None if not explicit_entry else path),
+        "entry_sha256": entry_sha256,
         "note": ("Every request the signature entry declares, in one list, so the entry and the victim "
                  "cannot drift (the 63030 rule). lab/pingam-133146/build-vhost.py writes this and both "
                  "arm specs from the same entry; the Containerfile checks the copy it baked. The "
@@ -137,7 +173,10 @@ def build(explicit_entry=None, path=None):
                  "the A/B needs a benign control the rule must not claim. Every row carries its request "
                  "body as both `body` and `request_body` - one value from one constructor, "
                  "gen_store_entry.route_row, because the two artefacts used to name it differently "
-                 "and a harness reading the wrong one sent an empty body (friction-179)."),
+                 "and a harness reading the wrong one sent an empty body (friction-179). One more field "
+                 "changed since: this document used to carry `store_sha256`, the hash of the whole "
+                 "store, which every sibling lane's entry moved - see the module docstring "
+                 "(friction-205)."),
         "routes": routes,
     }
     return specs, routes_doc, entry_text
@@ -251,8 +290,17 @@ def main(argv=None):
                         help="print one arm's spec")
     parser.add_argument("--out", default=None, help="write the artefacts somewhere else (staging)")
     parser.add_argument("--entry", default=None, help="build from this entry file, not the store")
-    parser.add_argument("--store", default=None, help="hash this store file instead of the default")
+    parser.add_argument("--store", default=None,
+                        help="read the entries from this store file instead of the default "
+                             "(and report its digest with --store-sha256)")
+    parser.add_argument("--store-sha256", action="store_true",
+                        help="print the sha256 of the store this build reads and exit; the value is "
+                             "reported, not embedded, since friction-205")
     args = parser.parse_args(argv)
+    if args.store_sha256:
+        store = args.store or gse.DEFAULT_STORE
+        print("%s  %s" % (gse.store_sha256(store), store))
+        return 0
     return write(out_dir=args.out, check=args.check, print_arm=args.print_arm, entry=args.entry,
                  path=args.store)
 

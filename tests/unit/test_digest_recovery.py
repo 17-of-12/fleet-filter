@@ -124,5 +124,17 @@ class InterventionCount(unittest.TestCase):
         text = "\n".join(self.digest.section_interventions(days=14))
         self.assertIn("no dispatch history", text)
 
+    def test_a_deferred_lane_row_does_not_charge_the_day(self):
+        """friction-194/208: exit 75 is a busy-lock retry, not a lane failure in the clean-day count."""
+        import datetime
+        yesterday = (datetime.datetime.now(datetime.timezone.utc).date()
+                     - datetime.timedelta(days=1)).isoformat()
+        self.write([{"at": yesterday + "T01:00:00+00:00", "lane": "publish-drift",
+                     "outcome": "deferred"}])
+        text = "\n".join(self.digest.section_interventions(days=3))
+        self.assertIn("1 of 1 recorded", text)
+        self.assertNotIn("publish-drift", text)
+
+
 if __name__ == "__main__":
     unittest.main()

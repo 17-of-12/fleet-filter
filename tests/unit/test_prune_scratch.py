@@ -360,6 +360,12 @@ def test_age_floors_separate_young_from_old():
         check(plan["floors_days"] == {"scratch": 2, "record": 30, "protected": "never",
                                       "unknown": "never"},
               "the plan states the floors it applied", str(plan["floors_days"]))
+        accounted = (sum(len(v) for v in plan["removable"].values()) + sum(plan["young"].values())
+                     + len(plan["protected"]) + len(plan["unknown"]) + plan["vanished"])
+        check(plan["listed"] == len(spec), "the plan counts every name it listed",
+              "%d listed, %d in the fixture" % (plan["listed"], len(spec)))
+        check(accounted == plan["listed"], "every listed name lands in exactly one bucket",
+              "%d accounted, %d listed" % (accounted, plan["listed"]))
     finally:
         shutil.rmtree(os.path.dirname(root), ignore_errors=True)
 
@@ -511,6 +517,12 @@ def test_the_real_checkout_directory_is_fully_accounted_for():
     The reported bug was the real directory, so one test asks the real question: can the tool look at it
     without raising, and does it account for every entry in it? The walk is one level deep, so the 100 MB
     `public-clone` costs this test nothing but a name.
+
+    The accounting is judged against the plan's own denominator (`listed`, with `vanished` for an entry
+    that was removed between the listing and its stat) rather than against a second `os.listdir`. The
+    re-listing version went red on 2026-12-22 with `11237 classified, 11238 listed` when another
+    session wrote one scratch entry into the shared tmp/ between the two calls: a test that reads a
+    directory other processes own cannot compare two snapshots of it.
     """
     real = os.path.join(REPO_ROOT, "tmp")
     if not os.path.isdir(real):
@@ -518,8 +530,44 @@ def test_the_real_checkout_directory_is_fully_accounted_for():
     plan = ps.build_plan(real, now=time.time())
     counted = sum(len(v) for v in plan["removable"].values()) + sum(plan["young"].values()) \
         + len(plan["protected"]) + len(plan["unknown"])
-    check(counted == len(os.listdir(real)), "every entry in the real tmp/ is accounted for",
-          "%d classified, %d listed" % (counted, len(os.listdir(real))))
+    check(counted + plan["vanished"] == plan["listed"],
+          "every entry the plan listed in the real tmp/ is accounted for",
+          "%d classified + %d vanished, %d listed"
+          % (counted, plan["vanished"], plan["listed"]))
+
+
+def test_an_entry_removed_between_listing_and_stat_is_counted_not_dropped():
+    """A vanished entry lands in the plan's `vanished` counter rather than disappearing from the sum.
+
+    `build_plan` lists the directory and then stats each name; a scratch entry another process removes in
+    between used to hit `continue` and vanish from every count, which is exactly the gap the denominator
+    now closes. Simulated by making `age_days` answer None (what it returns when the stat fails) for one
+    of two fixture entries; the plan must still account for both names it listed.
+    """
+    root = fixture({"tmp003wrkc9": 10, "tmp99zxq2lp": 10})
+    real_age = ps.age_days
+
+    def racy(entry, now):
+        """`age_days` as the tool sees it when one entry goes away mid-walk."""
+        if os.path.basename(entry) == "tmp99zxq2lp":
+            return None
+        return real_age(entry, now)
+
+    try:
+        ps.age_days = racy
+        plan = ps.build_plan(root, now=NOW)
+        counted = sum(len(v) for v in plan["removable"].values()) + sum(plan["young"].values()) \
+            + len(plan["protected"]) + len(plan["unknown"])
+        check(plan["listed"] == 2, "both names are in the denominator", str(plan["listed"]))
+        check(plan["vanished"] == 1, "the stat-failed entry is counted as vanished",
+              str(plan["vanished"]))
+        check(counted + plan["vanished"] == plan["listed"],
+              "the vanished entry is still accounted for",
+              "%d classified + %d vanished, %d listed"
+              % (counted, plan["vanished"], plan["listed"]))
+    finally:
+        ps.age_days = real_age
+        shutil.rmtree(os.path.dirname(root), ignore_errors=True)
 
 
 def test_remove_handles_symlinks_directories_and_files():

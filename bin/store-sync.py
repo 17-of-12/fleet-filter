@@ -120,6 +120,17 @@ DECLARED = {
                   "when the lane re-renders the entry with `--write` and commits it.",
     "iis-145705": "the store's entry and the render are the same data but not the same bytes; closes "
                   "when the lane re-renders the entry with `--write` and commits it.",
+    # Added by the CVE-2026-143945 lane, which is the entry that exposed it: this is the same shape as the
+    # two iis rows above, arrived at from the other side. `lab/xdb-127507/gen_store_entry.py:826` reads its
+    # block as "from my header comment to end-of-file", so the check can only pass while its entry is the
+    # last one in the store; the moment another entry is appended - here CVE-2026-143945's - the same
+    # command that passed in main reports drift even though the 127507 block is byte-identical. The row is
+    # deleted the day their generator bounds the block the way lab/node-143945's now does.
+    "xdb-127507": "the generator hashes its entry as `from the header comment to end-of-file` "
+                  "(lab/xdb-127507/gen_store_entry.py:826), so it can only verify its entry while that "
+                  "entry is the last in the store; CVE-2026-143945's entry now follows it, and the block "
+                  "itself is unchanged - the store at 9d3097da plus that entry. Closes when the generator "
+                  "bounds its own block, the way lab/node-143945's does.",
     "dotnet-142748": "the generator validates its regexes and fixtures and can `--write` the entry, "
                      "but ships no comparison flag, so nothing can prove its published entry is the "
                      "one it renders; closes when the lane grows a `--check` like the panos-0342 "

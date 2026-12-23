@@ -1,0 +1,189 @@
+{
+  "container": "ff-node-143945-vuln",
+  "host": "ff-apache02",
+  "image": "localhost/ff-node-143945:26.15.0-vuln",
+  "ip": "10.20.0.226",
+  "note": "The advisory's affected range is Node.js >= 26.0.0 < 26.15.1 (V8 14.6.202.34-node.58), so 26.15.0 is the last release the bug exists in - and the exact build the reference PoC was written against, which matters here more than anywhere else: the same PoC prints `v26.15.0` and `v8 14.6.202.34-node.58` when it runs, so step 0 is answered by the engine's own output rather than by a banner. NVD carries no CPE set for this CVE (vulnStatus Awaiting Analysis, sourceIdentifier the OpenJSF CNA) and the queue row says `product: (no CPE)`, so the range is quoted from the vendor advisory and GHSA-x786-6gw9-p85p - the same missing-CPE class lab/xdb-127507 records for Oracle.",
+  "port": 8184,
+  "role": "vuln",
+  "routes": [
+    {
+      "expect": {
+        "body": "parse error: SyntaxError; lines=1\n",
+        "status": 200
+      },
+      "label": "get-root",
+      "method": "GET",
+      "note": "the served path with no body: `JSON.parse('')` throws, `''.split('\\n')` is 1 line",
+      "path": "/",
+      "request_bytes": 0,
+      "request_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "expect": {
+        "body": "",
+        "status": 200
+      },
+      "label": "head-root",
+      "method": "HEAD",
+      "note": "same request line, no response body - declared so a HEAD is never a surprise row",
+      "path": "/",
+      "request_bytes": 0,
+      "request_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "expect": {
+        "body": "parse error: SyntaxError; lines=1\n",
+        "status": 200
+      },
+      "label": "get-healthz",
+      "method": "GET",
+      "note": "a path the server does not special-case: the rule is body-based, so path rows prove it",
+      "path": "/healthz",
+      "request_bytes": 0,
+      "request_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "expect": {
+        "body": "parsed ok: 7 bytes; lines=1\n",
+        "status": 200
+      },
+      "label": "post-root-valid",
+      "method": "POST",
+      "note": "the benign POST: parses, so nothing can be corrupted",
+      "path": "/",
+      "request_bytes": 7,
+      "request_sha256": "015abd7f5cc57a2dd94b7590f04ad8084273905ee33ec5cebeae62276a97f862"
+    },
+    {
+      "expect": {
+        "body": "parsed ok: 22 bytes; lines=1\n",
+        "status": 200
+      },
+      "label": "post-api-data-valid",
+      "method": "POST",
+      "note": "the same benign POST on the second route",
+      "path": "/api/data",
+      "request_bytes": 22,
+      "request_sha256": "460ea2556c45d8291dd38a4d1b53dfe5804b7af0e4bc06fcb8a9722ae156b72d"
+    },
+    {
+      "expect": {
+        "body": "parsed ok: 5 bytes; lines=2\n",
+        "status": 200
+      },
+      "label": "post-root-depth1",
+      "method": "POST",
+      "note": "one `[1,` unit - the near-miss: malformed but one unit short of the marker",
+      "path": "/",
+      "request_bytes": 6,
+      "request_sha256": "15fbf06151e8856d0663108d7a5db7de955f3012f4c3e5ddbbae0e49a0d7e85a"
+    },
+    {
+      "expect": {
+        "body": "parse error: SyntaxError; lines=3\n",
+        "status": 200
+      },
+      "label": "post-root-depth2",
+      "method": "POST",
+      "note": "the shortest body that carries the marker (depth 2)",
+      "path": "/",
+      "request_bytes": 10,
+      "request_sha256": "02575aa0e373c7edbb3ca80c41f665e36a780956acd84cbbfff6643f75368f96"
+    },
+    {
+      "expect": {
+        "body": "parse error: SyntaxError; lines=4\n",
+        "status": 200
+      },
+      "label": "post-root-depth3",
+      "method": "POST",
+      "note": "depth 3",
+      "path": "/",
+      "request_bytes": 14,
+      "request_sha256": "397d38f1a01ca6f260c65bbd577abcc39cc2d453e9719007f640c78ffacfa6ee"
+    },
+    {
+      "expect": {
+        "body": "parse error: SyntaxError; lines=9\n",
+        "status": 200
+      },
+      "label": "post-root-depth8",
+      "method": "POST",
+      "note": "depth 8",
+      "path": "/",
+      "request_bytes": 34,
+      "request_sha256": "ed9b19768a334f9fe7b5b912b463f45119e1252b631de3fe29ade00b090f4af8"
+    },
+    {
+      "expect": {
+        "body": "parse error: SyntaxError; lines=11\n",
+        "status": 200
+      },
+      "label": "post-root-depth10",
+      "method": "POST",
+      "note": "depth 10",
+      "path": "/",
+      "request_bytes": 42,
+      "request_sha256": "fbe31ab05738e20b92c36c013d01edb68e147bfbf371b11893b11b9647399fa6"
+    },
+    {
+      "expect": {
+        "body": "parse error: SyntaxError; lines=3\n",
+        "status": 200
+      },
+      "label": "post-root-crlf",
+      "method": "POST",
+      "note": "the CRLF spelling of the same shape: malformed, and the one spelling the LF marker misses",
+      "path": "/",
+      "request_bytes": 12,
+      "request_sha256": "8c78235a46e6f55a57a788baeba01be0625f29b6e6e96534a38cc4382a4676a8"
+    },
+    {
+      "expect": {
+        "body": "parse error: SyntaxError; lines=7001\n",
+        "status": 200
+      },
+      "label": "post-root-depth7000",
+      "method": "POST",
+      "note": "the reference's own negative depth: clean at 7000",
+      "path": "/",
+      "request_bytes": 28002,
+      "request_sha256": "362e7ff9404deaf831978cb3f8817659cd65a9169e4139865c8474b1bf5aad0d"
+    },
+    {
+      "expect": {
+        "allowed": [
+          "crash",
+          "200 parse error: SyntaxError; lines=not-array",
+          "200 parse error: SyntaxError; lines=7201"
+        ],
+        "status": "200-or-corrupt-or-crash"
+      },
+      "label": "post-root-depth7200",
+      "method": "POST",
+      "note": "the reference's bisected minimum: corrupt at 7200",
+      "path": "/",
+      "request_bytes": 28802,
+      "request_sha256": "b34fa1fea2b21c3c7ddc366f54309617b57fab791d4bb99ac51d9464b2334423"
+    },
+    {
+      "expect": {
+        "allowed": [
+          "crash",
+          "200 parse error: SyntaxError; lines=not-array",
+          "200 parse error: SyntaxError; lines=10001"
+        ],
+        "status": "200-or-corrupt-or-crash"
+      },
+      "label": "post-root-depth10000",
+      "method": "POST",
+      "note": "the PoC's default payload, 40002 bytes - the exploit request",
+      "path": "/",
+      "request_bytes": 40002,
+      "request_sha256": "c75934beed18dac9da13857a00e9722a1ca668dcc9fcd6289591caaa22a25ce9"
+    }
+  ],
+  "server": "Node.js http.Server (upstream poc/http-target.js, vendored verbatim)",
+  "version": "26.15.0"
+}

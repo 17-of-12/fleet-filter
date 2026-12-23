@@ -534,6 +534,9 @@ def section_interventions(days=14):
     except (OSError, ValueError, AttributeError):
         note_blind("the intervention count (the journal could not be read)")
         return ["- interventions: could not be counted"]
+    # `deferred` (exit 75 from bin/check.sh, carried out by publish-if-drift.sh) is deliberately not
+    # here: friction-194 made 75 the busy-lock retry answer, and friction-208 made the dispatcher
+    # record it as `deferred` rather than `failed` - a contended lock is not a lane failure.
     bad = ("failed", "blocked", "timeout", "cannot-look")
     today = datetime.datetime.now(datetime.timezone.utc).date()
     counted = {}

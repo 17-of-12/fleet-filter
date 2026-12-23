@@ -40,7 +40,7 @@ RELOAD_UNCHANGED = "policy reload: unchanged (policy version=test-1 sha256=01234
 RELOAD_REJECTED = "policy reload rejected: policy version=test-1 (parse error)"
 
 
-WAIT_SECONDS = float(os.environ.get("GATEWAY_RELOAD_WAIT", "15"))
+WAIT_SECONDS = float(os.environ.get("GATEWAY_RELOAD_WAIT", "30"))
 
 
 def wait_for_file(path, timeout=None):
@@ -53,7 +53,12 @@ def wait_for_file(path, timeout=None):
     itself just started, so a tight one measures the machine rather than the script. This file used
     to wait 5s here and 1s in the script's own `--timeout`, and flipped between green and red with
     the load on the host - two `publish-if-drift` gate failures were logged against those flips.
-    Set `GATEWAY_RELOAD_WAIT` to tighten it again on a quiet box.
+    It was raised again from 15s to 30s after a `bin/check.sh --all` run on a host carrying several
+    other sessions red-passed this suite: 15s for a `sudo` + `bash` child's SIGHUP reply is a number
+    the loaded host can exceed, and every wait here is a poll that returns the moment the reply
+    lands, so the larger ceiling costs a healthy run nothing. Set `GATEWAY_RELOAD_WAIT` to tighten
+    it again on a quiet box; if 30s is still exceeded under load the next step is to measure the
+    child's own startup rather than raise the ceiling again.
     """
     timeout = WAIT_SECONDS if timeout is None else float(timeout)
     for _ in range(int(timeout * 10)):

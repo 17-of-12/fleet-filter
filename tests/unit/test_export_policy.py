@@ -1483,6 +1483,25 @@ class StampedContentTest(unittest.TestCase):
         return done.returncode, done.stdout + done.stderr
 
     @staticmethod
+    def carried(worktree, export):
+        """Run the exporter's `--public-changes-carried WORKTREE EXPORT`; return (status, output)."""
+        done = subprocess.run([sys.executable, os.path.join(ROOT, "bin", "export-public.py"),
+                               "--public-changes-carried", worktree, export],
+                              capture_output=True, text=True)
+        return done.returncode, done.stdout + done.stderr
+
+    def move_public_side(self, directory, rel, body):
+        """Commit one edit on the public tree without rewriting its stamp - the dependabot shape.
+
+        The file is written, added and committed with `.published-tree` untouched, so `--verify-stamp`
+        answers `changed` afterwards and the diff since the last stamp-touching commit is this path.
+        """
+        with open(os.path.join(directory, rel), "w", encoding="utf-8") as handle:
+            handle.write(body)
+        self.git(directory, "add", "-A")
+        self.git(directory, "commit", "-q", "-m", "chore(ci): bump a pin on the public repository")
+
+    @staticmethod
     def git(directory, *args):
         """Run git in `directory` with its own identity, so the host's config is never a dependency."""
         done = subprocess.run(["git", "-C", directory,
@@ -1662,6 +1681,40 @@ class StampedContentTest(unittest.TestCase):
         status, output = self.verify(os.path.join(ROOT, "tmp", "no-such-export-dir"))
         self.assertNotEqual(0, status, output)
         self.assertIn("no such directory", output)
+
+    def test_a_public_side_edit_identical_in_the_export_is_carried(self):
+        """The ingested dependabot bump: every public-side change is byte-identical in the export.
+
+        This is the question bin/publish-public.sh asks after a `changed` stamp before refusing: the
+        commit that last wrote .published-tree is the baseline, every path `git diff <base> HEAD` names
+        must hold the same bytes in the export, and then overwriting the public tree reverts nothing.
+        """
+        directory, _expected = self.checkout(self.LADDER)
+        bumped = "# fleet-filter\nbumped by dependabot\n"
+        self.move_public_side(directory, "README.md", bumped)
+        export = self.export_dir(dict(self.LADDER, **{"README.md": bumped}))
+        status, output = self.carried(directory, export)
+        self.assertEqual(0, status, output)
+        self.assertIn("carried", output)
+        self.assertIn("(1: README.md)", output, "the answer did not name the path changed on public")
+
+    def test_a_public_side_edit_missing_from_the_export_is_a_revert(self):
+        """The friction item 143 case: the export still holds the pre-bump bytes, so it would revert it."""
+        directory, _expected = self.checkout(self.LADDER)
+        self.move_public_side(directory, "README.md", "# fleet-filter\nbumped by dependabot\n")
+        export = self.export_dir(self.LADDER)
+        status, output = self.carried(directory, export)
+        self.assertEqual(1, status, output)
+        self.assertIn("reverts", output)
+        self.assertIn("README.md", output)
+
+    def test_a_public_tree_without_git_history_is_unknown_not_carried(self):
+        """I could not look must never answer `carried`, which would accept an unchecked publish."""
+        directory = self.export_dir(self.LADDER)
+        export = self.export_dir(self.LADDER)
+        status, output = self.carried(directory, export)
+        self.assertEqual(2, status, output)
+        self.assertIn("unknown", output)
 
 
 @unittest.skipUnless(exporter_present(), "the exporter is not published; this test covers it only")

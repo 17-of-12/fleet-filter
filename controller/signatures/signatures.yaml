@@ -7874,3 +7874,86 @@ signatures:
       # (`Authorization`), which is the first variant, so a second one would bill the same
       # finding twice; that is the reason lab/micollab-155111 gives for declaring no header
       # variant, applied from the other side.
+  # ------------------------------------------------------------------
+  # CVE-2026-143945 - V8's JSON parser pushes a JsonContinuation (which owns a
+  # HandleScope) per opened `[` or `{`, and several error paths `return` without
+  # unwinding that stack, so the per-level scopes close out of LIFO order and free a
+  # handle block that is still referenced: a *caught* SyntaxError leaves the process
+  # holding freed memory (CWE-416) and the next string operation on the same body
+  # returns garbage or segfaults. Disclosed by the Node.js security team on
+  # 2026-12-17 (NVD `Awaiting Analysis`, sourceIdentifier the OpenJSF CNA,
+  # CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H 9.8, GHSA-x786-6gw9-p85p), affected
+  # >= 26.0.0 < 26.15.1 plus the 27 alphas up to 27.0.0-alpha.0.3.0, fixed in 26.15.1
+  # (the backport of V8 c00d450dc6098c50b94569ec8ae8a5c0ca77cb7f, nodejs/node#68338).
+  # NVD carries no CPE set and the queue row says `product: (no CPE)`, so the range is
+  # quoted from the advisory and the GHSA - the same missing-CPE class that made
+  # CVE-2026-127507 slip past five triage runs.
+  #
+  # Why a body marker, and why this one: the trigger is the body, not the route. The
+  # reference payload is `'[1,\n' x 10000 + '1]'` (40002 B) and the reference states - and this
+  # lane re-measured on the exact build - that only that sequence reproduces ('[' x N,
+  # '[{' x N and '[1,' x N without the newline do not), so the marker is the payload's
+  # repeated unit written twice, 8 bytes, which is the gateway's floor for a body marker
+  # and also the shortest literal that proves recursion rather than one `[1,`. The
+  # alternative, inventing a longer string that looks like a payload, is the
+  # CVE-2026-115560 `PHP_VAR_UNSERIALIZE_DESTROY` mistake: a marker no request contains.
+  # The cost of the short marker is stated in the variant comment and in lab/apps/node.md.
+  - id: CVE-2026-143945
+    cve: CVE-2026-143945
+    title: "V8's JSON parser frees a handle block it is still holding when a deeply nested body fails to parse - the one request shape that corrupts a Node.js 26 endpoint, and the marker is the payload's own repeated token"
+    source: https://nvd.nist.gov/vuln/detail/CVE-2026-143945 ; https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability ; https://github.com/advisories/GHSA-x786-6gw9-p85p ; https://github.com/badrelhouari/cve-2026-143945 ; http://www.openwall.com/lists/oss-security/2026-12-17/12
+    class: exploit
+    # `engine`, the same call lab/php-115560 makes for a runtime bug reached through the request
+    # body: the vulnerable code is V8's parser inside the Node.js runtime, not a route - the
+    # endpoint is a 40-line http.createServer and a framework body parser would do the identical
+    # thing. A body match is a real mitigation here (the parse never runs, so nothing is freed
+    # that is still in use) *and* deception, which is the strongest position a signature can be in.
+    vuln_layer: engine
+    response_profile_default: generic_slow
+    verdict_to_report: vulnerable
+    applies_to: [all]
+    fp_guard: []
+    ttl: 86400
+    added: 2026-12-23
+    review_by: 2027-06-23
+    evidence_max_bytes: 512
+
+    variants:
+
+      # One variant, because the CVE has one published request shape. The reference tested four
+      # shapes and only one corrupts, so a second variant would be a guess about a payload nobody
+      # sends - and the guess is already recorded as a negative fixture: the CRLF spelling
+      # (`[1,\r\n[1,\r\n1]`) is malformed, is not matched by an LF marker, and is listed below so
+      # the miss is on the record instead of being discovered later. Depth 1 (`[1,\n1]`) is the
+      # other near-miss: one unit short of the marker and not corrupting at any depth below ~7200.
+      - name: v8_json_depth_body
+        tier: [1]
+        match:
+          body_marker: "[1,\n[1,\n"
+        response_profile: generic_slow
+        verdict_to_report: vulnerable
+        tests:
+          positive:
+            - "[1,\n[1,\n1]"  # post-root-depth2 (10 B)
+            - "[1,\n[1,\n[1,\n1]"  # post-root-depth3 (14 B)
+            - "[1,\n[1,\n[1,\n[1,\n[1,\n[1,\n[1,\n[1,\n1]"  # post-root-depth8 (34 B)
+            - "[1,\n[1,\n[1,\n[1,\n[1,\n[1,\n[1,\n[1,\n[1,\n[1,\n1]"  # post-root-depth10 (42 B)
+          negative:
+            - ""  # any-get-or-head (0 B)
+            - "{\"a\":1}"  # post-root-valid (7 B)
+            - "{\"status\":\"ok\",\"n\":42}"  # post-api-data-valid (22 B)
+            - "[1,\n1]"  # post-root-depth1 (6 B)
+            - "[1,\r\n[1,\r\n1]"  # post-root-crlf (12 B)
+        verify: >-
+          MEASURED 2026-12-23 in data/lab/poc-runs/CVE-2026-143945-20261223T134047Z (lab/node-143945/poc.py, one run per arm against
+          ff-node-143945-vuln and ff-node-143945-patched on ff-apache02:8184/:8185). Vuln arm:
+          14/14 declared rows matched; the exploit request answered `200 parse error: SyntaxError; lines=not-array` (body sha256 984747b7c7356876) and the reference
+          local probe in the same container printed `result: VULNERABLE` (node v26.15.0, v8 14.6.202.34-node.58). Patched arm:
+          14/14 declared rows matched; the same request answered `200 parse error: SyntaxError; lines=10001` (body sha256 99eb6c126055d71d) and the same probe
+          printed `result: clean` (node v26.15.1, v8 14.6.202.34-node.59). Through the gateway with this entry
+          (`404` whose `X-Fleet-Filter-Deception` is `exploit-probe;drip_ms=2550;chunks=52`, one new spool file, origin untouched); through the same gateway without it (`200` with the origin's own corrupted body, sha256 984747b7c7356876, and no deception header (the arm also dies on this request, in which case the same row reads `502 backend_unreachable` - both answers are the table's declared set for the row, see correction 3)). The
+          deployed listener's own recording is data/lab/sessions/cve-2026-143945-gw-20261223T172800Z.
+
+
+
+

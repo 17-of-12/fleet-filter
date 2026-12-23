@@ -97,6 +97,29 @@
 #   - because a push that waits costs one timer tick and a push nobody measured costs a review round. What
 #   would change it: reports of releases deferring on contention that would have cleared, in which case
 #   the wait goes up (or the shared target directory is split, 194's other open question), not the rule.
+# * ...and the scratch a run leaves is now removed by a step that checks it was removed (friction item
+#   201). What the entry recorded: a publish that printed eight `cannot delete non-empty directory` lines
+#   - for tmp/tmp04qof49c, tmp/tmp03o6g4vg and tmp itself - still exited 0, so every publish
+#   accumulated more stale workdirs for the next session to guess about. Those paths are not in the
+#   private `tmp/` the report read them in; they are inside the clone, and they are what the run's own
+#   export gate leaves behind. Step 3b runs `bin/check.sh --all` in the clone, the exported suites write
+#   their scratch into `$WORKTREE/tmp` as `tmpXXXXXXXX` fixture trees, and `rsync -a --delete --exclude
+#   .git` can never remove one - `checkout/.git` inside it is exactly what the exclude protects, so the
+#   directory survives every later publish with a warning nobody acts on (2,138 entries live in
+#   tmp/public-clone/tmp today). The `trap 'rm -rf "$EXPORT_DIR"' EXIT` the entry called `cleanup` named
+#   only the export directory, and discarded whether that removal worked, so a publish could leave its
+#   scratch standing and still report success. There is one `cleanup()` now, the name the entry used:
+#   it removes the paths the run claimed - the export directory it built, and `$WORKTREE/tmp` when the
+#   tree being shipped has no `tmp` of its own, the way bin/publish-site.sh:43 clears its destination
+#   instead of trusting rsync - and it looks at each one afterwards. A path that is still there is named
+#   with what `rm -rf` said; if the run owned it, a publish that would otherwise claim success exits 1,
+#   and if somebody else owns it the run reports it and keeps its answer, which is the rule
+#   bin/prune-scratch.py:589 applies to a root-owned entry for the same reason. A run that already had
+#   an answer - 1, or 197's 75 - keeps it: a cleanup complaint must not relabel a deferral as a failure.
+#   Two limits, stated because they are the edges of what a trap can promise: a caller-supplied
+#   `--export-dir` is not this run's to delete (bin/publish-if-drift.sh:163 hands one directory to its
+#   dry run and its live publish), and a SIGKILLed run never reaches the trap at all, which is what
+#   bin/prune-scratch.py's 48-hour sweep exists for.
 #
 # Usage
 # -----
@@ -120,7 +143,8 @@
 #   FLEET_FILTER_EXPORT_GATE_LOG      <state>/export-gate.log   where the gate's output is kept
 #   FLEET_FILTER_EXPORT_GATE_CACHE    <state>/export-gate.cache where a pass is remembered (154)
 #   FLEET_FILTER_EXPORT_GATE_CACHE_TTL 86400 seconds a recorded pass stays reusable; 0 disables reuse
-#   FLEET_FILTER_VERIFY_STAMP         1 (refuse a tree that moved) | 0 (publish it anyway, friction-143)
+#   FLEET_FILTER_VERIFY_STAMP         1 (refuse a tree that moved, unless this export carries the
+#                                        public change) | 0 (publish it anyway, friction-143)
 # Environment the branch check reads, same shape (171):
 #   FLEET_FILTER_PUBLISH_BASE         1 (refuse a branch off main) | 0 (publish anyway, --allow-stale-base)
 # Environment the head-gate check reads, same shape (122):
@@ -128,7 +152,9 @@
 #                                     0 (publish anyway, --allow-ungated-replace)
 # Exit status is 0 when the push succeeded or there was nothing to publish, 1 on any failure, and 75
 # when the gate could not run at all - the code bin/check.sh answers with for "not measured", and the one
-# this script used to read as a failing tree (197).
+# this script used to read as a failing tree (197). The 1 now also covers the run's own scratch still
+# being on disk afterwards (friction item 201, `cleanup` above), and a 75 outranks it: a cleanup
+# complaint must not relabel a deferred release as a failed one.
 
 set -euo pipefail
 
@@ -200,6 +226,49 @@ seconds_error "FLEET_FILTER_EXPORT_GATE_LOCK_WAIT" "$GATE_LOCK_WAIT"
 die() { echo "publish-public: $*" >&2; exit 1; }
 note() { echo "publish-public: $*" >&2; }
 
+# The scratch this run owns, and the one place that removes it (friction item 201).
+#
+# Until now the whole cleanup was the `trap 'rm -rf "$EXPORT_DIR"' EXIT` inside step 1: it named the
+# export directory, and nothing else the run fills - not the scratch directory inside the clone that
+# step 3b's gate writes, which `rsync --delete` cannot remove and every later run walks past - and it
+# threw away the exit status, so a publish whose scratch survived still reported success (the entry's
+# complaint, word for word). Two named variables, one per fact the run can own, because a list built as
+# a string is a third thing that can drift from the two it holds.
+TEMP_EXPORT=""      # the export directory this run built; empty when the caller supplied one
+CLONE_SCRATCH=""    # $WORKTREE/tmp, once step 2 has shown the shipped tree carries no `tmp` of its own
+
+# Remove the claimed paths, say what refused, and be the reason the run does not exit 0 when its own
+# scratch is still there. Called by the EXIT trap installed below, so every way out of this script -
+# `die`, the two documented `exit 0`s, and 197's `exit 75` - goes through it exactly once: bash does not
+# re-run an EXIT trap that was entered by an `exit` inside it, and the statuses 1 and 75 are pinned
+# contracts (tests/unit/test_publish_public_gate.py), so a cleanup complaint downgrades a 0 to a 1 and
+# never touches anything else. An entry owned by somebody else is reported and survived rather than
+# failed, the way bin/prune-scratch.py treats the root-owned leftovers friction-133 filed: a failure no
+# later run can fix must not be the reason a release that pushed reads as one that did not.
+cleanup() {
+    local code=$? paths="" path output
+    [ -z "$TEMP_EXPORT" ] || paths="$TEMP_EXPORT"
+    [ -z "$CLONE_SCRATCH" ] || paths="$paths"$'\n'"$CLONE_SCRATCH"
+    local residue=""
+    while IFS= read -r path; do
+        [ -n "$path" ] || continue
+        [ -e "$path" ] || continue
+        output=$(rm -rf "$path" 2>&1) || true
+        if [ -e "$path" ]; then
+            if [ -O "$path" ]; then
+                note "cleanup: $path is still there; rm -rf said: ${output:-it was not empty}"
+                residue=1
+            else
+                note "cleanup: $path is still there and is owned by $(stat -c %U "$path" 2>/dev/null ||
+                    echo 'another user'), so this run cannot remove it; reported, not failed"
+            fi
+        fi
+    done <<<"$paths"
+    if [ -n "$residue" ] && [ "$code" = 0 ]; then code=1; fi
+    exit "$code"
+}
+trap cleanup EXIT
+
 # The record's path and its reuse window, named here rather than inside step 3b (where they lived until
 # friction-122) because step 0c now has to read the same file: two copies of one path is how one of them
 # drifts, and the 154 suite pins the override variable to this exact location.
@@ -263,13 +332,13 @@ while [ $# -gt 0 ]; do
             seconds_error "FLEET_FILTER_EXPORT_GATE_LOCK_WAIT" "$GATE_LOCK_WAIT"; shift 2 ;;
         --allow-stale-base) BASE_POLICY=0; shift ;;
         --allow-ungated-replace) HEAD_GATE_POLICY=0; shift ;;
-        # The range is the header block: lines 3 to the end of the comment (98, then 105, now 131), which
-        # moved when the message rule above was written, when the stacking rule joined the design list,
-        # again when that rule was credited to friction item 71, again for the gate note friction item 154,
-        # again for the base rule friction item 171, again for the head-gate rule friction
-        # item 122, and again for the gate-ceiling rule friction item 197. A fixed range is how --help
-        # silently drops the usage lines.
-        --help|-h) sed -n '3,131p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        # The range is the header block: lines 3 to the end of the comment (98, then 105, then 131, now
+        # 156), which moved when the message rule above was written, when the stacking rule joined the
+        # design list, again when that rule was credited to friction item 71, again for the gate note
+        # friction item 154, again for the base rule friction item 171, again for the head-gate rule
+        # friction item 122, again for the gate-ceiling rule friction item 197, and again for the cleanup
+        # rule friction item 201. A fixed range is how --help silently drops the usage lines.
+        --help|-h) sed -n '3,156p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "unknown argument: $1" ;;
     esac
 done
@@ -408,16 +477,24 @@ fi
 #     future release, and a tree with no stamp - or a stamp from before exports recorded a content hash -
 #     answers `unstamped` and is accepted. The line below is printed either way, so the log always says
 #     what was checked and what it found.
+#
+#     A `changed` answer is decided in step 1b, once the export exists, because the question the refusal
+#     is really about needs both trees: would overwriting this tree revert a public-side change that the
+#     export does not carry? After a dependabot bump merged on public and replayed into private (the
+#     ingest path in bin/pr-review-worker.sh), every path that moved on public is byte-identical in the
+#     export, so the publish reverts nothing and only rewrites the stamp - the refusal used to hold
+#     there until someone set FLEET_FILTER_VERIFY_STAMP=0, and that wedged every drift publish on
+#     2026-12-23 (18:28Z and 19:33Z, after a028f07c and 31332f52 merged on public and were replayed into
+#     private as c72283da and 7ae05630).
 STAMP="not checked (FLEET_FILTER_VERIFY_STAMP=0)"
+STAMP_MOVED=0
 if [ "${FLEET_FILTER_VERIFY_STAMP:-1}" = 1 ] && [ ! -x "${REPO_ROOT}/bin/export-public.py" ]; then
     # The exporter is not published, so a run from the exported tree (its tests drive this script)
     # has nothing to ask. In the private checkout the check is always on.
     STAMP="not checked (no bin/export-public.py in this tree)"
 elif [ "${FLEET_FILTER_VERIFY_STAMP:-1}" = 1 ]; then
-    STAMP=$("${REPO_ROOT}/bin/export-public.py" --verify-stamp "$WORKTREE" 2>&1) ||
-        die "the published tree is not the tree its .published-tree claims: ${STAMP}"
+    STAMP=$("${REPO_ROOT}/bin/export-public.py" --verify-stamp "$WORKTREE" 2>&1) || STAMP_MOVED=1
 fi
-note "stamp: ${STAMP}"
 
 # 0c. The gate answer the head being replaced carries, next to the answer this run produces for the head
 #     replacing it - the comparison friction item 122 says the tool never made ("publish-review/
@@ -469,14 +546,49 @@ fi
 if [ -z "$EXPORT_DIR" ]; then
     mkdir -p "$SCRATCH"
     EXPORT_DIR=$(mktemp -d "${SCRATCH}/export.XXXXXX")
-    trap 'rm -rf "$EXPORT_DIR"' EXIT
+    # Owned by this run, so this run is the one that has to report it if it does not come off
+    # (friction-201); the removal itself belongs to `cleanup` above, the trap this line used to set in
+    # place of naming the fact. A directory the caller handed over through --export-dir is never
+    # claimed: bin/publish-if-drift.sh:163 passes one export to its dry run and then to its live
+    # publish, and deleting it here would empty the second call.
+    TEMP_EXPORT="$EXPORT_DIR"
     "${REPO_ROOT}/bin/export-public.py" --out "$EXPORT_DIR" --force >/dev/null ||
         die "the exporter refused this tree"
 fi
 [ -f "$EXPORT_DIR/README.md" ] || die "the export looks wrong: no README.md in $EXPORT_DIR"
 
+# 1b. Settle a stamp that answered `changed` now that the export exists: refuse only if the publish would
+#     revert a public-side change that the export does not carry. `--public-changes-carried` is the
+#     exporter's own answer to that question (0 carried, 1 reverts, 2 could not look) and its detail is
+#     printed in either outcome, so the log says why. A refusal here still happens before step 2's rsync.
+if [ "$STAMP_MOVED" -eq 1 ]; then
+    CARRIED=""
+    CARRIED_RC=0
+    CARRIED=$("${REPO_ROOT}/bin/export-public.py" --public-changes-carried "$WORKTREE" "$EXPORT_DIR" 2>&1) \
+        || CARRIED_RC=$?
+    if [ "$CARRIED_RC" -eq 0 ]; then
+        STAMP="${STAMP}; ${CARRIED} - this publish carries the public change and rewrites the stamp"
+    else
+        die "the published tree is not the tree its .published-tree claims: ${STAMP}; ${CARRIED}"
+    fi
+fi
+note "stamp: ${STAMP}"
+
 # 2. Sync the export into the persistent clone. --delete because a file removed from the private tree
 #    must disappear publicly; it is also the only way a stale file silently survives.
+#
+#    Claim the clone's scratch before the rsync that fails to remove it (friction-201): `tmp/` is
+#    gitignored and excluded from the export, so it is not the clone's to keep, and rsync -a --delete
+#    cannot delete a directory holding a `.git` - the `--exclude .git` above protects it - which is why
+#    every run printed `cannot delete non-empty directory`, exited 0 like nothing had happened, and left
+#    the same scratch behind (measured: one such directory costs rsync five of those lines and still
+#    returns 0). Claimed whether or not it exists yet, because the scratch this run writes arrives later
+#    - step 3b runs the gate inside the clone and the suites it runs create `tmpXXXXXXXX` directories
+#    there - and claimed only when the tree being shipped carries no `tmp` of its own, so a published
+#    tree that ever does track one keeps it.
+if [ ! -e "$EXPORT_DIR/tmp" ]; then
+    CLONE_SCRATCH="$WORKTREE/tmp"
+fi
 rsync -a --delete --exclude '.git' "$EXPORT_DIR"/ "$WORKTREE"/
 
 cd "$WORKTREE"
