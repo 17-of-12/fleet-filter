@@ -1,0 +1,77 @@
+[
+  {
+    "group": "baseline",
+    "source": "127.0.0.21",
+    "method": "GET",
+    "path": "/",
+    "ua": "fleet-filter-lab/1.0",
+    "note": "Unclaimed source on the same listener: the instance's own login page comes back with no X-Fleet-Filter-Deception header, which is what proves the listener proxies this origin rather than answering everything (the bystander rule in lab/apps/pingam.md - a dead listener and a correct rule both look like a 404 otherwise)."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.31",
+    "method": "GET",
+    "path": "/api/sn_ai_mc/v1/script",
+    "ua": "fleet-filter-lab/1.0",
+    "note": "tier-1 positive, fresh source: the AI Platform script resource document. On the with arm this is answered inline from the CVE-2026-138442 rule instead of returning the instance's release and sandbox posture."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.32",
+    "method": "POST",
+    "path": "/api/sn_ai_mc/v1/script",
+    "ua": "fleet-filter-lab/1.0",
+    "data": "{\"className\": \"Packages.java.lang.System\", \"method\": \"run\", \"scope\": \"global\"}",
+    "note": "THE exploit request: an unauthenticated POST naming a class outside the caller's scope, which the vulnerable arm executes. On the with arm it never reaches the instance, so the reflection never happens."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.33",
+    "method": "POST",
+    "path": "/api/sn_ai_mc/v1/script/",
+    "ua": "fleet-filter-lab/1.0",
+    "data": "{\"className\": \"gs\", \"method\": \"run\", \"scope\": \"global\"}",
+    "note": "Trailing-slash form with the gs global object: a declared gateway prefix of its own, so it has to be deceived too, not just the canonical spelling."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.34",
+    "method": "GET",
+    "path": "/api/sn_ai_mc/v1/predictions",
+    "ua": "fleet-filter-lab/1.0",
+    "note": "tier-1 positive on the second AI resource the entry claims."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.35",
+    "method": "POST",
+    "path": "/api/sn_ai_mc/v1/predictions",
+    "ua": "fleet-filter-lab/1.0",
+    "data": "{\"scoringClass\": \"Packages.javax.script.ScriptEngineManager\", \"record\": \"incident\", \"parameters\": {}}",
+    "note": "The predictions route asked to instantiate a class from outside the namespace - the same reflection bug on the other resource."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.41",
+    "method": "GET",
+    "path": "/api/sn_ai_mc/v1/models",
+    "ua": "fleet-filter-lab/1.0",
+    "note": "Negative fixture of the tier-1 variant on the same prefix: the model catalogue is served by the instance and must be proxied, not deceived. A rule that answered this inline would be a broken site."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.42",
+    "method": "GET",
+    "path": "/api/sn_aigw/v1/script",
+    "ua": "fleet-filter-lab/1.0",
+    "note": "Negative fixture that keeps the lane honest about scope: the sibling AI Gateway namespace (CVE-2026-133518) is NOT claimed by this entry, so it must not be answered by this rule."
+  },
+  {
+    "group": "after",
+    "source": "127.0.0.22",
+    "method": "GET",
+    "path": "/",
+    "ua": "fleet-filter-lab/1.0",
+    "note": "Bystander after the drain: a never-claimed source still gets the origin's login page, which separates 'the spool drained and quarantined sources are answered from the map' from 'the listener died'."
+  }
+]

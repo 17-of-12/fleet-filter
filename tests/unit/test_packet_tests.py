@@ -18,7 +18,10 @@ What is pinned
 --------------
 * `lookup()` - a test is found by the changed path's **basename**, never by its path, which is the exact
   mistake friction-35 recorded (`test_pr_queue.py` holds `prs-needing-review.py`, not
-  `bin/prs-needing-review.py`); two changed paths that share a basename share their tests;
+  `bin/prs-needing-review.py`); two changed paths that share a basename share their tests; and a
+  changed path that is itself a test file is a test for its own change, which is what friction
+  item 196 caught this file missing (PR #182's own test went unrun because no module contains its own
+  name);
 * `read_paths()` / `paths_from()` - both shapes the packet holds (files.json as the API's list, files.txt
   as the formatted list) give the same paths, and the answer matches the documented
   `grep -rl --include='test_*.py'` command run for real, so the file cannot drift from the command it
@@ -236,7 +239,13 @@ def trees_of(text):
 
 
 class TheLookupIsByNameNotByPath(unittest.TestCase):
-    """friction-35's mistake, asserted directly: a test names a file, not a path."""
+    """friction-35's mistake, asserted directly: a test names a file, not a path.
+
+    Two rules are pinned here, because `lookup()` is one function: a test is found by the changed
+    path's basename (friction item 35), and a changed path that is itself a test file is also its own
+    test (friction item 196, the half the first rule cannot answer - a module never contains its own
+    name, so PR #182's test went unrun by the packet).
+    """
 
     def setUp(self):
         """A checkout whose one test mentions a script by name only, in a directory nobody would guess."""
@@ -286,6 +295,44 @@ class TheLookupIsByNameNotByPath(unittest.TestCase):
                                                                self.root)]
         self.assertEqual(["tests/unit/test_pr_queue.py"], names,
                          "a file the gate never runs was pulled into the answer")
+
+    def test_a_changed_test_file_is_a_test_for_its_own_change(self):
+        """friction item 196, in the shape it was filed: PR #182's own test was missing from its row.
+
+        The packet for PR #182 (`tmp/review-182/tests.txt:19`) answered the changed path
+        `tests/unit/test_container_php_constants.py` with `tests/unit/test_container_php_r_code_args.py`
+        and nothing else. A contents lookup cannot find that file: no module contains its own name, so
+        the only copy of the string lives in the *other* file that references it - and the test the pull
+        request changed, the one `bin/check.sh` would run, was never run by the packet.
+        """
+        root, _ = fake_checkout(scratch(),
+                                {"unit/test_container_php_constants.py": "X = 1\n",
+                                 "unit/test_container_php_r_code_args.py":
+                                     'X = "test_container_php_constants.py"\n'},
+                                ["tests/unit/test_container_php_constants.py"])
+        rows = dict(MODULE.lookup(["tests/unit/test_container_php_constants.py"],
+                                  MODULE.test_files(os.path.join(root, "tests"), root)))
+        self.assertEqual(["tests/unit/test_container_php_constants.py",
+                          "tests/unit/test_container_php_r_code_args.py"],
+                         rows["tests/unit/test_container_php_constants.py"],
+                         "the file a pull request changed is not in the list it runs for that change")
+
+    def test_a_test_shaped_path_the_trees_do_not_hold_is_not_claimed(self):
+        """The conservative half of the call: only a file the search set holds can be its own test.
+
+        Claiming `tests/unit/test_absent.py` for a change would print a row the packet cannot run, which
+        is friction item 33's other wrong answer - "I could not look" is not "there is nothing here" and
+        neither is "here is a file that does not exist". It stays an untested code path and says so.
+        """
+        root, packet = fake_checkout(scratch(), {"unit/test_here.py": 'X = "one.py"\n'},
+                                     ["tests/unit/test_absent.py"])
+        rows = dict(MODULE.lookup(["tests/unit/test_absent.py"],
+                                  MODULE.test_files(os.path.join(root, "tests"), root)))
+        self.assertEqual([], rows["tests/unit/test_absent.py"],
+                         "a test-shaped path nobody holds was invented as an answer")
+        status, stdout, _ = run("--packet", packet, "--repo", root, "--out", "-")
+        self.assertEqual(1, status, "a code path with no test must still set the status")
+        self.assertIn("== tests/unit/test_absent.py\n  (no test file names it)", stdout)
 
 
 class ThePathListIsReadBothWays(unittest.TestCase):
@@ -809,6 +856,26 @@ class TheResultsAreRecorded(unittest.TestCase):
         self.assertEqual("Ran 3 tests / OK", results_of(text)["tests/unit/test_a.py"])
         self.assertEqual("private %s" % MODULE.head_of(root)[:12],
                          trees_of(text)["tests/unit/test_a.py"])
+
+    def test_a_changed_test_file_is_measured_and_reported_like_any_other_test(self):
+        """friction item 196's consequence, measured: the PR's own test now runs and reports.
+
+        Listing the file is half of it; the packet used to leave PR #182's test unrun *and* unreported,
+        so nothing about that file could be checked from the packet. This builds a pull request whose
+        only changed path is a test file and requires the row to carry the line that file's own run
+        printed - the same claim `tmp/review-182/tests.txt` could not make.
+        """
+        root, packet = fake_checkout(scratch(), {"unit/test_self_contained.py": runnable("itself",
+                                                                                           tests=4)},
+                                     ["tests/unit/test_self_contained.py"])
+        status, stdout, _stderr = run("--packet", packet, "--repo", root, "--out", "-")
+        self.assertEqual(0, status, "a change whose only path is a test file is a tested change")
+        self.assertEqual(["tests/unit/test_self_contained.py"],
+                         sections(stdout)["tests/unit/test_self_contained.py"])
+        self.assertEqual("Ran 4 tests / OK", results_of(stdout)["tests/unit/test_self_contained.py"],
+                         "the changed test file was listed but not run")
+        self.assertIn("# summary: 1 test file(s) to run, 0 of 1 code path(s) with no test naming them",
+                      stdout)
 
     def test_the_interpreter_is_named_in_full_because_the_run_changes_directory(self):
         """`run_one` sets `cwd` to the tree the tests came from, so a relative interpreter stops existing.

@@ -183,6 +183,21 @@ def is_ancestor(clone, ancestor_sha, descendant_sha):
     return done.returncode == 0
 
 
+def replayed_commits(clone, base_sha, head_sha):
+    """How many commits a rebase of `head_sha` onto `base_sha` would replay (`git rev-list --count`).
+
+    One is the number that decides which of the two mechanical forms a diverged branch takes. A
+    one-commit head is rebased by applying `diff(head^ -> head)` onto main, and `git merge-tree
+    <main> <head>` computes that same three-way merge whenever head^ is the merge base - which it is as
+    soon as head has no other commit outside main's history. So for the head every publish-public.sh
+    cuts, "the merge is clean" and "the rebase applies" are git's answer to one question, and the form
+    is the rebase. A branch with more than one commit outside main can merge cleanly and still fail to
+    replay - that is the merged commit (the fixture tests/unit/test_recut_squash.py MergedContent runs
+    through `rebase_onto` and gets MERGED), and it is the only shape that answers MERGED.
+    """
+    return int(run(["git", "rev-list", "--count", "%s..%s" % (base_sha, head_sha)], cwd=clone))
+
+
 def plan(clone, base_sha, head_sha):
     """One line: the form a re-cut of `head_sha` onto `base_sha` takes, and what it costs (friction-195).
 
@@ -193,20 +208,33 @@ def plan(clone, base_sha, head_sha):
     took the publisher's `--allow-stale-base` instead, which published 149 files where the packet had
     reviewed 5. This answers it from the objects, with no API call and nothing written.
 
-    Three answers, in the order `rebase_onto` tries them, and the cost is `tree_cost` either way - the
-    same formatting a refusal prints (see `cost_line`), because the caller weighs the same number in both:
+    The answers follow the order `rebase_onto` tries the forms in, and the cost is `tree_cost` either
+    way - the same formatting a refusal prints (see `cost_line`), because the caller weighs the same
+    number in both:
 
-    * the head already carries main - `rebase_onto` rebases, and the re-cut moves nothing but the branch;
-    * main and the head merge - `rebase_onto` cuts the merged commit, needs nobody;
+    * main and the head sit on one line, the head ahead (the rebase replays the branch's commits) or
+      behind (there is nothing to replay, so it is a no-op fast-forward) - the form is the rebase, and
+      the re-cut moves nothing but the branch;
+    * the branch diverged by exactly one commit and its content merges - `git rebase` applies that same
+      three-way merge, so the form is again the rebase (see `replayed_commits`). This is every
+      publish-public.sh cut, which makes it the shape the publisher's refusal is asking about;
+    * the branch diverged by more than one commit and only its content merges - the merged commit, which
+      needs nobody;
     * they disagree - only `--squash` can take it, and it is a decision, so the plan says so in words
       rather than leaving the caller to discover that the flag exists.
+
+    The first version answered `merged` for the second shape, so for the one shape every caller of the
+    refusal has - a branch cut from main in one commit, with main since moved on - it named the fallback
+    form rather than the one the tool takes.
     """
     cost = cost_line(tree_cost(clone, base_sha, head_sha))
     if base_sha == head_sha:
         return "nothing to re-cut: the head is main - %s" % cost
-    if is_ancestor(clone, base_sha, head_sha):
+    if is_ancestor(clone, base_sha, head_sha) or is_ancestor(clone, head_sha, base_sha):
         return "%s - %s" % (REBASED, cost)
     if tree_merge(clone, base_sha, head_sha):
+        if replayed_commits(clone, base_sha, head_sha) == 1:
+            return "%s - %s" % (REBASED, cost)       # the rebase applies exactly this merge
         return "%s - %s" % (MERGED, cost)
     return "%s, which needs --squash - %s" % (SQUASHED, cost)
 

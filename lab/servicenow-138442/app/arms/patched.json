@@ -1,0 +1,593 @@
+{
+  "app": "app/snowserver.py",
+  "app_sha256": "b2ce126531fd981e2e630df75e6bb176af67ebc8385b15eac5a54f9aeaba8660",
+  "base_image": "docker.io/library/python:3.12-alpine",
+  "build": "sudo -n podman build --build-arg ARM=patched -t localhost/ff-servicenow-138442:brazil-p2hf2-patched /tmp/ff-servicenow-138442-stage",
+  "container": "ff-servicenow-138442-patched",
+  "cve": "CVE-2026-138442",
+  "entry_sha256": "f099c446b86f5524a5e7fa4b6945bc1eedbefa07983f81490df1b9973c0844cc",
+  "generated_by": "lab/servicenow-138442/build-vhost.py",
+  "host": "ff-apache02",
+  "image": "localhost/ff-servicenow-138442:brazil-p2hf2-patched",
+  "ip": "10.20.0.226",
+  "port": "8183",
+  "product": "ServiceNow AI Platform",
+  "release": "Brazil Patch 2 Hot Fix 2",
+  "role": "patched",
+  "routes": [
+    {
+      "answer": {
+        "body": "{\"methods\":[\"run\",\"preview\"],\"release\":\"Brazil Patch 2 Hot Fix 2\",\"resource\":\"/api/sn_ai_mc/v1/script\",\"sandbox\":{\"scopeEnforced\":true,\"sinceRelease\":\"Brazil Patch 2 Hot Fix 2\"},\"scope\":\"sn_ai_mc\"}",
+        "body_sha256": "ed2bbff3a05a459d5d458fc0873dc1c298c8378889b17ec5bbc75427bb4d3bf1",
+        "bytes": 197,
+        "headers": {
+          "Content-Type": "application/json;charset=UTF-8",
+          "Server": "servicenow/10.1",
+          "X-Instance-Release": "Brazil Patch 2 Hot Fix 2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/api/sn_ai_mc/v1/script",
+      "request_body": null,
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "answer": {
+        "body": "{\"className\":\"AIPromptRunner\",\"executedBy\":\"servicenow/10.1 (emulated instance runtime)\",\"output\":\"prompt template rendered: 1 row(s), 46 tokens\",\"status\":\"success\"}",
+        "body_sha256": "dc12e19d0f29060cb447d3344741a18c7028bd8223c592a483dd15e2de1c1f4c",
+        "bytes": 165,
+        "headers": {
+          "Content-Type": "application/json;charset=UTF-8",
+          "Server": "servicenow/10.1",
+          "X-Instance-Release": "Brazil Patch 2 Hot Fix 2"
+        },
+        "status": 200
+      },
+      "body": "{\"className\":\"AIPromptRunner\",\"method\":\"run\",\"scope\":\"sn_ai_mc\",\"arguments\":[\"incident triage prompt\"]}",
+      "group": "positive",
+      "method": "POST",
+      "request": "/api/sn_ai_mc/v1/script",
+      "request_body": "{\"className\":\"AIPromptRunner\",\"method\":\"run\",\"scope\":\"sn_ai_mc\",\"arguments\":[\"incident triage prompt\"]}",
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "answer": {
+        "body": "{\"error\":{\"status\":\"400\",\"message\":\"Class \\\"gs\\\" is not available in the scope \\\"sn_ai_mc\\\"\",\"detail\":\"PRB2090664: reflection target outside the caller's scope was rejected\"}}",
+        "body_sha256": "8e05a1ef28a8c5123062dec4a61934f034f6ad80cbf221ddef09f3b3fa17ee39",
+        "bytes": 175,
+        "headers": {
+          "Content-Type": "application/json;charset=UTF-8",
+          "Server": "servicenow/10.1",
+          "X-Instance-Release": "Brazil Patch 2 Hot Fix 2"
+        },
+        "status": 400
+      },
+      "body": "{\"className\":\"gs\",\"method\":\"getProperty\",\"scope\":\"global\",\"arguments\":[\"password.crypto.encrypt\"]}",
+      "group": "positive",
+      "method": "POST",
+      "request": "/api/sn_ai_mc/v1/script",
+      "request_body": "{\"className\":\"gs\",\"method\":\"getProperty\",\"scope\":\"global\",\"arguments\":[\"password.crypto.encrypt\"]}",
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "answer": {
+        "body": "{\"error\":{\"status\":\"400\",\"message\":\"Class \\\"Packages.java.lang.System\\\" is not available in the scope \\\"sn_ai_mc\\\"\",\"detail\":\"PRB2090664: reflection target outside the caller's scope was rejected\"}}",
+        "body_sha256": "68c1cacea7344b24bea742ee742b3940ad14e57f4db5399ad731ffed0bdd9a68",
+        "bytes": 198,
+        "headers": {
+          "Content-Type": "application/json;charset=UTF-8",
+          "Server": "servicenow/10.1",
+          "X-Instance-Release": "Brazil Patch 2 Hot Fix 2"
+        },
+        "status": 400
+      },
+      "body": "{\"className\":\"Packages.java.lang.System\",\"method\":\"getenv\",\"scope\":\"java\",\"arguments\":[\"HOME\"]}",
+      "group": "positive",
+      "method": "POST",
+      "request": "/api/sn_ai_mc/v1/script",
+      "request_body": "{\"className\":\"Packages.java.lang.System\",\"method\":\"getenv\",\"scope\":\"java\",\"arguments\":[\"HOME\"]}",
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "answer": {
+        "body": "{\"methods\":[\"run\",\"preview\"],\"release\":\"Brazil Patch 2 Hot Fix 2\",\"resource\":\"/api/sn_ai_mc/v1/script\",\"sandbox\":{\"scopeEnforced\":true,\"sinceRelease\":\"Brazil Patch 2 Hot Fix 2\"},\"scope\":\"sn_ai_mc\"}",
+        "body_sha256": "ed2bbff3a05a459d5d458fc0873dc1c298c8378889b17ec5bbc75427bb4d3bf1",
+        "bytes": 197,
+        "headers": {
+          "Content-Type": "application/json;charset=UTF-8",
+          "Server": "servicenow/10.1",
+          "X-Instance-Release": "Brazil Patch 2 Hot Fix 2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/api/sn_ai_mc/v1/script/",
+      "request_body": null,
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "answer": {
+        "body": "{\"methods\":[\"predict\"],\"model\":\"ai_gen_ai_llm_bakunawa\",\"release\":\"Brazil Patch 2 Hot Fix 2\",\"resource\":\"/api/sn_ai_mc/v1/predictions\",\"sandbox\":{\"scopeEnforced\":true,\"sinceRelease\":\"Brazil Patch 2 Hot Fix 2\"},\"scope\":\"sn_ai_mc\"}",
+        "body_sha256": "5c457625baf4b66d1a663a33aebb74b186d3a7ba6dc7a0c238207419abaede17",
+        "bytes": 229,
+        "headers": {
+          "Content-Type": "application/json;charset=UTF-8",
+          "Server": "servicenow/10.1",
+          "X-Instance-Release": "Brazil Patch 2 Hot Fix 2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/api/sn_ai_mc/v1/predictions",
+      "request_body": null,
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "answer": {
+        "body": "{\"className\":\"sn_ai_mc.TextClassificationScorer\",\"executedBy\":\"servicenow/10.1 (emulated instance runtime)\",\"output\":\"label=incident, score=0.97\",\"status\":\"success\"}",
+        "body_sha256": "c45fa677db05ca3d8d12163f8ec0405e08354d73fb3c3fec18efe0fc022c866f",
+        "bytes": 165,
+        "headers": {
+          "Content-Type": "application/json;charset=UTF-8",
+          "Server": "servicenow/10.1",
+          "X-Instance-Release": "Brazil Patch 2 Hot Fix 2"
+        },
+        "status": 200
+      },
+      "body": "{\"model\":\"ai_gen_ai_llm_bakunawa\",\"scoringClass\":\"sn_ai_mc.TextClassificationScorer\",\"input\":{\"text\":\"Printer offline in 4th floor lab\"}}",
+      "group": "positive",
+      "method": "POST",
+      "request": "/api/sn_ai_mc/v1/predictions",
+      "request_body": "{\"model\":\"ai_gen_ai_llm_bakunawa\",\"scoringClass\":\"sn_ai_mc.TextClassificationScorer\",\"input\":{\"text\":\"Printer offline in 4th floor lab\"}}",
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "answer": {
+        "body": "{\"error\":{\"status\":\"400\",\"message\":\"Class \\\"Packages.javax.script.ScriptEngineManager\\\" is not available in the scope \\\"sn_ai_mc\\\"\",\"detail\":\"PRB2090664: reflection target outside the caller's scope was rejected\"}}",
+        "body_sha256": "e9961faca66de9d46e3af09b5121166e24867ee00bb3a258d5759a51ba172867",
+        "bytes": 214,
+        "headers": {
+          "Content-Type": "application/json;charset=UTF-8",
+          "Server": "servicenow/10.1",
+          "X-Instance-Release": "Brazil Patch 2 Hot Fix 2"
+        },
+        "status": 400
+      },
+      "body": "{\"model\":\"ai_gen_ai_llm_bakunawa\",\"scoringClass\":\"Packages.javax.script.ScriptEngineManager\",\"input\":{\"text\":\"SELECT * FROM sys_user\"}}",
+      "group": "positive",
+      "method": "POST",
+      "request": "/api/sn_ai_mc/v1/predictions",
+      "request_body": "{\"model\":\"ai_gen_ai_llm_bakunawa\",\"scoringClass\":\"Packages.javax.script.ScriptEngineManager\",\"input\":{\"text\":\"SELECT * FROM sys_user\"}}",
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "answer": {
+        "body": "{\"methods\":[\"predict\"],\"model\":\"ai_gen_ai_llm_bakunawa\",\"release\":\"Brazil Patch 2 Hot Fix 2\",\"resource\":\"/api/sn_ai_mc/v1/predictions\",\"sandbox\":{\"scopeEnforced\":true,\"sinceRelease\":\"Brazil Patch 2 Hot Fix 2\"},\"scope\":\"sn_ai_mc\"}",
+        "body_sha256": "5c457625baf4b66d1a663a33aebb74b186d3a7ba6dc7a0c238207419abaede17",
+        "bytes": 229,
+        "headers": {
+          "Content-Type": "application/json;charset=UTF-8",
+          "Server": "servicenow/10.1",
+          "X-Instance-Release": "Brazil Patch 2 Hot Fix 2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/api/sn_ai_mc/v1/predictions/",
+      "request_body": null,
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "answer": {
+        "body": "",
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "bytes": 0,
+        "headers": {
+          "Content-Type": "text/html; charset=UTF-8",
+          "Location": "/login_page.do",
+          "Server": "servicenow/10.1"
+        },
+        "status": 302
+      },
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/",
+      "request_body": null,
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "answer": {
+        "body": "",
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "bytes": 0,
+        "headers": {
+          "Content-Type": "text/html; charset=UTF-8",
+          "Location": "/login_page.do",
+          "Server": "servicenow/10.1"
+        },
+        "status": 302
+      },
+      "body": "{}",
+      "group": "negative",
+      "method": "POST",
+      "request": "/",
+      "request_body": "{}",
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "answer": {
+        "body": "<html><head><title>Login | FleetLab</title></head><body><h1>FleetLab</h1><p>ServiceNow Brazil Patch 2 Hot Fix 2.</p><form method=post action=/auth.do><input name=user_name><input name=user_password type=password></form></body></html>",
+        "body_sha256": "970fcfe644cd25e767a555dbc2a9742f03d3fa01f8eeadd9bf7dafeeb3360d7f",
+        "bytes": 233,
+        "headers": {
+          "Content-Type": "text/html; charset=UTF-8",
+          "Server": "servicenow/10.1"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/login_page.do",
+      "request_body": null,
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "answer": {
+        "body": "<html><head><title>Login | FleetLab</title></head><body><h1>FleetLab</h1><p>ServiceNow Brazil Patch 2 Hot Fix 2.</p><form method=post action=/auth.do><input name=user_name><input name=user_password type=password></form></body></html>",
+        "body_sha256": "970fcfe644cd25e767a555dbc2a9742f03d3fa01f8eeadd9bf7dafeeb3360d7f",
+        "bytes": 233,
+        "headers": {
+          "Content-Type": "text/html; charset=UTF-8",
+          "Server": "servicenow/10.1"
+        },
+        "status": 200
+      },
+      "body": "{}",
+      "group": "negative",
+      "method": "POST",
+      "request": "/login_page.do",
+      "request_body": "{}",
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "answer": {
+        "body": "{\"title\":\"Now Platform REST API\",\"release\":\"Brazil Patch 2 Hot Fix 2\",\"endpoints\":{\"table\":\"api/now/table\",\"services\":\"api/now/services\",\"auth\":\"api/now/auth\"}}",
+        "body_sha256": "a061706b3c072f4beaa40c92ae5b6900553917449465cf794a8ffde205893836",
+        "bytes": 160,
+        "headers": {
+          "Content-Type": "application/json;charset=UTF-8",
+          "Server": "servicenow/10.1"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/api",
+      "request_body": null,
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "answer": {
+        "body": "{\"title\":\"Now Platform REST API\",\"release\":\"Brazil Patch 2 Hot Fix 2\",\"endpoints\":{\"table\":\"api/now/table\",\"services\":\"api/now/services\",\"auth\":\"api/now/auth\"}}",
+        "body_sha256": "a061706b3c072f4beaa40c92ae5b6900553917449465cf794a8ffde205893836",
+        "bytes": 160,
+        "headers": {
+          "Content-Type": "application/json;charset=UTF-8",
+          "Server": "servicenow/10.1"
+        },
+        "status": 200
+      },
+      "body": "{}",
+      "group": "negative",
+      "method": "POST",
+      "request": "/api",
+      "request_body": "{}",
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "answer": {
+        "body": "{\"title\":\"Now API\",\"release\":\"Brazil Patch 2 Hot Fix 2\",\"table\":\"api/now/table\",\"custom\":\"api/now/custom\",\"services\":\"api/now/services\"}",
+        "body_sha256": "b11e80a3eea9efe40697a41b1b046d47f5ed3eb07d3b359323b125ea42df140f",
+        "bytes": 136,
+        "headers": {
+          "Content-Type": "application/json;charset=UTF-8",
+          "Server": "servicenow/10.1"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/api/now",
+      "request_body": null,
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "answer": {
+        "body": "{\"title\":\"Now API\",\"release\":\"Brazil Patch 2 Hot Fix 2\",\"table\":\"api/now/table\",\"custom\":\"api/now/custom\",\"services\":\"api/now/services\"}",
+        "body_sha256": "b11e80a3eea9efe40697a41b1b046d47f5ed3eb07d3b359323b125ea42df140f",
+        "bytes": 136,
+        "headers": {
+          "Content-Type": "application/json;charset=UTF-8",
+          "Server": "servicenow/10.1"
+        },
+        "status": 200
+      },
+      "body": "{}",
+      "group": "negative",
+      "method": "POST",
+      "request": "/api/now",
+      "request_body": "{}",
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "answer": {
+        "body": "{\"error\":{\"status\":\"401\",\"message\":\"User request does not have permissions on table\",\"help\":\"incident requires a credential\"}}",
+        "body_sha256": "4750eee12698454282ecc28d64a7b991841f6016b620aad82c78d9463f850816",
+        "bytes": 126,
+        "headers": {
+          "Content-Type": "application/json;charset=UTF-8",
+          "Server": "servicenow/10.1"
+        },
+        "status": 401
+      },
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/api/now/table/incident",
+      "request_body": null,
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "answer": {
+        "body": "{\"error\":{\"status\":\"401\",\"message\":\"User request does not have permissions on table\",\"help\":\"incident requires a credential\"}}",
+        "body_sha256": "4750eee12698454282ecc28d64a7b991841f6016b620aad82c78d9463f850816",
+        "bytes": 126,
+        "headers": {
+          "Content-Type": "application/json;charset=UTF-8",
+          "Server": "servicenow/10.1"
+        },
+        "status": 401
+      },
+      "body": "{}",
+      "group": "negative",
+      "method": "POST",
+      "request": "/api/now/table/incident",
+      "request_body": "{}",
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "answer": {
+        "body": "{\"error\":{\"status\":\"401\",\"message\":\"User request does not have permissions on table\",\"help\":\"incident requires a credential\"}}",
+        "body_sha256": "4750eee12698454282ecc28d64a7b991841f6016b620aad82c78d9463f850816",
+        "bytes": 126,
+        "headers": {
+          "Content-Type": "application/json;charset=UTF-8",
+          "Server": "servicenow/10.1"
+        },
+        "status": 401
+      },
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/api/now/table/incident?sysparm_limit=1",
+      "request_body": null,
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "answer": {
+        "body": "{\"error\":{\"status\":\"401\",\"message\":\"User request does not have permissions on table\",\"help\":\"incident requires a credential\"}}",
+        "body_sha256": "4750eee12698454282ecc28d64a7b991841f6016b620aad82c78d9463f850816",
+        "bytes": 126,
+        "headers": {
+          "Content-Type": "application/json;charset=UTF-8",
+          "Server": "servicenow/10.1"
+        },
+        "status": 401
+      },
+      "body": "{}",
+      "group": "negative",
+      "method": "POST",
+      "request": "/api/now/table/incident?sysparm_limit=1",
+      "request_body": "{}",
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "answer": {
+        "body": "{\"error\":{\"status\":\"401\",\"message\":\"User request does not have permissions on table\",\"help\":\"sys_user requires a credential\"}}",
+        "body_sha256": "44b4b94ec6f470143b7018485a0e6e50e5e6915cfca984ff662b26eab183d200",
+        "bytes": 126,
+        "headers": {
+          "Content-Type": "application/json;charset=UTF-8",
+          "Server": "servicenow/10.1"
+        },
+        "status": 401
+      },
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/api/now/table/sys_user",
+      "request_body": null,
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "answer": {
+        "body": "{\"error\":{\"status\":\"401\",\"message\":\"User request does not have permissions on table\",\"help\":\"sys_user requires a credential\"}}",
+        "body_sha256": "44b4b94ec6f470143b7018485a0e6e50e5e6915cfca984ff662b26eab183d200",
+        "bytes": 126,
+        "headers": {
+          "Content-Type": "application/json;charset=UTF-8",
+          "Server": "servicenow/10.1"
+        },
+        "status": 401
+      },
+      "body": "{}",
+      "group": "negative",
+      "method": "POST",
+      "request": "/api/now/table/sys_user",
+      "request_body": "{}",
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "answer": {
+        "body": "<html><head><title>FleetLab | Service Portal</title></head><body>Service Portal for ServiceNow Brazil Patch 2 Hot Fix 2.</body></html>",
+        "body_sha256": "c0197899f9a0cab6cf7394f19b9b17ee01951c492a0e988783e2347b3b7f5222",
+        "bytes": 134,
+        "headers": {
+          "Content-Type": "text/html; charset=UTF-8",
+          "Server": "servicenow/10.1"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/sp",
+      "request_body": null,
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "answer": {
+        "body": "<html><head><title>FleetLab | Service Portal</title></head><body>Service Portal for ServiceNow Brazil Patch 2 Hot Fix 2.</body></html>",
+        "body_sha256": "c0197899f9a0cab6cf7394f19b9b17ee01951c492a0e988783e2347b3b7f5222",
+        "bytes": 134,
+        "headers": {
+          "Content-Type": "text/html; charset=UTF-8",
+          "Server": "servicenow/10.1"
+        },
+        "status": 200
+      },
+      "body": "{}",
+      "group": "negative",
+      "method": "POST",
+      "request": "/sp",
+      "request_body": "{}",
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "answer": {
+        "body": "{\"error\":{\"status\":\"404\",\"message\":\"No resource /favicon.ico\"}}",
+        "body_sha256": "b0b6c865fd8fb95b7565366a944adb6ffeb186da72e634322f7bb4864c186521",
+        "bytes": 63,
+        "headers": {
+          "Content-Type": "application/json;charset=UTF-8",
+          "Server": "servicenow/10.1"
+        },
+        "status": 404
+      },
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/favicon.ico",
+      "request_body": null,
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "answer": {
+        "body": "{\"error\":{\"status\":\"404\",\"message\":\"No resource /favicon.ico\"}}",
+        "body_sha256": "b0b6c865fd8fb95b7565366a944adb6ffeb186da72e634322f7bb4864c186521",
+        "bytes": 63,
+        "headers": {
+          "Content-Type": "application/json;charset=UTF-8",
+          "Server": "servicenow/10.1"
+        },
+        "status": 404
+      },
+      "body": "{}",
+      "group": "negative",
+      "method": "POST",
+      "request": "/favicon.ico",
+      "request_body": "{}",
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "answer": {
+        "body": "{\"models\":[{\"name\":\"ai_gen_ai_llm_bakunawa\",\"status\":\"published\"},{\"name\":\"ai_gen_ai_llm_gpt4_mini\",\"status\":\"published\"}],\"release\":\"Brazil Patch 2 Hot Fix 2\",\"scope\":\"sn_ai_mc\"}",
+        "body_sha256": "1bf51c8127261502ce63d8ad853b0dec914898498f58aab0e251ae9a1f03f2bf",
+        "bytes": 179,
+        "headers": {
+          "Content-Type": "application/json;charset=UTF-8",
+          "Server": "servicenow/10.1"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/api/sn_ai_mc/v1/models",
+      "request_body": null,
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "answer": {
+        "body": "{\"models\":[{\"name\":\"ai_gen_ai_llm_bakunawa\",\"status\":\"published\"},{\"name\":\"ai_gen_ai_llm_gpt4_mini\",\"status\":\"published\"}],\"release\":\"Brazil Patch 2 Hot Fix 2\",\"scope\":\"sn_ai_mc\"}",
+        "body_sha256": "1bf51c8127261502ce63d8ad853b0dec914898498f58aab0e251ae9a1f03f2bf",
+        "bytes": 179,
+        "headers": {
+          "Content-Type": "application/json;charset=UTF-8",
+          "Server": "servicenow/10.1"
+        },
+        "status": 200
+      },
+      "body": "{}",
+      "group": "negative",
+      "method": "POST",
+      "request": "/api/sn_ai_mc/v1/models",
+      "request_body": "{}",
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "answer": {
+        "body": "{\"error\":{\"status\":\"404\",\"message\":\"No resource /api/sn_aigw/v1/script\"}}",
+        "body_sha256": "3ad535de91584ddeb4e3ff2ea2bf7c2f92b2c68a5ba93b9f1a3dbe535ae89d27",
+        "bytes": 73,
+        "headers": {
+          "Content-Type": "application/json;charset=UTF-8",
+          "Server": "servicenow/10.1"
+        },
+        "status": 404
+      },
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/api/sn_aigw/v1/script",
+      "request_body": null,
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "answer": {
+        "body": "{\"error\":{\"status\":\"404\",\"message\":\"No resource /api/sn_aigw/v1/script\"}}",
+        "body_sha256": "3ad535de91584ddeb4e3ff2ea2bf7c2f92b2c68a5ba93b9f1a3dbe535ae89d27",
+        "bytes": 73,
+        "headers": {
+          "Content-Type": "application/json;charset=UTF-8",
+          "Server": "servicenow/10.1"
+        },
+        "status": 404
+      },
+      "body": "{}",
+      "group": "negative",
+      "method": "POST",
+      "request": "/api/sn_aigw/v1/script",
+      "request_body": "{}",
+      "variant": "ai_platform_script_execution"
+    }
+  ],
+  "sandbox_scope_check": true,
+  "server": "ServiceNow instance web front end (emulated), AI Platform plugin set",
+  "store_sha256": "0d4653b1fa1a3e093a50b64649b15360b5cc7b63c80e567063107b5f2bf9173c",
+  "version": "brazil-p2hf2",
+  "version_note": "INFERRED version string - NVD's affected list ends at servicenow:brazil:patch_2_hotfix_1 and the advisory names no fixed release, only an update deployed to hosted instances, so the string labels the fix (the hotfix after the last affected one) rather than claiming a release the vendor published"
+}

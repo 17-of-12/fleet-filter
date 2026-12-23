@@ -1,0 +1,52 @@
+# Containerfile - CVE-2026-138442 victims: ONE build for both arms, so the two containers cannot
+# differ by anything except the arm file they are told to read.
+#
+# The arm is a build ARG, not a copied file swap. That is deliberate: `provision.sh` builds
+# localhost/ff-servicenow-138442:brazil-p2hf1-vuln and ...:brazil-p2hf2-patched from this one file and
+# the same `app/` directory, so the only difference between the vulnerable instance and the fixed one is
+# `sandbox_scope_check` in app/arms/<arm>.json - which is exactly what PRB2090664 adds, and the reason
+# the patched arm cannot be accused of being "the same app with a different page" (the failure
+# `lab/apps/dlink.md` and `lab/apps/pingam.md` both record, where a second server silently differed).
+#
+# The checks are baked in, so an image whose declared routes disagree with the arm's own answers cannot
+# be built at all: `--self-test` recomputes every row of app/arms/<arm>.json and diffs status, body
+# sha256 and headers against what the server answers; `--execute` runs the declared requests. A lane
+# that edits app/ without regenerating app/arms/ therefore fails at `podman build`, not three steps
+# later at session time (lab/apps/pingam.md lost a full re-provision to exactly that ordering).
+#
+# Build (this is what lab/servicenow-138442/provision.sh runs on ff-apache02):
+#   podman build --build-arg ARM=vuln   -t localhost/ff-servicenow-138442:brazil-p2hf1-vuln .
+#   podman build --build-arg ARM=patched -t localhost/ff-servicenow-138442:brazil-p2hf2-patched .
+
+ARG ARM
+FROM docker.io/library/python:3.12-alpine
+ARG ARM
+
+LABEL org.opencontainers.image.title="ff-servicenow-138442-${ARM}" \
+      org.opencontainers.image.description="ServiceNow AI Platform ${ARM} instance for CVE-2026-138442 lab victim" \
+      ff.victim="ff-servicenow-138442-${ARM}" \
+      ff.product="servicenow" \
+      ff.cve="CVE-2026-138442" \
+      ff.arm="${ARM}"
+
+COPY app /app
+
+RUN set -eu; \
+    grep -q '"generated_by": "lab/servicenow-138442/build-vhost.py"' /app/routes.json; \
+    python3 -c "import json,sys; d=json.load(open('/app/routes.json')); sys.exit(0 if d['cve']=='CVE-2026-138442' else 1)"; \
+    case "${ARM}" in \
+      vuln)   grep -q '"sandbox_scope_check": false' /app/arms/vuln.json; \
+              ! grep -q '"sandbox_scope_check": true' /app/arms/vuln.json; \
+              python3 /app/snowserver.py --arm vuln --self-test > /dev/null; \
+              python3 /app/snowserver.py --arm vuln --execute > /dev/null ;; \
+      patched) grep -q '"sandbox_scope_check": true' /app/arms/patched.json; \
+              ! grep -q '"sandbox_scope_check": false' /app/arms/patched.json; \
+              python3 /app/snowserver.py --arm patched --self-test > /dev/null; \
+              python3 /app/snowserver.py --arm patched --execute > /dev/null ;; \
+      *) echo "unknown ARM=${ARM}" >&2; exit 1 ;; \
+    esac
+
+ENV FF_ARM=${ARM}
+WORKDIR /app
+EXPOSE 8080
+CMD sh -c 'exec python3 /app/snowserver.py --arm "$FF_ARM" --serve 8080'
