@@ -83,6 +83,27 @@ class AFailedLaneWithARetryInFlight(unittest.TestCase):
         self.assertNotIn("publish-drift", self.retrying(rows, 1797937200.0),
                          "a `started` row 27 h old still exempts its lane, 27 h after the attempt died")
 
+    # 2026-12-23T06:00:00Z, 71 minutes into the session that began at 04:49:07Z.
+    HANDOVER = 1798005600.0
+
+    def test_a_retry_started_in_the_same_second_as_the_failure_still_counts(self):
+        """The 2026-12-23 04:49:07Z handover: 127507 failed at that stamp, 138442 began at that stamp.
+
+        Comparing finished_at against the next start's `at` with `>` lost it - the two stamps are
+        equal - and the probe logged `lane cve-worker last run failed 81 min ago` at 06:02Z against a
+        session that was running. The newest row for the lane is what decides, by journal order.
+        """
+        rows = [
+            row("cve-worker", "started", "2026-12-23T00:48:00+00:00", cve="CVE-2026-127507"),
+            row("cve-worker", "failed", "2026-12-23T00:48:00+00:00",
+                finished_at="2026-12-23T04:49:07+00:00", cve="CVE-2026-127507",
+                detail="cve-worker-drain: session exited 1; attempt 1 of 3"),
+            row("cve-worker", "started", "2026-12-23T04:49:07+00:00", cve="CVE-2026-138442"),
+        ]
+        self.assertIn("cve-worker", self.retrying(rows, self.HANDOVER),
+                      "a retry that began in the same second as the failure is not counted as in flight")
+        self.assertEqual([f for f in self.probe(rows, self.HANDOVER) if "last run failed" in f], [])
+
     def test_a_retry_already_started_is_not_stuck(self):
         """The shape of 2026-12-22 10:02-11:02Z: failed at 09:53:48Z, retry started 10:40:58Z."""
         rows = [
