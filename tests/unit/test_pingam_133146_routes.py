@@ -36,16 +36,32 @@ What this file pins
 * `build-vhost.py --check` exits 0: the committed artefacts are the current render, which is the
   cheapest statement that nothing in `app/` was hand-edited or left behind by a generator change.
 
+friction-205 (the `ProvenanceIsScopedToTheEntryNotTheStore` class below)
+------------------------------------------------------------------------
+The same artefacts also embedded `store_sha256` - the sha256 of the *whole* store file, every lane's
+entry in one number - and `--check` compares the committed bytes, so a store edit anywhere re-rendered
+them everywhere. Adding CVE-2026-127507 moved the store from 6312a1f0e459 to db3a3bb2bcb5 and put this
+lane's three files red in a branch that had not touched them; the only way that branch could go green
+was to re-render a sibling lane's artefacts (`b7e07e00` is that commit). The artefacts now carry
+`entry_sha256` - the entry this lane renders from, the value `gen_store_entry.py
+--rendered-entry-sha256` prints - and report the store digest through `build-vhost.py --store-sha256`
+instead of embedding it. Pinned here: the field is the entry's and not the store's on all three files;
+a store file whose bytes moved for someone else's reason renders the same bytes; the reported digest
+follows `--store` (the old line hashed the default store whatever `--store` said); and a hand edit
+still fails `--check`, because removing one field was not supposed to make the check looser.
+
 Exit status: 0 = every check passed, 1 = at least one failed. The generator needs PyYAML; on an
 interpreter without it the cases skip and say so, the same answer `tests/unit/test_gen_store_entry.py`
 gives with its exit 2.
 """
 
 import importlib.util
+import hashlib
 import json
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -230,6 +246,143 @@ class ArmSpecRowsMatchTheirRouteRow(unittest.TestCase):
                               text=True, timeout=120)
         self.assertEqual(0, proc.returncode,
                          "build-vhost.py --check: %s" % (proc.stdout + proc.stderr).strip()[:400])
+
+
+@unittest.skipUnless(requires_yaml(), "PyYAML is required to import lab/pingam-133146/gen_store_entry.py")
+class ProvenanceIsScopedToTheEntryNotTheStore(unittest.TestCase):
+    """friction-205: whose hash a generated artefact is allowed to carry.
+
+    `build-vhost.py` wrote `store_sha256` - sha256 of `controller/signatures/signatures.yaml`, i.e. all
+    forty-odd CVEs - into `app/routes.json` and both arm specs. `--check` is a byte comparison, so every
+    lane that added an entry re-rendered every other lane's files: the CVE-2026-127507 entry moved the
+    store (6312a1f0e459 -> db3a3bb2bcb5) and this lane read "not this render (sha256 fe14945db8d6 on
+    disk, b03dd57e612a rendered)" from a branch that had not touched it. The store-wide hash is the
+    controller's provenance and the ledger already quotes it per entry (`lab/exploits/*/manifest.json`);
+    what this lane's artefacts are a function of is one entry and one app file, so `entry_sha256` and
+    `app_sha256` is what they carry, and `--store-sha256` reports the store digest on request.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        """Load the generator and the builder once, and stage a store whose bytes have moved."""
+        cls.gen = load(GEN, "ff_pingam_gen_store_entry_for_provenance")
+        cls.bv = load(BUILD_VHOST, "ff_pingam_build_vhost_for_provenance")
+        with open(cls.gen.DEFAULT_STORE, encoding="utf-8") as handle:
+            store_text = handle.read()
+        # A sibling lane's edit, without touching the repository's store: same entry, different bytes.
+        cls._scratch = tempfile.TemporaryDirectory(prefix="ff-f205-store-")
+        cls.addClassCleanup(cls._scratch.cleanup)
+        cls.moved = os.path.join(cls._scratch.name, "signatures.yaml")
+        with open(cls.moved, "w", encoding="utf-8") as handle:
+            handle.write(store_text + "\n# friction-205: a signature this lane does not own\n")
+
+    def test_the_committed_artefacts_name_the_entry_and_not_the_whole_store(self):
+        """All three files carry `entry_sha256`, none carries `store_sha256`, and the value is the right one.
+
+        This is the assertion that fails on the pre-fix artefacts, which carried `store_sha256`
+        (16b8271e2507..., the store file) in all three and `entry_sha256` in only two of them. The
+        expected value is the generator's own answer, `gen_store_entry.py --rendered-entry-sha256`, so
+        the artefact and the command a reviewer would check it with cannot disagree (friction-105).
+        """
+        expected = self.gen.rendered_entry_sha256()
+        documents = {"routes.json": routes_document()}
+        for path in ARMS:
+            with open(path, encoding="utf-8") as handle:
+                documents[os.path.basename(path)] = json.load(handle)
+        for name, document in sorted(documents.items()):
+            self.assertEqual(expected, document.get("entry_sha256"),
+                             "app/%s does not carry the entry this lane renders from" % name)
+            self.assertNotIn("store_sha256", document,
+                             "app/%s embeds the whole store's hash again, which is the friction-205 "
+                             "field: it moves whenever any other CVE is added, and forced this lane to "
+                             "re-render in someone else's branch" % name)
+
+    def test_a_store_edit_this_lane_does_not_own_renders_the_same_bytes(self):
+        """The report's scenario: the store's bytes moved, this lane's artefacts did not have to.
+
+        Rendered through the CLI against a store file whose bytes differ from the repository's (one
+        unrelated signature added, so its sha256 moves) into a scratch directory, then compared with the
+        committed files. Before the fix there were two ways this went red for a lane that only edited the
+        store - the committed file disagreed with the render, which is what `--check` in the sibling's
+        branch reported - and the only reason `--check --store <file>` passed on *this* tree was that
+        line 97 hashed the default store whatever `--store` said, the second defect below pins.
+        """
+        with tempfile.TemporaryDirectory(prefix="ff-f205-stage-") as staging:
+            staged = os.path.join(staging, "app")
+            written = subprocess.run([sys.executable, BUILD_VHOST, "--out", staged,
+                                      "--store", self.moved], capture_output=True, text=True,
+                                     timeout=120)
+            self.assertEqual(0, written.returncode,
+                             "--out/--store failed: %s" % (written.stdout + written.stderr).strip()[:400])
+            targets = {"routes.json": os.path.join(staged, "routes.json")}
+            for arm in ("vuln", "patched"):
+                targets["arms/%s.json" % arm] = os.path.join(staged, "arms", "%s.json" % arm)
+            for name, path in sorted(targets.items()):
+                with open(path, encoding="utf-8") as handle:
+                    staged_text = handle.read()
+                with open(os.path.join(LANE, "app", name), encoding="utf-8") as handle:
+                    committed = handle.read()
+                self.assertEqual(committed, staged_text,
+                                 "app/%s changes when a store entry this lane does not own is added - "
+                                 "the artefact still depends on bytes owned by another lane"
+                                 % name)
+
+        # ...and the command the release gate runs, against the moved store, exits 0.
+        check = subprocess.run([sys.executable, BUILD_VHOST, "--check", "--store", self.moved],
+                               capture_output=True, text=True, timeout=120)
+        self.assertEqual(0, check.returncode,
+                         "--check --store <moved store>: %s" % (check.stdout + check.stderr).strip()[:400])
+
+    def test_the_reported_store_digest_is_the_store_being_read(self):
+        """`--store-sha256` answers the question the removed field used to hold, and honours `--store`.
+
+        The old code computed the value it embedded as `store_sha256(None if not explicit_entry else
+        path)`: with `--store x` and no `--entry` it hashed the *default* store while reading the routes
+        out of `x`, so the artefact could name a store its rows did not come from, and the flag's own
+        help ("hash this store file instead of the default") was not what the code did. The digest is
+        now asked for explicitly, once, from the file the build reads.
+        """
+        for path, label in ((None, "the repository store"), (self.moved, "the moved store copy")):
+            command = [sys.executable, BUILD_VHOST, "--store-sha256"] + ([] if path is None
+                                                                         else ["--store", path])
+            proc = subprocess.run(command, capture_output=True, text=True, timeout=120)
+            self.assertEqual(0, proc.returncode,
+                             "--store-sha256 for %s: %s" % (label, (proc.stdout + proc.stderr)[:300]))
+            with open(path or self.gen.DEFAULT_STORE, "rb") as handle:
+                expected = hashlib.sha256(handle.read()).hexdigest()
+            self.assertEqual(expected, proc.stdout.split()[0],
+                             "--store-sha256 for %s printed %r, the file hashes %s"
+                             % (label, proc.stdout.split()[0], expected))
+
+    def test_removing_the_field_did_not_make_the_check_looser(self):
+        """A hand edit anywhere else still fails `--check` - one field left, no field is now ignored.
+
+        The alternative fix was to keep `store_sha256` and teach `--check` to skip it, the way
+        `tests/unit/test_topologies.py` skips `generated_at`; that would have stopped `--check` meaning
+        "this file is the render". So the check stays a byte comparison and this test proves it: render
+        into a scratch directory, change one byte of one row, and `--check --out` has to refuse it.
+        """
+        with tempfile.TemporaryDirectory(prefix="ff-f205-tamper-") as staging:
+            staged = os.path.join(staging, "app")
+            subprocess.run([sys.executable, BUILD_VHOST, "--out", staged], capture_output=True,
+                           text=True, timeout=120, check=True)
+            clean = subprocess.run([sys.executable, BUILD_VHOST, "--check", "--out", staged],
+                                   capture_output=True, text=True, timeout=120)
+            self.assertEqual(0, clean.returncode,
+                             "a fresh render of itself failed: %s"
+                             % (clean.stdout + clean.stderr).strip()[:400])
+            path = os.path.join(staged, "routes.json")
+            with open(path, encoding="utf-8") as handle:
+                document = json.load(handle)
+            document["routes"][0]["request"] += "/tampered"
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(document, handle, indent=1, sort_keys=True)
+            tampered = subprocess.run([sys.executable, BUILD_VHOST, "--check", "--out", staged],
+                                      capture_output=True, text=True, timeout=120)
+            self.assertEqual(1, tampered.returncode,
+                             "--check accepted a hand-edited routes.json: %s"
+                             % (tampered.stdout + tampered.stderr).strip()[:400])
+            self.assertIn("routes.json", tampered.stdout)
 
 
 @unittest.skipUnless(requires_yaml(), "PyYAML is required to import lab/pingam-133146/poc.py")

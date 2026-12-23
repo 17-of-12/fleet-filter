@@ -162,6 +162,12 @@ SCRATCH_PREFIXES = (
     ("ff-istext", "tests/unit/test_export_policy.py"),
     ("ff-stamp", "tests/unit/test_export_policy.py"),
     ("ff-store-comments", "tests/unit/test_exploit_upstream.py"),
+    # friction-205's provenance cases stage a moved store, a rendered tree and a tampered artefact in
+    # TemporaryDirectory prefixes of their own; the friction-213 gate (test_prune_scratch.py re-derives
+    # every prefix the sources write and fails on one the reaper cannot name) is what they were missing.
+    ("ff-f205-store", "tests/unit/test_pingam_133146_routes.py:273"),
+    ("ff-f205-stage", "tests/unit/test_pingam_133146_routes.py:310"),
+    ("ff-f205-tamper", "tests/unit/test_pingam_133146_routes.py:365"),
     ("fleet-filter-preflight", "tests/unit/test_pi_preflight.py"),
     ("gh-token", "bin/gh-token, tests/unit/test_gh_token_broker.py"),
     ("gw-ab-test", "tests/unit/test_gw_ab.py"),
@@ -378,11 +384,21 @@ def build_plan(path, now=None, overrides=None):
         "young": {},
         "protected": [],
         "unknown": [],
+        # The denominator and the one lossy step, stamped into the plan so "every entry is accounted
+        # for" is checkable against the plan itself rather than against a second `os.listdir` of a
+        # directory other processes are writing (the live-tmp/ smoke test compared its count with a
+        # re-listing and went red with `11237 classified, 11238 listed` when another session created a
+        # scratch entry between the two). listed = buckets + young + vanished, always - an entry
+        # `age_days` stat'd after it was already removed is counted as vanished rather than dropped on
+        # the floor.
+        "listed": 0,
+        "vanished": 0,
     }
     try:
         names = sorted(os.listdir(path))
     except OSError as problem:
         raise SystemExit("prune-scratch: cannot read %s: %s" % (path, problem))
+    plan["listed"] = len(names)
     for name in names:
         entry = os.path.join(path, name)
         category, _reason = classify(name, os.path.isdir(entry) and not os.path.islink(entry))
@@ -394,6 +410,7 @@ def build_plan(path, now=None, overrides=None):
             continue
         age = age_days(entry, now)
         if age is None:
+            plan["vanished"] += 1
             continue
         if age < age_for(category, overrides):
             plan["young"][category] = plan["young"].get(category, 0) + 1

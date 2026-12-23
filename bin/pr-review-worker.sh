@@ -255,10 +255,14 @@ within two hours, an accepted item becomes a queued fix, and a budgeted session 
 records is the obstacle the next session pays for again.
 
 STAGE 2 - verifier subagent, on the findings and nothing else.
-  Spawn a SECOND subagent with the reviewer's findings verbatim. Per finding: CONFIRMED with file:line,
-  or REFUTED with a measurement (sha256 of the file AS PUBLISHED on the head branch, a count in the
-  evidence, a command's output). Nothing else. This is what stops a false finding costing a round - a
-  reviewer here twice reported a hash mismatch by hashing the private tree.
+  Spawn a SECOND subagent of the same read-only class (fleet-filter-reviewer) - a fresh dispatch, not
+  the stage 1 instance, because the lane owns one read-only class and stage 2 asks for a second
+  instance of it, not a second name (friction-203: the line named nothing, the session guessed
+  general-purpose, and the harness answered "Unknown agent"). Give it the reviewer's findings
+  verbatim. Per finding: CONFIRMED with file:line, or REFUTED with a measurement (sha256 of the file
+  AS PUBLISHED on the head branch, a count in the evidence, a command's output). Nothing else. This is
+  what stops a false finding costing a round - a reviewer here twice reported a hash mismatch by
+  hashing the private tree.
 
 STAGE 3 - act, on verified findings only.
   CONFIRMED: fix in ${REPO} on main, and commit the fix under the worktree lock - the checkout is

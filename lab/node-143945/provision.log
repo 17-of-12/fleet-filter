@@ -1,0 +1,73 @@
+## operator@10.20.0.226 sudo -n podman build --build-arg BASE_IMAGE=docker.io/library/node:26.15.0 -t localhost/ff-node-143945:26.15.0-vuln /tmp/ff-node-143945-stage
+STEP 1/11: FROM docker.io/library/node:26.15.0
+STEP 2/11: ARG EXPECTED_NODE_VERSION=v26.15.0
+--> Using cache 3c320107139fc98cf0eef808dbd67da8ed1a1ff4f0bf449b9b347d3cbf335ef2
+--> 3c320107139
+STEP 3/11: ARG ARM=vuln
+--> Using cache b0a6dec778c8f51adb9b4704815778af386f62d4921c8cf4fe2324f4011f305f
+--> b0a6dec778c
+STEP 4/11: ARG EXPECTED_PROBE_RESULT=VULNERABLE
+--> Using cache 7e546857af478ab64f23ae9635b46324a17c17fc29f4498fef0160e1eb4f616b
+--> 7e546857af4
+STEP 5/11: LABEL org.opencontainers.image.title="ff-node-143945-${ARM}"       org.opencontainers.image.description="Node.js ${ARM} (${EXPECTED_NODE_VERSION}) for CVE-2026-143945"       ff.victim="ff-node-143945-${ARM}"       ff.product="nodejs-v8"       ff.cve="CVE-2026-143945"       ff.arm="${ARM}"       ff.node="${EXPECTED_NODE_VERSION}"
+--> Using cache 929455d96841da5c7e87a344469ca48d06009c33aba4458e1ea62fa26daf20b5
+--> 929455d9684
+STEP 6/11: COPY app /opt/app
+--> Using cache 7569b974dd75a6150ad6f90085c0e0a9d92f4bf7ae3ad8db101a92e875442861
+--> 7569b974dd7
+STEP 7/11: RUN set -eu;     actual="$(node --version)";     if [ "$actual" != "${EXPECTED_NODE_VERSION}" ]; then       echo "base image reports $actual, arms.tsv says ${EXPECTED_NODE_VERSION}" >&2; exit 1;     fi;     printf 'node %s  v8 %s\n' "$(node --version)" "$(node -p process.versions.v8)" > /opt/app/build-version.txt;     set +e; node /opt/app/local_poc.js 10000 > /opt/app/build-probe.txt 2>&1; rc=$?; set -e;     printf 'probe exit status: %s\n' "$rc" >> /opt/app/build-probe.txt;     cat /opt/app/build-probe.txt;     grep -q "^result: ${EXPECTED_PROBE_RESULT}$" /opt/app/build-probe.txt
+--> Using cache f2ac5d01cda46cf0a757a82ae10f78da9448be5925121c3946c4632a6ae1ce1b
+--> f2ac5d01cda
+STEP 8/11: ENV HOST=0.0.0.0
+--> Using cache d41bf3f2249dde9a80978e4887e9f577433c4cad3f7fc01e96d16271aa4bb691
+--> d41bf3f2249
+STEP 9/11: ENV PORT=8080
+--> Using cache a46ac157baa233a09fced30d8f09a8762cdc75a298abc4d6dc3dbcad98375dfb
+--> a46ac157baa
+STEP 10/11: EXPOSE 8080
+--> Using cache 2df5e5fe380944d5574f30574b67a6529bdb9dd6609da2169f101539d9d7991c
+--> 2df5e5fe380
+STEP 11/11: CMD ["node", "/opt/app/http-target.js"]
+--> Using cache d98b8fe15144c96006544b4bc70458659d7f2accfb88c5dfcca802e013e47e1c
+COMMIT localhost/ff-node-143945:26.15.0-vuln
+--> d98b8fe1514
+Successfully tagged localhost/ff-node-143945:26.15.0-vuln
+d98b8fe15144c96006544b4bc70458659d7f2accfb88c5dfcca802e013e47e1c
+## operator@10.20.0.226 sudo -n podman build --build-arg BASE_IMAGE=docker.io/library/node:26.15.1 -t localhost/ff-node-143945:26.15.1-patched /tmp/ff-node-143945-stage
+STEP 1/11: FROM docker.io/library/node:26.15.1
+STEP 2/11: ARG EXPECTED_NODE_VERSION=v26.15.0
+--> Using cache 1b09dc27a60283a73aa6e09bc2164fb0136d72a07432857defe84123c81f12b5
+--> 1b09dc27a60
+STEP 3/11: ARG ARM=vuln
+--> Using cache 9a9ee88155bdcd239b75494b66c18328c9bb882b69b6db257bcc60760103e337
+--> 9a9ee88155b
+STEP 4/11: ARG EXPECTED_PROBE_RESULT=VULNERABLE
+--> Using cache ed33a5545d03ff434d054a355863572d20e21ed22f3337d2de282e404e476ceb
+--> ed33a5545d0
+STEP 5/11: LABEL org.opencontainers.image.title="ff-node-143945-${ARM}"       org.opencontainers.image.description="Node.js ${ARM} (${EXPECTED_NODE_VERSION}) for CVE-2026-143945"       ff.victim="ff-node-143945-${ARM}"       ff.product="nodejs-v8"       ff.cve="CVE-2026-143945"       ff.arm="${ARM}"       ff.node="${EXPECTED_NODE_VERSION}"
+--> Using cache 58ad2607e889e8e15133e9be387fa90e6c422330a394c8a373ec47d8f4906a96
+--> 58ad2607e88
+STEP 6/11: COPY app /opt/app
+--> Using cache 04e7aa41ad225cfbff6b65fedffa5911aa8ae54f27aab8bf51a5535309711bc7
+--> 04e7aa41ad2
+STEP 7/11: RUN set -eu;     actual="$(node --version)";     if [ "$actual" != "${EXPECTED_NODE_VERSION}" ]; then       echo "base image reports $actual, arms.tsv says ${EXPECTED_NODE_VERSION}" >&2; exit 1;     fi;     printf 'node %s  v8 %s\n' "$(node --version)" "$(node -p process.versions.v8)" > /opt/app/build-version.txt;     set +e; node /opt/app/local_poc.js 10000 > /opt/app/build-probe.txt 2>&1; rc=$?; set -e;     printf 'probe exit status: %s\n' "$rc" >> /opt/app/build-probe.txt;     cat /opt/app/build-probe.txt;     grep -q "^result: ${EXPECTED_PROBE_RESULT}$" /opt/app/build-probe.txt
+--> Using cache 6553160552384e077aa5bf7984276feda2ba89b6ac20d02e24a210d28d921f2f
+--> 65531605523
+STEP 8/11: ENV HOST=0.0.0.0
+--> Using cache 747201bde45ab03142facdb34809d08a7809b10f7880a957bc6271dbbecfecca
+--> 747201bde45
+STEP 9/11: ENV PORT=8080
+--> Using cache 96c0fc509c254ccd9b695b50d3e17747dc89754f313c9b444783db734c4823b4
+--> 96c0fc509c2
+STEP 10/11: EXPOSE 8080
+--> Using cache 0ec879ba27aee640ce4ddd3b2dec7418176aecabbd53e7c433182e9f582a50f7
+--> 0ec879ba27a
+STEP 11/11: CMD ["node", "/opt/app/http-target.js"]
+--> Using cache 787d2dbf03372d9c1ae1d00d28b659165755ad3dc7c9363c45de3c3c1bd137d4
+COMMIT localhost/ff-node-143945:26.15.1-patched
+--> 787d2dbf033
+Successfully tagged localhost/ff-node-143945:26.15.1-patched
+787d2dbf03372d9c1ae1d00d28b659165755ad3dc7c9363c45de3c3c1bd137d4
+## 2026-12-23T13:19:03Z container state
+vuln  ff-node-143945-vuln  running d98b8fe15144c96006544b4bc70458659d7f2accfb88c5dfcca802e013e47e1c 0ab4bf7a82377bc7ab1ea15be897554137d6e70a2fd31e800b3ec711aa3ef8eb
+patched  ff-node-143945-patched  running 787d2dbf03372d9c1ae1d00d28b659165755ad3dc7c9363c45de3c3c1bd137d4 52384e2f6ef2076f7d92440972a73cb38560aab9ca5e5d54227f85123c01cdba

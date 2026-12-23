@@ -681,6 +681,38 @@ class Chain(unittest.TestCase):
                          "the chain ran past a failed step, or dropped the step's arguments")
 
 
+class DeferredLane(unittest.TestCase):
+    """friction-194/208: a lane exiting 75 (busy lock) is recorded deferred, not failed.
+
+    bin/check.sh answers 75 when a step could not run, and bin/publish-if-drift.sh carries that 75 out
+    of its own gate and publish calls. OUTCOME_NAMES had no entry for 75, so the dispatcher journalled
+    the lane `failed`, exited 1 and the digest charged the day to the loop's lane-failure count - a
+    busy host reading as a broken loop.
+    """
+
+    def setUp(self):
+        """One scratch repository whose one fake step exits 75."""
+        self.state = scratch()
+        self.addCleanup(shutil.rmtree, str(self.state), True)
+        self.repo = Path(self.state) / "repo"
+        write_script(self.repo / "bin" / "first.sh", "exit 75\n")
+        self.env = lane_env(self.repo, self.state)
+
+    def test_a_lane_exiting_75_is_deferred_and_the_pass_is_not_a_failure(self):
+        """75 -> outcome `deferred`, pass exits 0 with a message naming the deferral."""
+        item = {"kind": "manual", "lane": "friction", "cve": None, "pull": None, "mode": None,
+                "script": "bin/first.sh", "scripts": ("bin/first.sh",),
+                "reason": "the gate deferred"}
+        order = DISPATCH.Order(items=[item], skipped=[], notes=[])
+        with mock.patch.dict(os.environ, self.env):
+            code, outcomes, why = DISPATCH.run_order(order, repo=str(self.repo),
+                                                    state=str(self.state))
+        self.assertEqual(0, code, why)
+        self.assertEqual(["deferred"], [entry["outcome"] for entry in outcomes])
+        self.assertIn("deferred", why)
+        self.assertIn(75, DISPATCH.OUTCOME_NAMES)
+
+
 class Cadence(unittest.TestCase):
     """The scheduled lanes the dispatcher gained: SCHEDULED, last_run(), due() and --force-due.
 

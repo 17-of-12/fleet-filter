@@ -39,6 +39,15 @@ WORKFLOW_PERMS = ACTIONS_API + "/workflow"
 
 EXIT_OK, EXIT_MISSING, EXIT_CANNOT_RUN = 0, 1, 2
 
+# The audit() check names whose source is the `security_and_analysis` block of the repository payload.
+# GitHub's Get a repository note: "In order to see the security_and_analysis block for a repository you
+# must have admin permissions for the repository or be an owner or security manager for the organization
+# that owns the repository" - and the fleet-filter token policy deliberately holds no administration
+# (the operations notes on repository settings, "Why the bot is not given administration"), so an
+# absent block is unreadable, never a setting that is off.
+SECURITY_FEATURES = ("secret_scanning", "secret_scanning_push_protection",
+                     "dependabot_alerts", "dependabot_security_updates")
+
 
 def repo_bin():
     """The repository's bin/, whether this file runs from there or from /usr/local/sbin.
@@ -159,6 +168,37 @@ def audit(repo, actions, rulesets, pvr=None):
     ]
 
 
+def unverifiable_checks(repo, actions_status, workflow_status):
+    """The check names this token cannot read, so an absent value is not reported as a setting that is off.
+
+    Two sources, both measured rather than assumed:
+
+      * the actions-permission endpoints answer 403 to the fleet-filter policy, which deliberately holds
+        no `administration` - actions_default_read_token and actions_sha_pinning are named, not called
+        missing;
+      * `GET /repos/{owner}/{repo}` omits `security_and_analysis` altogether when the caller has no admin
+        permission (GitHub's own Get a repository note says the block is visible only to admin or an org
+        security manager), and the per-feature endpoints answer 403 "Resource not accessible by
+        integration" to this installation token (measured against 17-of-12/fleet-filter on 2026-12-23).
+        Treating that absence as MISSING made the weekly fleet-filter-github-audit.service exit 1 for
+        four settings no worker can read, which is the overclaim `boundary()` already removed for the
+        actions half of this same report.
+
+    A block that IS present is an answer: its features are still judged against "enabled", so a token
+    with admin access reads real values and a disabled setting is reported missing by `audit()`.
+    What would change the call: a token policy that grants administration or organisation security-manager
+    read; the block then appears and these four checks report enabled/disabled again.
+    """
+    names = set()
+    if actions_status != 200:
+        names.add("actions_sha_pinning")
+    if workflow_status != 200:
+        names.add("actions_default_read_token")
+    if not isinstance((repo or {}).get("security_and_analysis"), dict):
+        names.update(SECURITY_FEATURES)
+    return names
+
+
 def main(argv=None):
     """CLI entry point."""
     parser = argparse.ArgumentParser(description="Audit repository security settings")
@@ -170,15 +210,14 @@ def main(argv=None):
     repo = require(status, body, "the repository")
     status, body = call(ACTIONS_API, value)
     actions = dict(boundary(status, body, "the actions permissions") or {})
-    # A setting the token cannot read is not a setting that is off. Reporting it MISSING asks a person to
-    # fix a permission the project chose not to hold - the same overclaim the boundary() call removed.
-    unverifiable = set() if status == 200 else {"actions_sha_pinning"}
+    actions_status = status
     status, body = call(WORKFLOW_PERMS, value)
     actions.update(boundary(status, body, "the default workflow permissions") or {})
-    if status != 200:
-        unverifiable.add("actions_default_read_token")
+    workflow_status = status
     status, body = call(API + "/rulesets", value)
     rulesets = require(status, body, "the rulesets")
+    # An absent security_and_analysis block is a permission boundary, not four settings that are off.
+    unverifiable = unverifiable_checks(repo, actions_status, workflow_status)
     # Off is answered with 404 here, so this one endpoint is read without require(): see audit().
     pvr = call(API + "/private-vulnerability-reporting", value)[1]
     for summary in rulesets if isinstance(rulesets, list) else []:

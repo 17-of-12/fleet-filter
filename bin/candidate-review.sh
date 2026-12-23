@@ -42,6 +42,13 @@ DECISIONS="${FLEET_FILTER_DECISIONS:-$STATE/candidate-decisions.jsonl}"
 LOG_DIR="${FLEET_FILTER_REVIEW_LOG:-$STATE/candidate-review}"
 TIMEOUT="${CANDIDATE_REVIEW_TIMEOUT:-1800}"
 REJECT_REASONS="needs-authentication local-only no-request-shape not-http already-covered"
+# Where a session is allowed to look, declared as data rather than as prose. The list existed only inside
+# a sentence, so a path that moved out from under it could not fail anything - it just sent the next
+# session back to the recursive grep (friction-202, and the same "recorded reference nobody can act on"
+# class as friction-209). The prompt interpolates these two names and tests/unit/test_candidate_review_prompt.py
+# checks that it does, and that every path in them exists.
+SEARCH_ROOTS=(bin lab controller docs tests)
+SIGNATURES_FILE=controller/signatures/signatures.yaml
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 CANDIDATES="${1:-}"
 
@@ -110,19 +117,20 @@ For each one, decide accept or reject. Reject reasons are a closed set ($REJECT_
   no-request-shape       the exploit is in a file format, a background job, or a protocol this proxy
                          does not parse; there is nothing to match on
   not-http               the CVSS vector says network but the service is not HTTP/HTTPS
-  already-covered        an existing signature in controller/signatures/signatures.yaml refuses it
+  already-covered        an existing signature in ${SIGNATURES_FILE} refuses it
 
 Evidence rules: read the CVE description and, when a reference is available, the advisory. Do not
 guess. If you cannot tell, the answer is accept - a worker session that concludes "not shieldable"
 after looking at real exploit code costs an hour and produces a recorded reason; rejecting on a hunch
 loses the candidate silently.
 
-Search discipline: the checkout is large and most of it is recorded evidence - tmp/ and data/ hold
-tens of thousands of files. Search named roots with rg (rg -l CVE-2026-138442 bin lab
-controller docs tests), or the one file that answers the question: for already-covered that is
-controller/signatures/signatures.yaml and nothing else. A bare recursive grep over the whole tree took
-717s in the 2026-12-22 23:45Z session; it has already cost a session its 30-minute ceiling before it
-wrote a decision (friction-202).
+Search discipline: the checkout is large and most of it is recorded evidence, and tmp/ and data/ hold
+most of that between them. Do not search there. The roots you may search are ${SEARCH_ROOTS[*]}.
+Search form: rg -l CVE-2026-138442 ${SEARCH_ROOTS[*]}
+The one file that answers already-covered is ${SIGNATURES_FILE} and nothing else - one file, about a
+second. A bare recursive grep over the whole tree took 717s in the 2026-12-22 23:45Z session and cost
+that session its 30-minute ceiling before it wrote a decision (friction-202): the review timed out and
+four candidates were recorded missing, which is the cost of an unbounded search, not of a slow one.
 
 Output, and nothing else, one JSON object per line:
 {"id": "CVE-...", "decision": "accept|reject", "reason": "<reason code or empty>", "why": "<one sentence>"}

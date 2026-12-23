@@ -266,7 +266,14 @@ WORKED_ENV = "FLEET_FILTER_DISPATCH_WORKED"
 # the oldest file by mtime. Only the first script of a chain is told: the later steps read what the
 # first one wrote.
 ITEM_ARGUMENT = _registry.item_arguments()
-OUTCOME_NAMES = {0: "ran", 1: "failed", 2: "cannot-look", 3: "blocked"}
+OUTCOME_NAMES = {0: "ran", 1: "failed", 2: "cannot-look", 3: "blocked", 75: "deferred"}
+# 75 is EX_TEMPFAIL, the code friction-194 gave bin/check.sh for "a step could not run" (another
+# lane held the cargo lock) and the code bin/publish-if-drift.sh and bin/publish-public.sh carry
+# through when a gate is deferred. It is not a verdict on the tree: a lane that exits 75 is recorded
+# `deferred`, the pass is not a failed pass, and the digest's clean-day count does not charge the day
+# for it (its bad outcomes are failed/blocked/timeout/cannot-look). What would change the call: a
+# lane that deferred every tick would be an outage of its own, which the digest still prints as
+# `**lane** deferred xN` for a reader to see.
 
 Order = collections.namedtuple("Order", "items skipped notes")
 
@@ -1136,7 +1143,7 @@ def run_order(order, repo=None, state=None, timeout=None, dry_run=False, lanes=N
     budget = int(os.environ.get("FLEET_FILTER_DISPATCH_BUDGET") or 0)
     pass_started = utcnow()
     outcomes = []
-    ran = blocked_seen = failed = absent = 0
+    ran = blocked_seen = failed = absent = deferred_seen = 0
     guard = PassGuard(state)
 
     # One snapshot per pass, taken now: a commit that lands while a lane is running rewrites the bytes
@@ -1287,6 +1294,8 @@ def run_order(order, repo=None, state=None, timeout=None, dry_run=False, lanes=N
                 ran += 1
             elif name == "blocked":
                 blocked_seen += 1
+            elif name == "deferred":
+                deferred_seen += 1
             else:
                 failed += 1
 
@@ -1294,6 +1303,8 @@ def run_order(order, repo=None, state=None, timeout=None, dry_run=False, lanes=N
         return 1, outcomes, "a lane failed"
     if blocked_seen:
         return 3, outcomes, "a lane is blocked"
+    if ran == 0 and deferred_seen:
+        return 0, outcomes, "%d lane(s) deferred (exit 75: busy lock, retry next tick)" % deferred_seen
     # The order of these two is the difference between an honest answer and an excuse. A work order
     # that could not be built is a measurement failure (2); answering "N lane(s) are not in this
     # checkout" with a 0 in exactly the checkouts that omit lanes by design turns a failure into a

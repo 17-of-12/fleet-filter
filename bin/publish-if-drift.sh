@@ -139,12 +139,24 @@ fi
 # nothing to read: by the time anyone looked, the retry had written a passing run over the evidence.
 # The journal row carries the step names now, which is what the probe and the friction report show.
 if [ "$DRY_RUN" -eq 0 ]; then
-    if ! PATH="$HOME/.cargo/bin:$PATH" VENV="$REPO/.venv" TIMEOUT=900 bin/check.sh --all \
-            >"$GATE_LOG" 2>&1; then
+    # The gate's three answers, read as three (friction-194 gave bin/check.sh 0 passed, 1 failed,
+    # 75 could not run; this call used `if !` over it and turned 75 - a cargo lock another lane held
+    # - into "the gate failed"). 2026-12-23 16:57Z recorded the drift lane as failed with
+    # `the gate failed (rust: cargo lock)` while the tree was fine, and that tick's publish never
+    # happened. 75 defers: nothing is exported, the log still names the step that could not run, and
+    # the next tick retries (friction-208).
+    GATE_RC=0
+    PATH="$HOME/.cargo/bin:$PATH" VENV="$REPO/.venv" TIMEOUT=900 bin/check.sh --all \
+        >"$GATE_LOG" 2>&1 || GATE_RC=$?
+    if [ "$GATE_RC" -ne 0 ]; then
         FAILED_GATE_LOG="${GATE_LOG%.log}.failed.log"
         cp -f "$GATE_LOG" "$FAILED_GATE_LOG" 2>/dev/null || true
         FAILED=$(grep 'FAIL$' "$GATE_LOG" \
             | sed -E 's/[[:space:]]+/ /g; s/ FAIL$//' | head -3 | paste -sd';' -)
+        if [ "$GATE_RC" -eq 75 ]; then
+            echo "publish-if-drift: the gate could not run (${FAILED:-no unmeasured step named}); not measured, the next tick retries; see $FAILED_GATE_LOG"
+            exit 75
+        fi
         echo "publish-if-drift: the gate failed (${FAILED:-no failing step named}); see $FAILED_GATE_LOG"
         exit 1
     fi
@@ -317,13 +329,24 @@ drift = sorted(r for r in refs if r.startswith("release/drift-"))
 print(drift[-1] if drift else "")' 2>/dev/null)
 [ -n "$BRANCH" ] || BRANCH="release/drift-$(date -u +%Y%m%d)"
 # The same export that was measured above, so the pull request carries the tree the count describes.
+# publish-public.sh's own three answers (friction-197): 0 published or nothing to do, 75 the gate
+# inside it could not run, 1 anything else. The pipeline into tail collapsed 75 into 1, so a
+# deferred release was journalled as a failed lane (friction-208).
+PUBLISH_RC=0
 bin/publish-public.sh --worktree "$CLONE" --pr --branch "$BRANCH" --token-file "$TOKEN_FILE" \
     --export-dir "$EXPORT_DIR" \
     --message "Publish the working tree, automatically
 
 The private tree has moved ahead of the published one and the drift check found ${FILES} differing
-path(s). This is the timer doing what used to depend on somebody remembering the export step." 2>&1 | tail -3 \
-    || { echo "publish-if-drift: the publish failed"; exit 1; }
+path(s). This is the timer doing what used to depend on somebody remembering the export step." 2>&1 \
+    | tail -3 || PUBLISH_RC=$?
+if [ "$PUBLISH_RC" -eq 75 ]; then
+    echo "publish-if-drift: the publish was not measured (exit 75); the next tick retries"
+    exit 75
+elif [ "$PUBLISH_RC" -ne 0 ]; then
+    echo "publish-if-drift: the publish failed"
+    exit 1
+fi
 }
 
 worktree_lock "publish-if-drift: gate and export" -- gate_and_export || exit "$?"

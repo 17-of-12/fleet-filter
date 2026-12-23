@@ -52,10 +52,16 @@ What is pinned
   path tested, 1 a code path with none, 2 no answer - a missing list, an empty list, a missing tests
   tree, and no list named at all), including the scope call that a document with no test is listed but
   does not set the status;
+* a changed Rust path is answered by its crate's `cargo test` suite (friction item 204: PR #187 changed
+  `gateway/src/classify.rs`, whose tests live in that file, and the packet recorded no Rust suite at all)-
+  the manifest walk, the arguments cargo is given, the recorded `cargo test: N passed, M failed` line, the
+  cache keyed on the crate's bytes and commit, and the two honest failures (a busy target lock, a missing
+  cargo binary) that are `unmeasured` rather than a pass;
 * that `bin/review-packet.sh` actually runs this script for the packet it documents (friction item 12: a
   documented behaviour and an unimplemented one are two different things).
 """
 
+import fcntl
 import hashlib
 import importlib.util
 import json
@@ -175,6 +181,26 @@ def read(path):
     """The content of a file, for assertions about what was written."""
     with open(path) as handle:
         return handle.read()
+
+
+def stub_cargo(directory, out="test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; "
+                            "0 filtered out; finished in 0.01s", code=0, log=""):
+    """An executable cargo stand-in for `--cargo`; returns its path (friction item 204).
+
+    `cargo_for` names `--cargo` as the seam that measures a crate suite without a toolchain, so a case can
+    assert what the module ran and what it recorded from cargo's own output shape without compiling 65
+    crates. `out` is the line the stand-in prints to stdout, `code` its exit status, and `log` - when
+    given - the file every invocation appends `<cwd> <arguments>` to, so a case can count the runs.
+    """
+    path = os.path.join(directory, "cargo-stub")
+    lines = ["#!/bin/sh"]
+    if log:
+        lines.append("echo \"$PWD $*\" >> '%s'" % log)
+    lines.append("echo '%s'" % out)
+    lines.append("exit %d" % code)
+    write(path, "\n".join(lines) + "\n")
+    os.chmod(path, 0o755)
+    return path
 
 
 def header(text, prefix):
@@ -1033,6 +1059,195 @@ class TheResultsAreRecorded(unittest.TestCase):
         self.assertIn("# head: unknown (git could not read %s)" % missing, text)
         self.assertIn("results not cached (no commit to key a measurement on)", text)
         self.assertIn("# results: 0 ok, 0 failed, 0 unmeasured", text)
+
+
+class ARustPathIsAnsweredByItsCrateSuite(unittest.TestCase):
+    """friction item 204: PR #187 changed gateway/src/classify.rs and tests.txt ran no Rust suite.
+
+    The file's tests are the `#[cfg(test)] mod tests` inside it, so no `test_*.py` can name the suite -
+    the unit-test binary is built by cargo out of the crate the file is in. The packet used to answer the
+    path with the one Python file that happened to contain the string `classify.rs`
+    (`tmp/review-187/tests.txt`), while the commit body claimed `cargo test leaves zero fixture entries
+    behind`; the reviewer had to compile and run cargo by hand to check it. Each case here pins one piece
+    of the answer: which crate a path is in, what the report prints, that cargo is actually run with the
+    arguments the gate uses, that the result is cached per crate bytes and commit, and the two ways it can
+    honestly fail to run (no lock, no binary) without being read as a pass.
+    """
+
+    def setUp(self):
+        """A checkout with one Rust path under a crate, one test, and a cargo stand-in."""
+        self.root, self.packet = fake_checkout(
+            scratch(), {"unit/test_render_stamp.py": 'X = "classify.rs"\n'},
+            ["gateway/src/classify.rs"])
+        write(os.path.join(self.root, "gateway", "Cargo.toml"), '[package]\nname = "gw"\n')
+        write(os.path.join(self.root, "gateway", "src", "classify.rs"), "// changed\n")
+        self.target = os.path.join(self.root, "target")
+
+    def test_the_nearest_manifest_above_a_path_is_the_crate(self):
+        """Cargo's own rule, walked: `gateway/src/x.rs` is in `gateway`, `other/x.rs` in the root crate."""
+        write(os.path.join(self.root, "Cargo.toml"), '[package]\nname = "workspace-root"\n')
+        self.assertEqual("gateway", MODULE.crate_of("gateway/src/deep/x.rs", self.root))
+        self.assertEqual(".", MODULE.crate_of("other/x.rs", self.root))
+        self.assertEqual(".", MODULE.crate_of("Cargo.toml", self.root))
+        self.assertEqual("", MODULE.crate_of("loose/x.rs", os.path.join(self.root, "gateway", "..",
+                                                                         "nothing-here")))
+
+    def test_a_rust_only_change_is_tested_by_its_crate_suite(self):
+        """The friction-204 shape: the row names `gateway/Cargo.toml (cargo test)` and exits 0.
+
+        The Python test that merely contains the string is still listed beside it - friction item 35's
+        rule is not replaced - but with no Python test naming the path at all, the crate suite is what
+        makes a Rust code path a tested one instead of `no test file names it` and exit 1.
+        """
+        root, packet = fake_checkout(scratch(), {"unit/test_other.py": 'X = "other.py"\n'},
+                                     ["gateway/src/classify.rs"])
+        write(os.path.join(root, "gateway", "Cargo.toml"), '[package]\nname = "gw"\n')
+        write(os.path.join(root, "gateway", "src", "classify.rs"), "// changed\n")
+        stub = stub_cargo(root)
+        status, stdout, stderr = run("--packet", packet, "--repo", root, "--out", "-",
+                                     "--cargo", stub, "--cargo-target", os.path.join(root, "target"))
+        self.assertEqual(0, status, "a Rust path with a crate suite read as untested: %s" % stderr)
+        self.assertEqual(["gateway/Cargo.toml (cargo test)"],
+                         sections(stdout)["gateway/src/classify.rs"])
+        self.assertEqual("cargo test: 5 passed, 0 failed",
+                         results_of(stdout)["gateway/Cargo.toml (cargo test)"])
+        self.assertEqual("private %s" % MODULE.head_of(root)[:12],
+                         trees_of(stdout)["gateway/Cargo.toml (cargo test)"])
+        self.assertIn("# summary: 1 test file(s) to run, 0 of 1 code path(s) with no test naming them",
+                      stdout)
+
+    def test_the_crate_suite_is_listed_beside_a_python_test_that_names_the_file(self):
+        """PR #187's two-file case: the naming test stays and the crate suite joins it, sorted."""
+        stub = stub_cargo(self.root)
+        status, stdout, _stderr = run("--packet", self.packet, "--repo", self.root, "--out", "-",
+                                      "--cargo", stub, "--cargo-target", self.target)
+        self.assertEqual(0, status)
+        self.assertEqual(["gateway/Cargo.toml (cargo test)", "tests/unit/test_render_stamp.py"],
+                         sections(stdout)["gateway/src/classify.rs"])
+
+    def test_cargo_is_run_with_the_gate_s_arguments_and_target_directory(self):
+        """The command and the cache path the report names are the ones cargo was actually given."""
+        log = os.path.join(self.root, "cargo.log")
+        stub = stub_cargo(self.root, log=log)
+        status, stdout, _stderr = run("--packet", self.packet, "--repo", self.root, "--out", "-",
+                                      "--cargo", stub, "--cargo-target", self.target)
+        self.assertEqual(0, status)
+        self.assertEqual(["%s test --manifest-path %s"
+                          % (self.root, os.path.join(self.root, "gateway", "Cargo.toml"))],
+                         read(log).splitlines(),
+                         "cargo was not run on the crate the changed path belongs to, from the tree root")
+        self.assertIn("# cargo: %s test, target %s, 900s per crate, results cached in %s"
+                      % (stub, self.target, MODULE.cargo_cache_path(self.root)), stdout,
+                      "the header does not say which cargo measured the crate suite")
+
+    def test_the_crate_measurement_is_cached_per_crate_bytes_and_reused(self):
+        """One `cargo test` per crate per commit; a file added to the crate is a new digest."""
+        log = os.path.join(self.root, "cargo.log")
+        stub = stub_cargo(self.root, log=log)
+        args = ("--packet", self.packet, "--repo", self.root, "--out", "-",
+                "--cargo", stub, "--cargo-target", self.target)
+        first = results_of(run(*args)[1])["gateway/Cargo.toml (cargo test)"]
+        self.assertEqual("cargo test: 5 passed, 0 failed", first)
+        self.assertEqual(1, len(read(log).splitlines()), "the first build did not run cargo once")
+        document = json.loads(read(MODULE.cargo_cache_path(self.root)))
+        document["results"]["gateway/Cargo.toml (cargo test)"]["result"] = \
+            "cargo test: 99 passed, 0 failed (measured earlier)"
+        with open(MODULE.cargo_cache_path(self.root), "w") as handle:
+            json.dump(document, handle)
+        again = results_of(run(*args)[1])["gateway/Cargo.toml (cargo test)"]
+        self.assertEqual("cargo test: 99 passed, 0 failed (measured earlier)", again,
+                         "the second answer was re-measured instead of reused")
+        self.assertEqual(1, len(read(log).splitlines()), "the cached build ran cargo again")
+        write(os.path.join(self.root, "gateway", "src", "extra.rs"), "// another file\n")
+        fresh = results_of(run(*args)[1])["gateway/Cargo.toml (cargo test)"]
+        self.assertEqual("cargo test: 5 passed, 0 failed", fresh,
+                         "a changed crate kept its neighbour's cached measurement")
+        self.assertEqual(2, len(read(log).splitlines()), "the changed crate was not re-measured")
+
+    def test_observed_cargo_reads_cargo_s_own_summary_lines(self):
+        """`observed_cargo` in one table: ok, a summed second binary, FAILED, a compile error, nothing."""
+        ok = "test result: ok. 97 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.11s"
+        failed = "test result: FAILED. 96 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; " \
+                 "finished in 1.12s"
+        cases = [
+            (ok + "\n", 0, "ok", "cargo test: 97 passed, 0 failed"),
+            (ok + "\n   Doc-tests gw\n"
+             "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; "
+             "finished in 0.00s\n", 0, "ok", "cargo test: 97 passed, 0 failed"),
+            (failed + "\n", 101, "failed", "cargo test: 96 passed, 1 failed"),
+            ("error[E0425]: cannot find value `x` in this scope\n", 101, "failed",
+             "(no result line; exit 101) error[E0425]: cannot find value `x` in this scope"),
+            ("", 0, "unmeasured", "(no output; exit 0)"),
+            # Cargo's own output has `test result: ok.` with a period after `ok`; the alternative
+            # `test result: FAILED.` also carries one, so both spellings have to be read.
+            ("test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n", 0, "ok",
+             "cargo test: 1 passed, 0 failed"),
+        ]
+        for output, code, status, result in cases:
+            self.assertEqual({"status": status, "result": result}, MODULE.observed_cargo(output, code),
+                             "wrong reading of cargo output %r and exit %d" % (output, code))
+
+    def test_a_red_crate_suite_is_recorded_without_changing_the_exit_status(self):
+        """The same call friction item 140 made for Python: the row says failed, the status stays 0."""
+        stub = stub_cargo(self.root, out="test result: FAILED. 4 passed; 1 failed; 0 ignored; "
+                                         "0 measured; 0 filtered out; finished in 0.02s", code=101)
+        status, stdout, _stderr = run("--packet", self.packet, "--repo", self.root, "--out", "-",
+                                      "--cargo", stub, "--cargo-target", self.target)
+        self.assertEqual(0, status, "a red suite is not what this tool's status has ever reported")
+        self.assertEqual("cargo test: 4 passed, 1 failed",
+                         results_of(stdout)["gateway/Cargo.toml (cargo test)"])
+        self.assertIn("# results: 0 ok, 1 failed, 1 unmeasured", stdout)
+
+    def test_a_crate_suite_is_not_run_while_another_run_holds_the_lock(self):
+        """A busy target lock is named as unmeasured, and cargo is not started without it."""
+        log = os.path.join(self.root, "cargo.log")
+        stub = stub_cargo(self.root, log=log)
+        os.makedirs(self.target, exist_ok=True)
+        holder = open(os.path.join(self.target, MODULE.CARGO_LOCK), "a+")
+        fcntl.flock(holder.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            status, stdout, _stderr = run("--packet", self.packet, "--repo", self.root, "--out", "-",
+                                          "--cargo", stub, "--cargo-target", self.target)
+        finally:
+            holder.close()
+        self.assertEqual(0, status)
+        self.assertIn("(cargo lock unavailable: another cargo run holds %s)"
+                      % os.path.join(self.target, MODULE.CARGO_LOCK), results_of(stdout)
+                      ["gateway/Cargo.toml (cargo test)"])
+        self.assertIn("# results: 0 ok, 0 failed, 2 unmeasured", stdout)
+        self.assertFalse(os.path.exists(log), "cargo was started unlocked while another run held the lock")
+        status, stdout, _stderr = run("--packet", self.packet, "--repo", self.root, "--out", "-",
+                                      "--cargo", stub, "--cargo-target", self.target)
+        self.assertEqual("cargo test: 5 passed, 0 failed",
+                         results_of(stdout)["gateway/Cargo.toml (cargo test)"],
+                         "the suite did not run once the lock was free")
+
+    def test_a_missing_cargo_is_named_rather_than_read_as_passed(self):
+        """No binary and no lock are both friction item 33's \"I could not look\", not a verdict."""
+        self.assertEqual({"status": "unmeasured", "result": "(no cargo to run: set --cargo or CARGO)"},
+                         MODULE.run_cargo("", os.path.join(self.root, "gateway", "Cargo.toml"),
+                                          self.root, self.target))
+        missing = os.path.join(self.root, "no-such-cargo")
+        status, stdout, _stderr = run("--packet", self.packet, "--repo", self.root, "--out", "-",
+                                      "--cargo", missing, "--cargo-target", self.target)
+        self.assertEqual(0, status)
+        self.assertIn("cannot run %s" % missing,
+                      results_of(stdout)["gateway/Cargo.toml (cargo test)"])
+        self.assertIn("# results: 0 ok, 0 failed, 2 unmeasured", stdout)
+
+    def test_a_rust_path_with_no_manifest_stays_untested(self):
+        """The conservative edge: a `.rs` file no Cargo.toml covers is not claimed by a suite."""
+        root, packet = fake_checkout(scratch(), {"unit/test_other.py": 'X = "other.py"\n'},
+                                     ["tools/standalone.rs"])
+        write(os.path.join(root, "tools", "standalone.rs"), "// no crate\n")
+        log = os.path.join(root, "cargo.log")
+        stub = stub_cargo(root, log=log)
+        status, stdout, _stderr = run("--packet", packet, "--repo", root, "--out", "-",
+                                      "--cargo", stub, "--cargo-target", os.path.join(root, "target"))
+        self.assertEqual(1, status, "a .rs path with no crate suite must still set the status")
+        self.assertIn("== tools/standalone.rs\n  (no test file names it)", stdout)
+        self.assertIn("1 of 1 code path(s) with no test naming them", stdout)
+        self.assertFalse(os.path.exists(log), "cargo ran for a path no manifest covers")
 
 
 class TheExitStatusIsTheAnswer(unittest.TestCase):

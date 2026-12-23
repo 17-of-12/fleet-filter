@@ -47,6 +47,15 @@ The rule, stated here because every caller depends on it being one rule
   * the search set is every file named `test_*.py` under the tests tree - the same set
     `--include='test_*.py'` selects - and the tests tree is `--tests-dir`, defaulting to
     `<repo>/tests`;
+  * a changed path that is Rust source is tested by its **crate**, which no `test_*.py` can ever name
+    (friction item 204: PR #187 changed `gateway/src/classify.rs`, whose tests are the
+    `#[cfg(test)] mod tests` inside that file, and `tmp/review-187/tests.txt` answered that path with
+    `tests/unit/test_render_stamp.py` - a Python file that happens to contain the string `classify.rs` -
+    and nothing from the suite the change belonged to. The commit body claimed `cargo test leaves zero
+    fixture entries behind`, the packet could not show it, and stage 1 had to compile and run cargo itself
+    to check a two-file drift diff). `cargo_suites` answers `gateway/Cargo.toml (cargo test)` for that
+    path, `run_cargo` runs it the way `bin/check.sh` runs it, and `.rs` joined the extensions that set the
+    exit status;
   * a path with no test naming it is printed as `no test file names it` rather than omitted, which
     is friction item 33's rule that "I could not look" and "there is nothing here" are different
     answers from "it is fine", and it is what the review prompt asks for ("say so in the notes
@@ -83,15 +92,18 @@ The rule, stated here because every caller depends on it being one rule
 
 Scope, and what would widen it
 ------------------------------
-Only paths a test can exist for set the exit status: `.py`, `.sh` and `.bash`. A pull request that
-changes `docs/EXPLOIT-CORPUS.md` or a rendered policy almost never has a test naming it, and
-counting that as the finding would put a warning on every documentation change until reviewers stop
+Only paths a test can exist for set the exit status: `.py`, `.sh`, `.bash` and - since friction item
+204 - `.rs`. A pull request that changes `docs/EXPLOIT-CORPUS.md` or a rendered policy almost never has a
+test naming it, and counting that as the finding would put a warning on every documentation change until reviewers stop
 reading them - the same way a check that always warns is a check nobody runs. A `.md`, `.toml`,
 `.json` or data path is still listed, with its tests when it has any, and its absence from the
 counted set is visible in the file itself. What would change the call: a documented rule that every
 shipped document or rendered config has a test naming it - which `bin/export-public.py` comes close
 to for `docs/*.md` through `bin/check-doc-links.py`, and would be settled by counting how many
-non-code paths in recent pull requests actually had one, not by guessing here.
+non-code paths in recent pull requests actually had one, not by guessing here. `.rs` is in the set because
+its test is the crate's own `cargo test` (`cargo_suites`), not a file the lookup can find by name, and a
+Rust path with no `Cargo.toml` above it in any measured tree stays an untested code path rather than a
+suite this host cannot run.
 
 The results the file used to leave out (friction item 140)
 ----------------------------------------------------------
@@ -142,6 +154,11 @@ Usage
     bin/packet-tests.py --packet tmp/review-132 --repo /repo --tests-dir /repo/tests
     bin/packet-tests.py --packet tmp/review-132 --python /repo/.venv/bin/pytest --timeout 60
                                                       # run them with something else, on another ceiling
+    bin/packet-tests.py --packet tmp/review-132 --cargo "$(command -v cargo)" \
+        --cargo-target "$HOME/.cache/fleet-filter-gateway/target"
+                                                      # how to run a Rust path's suite (friction item 204):
+                                                      # the defaults are cargo on PATH or $CARGO, and the
+                                                      # target directory bin/check.sh builds in
     bin/packet-tests.py --paths-file paths.txt --out tests.txt \
         --subject-head 96d5ed18d91c32783fb7fdf00472d371e5538e89
                                                       # name the published head there is no meta.json for
@@ -164,6 +181,7 @@ Exit status is the answer, so a caller reports it instead of guessing it:
 
 import argparse
 import ast
+import fcntl
 import hashlib
 import importlib.util
 import json
@@ -180,8 +198,10 @@ import time
 TEST_FILE = re.compile(r"^test_.*\.py$")
 
 # The path extensions a test can exist *for*. A path outside this set is listed but never makes the
-# exit status, for the reason given in the docstring's scope section.
-CODE_SUFFIXES = (".py", ".sh", ".bash")
+# exit status, for the reason given in the docstring's scope section. `.rs` joined it with friction item
+# 204: a Rust file's tests are its crate's `cargo test`, which `cargo_suites` can name and `measure_cargo`
+# can run, so a Rust path is no longer an extension nothing can answer for.
+CODE_SUFFIXES = (".py", ".sh", ".bash", ".rs")
 
 EXIT_OK, EXIT_UNTESTED, EXIT_CANNOT_ANSWER = 0, 1, 2
 
@@ -200,6 +220,34 @@ RUNNER_ENV = "FLEET_FILTER_PACKET_TESTS"
 # (`tests/unit/test_export_policy.py`, timed), so 300 is above every real suite here and still ends a
 # hung one inside five minutes instead of fifteen.
 DEFAULT_TIMEOUT = 300
+
+# A Rust path's suite is its crate's `cargo test` (friction item 204), so the toolchain has to be named
+# the way `bin/check.sh` names it instead of being re-derived here - the rule that makes
+# `bin/private-commits.py` the only place "which private commit is this tree" is answered (friction
+# item 12: a second copy of an answer is the defect, and the two copies disagreeing is the finding).
+#
+# `Cargo.toml` is how cargo itself decides which package a source file is in, so `crate_of` walks up from
+# the changed path the same way rather than guessing a crate from a directory layout.
+CARGO_MANIFEST = "Cargo.toml"
+# One crate suite's ceiling: `bin/check.sh`'s own `TIMEOUT` default for the rust step, not
+# `DEFAULT_TIMEOUT`. 300s is what a Python module gets; a cold compile of the gateway crate measures 16s
+# on this host with a warm target directory and several minutes without one.
+CARGO_TIMEOUT = 900
+# The lock `bin/check.sh:cargo_lock` takes before it runs cargo, by name, so a packet build and a gate run
+# queue on one file instead of racing inside one target directory - the race whose failures that script
+# records as "intermittent test failures that looked like flaky code. They were ours."
+CARGO_LOCK = ".check.lock"
+# Where the crate suites' measurements live, beside the Python results. A second document because
+# `measure` keys its own on the Python interpreter (`document["runner"]`) and invalidates everything in it
+# when that changes - one file for both runners would have each write throw away the other's cache.
+CARGO_CACHE_RELATIVE = ("var", "cache", "packet-tests-cargo.json")
+# Where a crate is built when nothing says otherwise: `bin/check.sh`'s default, spelled in one place.
+CARGO_TARGET_DEFAULT = (".cache", "fleet-filter-gateway", "target")
+# `test result: ok. 97 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.11s`, one
+# line per test binary. The seconds are not captured, for the reason `observed` drops them from a unittest
+# line: they differ on every run and the report has to be reproducible.
+CARGO_RESULT = re.compile(r"^test result:\s*(?P<verdict>ok|FAILED)\.?\s+(?P<passed>\d+)\s+passed;"
+                          r"\s+(?P<failed>\d+)\s+failed")
 
 # Where a repository's measured results are kept, under the gitignored `var/` (`"var/"`,
 # `.gitignore:23`). One document per checkout, keyed on the commit it was measured at.
@@ -719,6 +767,74 @@ def runner_for(repo, override=""):
     return sys.executable
 
 
+def cargo_for(override=""):
+    """The cargo a crate suite is run with: `--cargo`, then `$CARGO`, then PATH (empty when there is none).
+
+    The same three-step shape `runner_for` uses for the interpreter, with one difference that is the whole
+    point of it: a Python interpreter always exists (this script is running inside one), so `runner_for`
+    can fall back to `sys.executable`, and cargo cannot. `bin/check.sh` counts a missing cargo as a failed
+    step and `bin/test-gateway.sh` runs it in a container because the fleet has no host with a matching
+    toolchain; neither answer is one this report may invent a number from, so with no cargo the row is
+    `(no cargo to run: set --cargo or CARGO)` - friction item 33's "I could not look", not a pass and not
+    a red run. The `--cargo`/`$CARGO` seam is also how a test measures a crate suite without a toolchain:
+    it points at a script that prints cargo's own output.
+    """
+    for candidate in (override, os.environ.get("CARGO", "")):
+        if candidate:
+            return candidate if os.sep not in candidate else os.path.abspath(candidate)
+    return shutil.which("cargo") or ""
+
+
+def cargo_target_dir(override=""):
+    """Where a crate suite is built: `--cargo-target`, then `$CARGO_TARGET_DIR`, then check.sh's default.
+
+    `bin/check.sh:66` spells it `CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-${HOME}/.cache/fleet-filter-
+    gateway/target}"`, and this restates that order rather than asking cargo, because the choice decides
+    which build the measured tests came from: check.sh's own comment calls a per-checkout directory "roughly
+    1 GB per worktree, a cache path CI no longer shares", and building somewhere else than the gate measures
+    a different artifact than the gate measures (friction item 118). It is also where `CARGO_LOCK` lives.
+    """
+    target = (override or os.environ.get("CARGO_TARGET_DIR", "")
+              or os.path.join(os.path.expanduser("~"), *CARGO_TARGET_DEFAULT))
+    return os.path.abspath(target)
+
+
+# Every lock this process has taken, as {lock path: open descriptor}. `flock` releases on close, so the
+# descriptor has to outlive the call, and a second descriptor on the same file would report our own lock as
+# somebody else holding it.
+_CARGO_LOCKS = {}
+
+
+def cargo_lock(target_dir):
+    """Take `bin/check.sh`'s lock on `target_dir`; the lock path when it is ours, "" when it is not.
+
+    `cargo_lock` in that script exists because two cargo runs sharing a target directory produced failures
+    "that looked like flaky code. They were ours.", and a packet build joins the same file rather than
+    inventing a private lock. It is taken without waiting, and that is the one difference from the gate:
+    check.sh waits `LOCK_WAIT` (900s) because a gate that cannot run is a failed release, while a packet
+    with one unmeasured row still answers everything else - and waiting would turn a 16s measurement into a
+    fifteen-minute wait every time a release happens to be compiling. Waiting is also a deadlock here, not
+    just a delay: check.sh holds this lock from its rust phase until it exits, and its Python phase runs
+    `tests/unit/test_review_packet.py`, which builds packets through this script. Friction item 194 already
+    priced a blocked measurement: name the reason, do not fake a verdict.
+    """
+    path = os.path.join(target_dir, CARGO_LOCK)
+    if path in _CARGO_LOCKS:
+        return path
+    try:
+        os.makedirs(target_dir, exist_ok=True)
+        descriptor = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+    except OSError:
+        return ""
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(descriptor)
+        return ""
+    _CARGO_LOCKS[path] = descriptor
+    return path
+
+
 def head_of(repo):
     """The full commit `repo` is checked out at, or "" when git cannot say.
 
@@ -972,6 +1088,177 @@ def observed(output, code):
             "result": "(no result line; exit %d) %s" % (code, lines[-1][:QUOTED_OUTPUT])}
 
 
+def crate_of(relative, root):
+    """The crate directory holding `relative` inside `root`, or "" when no manifest is above it.
+
+    Cargo's own rule: a source file belongs to the package whose `Cargo.toml` is the first one walking up
+    from the file's directory. Walking up rather than guessing a layout is what keeps this answer tied to
+    the thing that decides it - `cargo` itself - and gives "." for a manifest at the root of the tree.
+    """
+    directory = os.path.dirname(os.path.normpath(relative))
+    if directory == ".":
+        directory = ""
+    while True:
+        if os.path.isfile(os.path.join(root, directory or ".", CARGO_MANIFEST)):
+            return directory or "."
+        if not directory:
+            return ""
+        parent = os.path.dirname(directory)
+        directory = "" if parent == "." else parent
+
+
+def cargo_suites(paths, trees):
+    """[{path, label, crate, manifest, tree}] - the crate suites a change's Rust paths oblige.
+
+    friction item 204: `gateway/src/classify.rs` carries its tests in the `#[cfg(test)] mod tests` inside
+    the file, so no `test_*.py` can name that suite and no grep could have suggested it - the unit-test
+    binary is built by cargo out of the crate the file is in. `crate_of` answers which crate, the first
+    tree holding that manifest is the one the row is measured in (the same trust order `merge_files`
+    uses, so a published change is measured on the published tree), and the label is the manifest and the
+    command that ran, spelled so the row cannot be mistaken for a Python file. A `.rs` path with no
+    manifest above it in any measured tree is not claimed: that stays `no test file names it`, which is
+    the conservative answer rather than inventing a suite this host cannot run.
+    """
+    suites, seen = [], set()
+    for path in paths:
+        if not path.endswith(".rs"):
+            continue
+        for entry in trees:
+            crate = crate_of(path, entry["root"])
+            if not crate:
+                continue
+            manifest = CARGO_MANIFEST if crate == "." else os.path.join(crate, CARGO_MANIFEST)
+            label = "%s (cargo test)" % manifest.replace(os.sep, "/")
+            key = (label, entry["root"])
+            if key not in seen:
+                seen.add(key)
+                suites.append({"path": path, "label": label, "crate": crate,
+                               "manifest": manifest, "tree": entry})
+            break
+    return suites
+
+
+def crate_digest(crate_dir):
+    """sha256 over every file of a crate except its `target/` and `.git`, sorted; the cache key.
+
+    The same rule `measure` applies to a Python test file - the file's own bytes decide whether a cached
+    result still describes it - widened to the whole crate, because a Rust change is inside the crate and
+    any of its files can change what `cargo test` compiles. Excluded directories are the ones cargo itself
+    writes: including `target/` would make the digest change after the run it is meant to key.
+    """
+    digest = hashlib.sha256()
+    for directory, subdirectories, file_names in os.walk(crate_dir):
+        subdirectories[:] = sorted(d for d in subdirectories if d not in ("target", ".git"))
+        for file_name in sorted(file_names):
+            path = os.path.join(directory, file_name)
+            digest.update(os.path.relpath(path, crate_dir).encode("utf-8", "replace"))
+            try:
+                with open(path, "rb") as handle:
+                    for chunk in iter(lambda: handle.read(1 << 16), b""):
+                        digest.update(chunk)
+            except OSError:
+                digest.update(b"<unreadable>")
+    return digest.hexdigest()
+
+
+def observed_cargo(output, code):
+    """{'status', 'result'} for a `cargo test` run: `cargo test: 97 passed, 0 failed`.
+
+    Cargo prints one `test result:` line per test binary it ran (the unit-test binary and the doctests at
+    least), so the counts are summed over every line and the run is `failed` when any line says FAILED,
+    any failure count is non-zero, or the process exited non-zero. A run with no `test result:` line - a
+    compile error - quotes its last line rather than inventing a result (friction items 33 and 46), and an
+    empty output with exit 0 is `unmeasured`: a cargo that ran nothing has measured nothing.
+    """
+    text = ANSI.sub("", output or "")
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    passed = failed = 0
+    seen, bad = False, code != 0
+    for line in lines:
+        match = CARGO_RESULT.match(line)
+        if not match:
+            continue
+        seen = True
+        passed += int(match.group("passed"))
+        failed += int(match.group("failed"))
+        if match.group("verdict") != "ok" or int(match.group("failed")):
+            bad = True
+    if seen:
+        return {"status": "failed" if bad else "ok",
+                "result": "cargo test: %d passed, %d failed" % (passed, failed)}
+    if not lines:
+        return {"status": "unmeasured" if code == 0 else "failed", "result": "(no output; exit %d)" % code}
+    return {"status": "unmeasured" if code == 0 else "failed",
+            "result": "(no result line; exit %d) %s" % (code, lines[-1][:QUOTED_OUTPUT])}
+
+
+def run_cargo(cargo, manifest, cwd, target_dir, timeout=CARGO_TIMEOUT):
+    """Run `cargo test` for one manifest under the shared lock and return `observed_cargo(...)`.
+
+    The command is `bin/check.sh`'s `cargo test` step with the manifest named instead of the working
+    directory changed, and `CARGO_TARGET_DIR` pointed at the shared gate target directory - so the packet
+    measures what the gate measures against the cache the gate compiled. The child carries `RUNNER_ENV` for
+    the reason `run_one` sets it, and a missing cargo, a busy lock, a timeout and an unrunnable command are
+    each answered in words instead of raised: the report is written either way.
+    """
+    if not cargo:
+        return {"status": "unmeasured", "result": "(no cargo to run: set --cargo or CARGO)"}
+    if not cargo_lock(target_dir):
+        return {"status": "unmeasured",
+                "result": "(cargo lock unavailable: another cargo run holds %s)"
+                          % os.path.join(target_dir, CARGO_LOCK)}
+    environment = dict(os.environ)
+    environment[RUNNER_ENV] = "1"
+    environment["CARGO_TARGET_DIR"] = target_dir
+    try:
+        done = subprocess.run([cargo, "test", "--manifest-path", manifest], capture_output=True,
+                              text=True, timeout=timeout, env=environment, cwd=cwd)
+    except subprocess.TimeoutExpired:
+        return {"status": "failed", "result": "(timed out after %ds)" % timeout}
+    except OSError as error:
+        return {"status": "unmeasured", "result": "(cannot run %s: %s)" % (cargo, error)}
+    return observed_cargo("%s\n%s" % (done.stdout or "", done.stderr or ""), done.returncode)
+
+
+def cargo_cache_path(repo):
+    """Where a checkout's measured crate suites live: `<repo>/var/cache/packet-tests-cargo.json`."""
+    return os.path.join(repo, *CARGO_CACHE_RELATIVE)
+
+
+def measure_cargo(suite, tree, repo, cargo, target_dir, timeout=CARGO_TIMEOUT):
+    """{'status', 'result', 'tree'} for one crate suite - one `cargo test` per crate per commit.
+
+    The three cases of `measure`, in the same order and for the same reasons: a cached result whose crate
+    digest and commit match is reused (a gate run builds six packets and `cargo test` is 16s warm and
+    minutes cold); a lookup that is itself inside a test run does not start a second run; otherwise cargo
+    runs and its answer is recorded. `repo` is the tree's root and `tree` names the commit the cache entry
+    is keyed on, exactly as `measure` keys its document on the head it ran at.
+    """
+    label, head = suite["label"], tree.get("head", "")
+    digest = crate_digest(os.path.join(tree["root"], suite["crate"]))
+    document = read_cache(cargo_cache_path(repo)) if head else {}
+    reusable = document.get("results", {}) if (document.get("head") == head
+                                               and document.get("runner") == cargo) else {}
+    reusable = reusable if isinstance(reusable, dict) else {}
+    entry = reusable.get(label) or {}
+    if entry.get("sha256") == digest and entry.get("result"):
+        return {"status": entry.get("status", "unmeasured"), "result": entry["result"],
+                "tree": tree_label(tree)}
+    if os.environ.get(RUNNER_ENV):
+        return {"status": "unmeasured", "result": "(not run: inside a test run)",
+                "tree": tree_label(tree)}
+    result = run_cargo(cargo, os.path.join(tree["root"], suite["manifest"]), tree["root"],
+                       target_dir, timeout)
+    result["tree"] = tree_label(tree)
+    stored = dict(reusable)
+    if result.get("status") in ("ok", "failed"):
+        stored[label] = {"status": result["status"], "result": result["result"], "sha256": digest}
+    if head and stored:
+        write_cache(cargo_cache_path(repo), {"head": head, "runner": cargo, "measured_at": utc_now(),
+                                             "results": dict(sorted(stored.items()))})
+    return result
+
+
 def run_one(runner, path, timeout=DEFAULT_TIMEOUT, cwd=""):
     """Run one test file with `runner` and return `observed(...)`; a run that cannot happen is a result.
 
@@ -1144,7 +1431,7 @@ def row_for(test, entry):
 
 
 def render(rows, files, repo, tests_dir, source, results, head="", runner="", timeout=DEFAULT_TIMEOUT,
-           subject=None, trees=None):
+           subject=None, trees=None, cargo_note=""):
     """tests.txt as (text, counts): the rule at the top, then one section per changed path.
 
     The header repeats the command the prose used to ask a session to run, with the blanks filled in,
@@ -1160,7 +1447,11 @@ def render(rows, files, repo, tests_dir, source, results, head="", runner="", ti
 
     The header also states the friction item 199 rule (`built_names`), for the reason the 196 line above
     it exists: a rule the file does not state is a rule nobody can check, and stating only the grep now
-    under-describes the answer - the module reports names the command above cannot find.
+    under-describes the answer - the module reports names the command above cannot find. The friction
+    item 204 rule is stated the same way, and `cargo_note` - printed only when a Rust path actually
+    obliged a crate suite - names the cargo command, the target directory and the cache its number came
+    from, because a number that cannot say which tool and which build produced it (friction item 118) is
+    the second kind of answer this file exists to stop printing.
     """
     counts = counts_of(rows)
     measured = result_counts(results)
@@ -1184,8 +1475,12 @@ def render(rows, files, repo, tests_dir, source, results, head="", runner="", ti
         "# a name a test only ever builds at runtime counts too (friction item 199: PR #184's",
         "# tests/unit/test_pingam_133146_routes.py opens app/arms/vuln.json as \"%s.json\" % arm, which",
         "# no grep can find, so the module reads the file's own strings and fills its templates)",
+        "# a changed Rust path is tested by its crate's cargo test (friction item 204: PR #187 changed",
+        "# gateway/src/classify.rs, whose tests live in that file, so no test_*.py can name its suite)",
     ])
     lines.append("# repo: %s" % repo)
+    if cargo_note:
+        lines.append(cargo_note)
     lines.extend(provenance_lines(repo, head, runner, timeout, subject, trees))
     lines.extend([
         "# paths looked up: %d (from %s)" % (counts["paths"], source),
@@ -1208,7 +1503,7 @@ def render(rows, files, repo, tests_dir, source, results, head="", runner="", ti
 
 
 def build(packet, repo, paths_file="", tests_dir="", python="", timeout=DEFAULT_TIMEOUT,
-          subject_head=""):
+          subject_head="", cargo="", cargo_target=""):
     """(text, counts, results) for one packet - or one `--paths-file` - answered from the trees it reviews.
 
     Raises OSError for every case where there is no answer to write: a missing path list, one that names
@@ -1227,6 +1522,12 @@ def build(packet, repo, paths_file="", tests_dir="", python="", timeout=DEFAULT_
     146) and with the trees it measured (`measured_lines` - friction item 175), because measured at a
     commit, measured *for* a pull request, and measured *in* a directory are three different facts and
     `tests.txt` used to print only the first one.
+
+    A changed Rust path is answered with its crate's `cargo test` suite (`cargo_suites` - friction item
+    204), measured through `measure_cargo`: it is listed on that path's row beside whatever `test_*.py`
+    happens to contain the file's name, and because `.rs` is in `CODE_SUFFIXES` it can also satisfy the
+    exit status. `cargo` and `cargo_target` are the `--cargo`/`--cargo-target` overrides; both default to
+    what `bin/check.sh` uses.
     """
     if paths_file:
         paths, source = read_paths(paths_file), paths_file
@@ -1240,18 +1541,37 @@ def build(packet, repo, paths_file="", tests_dir="", python="", timeout=DEFAULT_
     if not files:
         raise IOError("no test_*.py files under %s" % trees[0]["tests"])
     rows = lookup(paths, files)
+    suites = cargo_suites(paths, trees)
+    suite_labels = {suite["label"] for suite in suites}
+    for index, (path, found) in enumerate(rows):
+        labels = sorted({suite["label"] for suite in suites if suite["path"] == path})
+        if labels:
+            rows[index] = (path, sorted(set(found) | set(labels)))
     runner = runner_for(repo, python)                      # the venv, whichever tree the tests live in
     head = head_of(repo)                                   # the label `# head:` has always printed
-    wanted = sorted({test for _, found in rows for test in found})
+    wanted = sorted({entry for _, found in rows for entry in found if entry not in suite_labels})
     results = {}
     for entry in trees:
         subset = [test for test in wanted if origins.get(test) is entry]
         if subset:
             results.update(measure(subset, files, entry["root"], entry["tests"], runner, timeout,
                                    entry["head"], entry))
+    cargo_runner, target = cargo_for(cargo), cargo_target_dir(cargo_target)
+    for suite in suites:
+        results[suite["label"]] = measure_cargo(suite, suite["tree"], suite["tree"]["root"],
+                                                 cargo_runner, target, CARGO_TIMEOUT)
+    cargo_note = ""
+    if suites:
+        caches = []
+        for suite in suites:
+            path = cargo_cache_path(suite["tree"]["root"])
+            if path not in caches:
+                caches.append(path)
+        cargo_note = ("# cargo: %s test, target %s, %ds per crate, results cached in %s"
+                      % (cargo_runner or "no cargo on PATH", target, CARGO_TIMEOUT, ", ".join(caches)))
     subject["coverage"], subject["why"] = coverage_of(subject, head, repo, trees)
     text, counts = render(rows, files, repo, trees[0]["tests"], source, results, head, runner, timeout,
-                          subject, trees)
+                          subject, trees, cargo_note)
     return text, counts, results
 
 
@@ -1280,14 +1600,21 @@ def build_parser():
                              " then this script's own - the interpreter bin/check.sh uses)")
     parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT,
                         help="seconds one test file may take before it is recorded as timed out")
+    parser.add_argument("--cargo", default="",
+                        help="the cargo a Rust path's crate suite is run with (default $CARGO, then PATH)")
+    parser.add_argument("--cargo-target", default="",
+                        help="the CARGO_TARGET_DIR a crate suite is built in (default $CARGO_TARGET_DIR, "
+                             "then bin/check.sh's shared target directory - its lock lives there too)")
     return parser
 
 
 def exit_status(counts):
     """0 when every code path has a test, 1 when one of them does not - and nothing about the results.
 
-    Only `.py`, `.sh` and `.bash` paths count here; the docstring's scope section says why, and
-    `tests.txt` states the same numbers for every path, counted and uncounted, so nothing is hidden.
+    Only `.py`, `.sh`, `.bash` and `.rs` paths count here; the docstring's scope section says why, and
+    `tests.txt` states the same numbers for every path, counted and uncounted, so nothing is hidden. A
+    `.rs` path counts because its crate's `cargo test` (`cargo_suites` - friction item 204) is a suite the
+    packet can list and run, and a Rust path no manifest covers stays counted as untested.
 
     Friction item 140 added results to the file and deliberately not to this function. The status has
     meant one question since friction item 125 - does a test exist - and `bin/check.sh` is the gate that
@@ -1310,7 +1637,8 @@ def main(argv=None):
         return EXIT_CANNOT_ANSWER
     try:
         text, counts, results = build(args.packet, args.repo, args.paths_file, args.tests_dir,
-                                      args.python, args.timeout, args.subject_head)
+                                      args.python, args.timeout, args.subject_head,
+                                      args.cargo, args.cargo_target)
     except (OSError, ValueError) as error:
         sys.stderr.write("packet-tests: cannot answer: %s\n" % error)
         return EXIT_CANNOT_ANSWER

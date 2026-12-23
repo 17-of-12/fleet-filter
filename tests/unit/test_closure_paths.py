@@ -446,5 +446,130 @@ class ThePublishDirtyCheck(unittest.TestCase):
         self.assertEqual(done.returncode, 1)
 
 
+class TheDriftPassReadsTheGateAsThreeAnswers(unittest.TestCase):
+    """friction-208: a gate that could not run (75) is a deferral, not a failed publish-drift lane.
+
+    `bin/check.sh --all` answers 0 passed, 1 failed and 75 could-not-run (friction-194: another lane held
+    the cargo lock). The drift lane ran it under `if !`, so 75 became "the gate failed": the journal for
+    2026-12-23 16:57Z reads `publish-if-drift: the gate failed (rust: cargo lock)` and the digest charged
+    the loop a lane failure while the tree was fine. The publish-public call below the gate had the same
+    shape through a `tail -3` pipeline (friction-197 gave publish-public its own 75). Both are pinned
+    here by running the real script against stubs that answer each stage: 75 in, 75 out, and nothing
+    published; 1 in, 1 out.
+    """
+
+    def setUp(self):
+        """A throwaway repository with every stage after the dirty check stubbed and logging its calls."""
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.repo = os.path.join(self.tmp, "repo")
+        os.makedirs(os.path.join(self.repo, "bin"))
+        os.makedirs(os.path.join(self.repo, "config"))
+        self.calls = os.path.join(self.tmp, "publish-calls.log")
+        shutil.copy(os.path.join(ROOT, "bin", "publish-if-drift.sh"), os.path.join(self.repo, "bin"))
+        shutil.copy(os.path.join(ROOT, "bin", "repo-python.sh"), os.path.join(self.repo, "bin"))
+        self.stub("bin/token-file.sh", 'FLEET_FILTER_TOKEN_FILE=%s/token\nexport FLEET_FILTER_TOKEN_FILE\n'
+                  % self.tmp)
+        self.stub("bin/worktree-lock.sh", 'worktree_lock() { shift 2; "$@"; }\n')
+        self.stub("bin/reconcile-published.py", "import sys\nsys.exit(0)\n")
+        self.stub("bin/close-published-releases.py", "import sys\nsys.exit(0)\n")
+        self.stub("bin/check.sh", 'echo "rust: cargo lock FAIL"\nexit "${STUB_GATE_RC:-0}"\n')
+        self.stub("bin/export-public.py",
+                  "import os, sys\n"
+                  "args = sys.argv[1:]\n"
+                  "if '--out' in args:\n"
+                  "    out = args[args.index('--out') + 1]\n"
+                  "    os.makedirs(out, exist_ok=True)\n"
+                  "    open(os.path.join(out, 'README.md'), 'w').write('# Public\\n')\n"
+                  "sys.exit(0)\n")
+        self.stub("bin/github-token.py", 'print("ghs_stub")\n')
+        self.stub("bin/publish-open-pr.py", 'print("42")\n')
+        self.stub("bin/publish-public.sh", (
+            'echo "$*" >> %s\n'
+            'case " $* " in\n'
+            '  *" --dry-run "*) printf "changes to publish:\\n   M README.md\\n"; exit 0 ;;\n'
+            'esac\n'
+            'exit "${STUB_PUBLISH_RC:-0}"\n' % self.calls))
+        stubs = os.path.join(self.tmp, "stubs")
+        os.makedirs(stubs)
+        with open(os.path.join(stubs, "curl"), "w") as handle:
+            handle.write("#!/bin/bash\necho '[]'\n")
+        os.chmod(os.path.join(stubs, "curl"), 0o755)
+        with open(os.path.join(self.repo, "config", "lanes.json"), "w") as handle:
+            handle.write("{}\n")
+        self.git("init", "-q")
+        self.git("add", "-A")
+        self.git("-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "init")
+        self.stubs = stubs
+
+    def stub(self, name, body):
+        """Write an executable stand-in for a command the script calls."""
+        path = os.path.join(self.repo, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        shebang = "#!/usr/bin/env python3\n" if name.endswith(".py") else "#!/bin/bash\n"
+        with open(path, "w") as handle:
+            handle.write(shebang + body)
+        os.chmod(path, 0o755)
+
+    def git(self, *args):
+        """Run git in the throwaway repository."""
+        return subprocess.run(["git", "-C", self.repo] + list(args), capture_output=True, text=True)
+
+    def run_live(self, gate_rc=0, publish_rc=0):
+        """A live drift run (no --dry-run) with the stubbed gate and publish answering `gate_rc`/`publish_rc`."""
+        env = dict(os.environ)
+        env.update({"FLEET_FILTER_REPO": self.repo, "FLEET_FILTER_STATE": self.tmp,
+                    "FLEET_FILTER_PUBLISH_LOCK": os.path.join(self.tmp, "lock"),
+                    "FLEET_FILTER_CLONE": os.path.join(self.tmp, "clone"),
+                    "FLEET_FILTER_GATE_LOG": os.path.join(self.tmp, "gate.log"),
+                    "PATH": self.stubs + os.pathsep + env.get("PATH", ""),
+                    "STUB_GATE_RC": str(gate_rc), "STUB_PUBLISH_RC": str(publish_rc)})
+        return subprocess.run(["bash", os.path.join(self.repo, "bin", "publish-if-drift.sh")],
+                              capture_output=True, text=True, env=env, timeout=60)
+
+    def publish_calls(self):
+        """The publish-public invocations the run made, one line each; [] when the file was never written."""
+        try:
+            with open(self.calls) as handle:
+                return [line for line in handle.read().splitlines() if line.strip()]
+        except OSError:
+            return []
+
+    def test_a_gate_that_could_not_run_defers_the_drift_pass(self):
+        """75 in, 75 out: the log names the unmeasured step and no publish is attempted."""
+        done = self.run_live(gate_rc=75)
+        self.assertEqual(75, done.returncode, done.stdout + done.stderr)
+        self.assertIn("the gate could not run (rust: cargo lock)", done.stdout)
+        self.assertIn("not measured, the next tick retries", done.stdout)
+        self.assertNotIn("the gate failed", done.stdout)
+        self.assertEqual([], self.publish_calls(),
+                         "a tree the gate could not measure reached the publish step")
+        self.assertTrue(os.path.isfile(os.path.join(self.tmp, "gate.failed.log")),
+                        "the gate log of the deferred run was not kept")
+
+    def test_a_gate_that_failed_still_fails_the_drift_pass(self):
+        """The 75 branch must not turn a real red gate into a deferral."""
+        done = self.run_live(gate_rc=1)
+        self.assertEqual(1, done.returncode, done.stdout + done.stderr)
+        self.assertIn("the gate failed (rust: cargo lock)", done.stdout)
+        self.assertNotIn("the gate could not run", done.stdout)
+        self.assertEqual([], self.publish_calls())
+
+    def test_a_deferred_publish_answers_75_through_the_tail_pipeline(self):
+        """friction-208: publish-public.sh's 75 was collapsed to 1 by `| tail -3 || { ...; exit 1; }`."""
+        done = self.run_live(gate_rc=0, publish_rc=75)
+        self.assertEqual(75, done.returncode, done.stdout + done.stderr)
+        self.assertIn("the publish was not measured (exit 75)", done.stdout)
+        self.assertNotIn("the publish failed", done.stdout)
+        self.assertTrue(any("--pr" in call for call in self.publish_calls()),
+                        "the run never reached the publish call this case is about")
+
+    def test_a_failed_publish_still_fails_the_drift_pass(self):
+        """Only 75 defers: a publish-public exit 1 is a refusal and must keep the drift lane red."""
+        done = self.run_live(gate_rc=0, publish_rc=1)
+        self.assertEqual(1, done.returncode, done.stdout + done.stderr)
+        self.assertIn("the publish failed", done.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

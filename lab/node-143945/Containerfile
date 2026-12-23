@@ -1,0 +1,71 @@
+# CVE-2026-143945 - use-after-free in the JSON parser of V8, the JavaScript engine bundled with
+# Node.js. Affected Node.js >= 26.0.0 and < 26.15.1 (and the 27 alphas up to 27.0.0-alpha.0.3.0),
+# fixed in 26.15.1 and 27.0.0-alpha.0.4.0 by the backport of V8
+# c00d450dc6098c50b94569ec8ae8a5c0ca77cb7f (nodejs/node#68338). CWE-416,
+# CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H (9.8), GHSA-x786-6gw9-p85p.
+#
+# Unlike lab/xdb-127507 or lab/apim-139934, this victim needs no emulation and no synthetic app:
+# Node.js publishes container images of the exact builds the advisory names, so the two arms are
+# the official `node:26.15.0` (the last vulnerable build) and `node:26.15.1` (the fix), each
+# running the reference PoC's own server, vendored byte-for-byte as app/http-target.js (sha256
+# 0c775bbad086fa82…). That matters for what the lane can claim: the vulnerability is in the
+# engine, so an arm built from a different Node build is a different answer, and the only honest
+# victim pair is the two builds the advisory names.
+#
+# One build arg chooses the base image and the version it is expected to report; both come from
+# lab/node-143945/arms.tsv, which gen_store_entry.py renders, so the image tag, the arm spec and
+# lab/manifest.json cannot disagree (the apim-139934 class). The second arg is the reason the
+# first cannot be trusted on its own: `FROM ${BASE_IMAGE}` succeeds whatever the tag resolves to,
+# so the build asks the engine itself which version it is.
+ARG BASE_IMAGE=docker.io/library/node:26.15.0
+FROM ${BASE_IMAGE}
+
+ARG EXPECTED_NODE_VERSION=v26.15.0
+ARG ARM=vuln
+ARG EXPECTED_PROBE_RESULT=VULNERABLE
+LABEL org.opencontainers.image.title="ff-node-143945-${ARM}" \
+      org.opencontainers.image.description="Node.js ${ARM} (${EXPECTED_NODE_VERSION}) for CVE-2026-143945" \
+      ff.victim="ff-node-143945-${ARM}" \
+      ff.product="nodejs-v8" \
+      ff.cve="CVE-2026-143945" \
+      ff.arm="${ARM}" \
+      ff.node="${EXPECTED_NODE_VERSION}"
+
+COPY app /opt/app
+
+# The checks baked into the image, in the same spirit as lab/xdb-127507's `--execute` line and
+# lab/dotnet-142748's `nginx -t`: the image proves the thing the CVE is about, at build time, and
+# the transcript travels inside the image as well as into provision.log.
+#
+#   1. `node --version` must be the version arms.tsv says it is. Step 0 of the skill is "confirm
+#      the deployed version is in the affected range", and here it is not a banner or a manifest
+#      string - it is the runtime's own answer, so an image tag that moved under the lane (the
+#      CVE-2026-63030 failure: a victim outside the range, a null result read as a negative) fails
+#      the build instead of the review.
+#   2. The reference's local probe (app/local_poc.js, vendored, sha256 c84aa6c9f59a9c22…) runs in
+#      the image and its whole output is kept at /opt/app/build-probe.txt. On the vulnerable build
+#      the probe prints `result: VULNERABLE` (a caught SyntaxError, then
+#      `String.prototype.split()` returning a 3-character string where an Array is required); on
+#      the fixed build the same file prints `result: clean`. The build asserts the arm's own
+#      answer, so a swapped arm - or a base image that is not what its tag claims - fails here.
+#      The probe's exit status is deliberately not the assertion: upstream says a vulnerable
+#      process may die during step [4], and an exit 139 in a RUN line would fail the build for the
+#      very symptom being measured. The text is asserted, the status is recorded.
+RUN set -eu; \
+    actual="$(node --version)"; \
+    if [ "$actual" != "${EXPECTED_NODE_VERSION}" ]; then \
+      echo "base image reports $actual, arms.tsv says ${EXPECTED_NODE_VERSION}" >&2; exit 1; \
+    fi; \
+    printf 'node %s  v8 %s\n' "$(node --version)" "$(node -p process.versions.v8)" > /opt/app/build-version.txt; \
+    set +e; node /opt/app/local_poc.js 10000 > /opt/app/build-probe.txt 2>&1; rc=$?; set -e; \
+    printf 'probe exit status: %s\n' "$rc" >> /opt/app/build-probe.txt; \
+    cat /opt/app/build-probe.txt; \
+    grep -q "^result: ${EXPECTED_PROBE_RESULT}$" /opt/app/build-probe.txt
+
+# The reference server listens on 127.0.0.1 by default (the PoC is run beside the target); in a
+# container the same two env vars it reads move it to the published interface, so the image needs
+# no patch of its own.
+ENV HOST=0.0.0.0
+ENV PORT=8080
+EXPOSE 8080
+CMD ["node", "/opt/app/http-target.js"]
