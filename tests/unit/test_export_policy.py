@@ -123,8 +123,9 @@ def published_paths():
     """Every path the export publishes, asked of the exporter's own predicate.
 
     `prune_docs()` and `prune()` apply exactly these rules to a real tree; building one takes about a
-    minute and needs the Rust toolchain (60s at 12c46063; it was 337s until friction item 191 fixed the
-    quadratic `prune()`), so membership is asked here from PUBLIC_DOCS, EXCLUDED,
+    minute and needs the Rust toolchain (68.0s at e9184741, the commit that fixed friction item 191; the
+    same build cost 336.8s at 12c46063, of which the quadratic `prune()` was 321.7s), so membership is
+    asked here from PUBLIC_DOCS, EXCLUDED,
     KEPT and RENAMES through `bin/export-public.py`'s `published_name()`. This used to re-spell the
     rules inline, which is the pattern friction item 12 blames - a second copy of an exclusion list
     that drifts from the first - and it is also the question `bin/private-commits.py` now asks the same
@@ -1832,8 +1833,9 @@ class SourceLiteralTest(unittest.TestCase):
         """`source` as the export publishes it, plus the rules it applied, without building a tree.
 
         `rewrite()` walks a destination directory, so a directory holding this one file is that walk with
-        one file. A full export needs the Rust toolchain and about a minute to answer a question about
-        one path, and the shape of the destination cannot matter here: `is_text()` reads the suffix, and
+        one file. A full export needs the Rust toolchain and about 68.0s to answer a question about
+        one path (the pair `published_paths()` quotes: 68.0s at e9184741, 336.8s at 12c46063 before
+        friction item 191), and the shape of the destination cannot matter here: `is_text()` reads the suffix, and
         this is a `.py`. The scratch goes under `tmp/`, a real disk, rather than the quota'd tmpfs
         `extract()` documents it ran out of.
         """

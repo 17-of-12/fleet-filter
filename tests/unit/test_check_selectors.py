@@ -15,6 +15,11 @@ by running the real script against a throwaway checkout:
    without the lock whenever the target directory or the lock could not be opened, which is the
    race the lock exists to prevent. The lock is now mandatory: its directory is created, contention
    is a failed step with a non-zero result, and no cargo command runs behind a lock nobody holds.
+   Friction-194 is the other half of the same step: once contention *was* the failure, a release of a
+   green commit died because another lane was mid-build in the shared target directory, so the run
+   now answers 75 (`EXIT_NOT_MEASURED`, the code `bin/worktree-lock.sh` uses for a busy lock) for a
+   gate that could not measure, and 1 stays reserved for a tree that was measured and failed. The
+   `CargoLock` cases pin both codes and which one wins when both apply.
 3. **The suite list must cover the suites.** `bin/check.sh` runs each `tests/**/test_*.py` as a
    command; the docstring rule (`tests/unit/test_docstrings.py`) is only enforced if its file is in
    that list, so the list is asserted against the files on disk rather than assumed.
@@ -358,13 +363,44 @@ class LintOnly(unittest.TestCase):
 
 
 class CargoLock(unittest.TestCase):
-    """One cargo at a time per target directory, or the gate says so and runs nothing."""
+    """One cargo at a time per target directory, or the gate says so and runs nothing.
+
+    Friction-194 is the second half of what this class pins. The gate used to answer contention with
+    `rust: cargo lock FAIL` and exit 1 - the same answer as "the Rust code is broken" - so a release
+    of a green commit died because a *different* lane was mid-build in the shared target directory.
+    The cases below hold the lock in one process and run the real script against it, so "no cargo ran"
+    and "which exit code" are both read off a run rather than off the source.
+    """
 
     def setUp(self):
         """Give every case its own checkout, removed afterwards."""
         self.root = pathlib.Path(tempfile.mkdtemp(prefix="check-lock-", dir=scratch_root()))
         self.addCleanup(shutil.rmtree, str(self.root), True)
         build_checkout(self.root / "checkout")
+
+    def hold_lock(self, target, hold_seconds=10):
+        """Take `target/.check.lock` in a child process and wait until it is provably held.
+
+        Returns the path of a marker the holder touches once it owns the lock: without the poll a
+        case could run the gate before the child had flocked, and read a green run as the fix working.
+        """
+        target.mkdir(parents=True, exist_ok=True)
+        ready = self.root / "holder-ready"
+        holder = subprocess.Popen(
+            ["flock", "-x", str(target / ".check.lock"), "-c",
+             'touch "%s"; sleep %d' % (ready, hold_seconds)])
+        self.addCleanup(holder.wait)
+        self.addCleanup(holder.kill)
+        deadline = time.time() + hold_seconds
+        while not ready.exists() and time.time() < deadline:
+            time.sleep(0.05)
+        self.assertTrue(ready.exists(), "the fixture could not take the lock to hold it")
+        return holder
+
+    def cargo_commands(self, root=None):
+        """Every argv the stub cargo recorded, in order (`--version` is the banner line)."""
+        log = (root or self.root / "checkout") / "cargo.log"
+        return log.read_text().splitlines() if log.exists() else []
 
     def test_the_lock_directory_is_created_when_it_does_not_exist(self):
         """The missing directory used to make the redirect fail and the gate run cargo unlocked."""
@@ -378,28 +414,54 @@ class CargoLock(unittest.TestCase):
     def test_a_held_lock_fails_the_rust_step_and_runs_no_cargo(self):
         """Contention is a failed step with no cargo behind it, not a warning and a race."""
         target = self.root / "target"
-        target.mkdir()
-        ready = self.root / "holder-ready"
-        holder = subprocess.Popen(
-            ["flock", "-x", str(target / ".check.lock"), "-c",
-             'touch "%s"; sleep 10' % ready])
-        self.addCleanup(holder.wait)
-        self.addCleanup(holder.kill)
-        deadline = time.time() + 10
-        while not ready.exists() and time.time() < deadline:
-            time.sleep(0.05)
-        self.assertTrue(ready.exists(), "the fixture could not take the lock to hold it")
+        self.hold_lock(target)
         result = run_check(self.root / "checkout", "--rust",
                            CARGO_TARGET_DIR=str(target), LOCK_WAIT="1")
         self.assertNotEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertIn("rust: cargo lock", result.stdout)
         self.assertIn("refused to share", result.stdout)
-        cargo_log = self.root / "checkout" / "cargo.log"
-        ran = cargo_log.read_text().splitlines() if cargo_log.exists() else []
         # `--version` is the banner line, printed before the lock is taken; nothing else may run.
-        worked = [line for line in ran if line.split()[:1] not in ([], ["--version"])]
+        worked = [line for line in self.cargo_commands()
+                  if line.split()[:1] not in ([], ["--version"])]
         self.assertEqual([], worked, "cargo ran a build step without the lock: %s" % worked)
         self.assertNotIn("rust: cargo test", result.stdout, result.stdout)
+
+    def test_a_held_lock_exits_75_so_the_caller_defers_instead_of_refusing(self):
+        """friction-194: contention answers 75 (EX_TEMPFAIL), the code for "not now", not 1.
+
+        The defect was not that the gate refused to run cargo unlocked - that is correct, and the case
+        above pins it - it was that the refusal was reported as a code failure, so
+        `bin/release-cve.sh` died on a commit its own gate had passed 35 minutes earlier. 75 is what
+        `bin/worktree-lock.sh` already returns for a busy worktree lock, so one number means "the
+        measurement did not happen" everywhere, and the report line says `not measured` rather than
+        counting a check as failed.
+        """
+        target = self.root / "target"
+        self.hold_lock(target)
+        result = run_check(self.root / "checkout", "--rust",
+                           CARGO_TARGET_DIR=str(target), LOCK_WAIT="1")
+        self.assertEqual(75, result.returncode, result.stdout + result.stderr)
+        self.assertIn("not measured", result.stdout, result.stdout)
+        # The pre-fix report said `<n> check(s) failed`; a run that measured nothing must not say that.
+        self.assertNotIn("check(s) failed", result.stdout, result.stdout)
+
+    def test_a_real_failure_outranks_a_step_that_could_not_run(self):
+        """Red beats not-measured: a tree that fails *and* cannot take the lock still exits 1.
+
+        Otherwise the new code becomes a way to lose a real failure behind a retry - the same mistake
+        as the old `|| echo "waiting"` that let the gate report green having checked nothing.
+        """
+        checkout = self.root / "checkout"
+        write_exec(checkout / "bin" / "check-doc-links.py",
+                   '#!/usr/bin/env python3\n"""A stub doc-link check that fails."""\n'
+                   'raise SystemExit("a relative link does not resolve")\n')
+        self.hold_lock(self.root / "target")
+        result = run_check(checkout, "--all", CARGO_TARGET_DIR=str(self.root / "target"),
+                           LOCK_WAIT="1")
+        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+        self.assertIn("docs: relative links resolve", result.stdout, result.stdout)
+        self.assertIn("1 check(s) failed", result.stdout, result.stdout)
+        self.assertIn("rust: cargo lock", result.stdout, result.stdout)
 
 
 class SuiteCoverage(unittest.TestCase):

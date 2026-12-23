@@ -19,7 +19,8 @@
 #   release-cve.sh --cve CVE-2026-115560 --no-merge
 #   release-cve.sh --cve CVE-2026-115560 --pr-only   # already merged; open the pull request only
 #
-# Exit status: 0 released and merged, or 0 with nothing to release, 1 refused or failed, 2 review failed.
+# Exit status: 0 released and merged, or 0 with nothing to release, 1 refused or failed, 2 review
+# failed, 75 the gate could not run (something else holds a lock it needs) - deferred, not refused.
 
 set -euo pipefail
 
@@ -137,8 +138,22 @@ note "checklist: ${CVE}"
     die "the checklist is incomplete; a release is not the step that fixes that"
 
 note "gate in the worktree"
+# The gate answers with three statuses, not two (friction-194), and this is the caller that got hurt:
+# 75 means a step could not run because another actor holds a lock - the cargo lock is one per
+# `CARGO_TARGET_DIR`, and every worktree on this host shares the default one - so the tree was never
+# measured. Dying there let a different lane's build refuse this branch (the release of 17:36 died
+# with every other step PASS, 35 minutes after the same commit's own gate had passed), so the
+# release defers with the same code and fires again on the next tick. 1 still means the gate read the
+# tree and did not like it.
+gate_status=0
 ( cd "$WORKTREE" && VENV="$WORKTREE/.venv" PYTHONS="${PYTHONS:-$(repo_python "$WORKTREE")}" \
-    TIMEOUT=900 bin/check.sh --all ) || die "the gate failed in the worktree"
+    TIMEOUT=900 bin/check.sh --all ) || gate_status=$?
+if [ "$gate_status" -eq 75 ]; then
+    note "gate could not run (exit 75): the tree is unmeasured, so nothing merges and nothing is refused"
+    note "this release defers and runs again on the next tick"
+    exit 75
+fi
+[ "$gate_status" -eq 0 ] || die "the gate failed in the worktree (exit ${gate_status})"
 
 [ -z "$(git -C "$WORKTREE" status --porcelain)" ] || die "the worktree has uncommitted changes"
 git -C "$WORKTREE" rev-parse --verify --quiet "cve/${CVE}" >/dev/null || die "expected branch cve/${CVE}"
