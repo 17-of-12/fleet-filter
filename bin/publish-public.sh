@@ -78,6 +78,25 @@
 #   recorded in `$FLEET_FILTER_STATE/export-gate.cache` and reused while it is fresh, keyed on the
 #   tree's own git object id, because a re-committed release keeps its tree and not its commit id; and
 #   the script states the ceiling and the log path before it runs, so a quiet minute means "running".
+# * ...and since friction item 197 the ceiling a run states is the *whole* ceiling, and a gate that could
+#   not run is a third answer. What the entry recorded: `--pr` on a tree nobody had gated committed the
+#   export, stood in step 3b for over 900s with nothing printed, was killed, and the release commit had
+#   to be pushed by hand - a push that took 2.0s. Two causes, both in this file. (a) The number the run
+#   prints, `ceiling 1200s`, is bin/check.sh's *per-step* TIMEOUT; the second number that bounds the run
+#   was never printed - `LOCK_WAIT`, the wait for the shared cargo target, 900s by default, the very wait
+#   friction-194 named from the other side ("revisit it if releases routinely spend their window inside
+#   LOCK_WAIT rather than in front of a verdict"). (b) `if ! bin/check.sh` collapsed the three answers
+#   194 gave that gate (0 passed, 1 failed, 75 could not run) back into two, so an unmeasured tree was
+#   refused as a bad one and the commit the run had just made was reset away - which is exactly the state
+#   the entry's session had to recover by hand. Now the gate is handed
+#   `--gate-lock-wait` / `FLEET_FILTER_EXPORT_GATE_LOCK_WAIT` (60s: a publish does not queue a quarter
+#   hour behind another lane's build) and prints that number next to the per-step one, so "nothing for a
+#   while" has a size; a 75 keeps the commit, prints the push that finishes the release, and exits 75
+#   instead of 1, deferring rather than refusing; only a 0 pushes. The call, recorded because it is a
+#   policy call: refuse to move a ref the gate did not measure - the same answer 122 gives an ungated run
+#   - because a push that waits costs one timer tick and a push nobody measured costs a review round. What
+#   would change it: reports of releases deferring on contention that would have cleared, in which case
+#   the wait goes up (or the shared target directory is split, 194's other open question), not the rule.
 #
 # Usage
 # -----
@@ -89,10 +108,15 @@
 #                                                          # republish onto a branch that moved off main (171)
 #   bin/publish-public.sh --worktree DIR --pr --branch BR --message MSG --no-gate --allow-ungated-replace
 #                                                          # ship ungated over a head that was gated (122)
+#   bin/publish-public.sh --worktree DIR --message MSG --gate-lock-wait 60
+#                                                          # how long the gate may wait for the cargo lock (197)
 #
 # Environment the gate reads, all of it now listed here instead of only inside the script (154):
 #   FLEET_FILTER_EXPORT_GATE          1 (run it) | 0 (skip, the same thing --no-gate does)
-#   FLEET_FILTER_EXPORT_GATE_TIMEOUT  1200  seconds of ceiling handed to bin/check.sh's TIMEOUT
+#   FLEET_FILTER_EXPORT_GATE_TIMEOUT  1200  seconds of ceiling handed to bin/check.sh's TIMEOUT, which
+#                                     is per step - the run's other bound is the lock wait below (197)
+#   FLEET_FILTER_EXPORT_GATE_LOCK_WAIT 60   seconds bin/check.sh waits for the shared cargo lock before
+#                                     it answers `not measured` (exit 75); --gate-lock-wait is its flag (197)
 #   FLEET_FILTER_EXPORT_GATE_LOG      <state>/export-gate.log   where the gate's output is kept
 #   FLEET_FILTER_EXPORT_GATE_CACHE    <state>/export-gate.cache where a pass is remembered (154)
 #   FLEET_FILTER_EXPORT_GATE_CACHE_TTL 86400 seconds a recorded pass stays reusable; 0 disables reuse
@@ -102,11 +126,23 @@
 # Environment the head-gate check reads, same shape (122):
 #   FLEET_FILTER_PUBLISH_HEAD_GATE    1 (an ungated run may not move a head with a recorded pass) |
 #                                     0 (publish anyway, --allow-ungated-replace)
-# Exit status is 0 when the push succeeded or there was nothing to publish, 1 on any failure.
+# Exit status is 0 when the push succeeded or there was nothing to publish, 1 on any failure, and 75
+# when the gate could not run at all - the code bin/check.sh answers with for "not measured", and the one
+# this script used to read as a failing tree (197).
 
 set -euo pipefail
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# One sentence for a switch given a value it does not accept. Every numeric switch's two spellings - the
+# variable read here and the flag parsed below - go through it, because two copies of a refusal message
+# is how a flag starts wording its own refusal differently from its variable's.
+seconds_error() {  # NAME VALUE -> exit 1 naming the switch, or nothing when VALUE is a whole number
+    case "$2" in
+        '' | *[!0-9]*) echo "publish-public: $1 must be a whole number of seconds, got '$2'" >&2;
+                       exit 1 ;;
+    esac
+}
+
 # Scratch space belongs to the project, not to the shared /tmp: the export carries a full copy of the
 # tree, and the worktree is a git clone. `tmp/` is gitignored, which is the point - neither is source.
 SCRATCH="${REPO_ROOT}/tmp"
@@ -150,6 +186,16 @@ case "$HEAD_GATE_POLICY" in
     *) echo "publish-public: FLEET_FILTER_PUBLISH_HEAD_GATE must be 1 or 0, got '$HEAD_GATE_POLICY'" >&2;
          exit 1 ;;
 esac
+
+# How long the export gate may wait for the shared cargo target before it calls the tree unmeasured
+# (friction-197). bin/check.sh's own default is 900s, which is right for a gate that *is* the job and
+# wrong for a step of a publish: a release that spends fifteen minutes queued behind another lane's build
+# is a release the caller loses, and 194 - the entry that gave check.sh its 75 answer - asked for this
+# exact revisit. 60s lets a lock that is about to free through and refuses to wait for one that is not;
+# raise it, or set it to check.sh's own 900, if releases start deferring on contention that would have
+# cleared. --gate-lock-wait is this variable's flag form.
+GATE_LOCK_WAIT="${FLEET_FILTER_EXPORT_GATE_LOCK_WAIT:-60}"
+seconds_error "FLEET_FILTER_EXPORT_GATE_LOCK_WAIT" "$GATE_LOCK_WAIT"
 
 die() { echo "publish-public: $*" >&2; exit 1; }
 note() { echo "publish-public: $*" >&2; }
@@ -209,14 +255,21 @@ while [ $# -gt 0 ]; do
         --dry-run) DRY_RUN=1; shift ;;
         --pr) VIA_PR=1; shift ;;
         --no-gate) GATE=0; shift ;;
+        # The flag form of the variable the same block validates; re-checking the value here is what keeps
+        # the two spellings one switch, the way --no-gate and FLEET_FILTER_EXPORT_GATE=0 are one (154's
+        # rule), so `--gate-lock-wait 5x` cannot be accepted while `FLEET_FILTER_EXPORT_GATE_LOCK_WAIT=5x`
+        # is refused.
+        --gate-lock-wait) GATE_LOCK_WAIT=${2:?--gate-lock-wait needs a number of seconds}
+            seconds_error "FLEET_FILTER_EXPORT_GATE_LOCK_WAIT" "$GATE_LOCK_WAIT"; shift 2 ;;
         --allow-stale-base) BASE_POLICY=0; shift ;;
         --allow-ungated-replace) HEAD_GATE_POLICY=0; shift ;;
-        # The range is the header block: lines 3 to the end of the comment (98), which moved when the
-        # message rule above was written, when the stacking rule joined the design list, again when
-        # that rule was credited to friction item 71, again for the gate note friction item 154,
-        # again for the base rule friction item 171, and again for the head-gate rule friction
-        # item 122. A fixed range is how --help silently drops the usage lines.
-        --help|-h) sed -n '3,105p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        # The range is the header block: lines 3 to the end of the comment (98, then 105, now 131), which
+        # moved when the message rule above was written, when the stacking rule joined the design list,
+        # again when that rule was credited to friction item 71, again for the gate note friction item 154,
+        # again for the base rule friction item 171, again for the head-gate rule friction
+        # item 122, and again for the gate-ceiling rule friction item 197. A fixed range is how --help
+        # silently drops the usage lines.
+        --help|-h) sed -n '3,131p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "unknown argument: $1" ;;
     esac
 done
@@ -481,6 +534,23 @@ ${SCOPE}"
 fi
 note "committed $(git log --format=%h -1): $(git log --format=%s -1)"
 
+# 3a. Name the ref this run moves, before the gate that may stop it (friction-197). Step 4a used to mint
+#     the branch name *after* the gate, which is why a run that died in the gate left a commit nobody could
+#     name - the session had to read the sha out of the clone and work out the push itself. Naming it here
+#     costs nothing (the ref is still created where it always was, in 4a) and it means every answer step 3b
+#     gives can say which ref it is holding back.
+#     The name is either given or dated. Given, because a release that runs twice - a retry after a
+#     timeout, a fix after a failed review - must update the pull request it already opened instead of
+#     opening another one; three attempts at one signature produced three pull requests before that rule.
+if [ "$VIA_PR" -eq 1 ] && [ -z "$BRANCH" ]; then
+    BRANCH="release/$(date -u +%Y-%m-%dT%H%M%SZ)"
+fi
+if [ "$VIA_PR" -eq 1 ]; then
+    DEST_REF="$BRANCH"
+else
+    DEST_REF="main"
+fi
+
 # 3b. The gate the pull request would run, run here first and against the artefact that will be
 # published - the committed export in the clone, not the private checkout. On 2026-12-15 three gate
 # failures (a callback host the exporter rewrote inside a signature regex, and two tests that read the
@@ -497,6 +567,8 @@ if [ "$GATE" = 1 ]; then
     # GATE_CACHE and GATE_CACHE_TTL come from the block beside the switches at the top of the file, so
     # step 0c and this step read one path rather than two spellings of it (friction-122 moved them).
     GATE_TIMEOUT="${FLEET_FILTER_EXPORT_GATE_TIMEOUT:-1200}"
+    # GATE_LOCK_WAIT comes from the same block as the other gate switches, so the number printed below is
+    # the number passed to bin/check.sh - the same pin the suite holds TIMEOUT to (197).
     # The key is the tree the gate reads, not the commit that carries it. A retry of a release that
     # was committed and never pushed - the state friction-154 describes - commits the same bytes with
     # a new committer timestamp, so the commit id changes and the tree id does not, and a cache keyed
@@ -513,26 +585,47 @@ if [ "$GATE" = 1 ]; then
         # The line friction-154 asked for. Every line of the gate goes to a file, so a run that takes
         # seven minutes looked exactly like a run that had hung; saying the ceiling and the path is
         # what makes "nothing printed for a while" mean "it is running" rather than "it is stuck".
-        note "gate: bin/check.sh --all in ${WORKTREE}, ceiling ${GATE_TIMEOUT}s, output ${EXPORT_GATE_LOG}"
+        # Since 197 it names both numbers that bound the run: the per-step TIMEOUT and the wait for the
+        # cargo lock. One number was the entry's complaint - `ceiling 1200s` is what one *step* may take,
+        # and the 900s the session watched was the lock wait in front of the first step, not the gate.
+        note "gate: bin/check.sh --all in ${WORKTREE}, ceiling ${GATE_TIMEOUT}s per step, ${GATE_LOCK_WAIT}s waiting for the cargo lock, output ${EXPORT_GATE_LOG}"
         # FLEET_FILTER_REPO/STATE point at the private checkout and are unset for the gate: bin/lane-registry
         # prefers $FLEET_FILTER_REPO/config/lanes.json, so with them set the export's own test_lane_registry
         # compared the clone's rewritten config against the private one and failed (2026-12-16). CI has
         # neither variable; the gate in the export must not see the tree it is exporting.
-        if ! ( cd "$WORKTREE" && env -u FLEET_FILTER_REPO -u FLEET_FILTER_STATE \
+        #
+        # The answer is read as three values, not two (friction-194 gave bin/check.sh 0/1/75; this script
+        # ran `if !` over it and turned 75 - "a step could not run" - into "the tree is bad"):
+        #   0   passed  -> record the pass, push.
+        #   75  unmeasured -> keep the commit, name the push that finishes it, exit 75. Pushing an
+        #                     unmeasured tree is what 122 refuses an ungated run for, and resetting it -
+        #                     the old behaviour - is the loss 197's session paid for.
+        #   any other failed   -> the tree is the problem: print the failing lines, reset the clone, die 1.
+        GATE_RC=0
+        ( cd "$WORKTREE" && env -u FLEET_FILTER_REPO -u FLEET_FILTER_STATE \
                 VENV="${VENV:-${REPO_ROOT}/.venv}" \
                 FLEET_FILTER_COMMIT_RANGE="origin/main..HEAD" \
-                TIMEOUT="$GATE_TIMEOUT" bin/check.sh --all ) \
-                >"$EXPORT_GATE_LOG" 2>&1; then
+                TIMEOUT="$GATE_TIMEOUT" LOCK_WAIT="$GATE_LOCK_WAIT" bin/check.sh --all ) \
+                >"$EXPORT_GATE_LOG" 2>&1 || GATE_RC=$?
+        if [ "$GATE_RC" = 0 ]; then
+            # Only a pass is recorded. A failed gate kills the publish anyway, so caching the failure
+            # would save nothing the caller has not already paid for - and one flake (0d17858 fixed two)
+            # would then refuse an otherwise good tree for the rest of the TTL. Re-running a failure is
+            # today's behaviour exactly; the cache changes only the case where the answer cannot change.
+            gate_cache_record "$GATE_CACHE" "$TREE" "$(git rev-parse HEAD)" "$(date +%s)" "$GATE_CACHE_TTL" ||
+                note "gate: the pass could not be written to ${GATE_CACHE}; the next run will re-run it"
+        elif [ "$GATE_RC" = 75 ]; then
+            note "gate: not measured - bin/check.sh --all in ${WORKTREE} exited 75, its code for a step that"
+            note "  could not run (see ${EXPORT_GATE_LOG}); the tree is neither passed nor refused, so this"
+            note "  run will not move ${DEST_REF}: the release commit $(git log --format=%h -1) stays in"
+            note "  ${WORKTREE}, uncached. Finish it once the lock frees with"
+            note "  git -C ${WORKTREE} push origin HEAD:${DEST_REF}   (or re-run; the gate will measure it again)"
+            exit 75
+        else
             grep -E 'FAIL|result:' "$EXPORT_GATE_LOG" | head -12 >&2 || true
             git reset --hard --quiet HEAD~1 2>/dev/null || true
             die "the gate failed in the export; refusing to push a tree CI will reject (${EXPORT_GATE_LOG})"
         fi
-        # Only a pass is recorded. A failed gate kills the publish anyway, so caching the failure
-        # would save nothing the caller has not already paid for - and one flake (0d17858 fixed two)
-        # would then refuse an otherwise good tree for the rest of the TTL. Re-running a failure is
-        # today's behaviour exactly; the cache changes only the case where the answer cannot change.
-        gate_cache_record "$GATE_CACHE" "$TREE" "$(git rev-parse HEAD)" "$(date +%s)" "$GATE_CACHE_TTL" ||
-            note "gate: the pass could not be written to ${GATE_CACHE}; the next run will re-run it"
     fi
 else
     # Said out loud, because the drift lane's log is the only record of a release and a reader of it
@@ -542,13 +635,9 @@ fi
 
 # 4a. Pull-request mode: the release travels as a PR so an agent review can gate it. The merge
 #     itself is done by bin/publish-review.py after the reviewer has read the diff.
-# The branch name is either given or dated. Given, because a release that runs twice - a retry after a
-# timeout, a fix after a failed review - must update the pull request it already opened instead of
-# opening another one. Three attempts at one signature produced three pull requests before this.
+# The branch name was settled in 3a (given or dated - 197 moved the naming ahead of the gate so a run that
+# stops there can name what it was holding back); the ref is created here, at the commit the run made.
 if [ "$VIA_PR" -eq 1 ]; then
-    if [ -z "$BRANCH" ]; then
-        BRANCH="release/$(date -u +%Y-%m-%dT%H%M%SZ)"
-    fi
     git checkout --quiet -B "$BRANCH"
     note "release branch: $BRANCH"
 fi
