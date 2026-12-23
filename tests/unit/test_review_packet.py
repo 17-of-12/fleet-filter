@@ -2381,6 +2381,53 @@ class PublicCloneRefresh(unittest.TestCase):
         self.assertIn("refs/remotes/origin/main", out,
                       "the base fetch happened without saying which ref it moved: %r" % out.strip()[:300])
 
+    def test_a_force_pushed_base_is_still_written_into_the_clone(self):
+        """friction item 200: the refspec has to carry a `+`, or the refresh only works on fast-forwards.
+
+        The case above fetches a base the clone is *behind*, which git fast-forwards whether or not the
+        refspec asks for a force-update, so the whole class stayed green on `spec="$ref:$destination"`
+        while the documented `+refs/heads/<base>:refs/remotes/origin/<base>` was only in the header and in
+        this file's prose - the shape friction item 35 names: a fix whose own new test passes and the
+        contract stays unpinned. The symptom friction item 181 was filed over returns the moment the base
+        branch moves to a commit the clone cannot fast-forward to, which is the ordinary way a base moves
+        here (`bin/recut-pr.py` force-pushes): git refuses the fetch, the script reports the failure and
+        returns 0 as it must, and `refs/remotes/origin/main` keeps the old sha - which is then the base tip
+        the packet reports and the reviewer checks.
+
+        The fixture force-moves `refs/heads/main` in the public repository to a commit with no relation to
+        what the clone holds, so the fetch is a non-fast-forward by construction rather than by the
+        fixture's word, and the assertion is the sha the clone ends up holding plus the line the fetch
+        prints. What would change the call: nothing - a force-push is the one move a branch ref has to
+        survive, and `+` is the only way to ask git for it.
+        """
+        head_before = git_head(self.clone)
+        self.assertEqual(self.base, self.clone_ref("refs/remotes/origin/main"),
+                         "the fixture's clone does not start on the pull request's base; the case proves "
+                         "nothing about the fetch")
+        # An orphan commit, then `main` moved onto it: the new tip is not a descendant of `self.base`, so
+        # the only refspec that can move refs/remotes/origin/main onto it is a forced one.
+        git(self.public, "checkout", "-q", "--orphan", "rewritten")
+        git(self.public, "commit", "-q", "-m", "published: main recut, no history with the clone")
+        forced = git(self.public, "rev-parse", "HEAD").stdout.strip()
+        git(self.public, "branch", "-f", "main", forced)
+        git(self.public, "checkout", "-q", "main")
+        self.assertIsNone(git_output(self.public, "merge-base", "--is-ancestor", self.base, forced),
+                          "the fixture's new main descends from the sha the clone holds, so the fetch would "
+                          "fast-forward and the case would prove nothing about the `+`")
+
+        status, out, err = self.build("review-121-force")
+        self.assertNotEqual(0, status, "a build that cannot reach the API exited green")
+        self.assertNotIn("could not fetch refs/heads/main", err,
+                         "the base fetch was refused, which is what a missing `+` does to a "
+                         "non-fast-forward: %r" % (out + err).strip()[:400])
+        self.assertEqual(forced, self.clone_ref("refs/remotes/origin/main"),
+                         "the clone still holds the old origin/main after the base was force-pushed: %s%s"
+                         % (out.strip()[:240], err.strip()[:240]))
+        self.assertIn("is now an object there (refs/remotes/origin/main)", out,
+                      "the base fetch happened without saying which ref it moved: %r" % out.strip()[:300])
+        self.assertEqual(head_before, git_head(self.clone),
+                         "refreshing the base moved the clone's own HEAD; a packet build must not republish")
+
     def test_a_pull_request_on_another_base_refreshes_that_branch_instead(self):
         """The ref comes from the pull request, not from the word `main` typed into the script.
 
