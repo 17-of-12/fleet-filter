@@ -117,6 +117,13 @@ guess. If you cannot tell, the answer is accept - a worker session that conclude
 after looking at real exploit code costs an hour and produces a recorded reason; rejecting on a hunch
 loses the candidate silently.
 
+Search discipline: the checkout is large and most of it is recorded evidence - tmp/ and data/ hold
+tens of thousands of files. Search named roots with rg (rg -l CVE-2026-138442 bin lab
+controller docs tests), or the one file that answers the question: for already-covered that is
+controller/signatures/signatures.yaml and nothing else. A bare recursive grep over the whole tree took
+717s in the 2026-12-22 23:45Z session; it has already cost a session its 30-minute ceiling before it
+wrote a decision (friction-202).
+
 Output, and nothing else, one JSON object per line:
 {"id": "CVE-...", "decision": "accept|reject", "reason": "<reason code or empty>", "why": "<one sentence>"}
 PROMPT_END
