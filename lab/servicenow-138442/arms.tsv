@@ -1,0 +1,14 @@
+# role	product	version	image	container	port	host	ip	base_image	server	version_note
+# One row per arm. Read by lab/servicenow-138442/provision.sh (which builds and starts these
+# containers), by lab/servicenow-138442/build-vhost.py (which records them in the arm specs) and,
+# through app/snowserver.py's ARMS table, by lab/servicenow-138442/gen_store_entry.py (which
+# records them in the ledger manifest). It exists so the three cannot disagree about a port or an
+# image tag - the class friction-159 is about (a lane whose artefacts describe different victims) -
+# and build-vhost.py fails when a column here and app/snowserver.py:ARMS state different values, so
+# the file cannot rot into a second opinion the way lab/iis-145705's did.
+# The port pair continues the ff-apache02 allocation in lab/manifest.json: main's list tops out at
+# 8179 (ff-micollab-155111-patched) and the unmerged CVE-2026-127507 lane claims 8180/8181, so
+# 8182/8183 is the next free pair - checked against every arms.tsv under tmp/worktrees/ before this
+# file claimed them, which is the step lab/apps/pingam.md says a lane that skips loses a rebuild over.
+vuln	ServiceNow AI Platform	brazil-p2hf1	localhost/ff-servicenow-138442:brazil-p2hf1-vuln	ff-servicenow-138442-vuln	8182	ff-apache02	10.20.0.226	docker.io/library/python:3.12-alpine	ServiceNow instance web front end (emulated), AI Platform plugin set	the newest release NVD's cpeMatch list names as affected in the Brazil line (servicenow:brazil:patch_2_hotfix_1); the record lists no unaffected Brazil release, so this is the current affected tip
+patched	ServiceNow AI Platform	brazil-p2hf2	localhost/ff-servicenow-138442:brazil-p2hf2-patched	ff-servicenow-138442-patched	8183	ff-apache02	10.20.0.226	docker.io/library/python:3.12-alpine	ServiceNow instance web front end (emulated), AI Platform plugin set	INFERRED version string - NVD's affected list ends at servicenow:brazil:patch_2_hotfix_1 and the advisory names no fixed release, only an update deployed to hosted instances, so the string labels the fix (the hotfix after the last affected one) rather than claiming a release the vendor published

@@ -1,0 +1,256 @@
+{
+  "cve": "CVE-2026-138442",
+  "generated_by": "lab/servicenow-138442/build-vhost.py",
+  "note": "Every request the signature entry declares, in one list, so the entry and the victim cannot drift (the 63030 rule). lab/servicenow-138442/build-vhost.py writes this and both arm specs from lab/servicenow-138442/gen_store_entry.py's route_rows(); the Containerfile checks the copy it baked. Every row carries its request body as both `body` and `request_body` - one value from one constructor, because the two artefacts used to name it differently and a harness reading the wrong one sent an empty body and exited 0 (friction-179). Rows are deduplicated on (method, request, body), so a path that is a negative fixture of one variant and a positive fixture of the other appears once.",
+  "routes": [
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/api/sn_ai_mc/v1/script",
+      "request_body": null,
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "body": "{\"className\":\"AIPromptRunner\",\"method\":\"run\",\"scope\":\"sn_ai_mc\",\"arguments\":[\"incident triage prompt\"]}",
+      "group": "positive",
+      "method": "POST",
+      "request": "/api/sn_ai_mc/v1/script",
+      "request_body": "{\"className\":\"AIPromptRunner\",\"method\":\"run\",\"scope\":\"sn_ai_mc\",\"arguments\":[\"incident triage prompt\"]}",
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "body": "{\"className\":\"gs\",\"method\":\"getProperty\",\"scope\":\"global\",\"arguments\":[\"password.crypto.encrypt\"]}",
+      "group": "positive",
+      "method": "POST",
+      "request": "/api/sn_ai_mc/v1/script",
+      "request_body": "{\"className\":\"gs\",\"method\":\"getProperty\",\"scope\":\"global\",\"arguments\":[\"password.crypto.encrypt\"]}",
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "body": "{\"className\":\"Packages.java.lang.System\",\"method\":\"getenv\",\"scope\":\"java\",\"arguments\":[\"HOME\"]}",
+      "group": "positive",
+      "method": "POST",
+      "request": "/api/sn_ai_mc/v1/script",
+      "request_body": "{\"className\":\"Packages.java.lang.System\",\"method\":\"getenv\",\"scope\":\"java\",\"arguments\":[\"HOME\"]}",
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/api/sn_ai_mc/v1/script/",
+      "request_body": null,
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/api/sn_ai_mc/v1/predictions",
+      "request_body": null,
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "body": "{\"model\":\"ai_gen_ai_llm_bakunawa\",\"scoringClass\":\"sn_ai_mc.TextClassificationScorer\",\"input\":{\"text\":\"Printer offline in 4th floor lab\"}}",
+      "group": "positive",
+      "method": "POST",
+      "request": "/api/sn_ai_mc/v1/predictions",
+      "request_body": "{\"model\":\"ai_gen_ai_llm_bakunawa\",\"scoringClass\":\"sn_ai_mc.TextClassificationScorer\",\"input\":{\"text\":\"Printer offline in 4th floor lab\"}}",
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "body": "{\"model\":\"ai_gen_ai_llm_bakunawa\",\"scoringClass\":\"Packages.javax.script.ScriptEngineManager\",\"input\":{\"text\":\"SELECT * FROM sys_user\"}}",
+      "group": "positive",
+      "method": "POST",
+      "request": "/api/sn_ai_mc/v1/predictions",
+      "request_body": "{\"model\":\"ai_gen_ai_llm_bakunawa\",\"scoringClass\":\"Packages.javax.script.ScriptEngineManager\",\"input\":{\"text\":\"SELECT * FROM sys_user\"}}",
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "request": "/api/sn_ai_mc/v1/predictions/",
+      "request_body": null,
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/",
+      "request_body": null,
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "body": "{}",
+      "group": "negative",
+      "method": "POST",
+      "request": "/",
+      "request_body": "{}",
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/login_page.do",
+      "request_body": null,
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "body": "{}",
+      "group": "negative",
+      "method": "POST",
+      "request": "/login_page.do",
+      "request_body": "{}",
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/api",
+      "request_body": null,
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "body": "{}",
+      "group": "negative",
+      "method": "POST",
+      "request": "/api",
+      "request_body": "{}",
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/api/now",
+      "request_body": null,
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "body": "{}",
+      "group": "negative",
+      "method": "POST",
+      "request": "/api/now",
+      "request_body": "{}",
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/api/now/table/incident",
+      "request_body": null,
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "body": "{}",
+      "group": "negative",
+      "method": "POST",
+      "request": "/api/now/table/incident",
+      "request_body": "{}",
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/api/now/table/incident?sysparm_limit=1",
+      "request_body": null,
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "body": "{}",
+      "group": "negative",
+      "method": "POST",
+      "request": "/api/now/table/incident?sysparm_limit=1",
+      "request_body": "{}",
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/api/now/table/sys_user",
+      "request_body": null,
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "body": "{}",
+      "group": "negative",
+      "method": "POST",
+      "request": "/api/now/table/sys_user",
+      "request_body": "{}",
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/sp",
+      "request_body": null,
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "body": "{}",
+      "group": "negative",
+      "method": "POST",
+      "request": "/sp",
+      "request_body": "{}",
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/favicon.ico",
+      "request_body": null,
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "body": "{}",
+      "group": "negative",
+      "method": "POST",
+      "request": "/favicon.ico",
+      "request_body": "{}",
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/api/sn_ai_mc/v1/models",
+      "request_body": null,
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "body": "{}",
+      "group": "negative",
+      "method": "POST",
+      "request": "/api/sn_ai_mc/v1/models",
+      "request_body": "{}",
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "request": "/api/sn_aigw/v1/script",
+      "request_body": null,
+      "variant": "ai_platform_script_execution"
+    },
+    {
+      "body": "{}",
+      "group": "negative",
+      "method": "POST",
+      "request": "/api/sn_aigw/v1/script",
+      "request_body": "{}",
+      "variant": "ai_platform_script_execution"
+    }
+  ],
+  "store_sha256": "1dbb2b5f34128fed2813edac76ffcbdbce30a53c9f0af1fca193f464d11bf279"
+}
