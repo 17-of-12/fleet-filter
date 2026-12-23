@@ -5,7 +5,7 @@
   "build": "sudo -n podman build --build-arg ARM=patched -t localhost/ff-servicenow-138442:brazil-p2hf2-patched /tmp/ff-servicenow-138442-stage",
   "container": "ff-servicenow-138442-patched",
   "cve": "CVE-2026-138442",
-  "entry_sha256": "03fbfe200821338334c308e7b3bfcd99b8add7a19ead629aef464bd53db26d04",
+  "entry_sha256": "f099c446b86f5524a5e7fa4b6945bc1eedbefa07983f81490df1b9973c0844cc",
   "generated_by": "lab/servicenow-138442/build-vhost.py",
   "host": "ff-apache02",
   "image": "localhost/ff-servicenow-138442:brazil-p2hf2-patched",
@@ -587,7 +587,7 @@
   ],
   "sandbox_scope_check": true,
   "server": "ServiceNow instance web front end (emulated), AI Platform plugin set",
-  "store_sha256": "1dbb2b5f34128fed2813edac76ffcbdbce30a53c9f0af1fca193f464d11bf279",
+  "store_sha256": "0d4653b1fa1a3e093a50b64649b15360b5cc7b63c80e567063107b5f2bf9173c",
   "version": "brazil-p2hf2",
   "version_note": "INFERRED version string - NVD's affected list ends at servicenow:brazil:patch_2_hotfix_1 and the advisory names no fixed release, only an update deployed to hosted instances, so the string labels the fix (the hotfix after the last affected one) rather than claiming a release the vendor published"
 }

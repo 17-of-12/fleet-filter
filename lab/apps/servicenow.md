@@ -114,8 +114,10 @@ The **benign control** is the in-scope body on the same route —
 `{"className": "AIPromptRunner", ...}` answers `200 … "prompt template rendered: 1 row(s), 46 tokens"`
 on *both* arms — so "the endpoint is off" can never be mistaken for "the endpoint is fixed". Through the
 gateway the same exploit request is answered `200` with
-`X-Fleet-Filter-Deception: api-probe;drip_ms=1100;chunks=23` and files one claim, and the origin's log
-shows the request never arrived.
+`X-Fleet-Filter-Deception: api-probe;drip_ms=1100;chunks=23` and files one claim. The emulated instance
+writes no access-log file (the session is recorded with `--no-victim-log`), so the origin side is
+attested by the *proxied* rows of the same session carrying `Server: servicenow/10.1` and by
+`probes/vuln.json` - not by an origin log.
 
 ## Walls hit on this lane (each one cost time, none was the bug)
 
@@ -135,6 +137,17 @@ shows the request never arrived.
   `app/arms/*.json`, both built images and the manifest's hashes all change, and the lane must be
   re-provisioned and re-measured. Run `.venv/bin/ruff check .` *before* the first commit of the app tree,
   not after a build.
+- **Writing the store invalidates the app tree, and `app/` is what the image is built from.**
+  `app/routes.json` and `app/arms/<arm>.json` record the sha256 of the whole signature store, so the
+  measured `--write-store` (which changes the entry text and therefore the store) leaves `build-vhost.py
+  --check` failing until the lane is re-rendered - and the first review of this lane caught exactly that:
+  the committed artefacts still carried the pre-measurement store hash (`1dbb2b5f…`) while the store
+  answered `0d4653b1…`. The order that works is `--write-store` → `build-vhost.py` → `--write-manifest`
+  → render the topologies; render *after* every store write, never before.
+- **A literal prefix answers more than the regex does** (the awv entry's documented cost, and the same
+  here): the declared `/api/sn_ai_mc/v1/script` also answers `GET /api/sn_ai_mc/v1/script-preview`, which
+  `^/api/sn_ai_mc/v1/(?:script|predictions)/?$` does not match. It is accepted because the alternative -
+  enumerating every AI Platform path - stops detecting as soon as the product ships a new one.
 - **`bin/store-sync.py` takes no subcommand** (`store-sync.py run` → `unrecognized arguments: run`).
 - The existing store block is replaced **in place** by the generator, and `controller/signatures/
   signatures.yaml` is not id-sorted; the generator appends or replaces between the `#` banners, which is
