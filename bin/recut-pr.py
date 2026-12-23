@@ -16,8 +16,18 @@ though the branch's content is obvious. The tool now falls back to a single comm
 `--squash` asks for that form directly. See `rebase_onto` for what each form does and which ones are a
 person's decision.
 
+Asking before running (friction-195). The two gates on a stale pull request refused in sequence and the
+session paid for both: `bin/publish-public.sh` refuses while the base has moved and names this tool as
+the fix, and this tool then refused too - it printed "a person has to resolve it" and exited 1, and only
+`--squash` would have worked. The caller had to run the command to learn which form the command would
+have taken, so it took the other escape hatch instead and shipped 149 files where 5 had been reviewed.
+`--plan --base <main> --head <branch>` answers that question without the API, without a push and without
+moving a ref: the form the re-cut takes and the cost of it, one line, from the two commits. The publisher
+now quotes it in its own refusal, so one command tells the caller what the other one would do.
+
 Usage: recut-pr.py --pr 23 [--dry-run] [--squash]
-Exit: 0 re-cut, 1 could not (conflict, missing branch), 2 nothing to do (base already current).
+       recut-pr.py --plan --base <main-sha> --head <branch-sha> [--clone DIR]
+Exit: 0 re-cut (or planned), 1 could not (conflict, missing branch), 2 nothing to do (base already current).
 """
 
 import argparse
@@ -131,6 +141,13 @@ def tree_cost(clone, base_sha, head_sha):
     return counts["A"], counts["M"] + counts["T"], counts["D"], counts["R"]
 
 
+def cost_line(cost):
+    """The one formatting of `tree_cost`'s answer, so a refusal and a plan cannot disagree (friction-184)."""
+    added, modified, deleted, renamed = cost
+    return ("measured against main that is %d added, %d modified, %d deleted, %d renamed path(s)"
+            % (added, modified, deleted, renamed))
+
+
 def refusal(git_error, cost):
     """Compose the refusal of a conflicting re-cut, so the CLI cannot print the answer without the cost.
 
@@ -139,13 +156,59 @@ def refusal(git_error, cost):
     the numbers began at character 721 - computed, formatted, returned, and never shown. The measurement
     leads and the git error follows, which is also the order a person reads it in: what the squash costs,
     why the tool will not choose it, then the raw git output behind it.
+
+    The measurement is `cost_line`, the same formatting `plan` prints, because the two answers are read
+    side by side by the same caller: a number that means one thing in a refusal and another thing in a
+    plan is the drift friction-12's rule about duplicated formats exists to prevent.
     """
-    added, modified, deleted, renamed = cost
-    return ("measured against main that is %d added, %d modified, %d deleted, %d renamed path(s)\n"
-            "main and the branch disagree about content, so no form of re-cut is mechanical: re-run "
+    return ("%s\nmain and the branch disagree about content, so no form of re-cut is mechanical: re-run "
             "with --squash to re-cut the branch's tree as one commit over main, which is the call that "
             "the branch's copy of every path wins.\n%s"
-            % (added, modified, deleted, renamed, git_error))
+            % (cost_line(cost), git_error))
+
+
+def is_ancestor(clone, ancestor_sha, descendant_sha):
+    """True when `descendant_sha` carries `ancestor_sha` in its history; git answers, not a guess.
+
+    `git merge-base --is-ancestor` exits 0 for yes, 1 for no and 128 when it cannot name one of the two
+    objects. The third case is not a "no": a caller pointed at a clone that never fetched the commit has
+    to be told so, or every plan from there reads as a content difference rather than as a missing object.
+    """
+    done = subprocess.run(["git", "merge-base", "--is-ancestor", ancestor_sha, descendant_sha],
+                          cwd=clone, capture_output=True, text=True)
+    if done.returncode not in (0, 1):
+        raise RuntimeError("git merge-base --is-ancestor %s %s in %s: %s"
+                           % (ancestor_sha, descendant_sha, clone,
+                              (done.stderr or done.stdout).strip()[:200]))
+    return done.returncode == 0
+
+
+def plan(clone, base_sha, head_sha):
+    """One line: the form a re-cut of `head_sha` onto `base_sha` takes, and what it costs (friction-195).
+
+    The question every caller of this tool asks before it runs is not "what does the tool print" but
+    "which of the three forms will this be, and does it cost me anything" - and until 195 the only way to
+    ask it was to run the tool and read the exit code. `bin/publish-public.sh` refuses a stale base and
+    names `bin/recut-pr.py` as the fix; that answer alone sent a session into a second refusal, and it
+    took the publisher's `--allow-stale-base` instead, which published 149 files where the packet had
+    reviewed 5. This answers it from the objects, with no API call and nothing written.
+
+    Three answers, in the order `rebase_onto` tries them, and the cost is `tree_cost` either way - the
+    same formatting a refusal prints (see `cost_line`), because the caller weighs the same number in both:
+
+    * the head already carries main - `rebase_onto` rebases, and the re-cut moves nothing but the branch;
+    * main and the head merge - `rebase_onto` cuts the merged commit, needs nobody;
+    * they disagree - only `--squash` can take it, and it is a decision, so the plan says so in words
+      rather than leaving the caller to discover that the flag exists.
+    """
+    cost = cost_line(tree_cost(clone, base_sha, head_sha))
+    if base_sha == head_sha:
+        return "nothing to re-cut: the head is main - %s" % cost
+    if is_ancestor(clone, base_sha, head_sha):
+        return "%s - %s" % (REBASED, cost)
+    if tree_merge(clone, base_sha, head_sha):
+        return "%s - %s" % (MERGED, cost)
+    return "%s, which needs --squash - %s" % (SQUASHED, cost)
 
 
 def commit_over_main(clone, tree, main_sha, head_sha, branch, subject):
@@ -211,15 +274,39 @@ def rebase_onto(clone, head_sha, branch, main_sha=None, squash=False):
 def main(argv=None):
     """CLI entry point: rebase the pull request onto main, push, replace it."""
     parser = argparse.ArgumentParser(description="Re-cut a pull request on current main")
-    parser.add_argument("--pr", type=int, required=True)
+    parser.add_argument("--pr", type=int)
     parser.add_argument("--clone", default=os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                                         "..", "tmp", "recut-clone"))
-    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="say what the pull request would be cut as and push nothing; for what a "
+                             "re-cut of two named commits costs, ask --plan")
     parser.add_argument("--squash", action="store_true",
                         help="skip the rebase and cut one commit of the branch's tree over main: the "
                              "form for a branch whose commits main already carries, and the only form a "
                              "real content conflict can take (the branch's copy of every path wins)")
+    parser.add_argument("--plan", action="store_true",
+                        help="print the form and the cost of re-cutting --head onto --base and stop: no "
+                             "API call, no push, no ref moved (friction-195)")
+    parser.add_argument("--base", help="with --plan: the commit a re-cut lands on, usually origin/main")
+    parser.add_argument("--head", help="with --plan: the commit being re-cut, for a branch the caller "
+                                       "has already fetched - the publisher's clone, not pull/N/head")
     args = parser.parse_args(argv)
+
+    if args.plan:
+        # The pure-git answer, answered before anything is asked of GitHub: a caller that already holds
+        # the two commits (bin/publish-public.sh, in the clone it fetched a moment ago) needs no token to
+        # find out what a re-cut would do, and a run that needs a token to answer a question cannot be
+        # the answer the refusing tool next to it points at.
+        if not (args.base and args.head):
+            parser.error("--plan needs --base and --head; to plan a pull request, pass --pr with "
+                         "--dry-run")
+        clone = os.path.abspath(args.clone)
+        if not os.path.isdir(os.path.join(clone, ".git")):
+            run(["git", "clone", "--quiet", REPO, clone])
+        print("recut: %s" % plan(clone, args.base, args.head))
+        return 0
+    if args.pr is None:
+        parser.error("--pr is required (or --plan with --base and --head)")
 
     pull = api("/pulls/%d" % args.pr)
     base = (pull.get("base") or {}).get("sha")

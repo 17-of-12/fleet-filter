@@ -122,9 +122,16 @@ def retrying(state, now=None, max_age_minutes=None):
     exempted its lane from the "last run failed" finding forever. `now` ages the row against a
     session's own ceiling (RUN_MAX_MINUTES, overridable for tests); without `now` the caller has
     declared no clock and every open `started` row counts, the pre-fix reading.
+
+    Which row is newest is decided by journal order, not by comparing stamps: the dispatcher appends
+    the `started` row when an attempt begins and its outcome row when it ends, so the last row for a
+    lane is a start only while that attempt runs. The first version compared finished_at with the
+    next start's `at` and lost the handover at 2026-12-23 04:49:07Z: the CVE-2026-127507 drain failed
+    with that finished_at and the CVE-2026-138442 attempt started in the same second, so `at >
+    finished` was false and the probe called cve-worker stuck while it was running.
     """
+    newest = {}
     started = {}
-    finished = {}
     try:
         with open(os.path.join(state, "journal.jsonl")) as handle:
             for line in handle:
@@ -137,22 +144,19 @@ def retrying(state, now=None, max_age_minutes=None):
                 lane = record.get("lane") or ""
                 outcome = record.get("outcome")
                 at = stamp(record.get("at"))
-                if not lane or at is None:
+                if not lane:
                     continue
-                if outcome == "started":
-                    if at > started.get(lane, 0):
-                        started[lane] = at
-                elif outcome is not None:
-                    done = stamp(record.get("finished_at")) or at
-                    if done > finished.get(lane, 0):
-                        finished[lane] = done
+                newest[lane] = outcome
+                if outcome == "started" and at is not None:
+                    started[lane] = at
     except OSError:
         pass
     cap = max_age_minutes if max_age_minutes is not None else RUN_MAX_MINUTES
     in_flight = {}
-    for lane, at in started.items():
-        if at <= finished.get(lane, 0):
-            continue                                  # the attempt was completed; nothing in flight
+    for lane, outcome in newest.items():
+        if outcome != "started" or lane not in started:
+            continue
+        at = started[lane]
         if now is not None and now - at > cap * 60:
             continue                                  # older than a session can run: a killed attempt
         in_flight[lane] = at

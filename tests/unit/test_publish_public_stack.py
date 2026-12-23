@@ -529,6 +529,30 @@ class ABranchOffMainIsNotRepublishedOnto(unittest.TestCase):
                          "the branch moved even though the publish refused - a refusal must not push")
         self.assertEqual(main_now, self.remote_main(), "main moved for no reason")
 
+    def test_the_refusal_says_what_the_recut_it_names_would_do(self):
+        """195: the remedy has to be answerable from the refusal, not only from running the remedy.
+
+        The session on CVE-2026-154269 did what this line tells it to: it ran `bin/recut-pr.py --pr 179`,
+        which exited 1 and named a flag it had never seen (`--squash`), so it took `--allow-stale-base`
+        instead of the remedy and shipped 149 files where the packet reviewed 5. The line now quotes
+        `--plan`'s answer for the two refs the check fetched, so the caller can see whether the re-cut
+        works before spending a run finding out -- and the assertion is the literal string, the way
+        friction-184's test pins its numbers, so a plan that quietly changes shape is caught here.
+
+        For this fixture the expected line is read off the repository rather than the script: main is the
+        seed plus the lane that moved it, the branch is the first export, so the re-cut is a merged commit
+        worth three added paths (docs/note.md, a/file.txt, bin/check.sh), one modified (the seed's
+        README.md for the export's) and two deleted (seed-only.txt, other-lane.txt).
+        """
+        self.publish_once_then_merge_another_lane()
+        code, out = self.publish(self.export_two, "republish onto a branch that moved off main")
+        self.assertNotEqual(0, code, out)
+        self.assertIn(
+            "bin/recut-pr.py --pr <the pull request whose head is %s> which for these two commits "
+            "answers: one commit of main and the branch, merged - measured against main that is "
+            "3 added, 1 modified, 2 deleted, 0 renamed path(s)."
+            % BRANCH, out)
+
     def test_a_branch_that_is_on_main_still_republishes_and_says_its_base_is_current(self):
         """The anti-weakening case: the check must not refuse a branch that is where it should be.
 

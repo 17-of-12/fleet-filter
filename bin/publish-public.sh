@@ -40,6 +40,13 @@
 #   the private HEAD differ from that base by the fix. Refusing is the conservative half - a publish
 #   nobody can review is worse than a publish that waits - and `--allow-stale-base` or
 #   `FLEET_FILTER_PUBLISH_BASE=0` publishes anyway, naming the widening on the line it prints.
+# * ...and since friction item 195 that refusal quotes the answer it is pointing at. The sentence "Re-cut
+#   the pull request first: bin/recut-pr.py --pr N" sent a session into a second refusal - the re-cut
+#   conflicted, exited 1 and named only `--squash` - so it took `--allow-stale-base` and published 149
+#   files where the packet had reviewed 5, then closed #179 in favour of #181 to land the fix. An
+#   instruction the caller cannot follow without trying it is not a remedy, so the line now carries
+#   `bin/recut-pr.py --plan --clone <this clone> --base <main> --head <branch>`: the form that re-cut
+#   takes and the path count it costs, asked of the two refs the step already fetched, no token, no push.
 # * ...and a run that gates nothing refuses to move a ref whose head the gate record says passed
 #   (friction item 122, PR #130). What the entry recorded: PR #130's head 979422d had `gate=success`;
 #   the stage-3 republish pushed 4397424 - the export of 51b1f41, which also carried the content of
@@ -209,7 +216,7 @@ while [ $# -gt 0 ]; do
         # that rule was credited to friction item 71, again for the gate note friction item 154,
         # again for the base rule friction item 171, and again for the head-gate rule friction
         # item 122. A fixed range is how --help silently drops the usage lines.
-        --help|-h) sed -n '3,98p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --help|-h) sed -n '3,105p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "unknown argument: $1" ;;
     esac
 done
@@ -299,7 +306,27 @@ if [ -n "$STACK_ON" ]; then
     if [ "$BASE" = "$MAIN" ]; then
         note "base: $BRANCH forks from origin/main ${MAIN:0:12}; the pull request updates in place"
     elif [ "$BASE_POLICY" = 1 ]; then
-        die "base: $BRANCH does not sit on origin/main (its base is ${BASE:0:12}, main is ${MAIN:0:12}), so this export would add everything main has gained since that base instead of only the fix - PR #162's packet reviewed 365 files and the stage-3 republish pushed 1455 (friction-171), and afterwards bin/publish-review.py refuses the verdict (exit 3, base stale) and bin/recut-pr.py exits 1. Re-cut the pull request first: bin/recut-pr.py --pr <the pull request whose head is $BRANCH>. To publish this way anyway, pass --allow-stale-base or FLEET_FILTER_PUBLISH_BASE=0."
+        # 195. The refusal's remedy was a command the caller had to run to learn whether it worked. The
+        #      session on CVE-2026-154269 read "Re-cut the pull request first", ran it, hit a second
+        #      refusal naming a flag it had never seen, and took --allow-stale-base instead of the
+        #      remedy it was told to use: 149 files published where the packet reviewed 5, #179 closed in
+        #      favour of #181. So the refusal now quotes bin/recut-pr.py's answer for the two refs the
+        #      fetch above already refreshed - the form that re-cut takes and the path count it costs, no
+        #      token, no API, nothing written. An unreadable answer leaves the old wording intact rather
+        #      than inventing one, the same way step 0b handles a tree it cannot stamp. The
+        #      --allow-stale-base note below is deliberately left alone: its text is pinned byte-for-byte
+        #      against the variable form (test_the_flag_and_the_variable_are_the_same_switch), and the
+        #      plan of a branch changes every time a publish moves that branch's head.
+        RECUT_PLAN=""
+        if [ -x "${REPO_ROOT}/bin/recut-pr.py" ]; then
+            RECUT_PLAN=$("${REPO_ROOT}/bin/recut-pr.py" --plan --clone "$WORKTREE" \
+                             --base "$MAIN" --head "$STACK_ON" 2>/dev/null) || RECUT_PLAN=""
+        fi
+        RECUT_SAYS=""
+        if [ -n "$RECUT_PLAN" ]; then
+            RECUT_SAYS=" which for these two commits answers: ${RECUT_PLAN#recut: }"
+        fi
+        die "base: $BRANCH does not sit on origin/main (its base is ${BASE:0:12}, main is ${MAIN:0:12}), so this export would add everything main has gained since that base instead of only the fix - PR #162's packet reviewed 365 files and the stage-3 republish pushed 1455 (friction-171), and afterwards bin/publish-review.py refuses the verdict (exit 3, base stale) and bin/recut-pr.py exits 1. Re-cut the pull request first: bin/recut-pr.py --pr <the pull request whose head is $BRANCH>${RECUT_SAYS}. To publish this way anyway, pass --allow-stale-base or FLEET_FILTER_PUBLISH_BASE=0."
     else
         note "base: $BRANCH is behind origin/main (base ${BASE:0:12}, main ${MAIN:0:12}); publishing anyway (--allow-stale-base / FLEET_FILTER_PUBLISH_BASE=0): the pull request widens to everything the export carries, not only the fix"
     fi
