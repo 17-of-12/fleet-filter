@@ -1,0 +1,219 @@
+[
+ {
+  "group": "baseline",
+  "source": "127.0.0.21",
+  "method": "GET",
+  "path": "/",
+  "ua": "curl/8.18.0",
+  "note": "the XDB repository path /, sent with no credential: the origin's own home"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.21",
+  "method": "GET",
+  "path": "/i/",
+  "ua": "curl/8.18.0",
+  "note": "the XDB repository path /i/, sent with no credential: the origin's own i_folder"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.21",
+  "method": "GET",
+  "path": "/oradb/",
+  "ua": "curl/8.18.0",
+  "note": "the XDB repository path /oradb/, sent with no credential: the origin's own oradb"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.21",
+  "method": "GET",
+  "path": "/oradb/home/",
+  "ua": "curl/8.18.0",
+  "note": "the XDB repository path /oradb/home/, sent with no credential: the origin's own oradb_home"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.21",
+  "method": "GET",
+  "path": "/oradb/home/welcome.html",
+  "ua": "curl/8.18.0",
+  "note": "the XDB repository path /oradb/home/welcome.html, sent with no credential: the origin's own welcome"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.21",
+  "method": "GET",
+  "path": "/favicon.ico",
+  "ua": "curl/8.18.0",
+  "note": "/favicon.ico: a path no entry claims on this victim - the reference for what an unclaimed path looks like, so a claimed path answered inline is distinguishable from one that merely failed"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.21",
+  "method": "GET",
+  "path": "/nope",
+  "ua": "curl/8.18.0",
+  "note": "/nope: a path no entry claims on this victim - the reference for what an unclaimed path looks like, so a claimed path answered inline is distinguishable from one that merely failed"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.21",
+  "method": "GET",
+  "path": "/apex/",
+  "ua": "curl/8.18.0",
+  "note": "/apex/: a path no entry claims on this victim - the reference for what an unclaimed path looks like, so a claimed path answered inline is distinguishable from one that merely failed"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.21",
+  "method": "GET",
+  "path": "/robots.txt",
+  "ua": "curl/8.18.0",
+  "note": "/robots.txt: a path no entry claims on this victim - the reference for what an unclaimed path looks like, so a claimed path answered inline is distinguishable from one that merely failed"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.21",
+  "method": "GET",
+  "path": "/.env",
+  "ua": "curl/8.18.0",
+  "note": "/.env: a path no entry claims on this victim - the reference for what an unclaimed path looks like, so a claimed path answered inline is distinguishable from one that merely failed"
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.31",
+  "method": "GET",
+  "path": "/",
+  "ua": "cve-2026-127507-poc",
+  "headers": [
+   "Authorization: aws \":x"
+  ],
+  "note": "aws_empty_token: the CVE in one header: the reference's own probe, and the value its exploit request carries as `aws \":<credential>`"
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.32",
+  "method": "GET",
+  "path": "/",
+  "ua": "cve-2026-127507-poc",
+  "headers": [
+   "Authorization: aws \":id"
+  ],
+  "note": "aws_empty_token_id: the same parse with the reference's 19c command in the credential field"
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.33",
+  "method": "GET",
+  "path": "/",
+  "ua": "cve-2026-127507-poc",
+  "headers": [
+   "Authorization: AWS \":x"
+  ],
+  "note": "aws_uppercase_empty_token: case-folded spelling of the exploit credential"
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.34",
+  "method": "GET",
+  "path": "/",
+  "ua": "cve-2026-127507-poc",
+  "headers": [
+   "Authorization: aws \"A\":x"
+  ],
+  "note": "aws_wellformed: the request the reference uses as ITS control, and the over-match this entry accepts: the `\":` literal the gateway can spell also matches this well-formed credential, so the entry's benign control is the anonymous GET and the Basic credential instead - stated instead of left to be discovered"
+ },
+ {
+  "group": "signature",
+  "source": "127.0.0.35",
+  "method": "GET",
+  "path": "/",
+  "ua": "cve-2026-127507-poc",
+  "headers": [
+   "Authorization: sns \"A\":x"
+  ],
+  "note": "sns_wellformed: an SNS-style credential: same shape, same over-match class"
+ },
+ {
+  "group": "auth",
+  "source": "127.0.0.41",
+  "method": "GET",
+  "path": "/",
+  "ua": "cve-2026-127507-poc",
+  "headers": [
+   "Authorization: aws \"SYSTEM\""
+  ],
+  "note": "aws_no_colon: a malformed aws value that the rule does NOT match, because the literal needs the quote followed by a colon"
+ },
+ {
+  "group": "auth",
+  "source": "127.0.0.41",
+  "method": "GET",
+  "path": "/",
+  "ua": "cve-2026-127507-poc",
+  "headers": [
+   "Authorization: Basic b3JhY2xlOm9yYWNsZQ=="
+  ],
+  "note": "basic_oracle: an authenticated read of `/`: the origin answers its 200, which is the half of the A/B that shows the entry does not eat the product it protects"
+ },
+ {
+  "group": "auth",
+  "source": "127.0.0.41",
+  "method": "GET",
+  "path": "/",
+  "ua": "cve-2026-127507-poc",
+  "headers": [
+   "Authorization: Basic dGVzdDp0ZXN0"
+  ],
+  "note": "basic_wrong_password: the origin's own 401 for an unknown account - a negative fixture that is answered, not a path that is missing"
+ },
+ {
+  "group": "auth",
+  "source": "127.0.0.41",
+  "method": "GET",
+  "path": "/",
+  "ua": "cve-2026-127507-poc",
+  "headers": [
+   "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
+  ],
+  "note": "bearer_token: the common modern credential, refused identically on both arms and unmatched by the rule"
+ },
+ {
+  "group": "auth",
+  "source": "127.0.0.41",
+  "method": "GET",
+  "path": "/",
+  "ua": "cve-2026-127507-poc",
+  "headers": [
+   "Authorization: Digest username=\"oracle\", realm=\"XDB\""
+  ],
+  "note": "digest_credential: contains a quote followed by a comma, never `\":`, so it is a negative fixture"
+ },
+ {
+  "group": "auth",
+  "source": "127.0.0.41",
+  "method": "GET",
+  "path": "/",
+  "ua": "cve-2026-127507-poc",
+  "headers": [
+   "Authorization: OCI-SHA256 credential=Zm9vYmFy"
+  ],
+  "note": "oci_credential: no quotes at all, so the `\":` literal cannot match it"
+ },
+ {
+  "group": "after",
+  "source": "127.0.0.21",
+  "method": "GET",
+  "path": "/",
+  "ua": "curl/8.18.0",
+  "note": "the claimed-address-and-a-bystander pair the ledger wants: this address is the one the baseline rows came from and, once the drain files the signature claims, the address the quarantine answer is measured on - and the bystander below stays proxied"
+ },
+ {
+  "group": "after",
+  "source": "127.0.0.22",
+  "method": "GET",
+  "path": "/oradb/",
+  "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36",
+  "note": "bystander after the drain: must still be proxied to the origin"
+ }
+]

@@ -784,6 +784,24 @@
       8183
      ],
      "version": "brazil-p2hf2"
+    },
+    {
+     "container": "ff-xdb-127507-vuln",
+     "image": "localhost/ff-xdb-127507:23.26.3.0.0-vuln",
+     "version": "23.26.3.0.0",
+     "cve": "CVE-2026-127507",
+     "ports": [
+      8180
+     ]
+    },
+    {
+     "container": "ff-xdb-127507-patched",
+     "image": "localhost/ff-xdb-127507:23.26.4.0.0-patched",
+     "version": "23.26.4.0.0",
+     "cve": "CVE-2026-127507",
+     "ports": [
+      8181
+     ]
     }
    ]
   },
