@@ -26,6 +26,13 @@ reviewer that does leave it gets the same answer the documented grep gives.
 
 The rule, stated here because every caller depends on it being one rule
 ------------------------------------------------------------------------
+  * a changed path that is **itself** a test file in the searched trees is its own test, whether or not
+    any file quotes its name (friction item 196: PR #182 changed `tests/unit/test_container_php_constants.py`
+    and the packet answered that path with `tests/unit/test_container_php_r_code_args.py` alone - the
+    rule below reads file contents, and a module never contains its own name, so the test a pull request
+    changed was the test the packet left unrun); this is the difference between "not only the test the
+    change added", which is friction-35's rule, and "not the test the change added", which is what a
+    contents-only lookup answers;
   * a test belongs to a change when the test's **contents** contain the changed path's **file
     name**: a test holds the string `prs-needing-review.py`, never `bin/prs-needing-review.py`, so
     searching for the path matches nothing and the caller reads that as "untested" (the mistake
@@ -494,17 +501,39 @@ def merge_files(trees):
 
 
 def lookup(paths, files):
-    """[(changed path, [test paths that name it]), ...] - the whole friction-35 rule in one function.
+    """[(changed path, [test paths to run for it]), ...] - the whole friction-35 rule in one function.
 
-    A test is matched on the changed path's *basename*, never on its directory: `tests/unit/test_pr_queue.py`
-    contains `prs-needing-review.py`, and it contains it in a form that also matches
-    `controller/prs-needing-review.py`, which is the documented behaviour of the grep this replaces
-    (two changed paths sharing a basename share their tests, and the file shows both).
+    Two ways a test belongs to a changed path. The first one is the half this function used to leave
+    out, and it is the one that costs a pull request its own test (friction item 196: PR #182 changed
+    `tests/unit/test_container_php_constants.py`; the packet answered that path with
+    `tests/unit/test_container_php_r_code_args.py` alone, so the one test the pull request had changed
+    was the one test the packet never ran):
+
+      * the changed path is itself a test file the searched trees hold. A module does not contain its
+        own file name - `test_container_php_constants.py` is not a string inside
+        `test_container_php_constants.py` - so a lookup that only reads contents cannot find it, and
+        `bin/check.sh` runs the file anyway; and
+      * otherwise, a test is matched on the changed path's *basename*, never on its directory:
+        `tests/unit/test_pr_queue.py` contains `prs-needing-review.py`, and it contains it in a form
+        that also matches `controller/prs-needing-review.py`, which is the documented behaviour of the
+        grep this replaces (two changed paths sharing a basename share their tests, and the file shows
+        both).
+
+    The first rule only ever adds a file the search set actually contains, because the alternative
+    answer to "this path is a test file that is not here" is friction item 33's other mistake -
+    promising to run something this host does not have - and a path that is not in `files` stays with
+    the second rule. What would change the call: a test file named outside `test_*.py`
+    (`check_pr_queue.py`), which `bin/check.sh` and `--include='test_*.py'` both ignore and so is not
+    in `files` either - the right answer, since nothing would run it.
     """
+    known = {os.path.normpath(relative) for relative, _ in files}
     rows = []
     for path in paths:
         name = os.path.basename(path.rstrip("/"))
-        rows.append((path, sorted(rel for rel, content in files if name and name in content)))
+        found = {relative for relative, content in files if name and name in content}
+        if os.path.normpath(path) in known:                   # a test file tests its own change
+            found.add(os.path.normpath(path))
+        rows.append((path, sorted(found)))
     return rows
 
 
@@ -1021,6 +1050,8 @@ def render(rows, files, repo, tests_dir, source, results, head="", runner="", ti
         "# tests to run for the paths this pull request changes (friction item 125)",
         "# the rule (friction item 35): every test file that names a changed path, not the one the",
         "# change added - a fix inherits the tests of every file it touches, not only its own",
+        "# a changed path that is itself a test file is its own test too (friction item 196: PR #182",
+        "# changed tests/unit/test_container_php_constants.py and no file names it, so it went unrun)",
         "# the lookup is by file *name*, never by path: a test holds \"prs-needing-review.py\", not",
         "# \"bin/prs-needing-review.py\", so one path's answer is:",
     ]

@@ -96,12 +96,14 @@ class TheForms(unittest.TestCase):
                          plan_of(path, main, ahead))
         self.assertIn("1 added, 0 modified, 0 deleted, 0 renamed path(s)", plan_of(path, main, ahead))
 
-    def test_a_branch_and_a_main_that_both_moved_are_cut_as_one_merged_commit(self):
-        """Divergent but mergeable: the answer is MERGED, the form that needs neither a flag nor a person.
+    def test_a_branch_one_commit_ahead_of_a_moved_main_is_rebased(self):
+        """Divergent by one commit and mergeable: the answer is REBASED, not the merged commit.
 
-        The fixture is the ordinary shape of a release branch - cut from main, then main moves under it.
-        The two sides touch different paths, so `git merge-tree` resolves it and `rebase_onto` would cut
-        the merged commit without asking anyone; the plan has to say the same thing before it is run.
+        The fixture is the ordinary shape of a release branch - cut from main, then main moves under it -
+        and replaying the branch's one commit onto main *is* the three-way merge `tree_merge` computes
+        (see `replayed_commits`), so `rebase_onto` rebases and never reaches the merged commit. The first
+        version answered MERGED here, which is the form the tool only falls back to when the replay
+        fails: for the shape every publish-public.sh cut is, the refusal named the wrong form.
         """
         path, fork = new_repo()
         self.addCleanup(shutil.rmtree, path, True)
@@ -109,9 +111,41 @@ class TheForms(unittest.TestCase):
         head = add_commit(path, "release/x", {"a.txt": "one\n", "branch.txt": "the fix\n"}, "the fix")
         main_now = add_commit(path, "main", {"a.txt": "one\n", "main.txt": "another lane\n"},
                               "the lane that moved main")
-        self.assertEqual("recut: %s - %s" % (RECUT.MERGED, cost_of(path, main_now, head)),
+        self.assertEqual("recut: %s - %s" % (RECUT.REBASED, cost_of(path, main_now, head)),
                          plan_of(path, main_now, head))
         self.assertIn("1 added, 0 modified, 1 deleted, 0 renamed path(s)",
+                      plan_of(path, main_now, head))
+
+    def test_a_branch_behind_main_is_rebased_onto_it(self):
+        """Nothing to replay: main already carries the head, so the rebase is a no-op and still a rebase."""
+        path, fork = new_repo()
+        self.addCleanup(shutil.rmtree, path, True)
+        main_now = add_commit(path, "main", {"a.txt": "one\n", "main.txt": "another lane\n"},
+                              "the lane that moved main")
+        self.assertEqual("recut: %s - %s" % (RECUT.REBASED, cost_of(path, main_now, fork)),
+                         plan_of(path, main_now, fork))
+        self.assertIn("0 added, 0 modified, 1 deleted, 0 renamed path(s)",
+                      plan_of(path, main_now, fork))
+
+    def test_a_branch_that_cannot_replay_but_does_merge_is_the_merged_commit(self):
+        """The only shape that answers MERGED: two commits outside main, the series conflicts, the trees merge.
+
+        The fixture is tests/unit/test_recut_squash.py MergedContent, which runs `rebase_onto` and gets
+        MERGED: the branch's first commit edits a path main also edited, so replaying it conflicts, and
+        its second commit takes main's content, so the two trees merge. The plan names the form the tool
+        takes, not the one it falls back to - the rule the test above settled.
+        """
+        path, fork = new_repo()
+        self.addCleanup(shutil.rmtree, path, True)
+        branch_at(path, "release/x", fork)
+        add_commit(path, "release/x", {"a.txt": "the branch's copy\n", "b.txt": "the fix\n"},
+                   "the branch's change")
+        main_now = add_commit(path, "main", {"a.txt": "main's copy\n"}, "the lane that moved main")
+        head = add_commit(path, "release/x", {"a.txt": "main's copy\n", "b.txt": "the fix\n"},
+                          "take main's version too")
+        self.assertEqual("recut: %s - %s" % (RECUT.MERGED, cost_of(path, main_now, head)),
+                         plan_of(path, main_now, head))
+        self.assertIn("1 added, 0 modified, 0 deleted, 0 renamed path(s)",
                       plan_of(path, main_now, head))
 
     def test_a_conflict_is_answered_as_the_squash_it_would_need(self):

@@ -540,8 +540,9 @@ class ABranchOffMainIsNotRepublishedOnto(unittest.TestCase):
         friction-184's test pins its numbers, so a plan that quietly changes shape is caught here.
 
         For this fixture the expected line is read off the repository rather than the script: main is the
-        seed plus the lane that moved it, the branch is the first export, so the re-cut is a merged commit
-        worth three added paths (docs/note.md, a/file.txt, bin/check.sh), one modified (the seed's
+        seed plus the lane that moved it and the branch is the first export - one commit outside main, so
+        the re-cut replays it (`rebased onto main`, the rule in bin/recut-pr.py's `replayed_commits`) and
+        costs three added paths (docs/note.md, a/file.txt, bin/check.sh), one modified (the seed's
         README.md for the export's) and two deleted (seed-only.txt, other-lane.txt).
         """
         self.publish_once_then_merge_another_lane()
@@ -549,7 +550,7 @@ class ABranchOffMainIsNotRepublishedOnto(unittest.TestCase):
         self.assertNotEqual(0, code, out)
         self.assertIn(
             "bin/recut-pr.py --pr <the pull request whose head is %s> which for these two commits "
-            "answers: one commit of main and the branch, merged - measured against main that is "
+            "answers: rebased onto main - measured against main that is "
             "3 added, 1 modified, 2 deleted, 0 renamed path(s)."
             % BRANCH, out)
 

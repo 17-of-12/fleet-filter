@@ -918,7 +918,7 @@
   }
  ],
  "server": "PingAM 8.1.1 amserver with the reserved-name check applied",
- "store_sha256": "4ccd9a2c3378d535ca4b59dd4e9a7f64e4e327fd9fd981bb786331cdf891941d",
+ "store_sha256": "2dff2710b890b125661ecda3d3f35209d9782642b7cee1259fb10967b4b9d666",
  "submit_paths": [
   "/am/json/realms/root/selfservice/userRegistration",
   "/am/json/selfservice/userRegistration",
