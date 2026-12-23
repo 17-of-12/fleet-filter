@@ -65,15 +65,15 @@ executable is itself the obstacle a lane reports. Refusing those would hide the 
 | fix | `bin/friction-worker.sh` | one budgeted session per item, two attempts |
 | close | `bin/friction.py action N --what done --commit SHA` | the session that made the change |
 
-**No person in that path.** A first version had one - adjudicate by hand, then somebody's afternoon to
+**No human in that path.** A first version had one - adjudicate by hand, then somebody's afternoon to
 fix it - and the ledger grew to 38 items while the tree did not change. The design rule this project
 already applied to CVEs applies here too: a bounded session decides, deterministic code queues, a budgeted
-session fixes, and the ledger is the record of all three. A person can still decide (the `adjudicate`
+session fixes, and the ledger is the record of all three. A session can still decide (the `adjudicate`
 subcommand stayed, and its decisions are honoured) but nothing waits for one.
 
 A rejection is a record, not a deletion: the next session sees that the item was considered and why it
-was refused. Decisions are last-record-wins per id, the same fold the candidate ledger uses, so a person
-can revisit one without rewriting history.
+was refused. Decisions are last-record-wins per id, the same fold the candidate ledger uses, so a
+session can revisit one without rewriting history.
 
 ## Where this sits among the four mechanisms
 

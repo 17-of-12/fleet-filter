@@ -332,13 +332,13 @@ while [ $# -gt 0 ]; do
             seconds_error "FLEET_FILTER_EXPORT_GATE_LOCK_WAIT" "$GATE_LOCK_WAIT"; shift 2 ;;
         --allow-stale-base) BASE_POLICY=0; shift ;;
         --allow-ungated-replace) HEAD_GATE_POLICY=0; shift ;;
-        # The range is the header block: lines 3 to the end of the comment (98, then 105, then 131, now
-        # 156), which moved when the message rule above was written, when the stacking rule joined the
+        # The range is the header block: lines 3 to the end of the comment (98, then 105, then 131, then
+        # 156, now 157), which moved when the message rule above was written, when the stacking rule joined the
         # design list, again when that rule was credited to friction item 71, again for the gate note
         # friction item 154, again for the base rule friction item 171, again for the head-gate rule
         # friction item 122, again for the gate-ceiling rule friction item 197, and again for the cleanup
         # rule friction item 201. A fixed range is how --help silently drops the usage lines.
-        --help|-h) sed -n '3,156p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --help|-h) sed -n '3,157p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "unknown argument: $1" ;;
     esac
 done
