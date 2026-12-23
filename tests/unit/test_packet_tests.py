@@ -18,10 +18,13 @@ What is pinned
 --------------
 * `lookup()` - a test is found by the changed path's **basename**, never by its path, which is the exact
   mistake friction-35 recorded (`test_pr_queue.py` holds `prs-needing-review.py`, not
-  `bin/prs-needing-review.py`); two changed paths that share a basename share their tests; and a
+  `bin/prs-needing-review.py`); two changed paths that share a basename share their tests; a
   changed path that is itself a test file is a test for its own change, which is what friction
   item 196 caught this file missing (PR #182's own test went unrun because no module contains its own
-  name);
+  name); and a name the test only *builds* at runtime (`"%s.json" % arm`, `f"{arm}.json"`) is found
+  too, which is what friction item 199 caught (PR #184 changed `app/arms/vuln.json` and
+  `app/arms/patched.json`, `tests/unit/test_pingam_133146_routes.py:57` opens both through
+  `"%s.json" % arm`, and the packet - and the documented grep - answered both as untested);
 * `read_paths()` / `paths_from()` - both shapes the packet holds (files.json as the API's list, files.txt
   as the formatted list) give the same paths, and the answer matches the documented
   `grep -rl --include='test_*.py'` command run for real, so the file cannot drift from the command it
@@ -241,10 +244,12 @@ def trees_of(text):
 class TheLookupIsByNameNotByPath(unittest.TestCase):
     """friction-35's mistake, asserted directly: a test names a file, not a path.
 
-    Two rules are pinned here, because `lookup()` is one function: a test is found by the changed
-    path's basename (friction item 35), and a changed path that is itself a test file is also its own
+    Three rules are pinned here, because `lookup()` is one function: a test is found by the changed
+    path's basename (friction item 35), a changed path that is itself a test file is also its own
     test (friction item 196, the half the first rule cannot answer - a module never contains its own
-    name, so PR #182's test went unrun by the packet).
+    name, so PR #182's test went unrun by the packet), and a name the test assembles from its own
+    strings is also its name (friction item 199, the other half the first rule cannot answer -
+    `"%s.json" % arm` never spells `vuln.json`, so the file the test opens read as untested).
     """
 
     def setUp(self):
@@ -333,6 +338,57 @@ class TheLookupIsByNameNotByPath(unittest.TestCase):
         status, stdout, _ = run("--packet", packet, "--repo", root, "--out", "-")
         self.assertEqual(1, status, "a code path with no test must still set the status")
         self.assertIn("== tests/unit/test_absent.py\n  (no test file names it)", stdout)
+
+    def test_a_name_the_test_builds_at_runtime_is_still_found(self):
+        """friction item 199, in the shape it was filed: PR #184's two `app/arms/*.json` paths.
+
+        `tests/unit/test_pingam_133146_routes.py:57` builds both names with
+        `"%s.json" % arm for arm in ("vuln", "patched")`, so `vuln.json` is never written anywhere in the
+        file: `grep -rl -- "vuln.json" tests` - the command this header documents - exits 1, and the
+        PR #184 packet printed `(no test file names it)` for a file the test really opens. "Names the
+        file" and "opens the file" are one question only while the name is one literal, so the fixture
+        is that expression in a module of its own, plus a name it cannot build.
+        """
+        root, packet = fake_checkout(
+            scratch(),
+            {"unit/test_lane_routes.py":
+                 '"""Routes."""\nimport os\nLANE = "lab/pingam-133146"\n'
+                 'ARMS = [os.path.join(LANE, "app", "arms", "%s.json" % arm)\n'
+                 '        for arm in ("vuln", "patched")]\n'},
+            ["lab/pingam-133146/app/arms/vuln.json", "lab/pingam-133146/app/arms/patched.json",
+             "lab/pingam-133146/app/arms/absent.json"])
+        rows = dict(MODULE.lookup(MODULE.paths_from(packet)[0],
+                                  MODULE.test_files(os.path.join(root, "tests"), root)))
+        for arm in ("vuln", "patched"):
+            self.assertEqual(["tests/unit/test_lane_routes.py"],
+                             rows["lab/pingam-133146/app/arms/%s.json" % arm],
+                             "a test that builds %s.json at runtime was not found for that path" % arm)
+        self.assertEqual([], rows["lab/pingam-133146/app/arms/absent.json"],
+                         "a name the file cannot build from its own strings was claimed anyway")
+
+    def test_an_f_string_or_format_name_is_found_too(self):
+        """The same defect in two more spellings: `f"{ARM}.json"` and `"{0}.json".format(ARM)`.
+
+        A contents search misses all three for the same reason - the finished name only exists at runtime
+        - so the fix reads the file's strings rather than its bytes (`source_strings`). The boundary is
+        stated there and pinned here: an f-string and a positional format field are filled with any
+        string the same file holds, a *named* field (`"{name}.json".format(name=x)`) is not, because
+        which value `name` holds is dataflow and no string surgery answers it - so `vuln.py`, whose only
+        appearance is the bare value `ARM = "vuln"` with no template around it, stays unclaimed.
+        """
+        root, _ = fake_checkout(
+            scratch(),
+            {"unit/test_lane.py":
+                 '"""Lane."""\nARM = "vuln"\nOPEN = f"{ARM}.json"\nFORMATTED = "{0}.json".format(ARM)\n'},
+            ["lab/x/vuln.json", "lab/y/vuln.py", "lab/z/{name}.json"])
+        rows = dict(MODULE.lookup(MODULE.paths_from(os.path.join(root, "packet"))[0],
+                                  MODULE.test_files(os.path.join(root, "tests"), root)))
+        self.assertEqual(["tests/unit/test_lane.py"], rows["lab/x/vuln.json"],
+                         "an f-string name the module cannot see was left unclaimed")
+        self.assertEqual([], rows["lab/y/vuln.py"],
+                         "a value with no template around it claimed a .py path it never mentions")
+        self.assertEqual([], rows["lab/z/{name}.json"],
+                         "a named format field was filled with a guess at what the name holds")
 
 
 class ThePathListIsReadBothWays(unittest.TestCase):

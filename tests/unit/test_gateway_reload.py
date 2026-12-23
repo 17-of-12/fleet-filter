@@ -40,12 +40,22 @@ RELOAD_UNCHANGED = "policy reload: unchanged (policy version=test-1 sha256=01234
 RELOAD_REJECTED = "policy reload rejected: policy version=test-1 (parse error)"
 
 
-def wait_for_file(path, timeout=5.0):
+WAIT_SECONDS = float(os.environ.get("GATEWAY_RELOAD_WAIT", "15"))
+
+
+def wait_for_file(path, timeout=None):
     """Wait for a file a background process is about to create, and return its stripped contents.
 
     Polling instead of sleeping a fixed amount keeps the test honest about a process that never got
     that far, which is exactly the failure these tests exist to catch.
+
+    The window is generous (friction-198): it bounds how long the test waits for a child the test
+    itself just started, so a tight one measures the machine rather than the script. This file used
+    to wait 5s here and 1s in the script's own `--timeout`, and flipped between green and red with
+    the load on the host - two `publish-if-drift` gate failures were logged against those flips.
+    Set `GATEWAY_RELOAD_WAIT` to tighten it again on a quiet box.
     """
+    timeout = WAIT_SECONDS if timeout is None else float(timeout)
     for _ in range(int(timeout * 10)):
         if path.exists():
             return path.read_text().strip()
@@ -164,10 +174,11 @@ class GatewayReloadTest(unittest.TestCase):
         return subprocess.run(["bash", str(RELOAD), *args], capture_output=True, text=True,
                               timeout=60, env=environ)
 
-    def run_reload(self, log_text, env=None, timeout="1"):
+    def run_reload(self, log_text, env=None, timeout=None):
         """Run the script against the pid file in this test's directory and return the completed run."""
         log = self.tmp / "gateway.log"
         log.write_text(log_text)
+        timeout = str(int(WAIT_SECONDS)) if timeout is None else timeout
         return self.run_script(["--pid", str(self.tmp / "gateway.pid"), "--log", str(log),
                                 "--timeout", timeout], env=env)
 
@@ -244,7 +255,8 @@ class GatewayReloadTest(unittest.TestCase):
         log.write_text("")                             # empty until the gateway answers
         proc, pid = spawn_responder(self.tmp, answer=RELOAD_OK, stdout_path=str(log))
         self.addCleanup(reap, proc)
-        done = self.run_script(["--pid", str(self.tmp / "gateway.pid"), "--timeout", "3"],
+        done = self.run_script(["--pid", str(self.tmp / "gateway.pid"),
+                                "--timeout", str(int(WAIT_SECONDS))],
                                env={"SUDO": str(fake), "SYSTEMCTL": str(self.tmp / "no-systemctl")})
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("sent SIGHUP to {}".format(pid), done.stderr)
