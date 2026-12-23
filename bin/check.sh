@@ -34,6 +34,12 @@
 # * Every step runs under `timeout` and prints exactly one status line; on failure the captured
 #   output is echoed and the script exits. An unbounded command once consumed a whole session
 #   (the measure-request-cost.sh incident), so nothing here is allowed to run without a ceiling.
+#
+# * The gate answers with three exit codes, not two (friction-194): 0 every selected step passed, 1 a
+#   step failed - the tree is the problem - and 75 (EX_TEMPFAIL) a step could not run because
+#   something else holds a lock the gate needs. 75 is the code `bin/worktree-lock.sh` already uses
+#   for a busy lock, so "busy, retry" is one number across the project, and it is what keeps a
+#   release from being refused because a different lane happened to be mid-build. See `fail_step`.
 # * `--fix` is the only mutating mode (cargo fmt + ruff --fix). Keeping mutation opt-in means
 #   running the checker is never the reason an unexpected diff appears in a review.
 #
@@ -47,6 +53,8 @@
 #   bin/check.sh --fix           # apply cargo fmt and ruff --fix first, then check
 #   TIMEOUT=120 bin/check.sh     # per-step ceiling in seconds (default 900)
 #   LOCK_WAIT=60 bin/check.sh    # seconds to wait for the cargo lock before failing (default 900)
+#   Exit: 0 every selected step passed | 1 a step failed | 75 a step could not run (another actor
+#         holds a lock the gate needs) - not measured, so retry instead of refusing the tree
 #   PYTHONS="/usr/bin/python3.11" bin/check.sh  # override the interpreter matrix
 
 set -euo pipefail
@@ -100,7 +108,21 @@ fi
 mkdir -p "$LOG_DIR"
 trap 'rm -rf "$LOG_DIR"' EXIT
 
+# The two ways a step stops being green, counted separately, because a caller has to act on them
+# differently: FAILURES is the tree, UNMEASURED is the gate. See fail_step and the result line.
 FAILURES=0
+UNMEASURED=0
+
+# The exit codes, named so the result line and the callers quote the same thing. 75 is EX_TEMPFAIL,
+# the code bin/worktree-lock.sh already uses host-wide for "someone else holds it, try later", so
+# "a gate could not run" and "a lock is busy" answer with one number across this project.
+# Friction-194: `bin/release-cve.sh` ran `bin/check.sh --all`, the gate spent LOCK_WAIT waiting on a
+# cargo lock held by a *different* lane's build, printed `rust: cargo lock FAIL`, and the release
+# died on a tree whose every other step had passed - and 35 minutes earlier the same commit's own
+# gate had been green. Only 0 and 1 were available, so "I could not look" and "this code is broken"
+# were the same answer, and a caller could not defer one and refuse the other.
+EXIT_FAILED=1
+EXIT_NOT_MEASURED=75
 
 # run_step NAME CMD... - run one check under a timeout, print one status line, keep the output.
 #
@@ -122,19 +144,47 @@ run_step() {
     fi
 }
 
-# fail_step NAME REASON - record a failure for a step that could not be run at all.
+# fail_step NAME REASON [KIND] - record a step that could not be run, and say whose problem it is.
 #
 # The report shape is the same as a failing run_step: one status line, then the evidence. It exists
 # because a step that refuses to run has no command output to show, and silently skipping it - the
 # old behaviour of the cargo lock - is how a gate reports green having checked nothing.
+#
+# KIND says which of the two failures this is, and it is the half friction-194 was missing:
+#   code        (default) a tool the gate needs is missing - no venv, no ruff - so this checkout
+#               cannot be graded until somebody fixes the checkout. Exit 1.
+#   unmeasured  the step could not run because another actor holds a lock the gate refuses to
+#               share. Nothing was learned about this tree, so the run is neither passed nor
+#               refused: it exits 75 and the caller retries. A peer's build used to be able to
+#               fail a green branch, which is the release the report describes.
+# Only contention is classified as unmeasured: it is the one failure the gate can prove is not this
+# tree's fault, because flock answered. A missing venv is also "not measured" in the abstract, but
+# its tests (`tests/unit/test_check_venv_guidance.py`) and its callers have always read it as a
+# failure of the checkout, and reclassifying that is its own decision, not part of this one.
 fail_step() {
-    local name="$1" reason="$2"
+    local name="$1" reason="$2" kind="${3:-code}"
     printf '%-34s ' "$name"
     echo "FAIL"
     echo "--- output (${name}) ---"
     printf '%s\n' "$reason"
     echo "----------------------"
-    FAILURES=$((FAILURES + 1))
+    if [ "$kind" = unmeasured ]; then
+        UNMEASURED=$((UNMEASURED + 1))
+    else
+        FAILURES=$((FAILURES + 1))
+    fi
+}
+
+# result_line - the one line every caller prints last, worded for whichever of the three answers it is.
+result_line() {
+    if [ "$FAILURES" -gt 0 ]; then
+        printf '%s check(s) failed' "$FAILURES"
+    elif [ "$UNMEASURED" -gt 0 ]; then
+        printf 'not measured (%s step(s) could not run; exit %s, retry - the tree is neither passed nor refused)' \
+            "$UNMEASURED" "$EXIT_NOT_MEASURED"
+    else
+        printf 'all checks passed'
+    fi
 }
 
 # main_checkout ROOT - the primary checkout ROOT was linked from, or nothing when ROOT is not a
@@ -183,7 +233,18 @@ venv_guidance() {
 # directory might not exist yet, the redirect and the flock might both fail, and either way the gate
 # carried on and ran cargo unlocked - failing open is worse than the race it was meant to stop,
 # because it looks like the lock is held. The lock is now mandatory: the directory is created first,
-# and a lock that cannot be taken is a FAILED step (fail_step) with no cargo run behind it.
+# and a lock that cannot be taken is a FAILED step (fail_step) with no cargo run behind it - a
+# failure of the *gate*, recorded as `unmeasured`, which is what makes the run exit 75 instead of
+# refusing the tree (friction-194).
+#
+# The scope call, written down because the report questioned it. The lock is per target directory and
+# the default target directory is one per user (`$HOME/.cache/fleet-filter-gateway/target`, the same
+# path `.github/workflows/checks.yml` caches), so every checkout on a host queues behind one build.
+# A per-checkout target directory would end the waits for a cold build and roughly 1 GB per worktree,
+# a cache path CI no longer shares, and gate artifacts `bin/local-stack.sh` and `bin/lab-ab.py` no
+# longer find next to the gateway binary - a host-capacity call, not a script defect, so the shared
+# cache stays and the fix is in what the gate says when it waits. Revisit it if releases routinely
+# spend their window inside LOCK_WAIT rather than in front of a verdict.
 CARGO_LOCK_ERROR=""
 cargo_lock() {
     local lock="${CARGO_TARGET_DIR}/.check.lock"
@@ -271,8 +332,10 @@ if [ "$DO_RUST" -eq 1 ]; then
             fi
         else
             # No lock, no cargo: a shared target directory is the failure this lock exists for, so
-            # the rust steps are reported as failed rather than run unlocked.
-            fail_step "rust: cargo lock" "$CARGO_LOCK_ERROR"
+            # the rust steps are reported as failed rather than run unlocked - and failed *for the
+            # gate*, not for the tree, which is why the step is `unmeasured` and not `code`
+            # (friction-194: a lock another lane holds must defer the release, not refuse it).
+            fail_step "rust: cargo lock" "$CARGO_LOCK_ERROR" unmeasured
         fi
     else
         echo "rust:    cargo not on PATH"
@@ -430,5 +493,9 @@ if [ -d "$REPO_ROOT/bin" ]; then
     run_step "privilege: systemctl under sudo -n" bash "$REPO_ROOT/bin/check-privilege.sh"
 fi
 
-echo "result:  $([ "$FAILURES" -eq 0 ] && echo 'all checks passed' || echo "$FAILURES check(s) failed")"
-[ "$FAILURES" -eq 0 ] || exit 1
+# The answer, in the order a caller should read it. A step that failed outranks a step that never
+# ran: with both, there is a real verdict and it is red, so reporting 75 ("nothing was measured")
+# would hide it behind a retry. Only when nothing failed does the run become "not measured".
+echo "result:  $(result_line)"
+[ "$FAILURES" -eq 0 ] || exit "$EXIT_FAILED"
+[ "$UNMEASURED" -eq 0 ] || exit "$EXIT_NOT_MEASURED"
