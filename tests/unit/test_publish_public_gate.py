@@ -42,6 +42,19 @@ the pull request no longer merged from, so the merge was refused. The gate now r
 (`3555cb3`), so the only remaining way to move a head with no answer of its own is `--no-gate`; step 0c
 compares the two answers and refuses that. The group pins the refusal, the named override, the
 creates-a-head case the rule must not touch, and the line a gated run prints when it is not refusing.
+
+Friction item 197 is the fifth group, `AGateThatCouldNotRun`. The entry: `--pr` on a tree nobody had
+gated "created and committed the export but never pushed it: the run produced no output for over 900s and
+had to be killed, and the plain git push of the commit it had made took 2.0s, so the release commit had to
+be pushed by hand". The 900s was `bin/check.sh` waiting on the shared cargo lock (its `LOCK_WAIT`, 900s by
+default - the wait friction-194 named from the other side) while the script printed only `ceiling 1200s`,
+which is the *per-step* TIMEOUT; and when that wait ends check.sh answers 75, which the script's `if !`
+read as "the tree is bad", reset the fresh commit away, and died - the exact state the session had to
+recover by hand. The script now passes and prints a bounded `LOCK_WAIT` (60s, `--gate-lock-wait`), and a
+75 keeps the commit, prints the push that finishes the release, and exits 75 instead of 1. The group pins
+the three answers apart (0 pushes, 75 defers and keeps, 1 resets and refuses), the two numbers on the
+announce line against the two numbers handed to `bin/check.sh`, the flag/variable pair, and the `--help`
+surface.
 """
 
 import os
@@ -128,13 +141,14 @@ def seed_remote(root):
 def recording_gate(counter, exit_code=0):
     """A `bin/check.sh` stand-in that appends one line per invocation to `counter`, then obeys the code.
 
-    It records what the script actually passed - the arguments, the `TIMEOUT` the script handed it and
-    the directory it ran in - because the two claims under test are "the gate ran" and "the gate ran on
-    the committed export with the ceiling the script printed". A stand-in that only exits 0 can answer
-    neither.
+    It records what the script actually passed - the arguments, the `TIMEOUT` the script handed it, the
+    `LOCK_WAIT` it hands it since friction-197, and the directory it ran in - because the claims under
+    test are "the gate ran", "the gate ran on the committed export", and "the ceilings the script printed
+    are the ceilings it passed". A stand-in that only exits 0 can answer none of those.
     """
     return ("#!/bin/bash\n"
-            "printf 'cwd=%s args=%s TIMEOUT=%s\\n' \"$PWD\" \"$*\" \"${TIMEOUT:-unset}\" >> " +
+            "printf 'cwd=%s args=%s TIMEOUT=%s LOCK_WAIT=%s\\n' \"$PWD\" \"$*\" \"${TIMEOUT:-unset}\" "
+            "\"${LOCK_WAIT:-unset}\" >> " +
             "'" + counter + "'\n" +
             "exit " + str(exit_code) + "\n")
 
@@ -648,6 +662,150 @@ class AnUngatedRunCannotMoveAGatedHead(PublishedTree):
         self.assertEqual(0, code, out)
         for advertised in ("--allow-ungated-replace", "FLEET_FILTER_PUBLISH_HEAD_GATE", "friction item 122"):
             self.assertIn(advertised, out, "--help does not mention %s" % advertised)
+
+
+class AGateThatCouldNotRun(PublishedTree):
+    """Friction item 197: a gate that could not run keeps its commit and answers 75, not 1.
+
+    What the entry recorded, in its own words: "publish-public.sh --pr created and committed the export
+    but never pushed it: the run produced no output for over 900s and had to be killed, and the plain git
+    push of the commit it had made took 2.0s, so the release commit had to be pushed by hand (friction-75
+    then required the verdict to be posted on f460e0c0 as well)". Its repro -
+    `timeout 45 bin/publish-public.sh --worktree tmp/public-clone --pr --branch release/drift-20261222
+    --token-file tmp/token-183.txt --message no-op` - exits 124, and the two lines it prints before the
+    kill are the clone line and the stamp line: the run is inside step 3b, and the push never happens.
+
+    Two defects, both in `bin/publish-public.sh`, and one call recorded with the fix:
+
+    * **the ceiling the run states is one of the two that bound it.** `ceiling 1200s` is bin/check.sh's
+      per-step `TIMEOUT`; the 900s the session watched was the wait in front of the first step - check.sh's
+      `LOCK_WAIT`, the shared cargo target, 900s by default, which friction-194 itself asked to revisit
+      ("revisit it if releases routinely spend their window inside LOCK_WAIT rather than in front of a
+      verdict"). The gate is now handed a bounded `LOCK_WAIT` (60s) as `FLEET_FILTER_EXPORT_GATE_LOCK_WAIT`
+      / `--gate-lock-wait`, and both numbers appear on the line 154 introduced, pinned against the two
+      numbers the gate actually receives.
+    * **the gate's three answers were read as two.** 194 gave `bin/check.sh` 0/1/75; `if ! check.sh`
+      turned 75 - "a step could not run", nothing learned about the tree - into "the tree is bad", reset
+      the release commit away and exited 1. Now 0 records and pushes, 75 keeps the commit and prints the
+      exact push that finishes the release before exiting 75, and anything else keeps the old behaviour
+      (print the failing lines, reset, die 1).
+
+    The call, and what would change it: an unmeasured gate *defers* the release rather than refusing it or
+    shipping it. Pushing anyway would move a ref the gate never measured, which is what `AnUngatedRunCannot
+    MoveAGatedHead` refuses an ungated run for (122); resetting it is the loss this entry paid for. A report
+    of releases deferring on contention that would have cleared should raise the 60s wait (or move to the
+    per-checkout cargo target 194 left open), not soften the rule.
+    """
+
+    def unmeasured_export(self):
+        """An export whose `bin/check.sh` answers 75 - check.sh's code for "a step could not run" (194)."""
+        if not hasattr(self, "_unmeasured"):
+            self._unmeasured = build_export(os.path.join(self.tmp, "export-unmeasured"), {
+                "README.md": "# Public\n\nThe export whose gate cannot run.\n",
+                "bin/check.sh": recording_gate(self.counter, exit_code=75),
+            }, 1_750_000_000)
+        return self._unmeasured
+
+    def gate_lines(self, output, prefix="publish-public: gate:"):
+        """The `gate:` lines one run printed - everything step 3b has to say, and nothing else."""
+        return [line for line in output.splitlines() if line.startswith(prefix)]
+
+    def test_a_gate_that_could_not_run_defers_the_release_and_keeps_the_commit(self):
+        """75 in, 75 out: nothing is pushed, nothing is cached, and the commit is named with its fix.
+
+        The assertions that matter are the exit code and what survives: a run that exits 1 having reset the
+        commit is the behaviour the entry had to work around by hand, and a run that pushes is the 122
+        mistake in a new place.
+        """
+        code, out = self.publish(self.unmeasured_export(), BRANCH_ONE,
+                                 "publish while another lane holds the cargo lock")
+        self.assertEqual(75, code, "an unmeasured gate did not answer 75: %s" % out)
+        self.assertIn("gate: not measured", out, "the run did not say the gate measured nothing")
+        self.assertNotIn("the gate failed in the export",
+                         " ".join(self.gate_lines(out)),
+                         "an unmeasured gate was reported as a tree that failed: %s" % out)
+        self.assertFalse(remote_has_branch(self.remote, BRANCH_ONE),
+                         "a tree the gate could not measure was pushed anyway")
+        self.assertEqual([], self.cache_rows(), "a gate that measured nothing left a pass behind")
+
+        committed = git(self.worktree, "log", "--format=%h", "-1")
+        self.assertIn("the release commit %s stays in" % committed, out,
+                      "the deferred run did not name the commit it left in the clone: %s" % out)
+        self.assertIn("git -C %s push origin HEAD:%s" % (self.worktree, BRANCH_ONE), out,
+                      "the deferred run did not print the push that finishes the release")
+
+        # The deferred commit is not an answer for the next run: the same tree is gated again, the same way
+        # a refused gate is re-run (AFailedGateIsNotRemembered), because "could not run" is not "passed".
+        code, out = self.publish(self.unmeasured_export(), BRANCH_TWO, "publish it again, still unmeasured")
+        self.assertEqual(75, code, out)
+        self.assertEqual(2, len(self.gate_runs()),
+                         "the second run trusted a gate that had never measured a tree: %s" % out)
+
+    def test_the_run_prints_both_numbers_that_bound_it_and_passes_what_it_prints(self):
+        """The line 154 introduced now carries the lock wait too, and both numbers are the ones passed.
+
+        The entry's session could not tell a 900s lock wait from a 1200s gate because only one number was
+        ever printed; this pins the sentence and, in the recorded gate invocation, the two numbers behind it.
+        """
+        code, out = self.publish(self.export_one, BRANCH_ONE, "publish with the gate on")
+        self.assertEqual(0, code, out)
+        announced = [line for line in self.gate_lines(out)
+                     if line.startswith("publish-public: gate: bin/check.sh --all in")]
+        self.assertEqual(1, len(announced), out)
+        self.assertIn("ceiling 1200s per step", announced[0],
+                      "the run no longer says what one step may take (154)")
+        self.assertIn("60s waiting for the cargo lock", announced[0],
+                      "the run does not say how long it waits for the lock (197)")
+        self.assertIn("output %s/export-gate.log" % self.state, announced[0])
+
+        runs = self.gate_runs()
+        self.assertEqual(1, len(runs), out)
+        self.assertIn("TIMEOUT=1200", runs[0], "the printed per-step ceiling is not the one passed")
+        self.assertIn("LOCK_WAIT=60", runs[0], "the printed lock wait is not the one passed (197)")
+
+    def test_the_flag_and_the_variable_for_the_lock_wait_are_one_switch(self):
+        """`--gate-lock-wait 5` and `FLEET_FILTER_EXPORT_GATE_LOCK_WAIT=5` print and pass the same thing.
+
+        One rule, applied to every switch this script has (154): a flag added beside a variable is how the
+        two drift apart, so both spellings are compared against each other rather than asserted separately.
+        """
+        code, out = self.publish(self.export_one, BRANCH_ONE, "publish", flags=["--gate-lock-wait", "5"])
+        self.assertEqual(0, code, out)
+        env_code, env_out = self.publish(self.export_two, BRANCH_TWO, "publish",
+                                         env_extra={"FLEET_FILTER_EXPORT_GATE_LOCK_WAIT": "5"})
+        self.assertEqual(0, env_code, env_out)
+        self.assertEqual(self.gate_lines(out, "publish-public: gate: bin/check.sh --all in"),
+                         self.gate_lines(env_out, "publish-public: gate: bin/check.sh --all in"),
+                         "--gate-lock-wait and FLEET_FILTER_EXPORT_GATE_LOCK_WAIT do not agree")
+        self.assertEqual(2, len(self.gate_runs()))
+        for run in self.gate_runs():
+            self.assertIn("LOCK_WAIT=5", run, "a spelling did not pass its own value: %s" % run)
+
+    def test_a_lock_wait_that_is_not_a_number_is_refused_by_both_spellings(self):
+        """`5x` and `soon` are typos, not values - the rule 154 set for `FLEET_FILTER_EXPORT_GATE=on`."""
+        code, out = self.publish(self.export_one, BRANCH_ONE, "publish",
+                                 flags=["--gate-lock-wait", "5x"])
+        self.assertNotEqual(0, code, "--gate-lock-wait accepted '5x'")
+        self.assertIn("FLEET_FILTER_EXPORT_GATE_LOCK_WAIT must be a whole number of seconds, got '5x'", out)
+        self.assertEqual([], self.gate_runs(), "the refused run ran the gate anyway")
+
+        code, out = self.publish(self.export_one, BRANCH_ONE, "publish",
+                                 env_extra={"FLEET_FILTER_EXPORT_GATE_LOCK_WAIT": "soon"})
+        self.assertNotEqual(0, code, "the variable accepted 'soon'")
+        self.assertIn("FLEET_FILTER_EXPORT_GATE_LOCK_WAIT must be a whole number of seconds, got 'soon'",
+                      out)
+        self.assertFalse(remote_has_branch(self.remote, BRANCH_ONE),
+                         "the refused publish pushed a release it never gated")
+
+    def test_the_help_advertises_the_lock_wait_switch(self):
+        """197's flag and variable are on `--help`, the way 154's, 171's and 122's are."""
+        code, out = run_cmd(["bash", SCRIPT, "--help"])
+        self.assertEqual(0, code, out)
+        for advertised in ("--gate-lock-wait", "FLEET_FILTER_EXPORT_GATE_LOCK_WAIT", "friction item 197"):
+            self.assertIn(advertised, out, "--help does not mention %s" % advertised)
+        self.assertIn("Exit status is 0 when the push succeeded or there was nothing to publish, "
+                      "1 on any failure, and 75", out,
+                      "--help does not document the exit code a deferred release answers with (197)")
 
 
 if __name__ == "__main__":
