@@ -122,8 +122,9 @@ def cited_unpublished_paths(text, module):
 def published_paths():
     """Every path the export publishes, asked of the exporter's own predicate.
 
-    `prune_docs()` and `prune()` apply exactly these rules to a real tree; building one takes about
-    23 seconds and needs the Rust toolchain, so membership is asked here from PUBLIC_DOCS, EXCLUDED,
+    `prune_docs()` and `prune()` apply exactly these rules to a real tree; building one takes about a
+    minute and needs the Rust toolchain (60s at 12c46063; it was 337s until friction item 191 fixed the
+    quadratic `prune()`), so membership is asked here from PUBLIC_DOCS, EXCLUDED,
     KEPT and RENAMES through `bin/export-public.py`'s `published_name()`. This used to re-spell the
     rules inline, which is the pattern friction item 12 blames - a second copy of an exclusion list
     that drifts from the first - and it is also the question `bin/private-commits.py` now asks the same
@@ -865,6 +866,108 @@ class PublicDocsAllowlistTest(unittest.TestCase):
             if resolved.startswith("docs/") and resolved not in public:
                 offenders.append(target)
         self.assertEqual(offenders, [], "README links to unpublished docs: %s" % offenders)
+
+
+@unittest.skipUnless(exporter_present(), "the exporter is not published; this test covers it only")
+class PruneTest(unittest.TestCase):
+    """`prune()`: what an excluded root leaves behind, and how many walks it takes to find out.
+
+    Until friction item 191 this function had no test: `published_name()` and `prune_docs()` were
+    pinned here and `prune()` was not - `grep 'mod.prune(' tests/` answered nothing - and that is how
+    its cost went unnoticed. It called `target.rglob("*")` once per directory to ask whether that
+    directory still held a file, so pruning `data` walked 6059 paths 572 times: 321s of a 337s export,
+    which put this suite past the 300s per-file ceiling `bin/packet-tests.py` gives any one suite and
+    left the release record reading `failed (timed out after 300s)` - a cost bug reported as a missing
+    answer, and the reason the number now has a test instead of a stopwatch.
+
+    Two claims, because either alone would not have caught it:
+
+      * the rules - a refused file under an excluded root is deleted and reported, a `KEPT` file stays
+        along with the directories above it, and a directory is removed exactly when nothing below it
+        survived. That is the friction-12 shape, executed rather than only asserted through the
+        predicate `PublishedNameTest` checks;
+      * the cost - one listing per existing excluded root. The count of walks is the assertion, not a
+        duration: a wall clock disagrees on every loaded host, and the number of walks is the defect
+        itself rather than a proxy for it.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        """Load the exporter whose `prune()` is under test."""
+        cls.mod = load_exporter()
+
+    def export_with(self, tmp, rels):
+        """An export directory holding `rels`, each file containing its own path."""
+        dest = os.path.join(tmp, "export")
+        for rel in rels:
+            path = os.path.join(dest, rel)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("%s\n" % rel)
+        return dest
+
+    def test_prune_reports_and_deletes_exactly_the_files_the_export_refuses(self):
+        """Refuse means unlink and report; keep means stay; and an emptied directory goes with it.
+
+        One fixture, three shapes, each a different wrong answer: an excluded file beside a published
+        one (report it, leave its neighbour alone), a `KEPT` file inside the excluded `data` root (stay,
+        and keep `data/lab/sessions` and `data/lab` alive above it), and a run directory in that same
+        root whose only file is refused (the file goes, and so do the two directories that held it).
+        `bin/publish-review.py` is excluded as a file rather than a root, so the fixture also covers
+        the branch that unlinks a named file and reports it under its own name.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            sizes = {rel: len(rel) + 1 for rel in
+                     ("bin/check.sh", "bin/publish-review.py", "data/lab/sessions/example.json",
+                      "data/runs/2026-12-01/log.txt", "var/state/db.sqlite")}
+            dest = self.export_with(tmp, sorted(sizes))
+            rows = {rel: (count, size) for rel, count, size in self.mod.prune(pathlib.Path(dest))}
+            self.assertEqual({"bin/publish-review.py": (1, sizes["bin/publish-review.py"]),
+                              "data": (1, sizes["data/runs/2026-12-01/log.txt"]),
+                              "var": (1, sizes["var/state/db.sqlite"])}, rows,
+                             "prune() reported something other than what it was asked to remove")
+            self.assertTrue(os.path.isfile(os.path.join(dest, "bin/check.sh")),
+                            "a published script next to an excluded one must survive")
+            self.assertFalse(os.path.exists(os.path.join(dest, "bin/publish-review.py")),
+                             "an excluded script was reported but left on disk")
+            self.assertTrue(os.path.isfile(os.path.join(dest, "data/lab/sessions/example.json")),
+                            "a KEPT file inside an excluded root must survive")
+            self.assertTrue(os.path.isdir(os.path.join(dest, "data/lab")),
+                            "the directories above a kept file must survive")
+            self.assertFalse(os.path.exists(os.path.join(dest, "data/runs")),
+                             "a directory emptied by the prune must not advertise the run it held")
+
+    def test_prune_lists_each_excluded_root_once_not_once_per_directory(self):
+        """One `rglob` per existing excluded root, which is what "linear in the tree" means here.
+
+        The fixture is 11 directories holding 9 files under `data`; the old shape listed it once for
+        its own loop and then once more per directory to answer "is this directory still empty" - 12
+        listings, where 573 of them over 6631 paths on the real tree cost the 321s. Fixing the cost
+        without a test for it would leave the same regression to be rediscovered as another timeout
+        (friction item 191), so the count is asserted next to the result of the walk.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            rels = ["data/lab/sessions/example.json"]  # KEPT, so `data` itself survives
+            rels += ["data/runs/d%02d/log.txt" % index for index in range(8)]
+            dest = self.export_with(tmp, sorted(rels))
+            walked = []
+            real_rglob = pathlib.Path.rglob
+
+            def counting_rglob(path, *args, **kwargs):
+                """Count every listing of `path`, then list it for real."""
+                walked.append(str(path))
+                return list(real_rglob(path, *args, **kwargs))
+
+            pathlib.Path.rglob = counting_rglob
+            try:
+                rows = {rel: count for rel, count, _size in self.mod.prune(pathlib.Path(dest))}
+            finally:
+                pathlib.Path.rglob = real_rglob
+            self.assertEqual([os.path.join(dest, "data")], walked,
+                             "prune() walked the tree %d time(s); one listing per excluded root is the "
+                             "fix for friction item 191 and one per directory is the defect" % len(walked))
+            self.assertEqual({"data": 8}, rows,
+                             "the single walk did not remove the eight refused files")
 
 
 def write_export(module, tmp, pre, post=None):
@@ -1729,7 +1832,7 @@ class SourceLiteralTest(unittest.TestCase):
         """`source` as the export publishes it, plus the rules it applied, without building a tree.
 
         `rewrite()` walks a destination directory, so a directory holding this one file is that walk with
-        one file. A full export needs the Rust toolchain and about 23 seconds to answer a question about
+        one file. A full export needs the Rust toolchain and about a minute to answer a question about
         one path, and the shape of the destination cannot matter here: `is_text()` reads the suffix, and
         this is a `.py`. The scratch goes under `tmp/`, a real disk, rather than the quota'd tmpfs
         `extract()` documents it ran out of.
