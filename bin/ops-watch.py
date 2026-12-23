@@ -270,7 +270,8 @@ def gateway_findings(expected, recorded, fingerprint_error=None):
     if expected == recorded:
         return []
     return ["installed gateway was built from source %s, current source is %s - run "
-            "bin/rebuild-gateway.sh and reinstall" % (recorded[:8], expected[:8])]
+            "bin/rebuild-gateway.sh, install dist/fleet-filter-gateway as %s, then "
+            "bin/record-gateway-install.sh" % (recorded[:8], expected[:8], GATEWAY_BINARY)]
 
 
 # Two record shapes exist: bin/build-gateway.sh writes `source_sha256` into flat artifact files, and a
@@ -418,8 +419,9 @@ def binary_hash_findings(actual, recorded):
     if actual == recorded:
         return []
     return ["the installed gateway hashes %s but its artifact record says %s - the file was replaced "
-            "without being re-recorded; run bin/rebuild-gateway.sh and then "
-            "bin/record-gateway-install.sh" % (actual[:8], recorded[:8])]
+            "without being re-recorded; install dist/fleet-filter-gateway (rebuilt with "
+            "bin/rebuild-gateway.sh if the source moved) as %s, then run "
+            "bin/record-gateway-install.sh" % (actual[:8], recorded[:8], GATEWAY_BINARY)]
 
 
 def _current_gateway_fingerprint():
