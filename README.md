@@ -2,7 +2,7 @@
 
 **Zero-day defense for web infrastructure. Rapid virtual patching. Adaptive deception. Collective defense.**
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 [![Gateway: Rust](https://img.shields.io/badge/Gateway-Rust-orange.svg)](gateway/)
 [![Exploit coverage](https://img.shields.io/badge/Exploit%20coverage-Evidence%20ledger-blue.svg)](docs/EXPLOIT-CORPUS.md)
 
@@ -263,4 +263,4 @@ Start with these references:
 
 ## License
 
-Fleet Filter is released under the [MIT License](LICENSE). See [Data Sources](docs/DATA-SOURCES.md) for third-party attribution and applicable terms for imported material.
+Fleet Filter is released under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). See [Data Sources](docs/DATA-SOURCES.md) for third-party attribution and applicable terms for imported material.

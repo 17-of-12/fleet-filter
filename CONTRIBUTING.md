@@ -112,7 +112,7 @@ that is exactly the kind of feedback that should change a process.
   (the rendered topology policies are tracked; build output is not).
 - **Do not reformat unrelated files.** A whitespace-only diff hides the change that matters.
 - **Sign-off is not required**, but if your employer claims the work, tell us so it can be licensed
-  consistently with the MIT license.
+  consistently with the MITNC-1.0 license.
 
 ## Reporting a vulnerability
 
