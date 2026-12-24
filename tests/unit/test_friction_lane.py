@@ -5,6 +5,7 @@ is the missing actuator: dispatch writes a queue file per accepted item, the wor
 session on the oldest, and an item is closed only when the ledger says so.
 """
 
+import fcntl
 import importlib.util
 import json
 import os
@@ -188,6 +189,154 @@ class TheDirtyCheck(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("uncommitted work", done.stderr)
         self.assertIn("bin/friction.py", done.stderr)
+
+
+class TheSharedSessionLock(unittest.TestCase):
+    """The shared-checkout lock is held before the item is selected, counted, or budgeted.
+
+    The old order took the lock at session launch, so every tick that found a repair session already
+    in the checkout left an attempt recorded and a budget spent for work that never started, and the
+    queue aged while the lane reported a skip (friction-219, 2026-12-24). The lock now sits after the
+    dirty-tree check, and a busy lock is a skip that writes nothing.
+    """
+
+    def setUp(self):
+        """A throwaway repository with a stub ledger, one queued item, and a scratch state."""
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.repo = os.path.join(self.tmp, "repo")
+        os.makedirs(os.path.join(self.repo, "bin"))
+        with open(os.path.join(self.repo, "bin", "friction.py"), "w") as handle:
+            handle.write("#!/usr/bin/env python3\nimport sys\nprint('1 tool a defect')\nsys.exit(0)\n")
+        os.chmod(os.path.join(self.repo, "bin", "friction.py"), 0o755)
+        self.git("init", "-q")
+        self.git("add", "bin/friction.py")
+        self.git("-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "init")
+        self.state = os.path.join(self.tmp, "state")
+        os.makedirs(os.path.join(self.state, "friction-queue"))
+        with open(os.path.join(self.state, "friction-queue", "friction-1.json"), "w") as handle:
+            json.dump({"id": "friction-1", "friction_id": 1, "what": "a defect"}, handle)
+
+    def git(self, *args):
+        """Run git in the throwaway repository."""
+        return subprocess.run(["git", "-C", self.repo] + list(args), capture_output=True, text=True)
+
+    def run_worker(self):
+        """The worker for real against the throwaway repository; no dry run, so every write the
+        old order made before the lock point is reachable in this test."""
+        env = dict(os.environ)
+        env.update({"FLEET_FILTER_REPO": self.repo, "FLEET_FILTER_STATE": self.state,
+                    "FLEET_FILTER_FRICTION_QUEUE": os.path.join(self.state, "friction-queue"),
+                    "FLEET_FILTER_FRICTION_LOCK": os.path.join(self.tmp, "friction.lock")})
+        return subprocess.run(["bash", os.path.join(ROOT, "bin", "friction-worker.sh")],
+                              capture_output=True, text=True, env=env)
+
+    def test_a_held_shared_lock_skips_before_attempts_or_budget(self):
+        """A busy shared lock is a clean skip: no attempt counted, no budget spent, exit 0."""
+        handle = open(os.path.join(self.state, "shared-session.lock"), "a+")
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            done = self.run_worker()
+        finally:
+            handle.close()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("a shared-checkout session is already running", done.stderr)
+        attempts = os.path.join(self.state, "friction-queue", "friction-1.json.attempts")
+        self.assertFalse(os.path.exists(attempts),
+                         "a skipped tick recorded an attempt for a session that never started")
+        self.assertFalse(os.path.isdir(os.path.join(self.state, "budget")),
+                         "a skipped tick touched the budget it never spent")
+
+    def test_the_workers_children_do_not_hold_the_lane_locks(self):
+        """The session and its watchdog are children with hours to run, and an inherited lock fd
+        holds the lock long after this worker exits: the orphaned watchdog that kept the shared lock
+        and the dispatch pipe open after its session died stalled every other lane (friction-219).
+        Both children must get the lane's lock fds closed, and the watchdog's stdio redirected."""
+        script = read("bin", "friction-worker.sh").replace("\\\n", " ")
+        session_line = [line for line in script.splitlines()
+                        if line.lstrip().startswith("( cd \"$REPO\" && stdbuf")]
+        self.assertEqual(len(session_line), 1)
+        self.assertIn("8>&- 9>&-", session_line[0], "the session child inherits the lane's locks")
+        watchdog_line = [line for line in script.splitlines()
+                         if "stall-watch.sh" in line and line.strip().startswith("PI_HOME=")]
+        self.assertEqual(len(watchdog_line), 1)
+        self.assertIn("</dev/null >/dev/null 2>&1", watchdog_line[0])
+        self.assertIn("8>&- 9>&-", watchdog_line[0])
+
+
+class TheReviewSharedSessionLock(unittest.TestCase):
+    """The review lane asks for the shared-checkout lock before preflight, budget, or session.
+
+    A release review edits the same checkout a friction fix or a repair session may hold. The lock
+    must cost nothing when it is busy: no preflight, no review budget, no session - just a skip.
+    """
+
+    def setUp(self):
+        """A throwaway repository whose stubs prove how far the worker got."""
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.repo = os.path.join(self.tmp, "repo")
+        os.makedirs(os.path.join(self.repo, "bin"))
+        def write_tool(name, body):
+            """One stub tool in the throwaway repository's bin/, executable."""
+            path = os.path.join(self.repo, "bin", name)
+            with open(path, "w") as handle:
+                handle.write(body)
+            os.chmod(path, 0o755)
+        write_tool("lane-preconditions.py", "#!/usr/bin/env python3\nimport sys\nsys.exit(0)\n")
+        write_tool("prs-needing-review.py", "#!/usr/bin/env python3\nprint('42 agent')\n")
+        write_tool("repo-python.sh", "repo_python() { command -v python3; }\n")
+        write_tool("pi-preflight.sh",
+                   "#!/bin/sh\ntouch \"${FLEET_FILTER_TEST_PREFLIGHT:-}\"\nexit 0\n")
+        write_tool("budget.py",
+                   "#!/usr/bin/env python3\nimport os, sys\n"
+                   "p = os.environ.get('FLEET_FILTER_TEST_BUDGET')\n"
+                   "if p: open(p, 'a').close()\nsys.exit(0)\n")
+        self.state = os.path.join(self.tmp, "state")
+        os.makedirs(self.state)
+        self.preflight_marker = os.path.join(self.tmp, "preflight-ran")
+        self.budget_marker = os.path.join(self.tmp, "budget-ran")
+
+    def run_worker(self):
+        """The worker for real against the stubs: selection reaches the agent path and stops there."""
+        env = dict(os.environ)
+        env.update({"FLEET_FILTER_REPO": self.repo, "FLEET_FILTER_STATE": self.state,
+                    "FLEET_FILTER_PR_LOCK": os.path.join(self.tmp, "pr.lock"),
+                    "FLEET_FILTER_TEST_PREFLIGHT": self.preflight_marker,
+                    "FLEET_FILTER_TEST_BUDGET": self.budget_marker})
+        return subprocess.run(["bash", os.path.join(ROOT, "bin", "pr-review-worker.sh")],
+                              capture_output=True, text=True, env=env)
+
+    def test_a_held_shared_lock_skips_before_preflight_or_budget(self):
+        """The selector picked an agent-mode pull request, then the busy lock stopped it: no
+        preflight ran, no review budget was spent, and the skip is a clean exit."""
+        handle = open(os.path.join(self.state, "shared-session.lock"), "a+")
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            done = self.run_worker()
+        finally:
+            handle.close()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("pull request #42: agent", done.stderr)
+        self.assertIn("a shared-checkout session is already running", done.stderr)
+        self.assertFalse(os.path.exists(self.preflight_marker),
+                         "a skipped pass ran the agent preflight it never needed")
+        self.assertFalse(os.path.exists(self.budget_marker),
+                         "a skipped pass spent review budget for a session that never started")
+
+    def test_the_review_sessions_children_do_not_hold_the_lane_locks(self):
+        """Same inheritance as the friction lane: the review session and its watchdog must not
+        carry the lane's lock fds into their children."""
+        script = read("bin", "pr-review-worker.sh").replace("\\\n", " ")
+        session_line = [line for line in script.splitlines()
+                        if line.lstrip().startswith("( cd \"$REPO\" && stdbuf")]
+        self.assertEqual(len(session_line), 1)
+        self.assertIn("8>&- 9>&-", session_line[0])
+        watchdog_line = [line for line in script.splitlines()
+                         if "stall-watch.sh" in line and line.strip().startswith("PI_HOME=")]
+        self.assertEqual(len(watchdog_line), 1)
+        self.assertIn("</dev/null >/dev/null 2>&1", watchdog_line[0])
+        self.assertIn("8>&- 9>&-", watchdog_line[0])
 
 
 if __name__ == "__main__":

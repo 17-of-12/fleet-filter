@@ -52,6 +52,14 @@ What is pinned
   with the private commit the published tree names as its source asked of `bin/private-commits.py` and
   never restated here - so the five green rows PR #150 reported cannot be read as a verdict on a tree
   that does not contain the change;
+* that a red row says what failed (friction item 214: `tmp/review-196/tests.txt` carried
+  `tests/unit/test_lane_registry.py  Ran 15 tests / FAILED (failures=1, skipped=5)` and the cache held
+  nothing but that line, so the stage 1 reviewer, the stage 2 verifier and the primary each re-ran the
+  file to read an `AssertionError` the run had already printed) - `observed` now records the failing
+  test's own line beside the counts (`<summary> <- FAILED path::node - message` for pytest,
+  `<summary> <- FAIL: node (class): AssertionError: ...` for `python <file>`), `split_result` keeps the
+  two halves separable so `executed_tests` still counts from the summary, and the three cases in
+  `AFailedRowSaysWhatFailed` run fixtures that really fail rather than paste strings;
 * the command line - every invocation the module documents is actually run: `--packet` (the
   `<packet>/tests.txt` default), `--packet ... --out -`, and `--paths-file ... --tests-dir ... --out ...`,
   plus the `--paths-file` form with no `--out` to derive one from; the three exit codes (0 every code
@@ -214,6 +222,23 @@ def stub_cargo(directory, out="test result: ok. 5 passed; 0 failed; 0 ignored; 0
     write(path, "\n".join(lines) + "\n")
     os.chmod(path, 0o755)
     return path
+
+
+def pytest_runner():
+    """The `pytest` a case can run a fixture with, or None when this checkout has none.
+
+    `--python <repo>/.venv/bin/pytest` is a supported measurement (friction item 140) and pytest is pinned
+    in requirements-dev.txt, so a case about what a pytest run records can run the real thing instead of a
+    pasted string. The caller skips where it is absent, the way
+    `test_an_existing_packet_is_rewritten_with_the_split_tally` skips a packet this host does not hold - a
+    missing optional tool is not a red suite.
+    """
+    import shutil
+    for candidate in (os.path.join(ROOT, ".venv", "bin", "pytest"), os.environ.get("PYTEST"),
+                      shutil.which("pytest")):
+        if candidate and os.path.isfile(candidate):
+            return candidate
+    return None
 
 
 def header(text, prefix):
@@ -916,7 +941,12 @@ class TheResultsAreRecorded(unittest.TestCase):
     """
 
     def test_the_line_a_run_prints_is_the_result_that_gets_recorded(self):
-        """`observed()` in one table: every shape a test file's answer arrives in."""
+        """`observed()` in one table: every shape a test file's answer arrives in.
+
+        The two `<-` rows are friction item 214's half - the failing test and its assertion, which a
+        summary line alone leaves out - and `test_a_failing_run_names_the_test_that_failed` below is the
+        same contract checked against runs this suite really makes.
+        """
         cases = [
             ("Ran 3 tests in 0.05s\n\nOK\n", 0, "ok", "Ran 3 tests / OK"),
             (".....\nRan 1 test in 0.00s\n\nFAILED (failures=1)\n", 1, "failed",
@@ -925,6 +955,17 @@ class TheResultsAreRecorded(unittest.TestCase):
             ("\n10 passed, 18 subtests passed in 0.99s\n", 0, "ok", "10 passed, 18 subtests passed"),
             ("========== 1 failed, 4 passed in 0.05s ==========\n", 1, "failed",
              "1 failed, 4 passed"),
+            # the two shapes that carry the reason: pytest's per-test line, and unittest's header joined
+            # to the exception under it
+            ("========== 1 failed, 4 passed in 0.05s ==========\n"
+             "FAILED tests/unit/test_a.py::Fixture::test_1 - AssertionError: assert 1 == 2\n", 1,
+             "failed", "1 failed, 4 passed <- FAILED tests/unit/test_a.py::Fixture::test_1"
+                       " - AssertionError: assert 1 == 2"),
+            ("F\nFAIL: test_1 (__main__.Fixture.test_1)\n----\nTraceback (most recent call last):\n"
+             "    self.fail()\nAssertionError: Failing test fails\n----\nRan 1 test in 0.00s\n\n"
+             "FAILED (failures=1)\n", 1, "failed",
+             "Ran 1 test / FAILED (failures=1) <- FAIL: test_1 (__main__.Fixture.test_1)"
+             ": AssertionError: Failing test fails"),
             ("\x1b[32m10 passed\x1b[0m in 0.99s\n", 0, "ok", "10 passed"),
             ("prune-scratch: /tmp/prune-scratch-fixture-9x/projects refused\n"
              "test_prune_scratch.py: 257 passed, 0 failed\n", 0, "ok", "257 passed, 0 failed"),
@@ -1076,6 +1117,87 @@ class TheResultsAreRecorded(unittest.TestCase):
         self.assertIn("# results: 0 ok (executed), 0 ok (all skipped), 0 failed, 0 unmeasured", text)
 
 
+class AFailedRowSaysWhatFailed(unittest.TestCase):
+    """friction item 214: a row that says `FAILED` and nothing else cost three reviewers a re-run each.
+
+    `tmp/review-196/tests.txt` reported `tests/unit/test_lane_registry.py  Ran 15 tests / FAILED
+    (failures=1, skipped=5)` and the cache held nothing more than that line (`result`, `sha256`, `status`),
+    so the stage 1 reviewer, the stage 2 verifier and the primary each ran the file and read the same
+    `AssertionError` - the exporter rewrites the `config/lanes.json` paths to `<repository>` placeholders
+    while the published test compares them against runtime-derived absolute paths. The count was the
+    packet's whole answer, and the answer to "which test, and with what" was only in the output that got
+    thrown away.
+
+    The rule pinned here is that a run which did not pass also carries the line naming the failing test and
+    its assertion - pytest's own `FAILED path::node - message` line, or unittest's `FAIL: node (class)`
+    header joined to the exception under it - in the same `result` field, so `executed_tests` still reads
+    its counts from the summary half and a measurement cached before the fix needs no migration
+    (`split_result`). A passing row gains nothing, so every row friction item 140 started writing is
+    byte-for-byte what `tests/unit/test_review_packet.py` compares a rebuilt packet against.
+    """
+
+    def test_a_failing_python_run_records_the_assertion_it_printed(self):
+        """The review-196 shape rebuilt: two tests, one failing, and the row quotes the failure."""
+        content = ('"""lanes.py"""\nimport unittest\n\n\nclass Fixture(unittest.TestCase):\n'
+                   '    def test_one(self):\n        pass\n\n'
+                   '    def test_two(self):\n        self.assertEqual(1, 2)\n\n\n'
+                   'if __name__ == "__main__":\n    unittest.main()\n')
+        entry = MODULE.run_one(sys.executable, write(os.path.join(scratch(), "test_lanes_like.py"),
+                                                     content))
+        self.assertEqual("failed", entry["status"], "the failing run stopped being reported at all")
+        summary, detail = MODULE.split_result(entry["result"])
+        self.assertEqual("Ran 2 tests / FAILED (failures=1)", summary,
+                         "the summary half stopped being the runner's own line (friction item 140)")
+        self.assertIn("FAIL: test_two", detail,
+                      "the row counts the failure without naming the test that produced it")
+        self.assertIn("AssertionError: 1 != 2", detail,
+                      "the row names the test but not what it asserted")
+        self.assertEqual(2, MODULE.executed_tests(entry),
+                         "the detail half moved the counts the tally is built from")
+
+    def test_the_packet_row_carries_the_reason_as_well_as_the_counts(self):
+        """The same fix where the reviewers read it: the row in `tests.txt`, still three columns.
+
+        `results_of` is the suite's own parser for a row, so asking it proves the detail did not break the
+        two-space column separator that friction items 140 and 175 built the row out of.
+        """
+        root, packet = fake_checkout(scratch(), {"unit/test_a.py": runnable("one.py", tests=1,
+                                                                             body="self.fail()")},
+                                     ["bin/one.py"])
+        status, stdout, _stderr = run("--packet", packet, "--repo", root, "--out", "-")
+        self.assertEqual(0, status)
+        row = results_of(stdout)["tests/unit/test_a.py"]
+        self.assertTrue(row.startswith("Ran 1 test / FAILED (failures=1)"),
+                        "the row stopped quoting the summary the old contract guarantees: %r" % row)
+        self.assertIn("<- FAIL: test_1", row, "the row says it failed and not what failed")
+        self.assertIn("# results: 0 ok (executed), 0 ok (all skipped), 1 failed, 0 unmeasured", stdout)
+
+    def test_a_failing_pytest_run_records_the_failed_line_it_printed(self):
+        """The item's own words, run through the runner it names: `--python <repo>/.venv/bin/pytest`.
+
+        `observed` used to keep `1 failed, 1 passed` from a pytest run and drop the
+        `FAILED test_x.py::Fixture::test_two - AssertionError: 1 != 2` line printed above it, which is the
+        one line pytest exists to print for a reader who was not watching the run.
+        """
+        runner = pytest_runner()
+        if not runner:
+            self.skipTest("no pytest on this host (requirements-dev.txt pins it into .venv)")
+        root = scratch()
+        path = write(os.path.join(root, "test_lanes_like.py"),
+                     ('import unittest\n\n\nclass Fixture(unittest.TestCase):\n'
+                      '    def test_one(self):\n        pass\n\n'
+                      '    def test_two(self):\n        self.assertEqual(1, 2)\n'))
+        entry = MODULE.run_one(runner, path, cwd=root)
+        self.assertEqual("failed", entry["status"], "pytest stopped reporting a failing run as failed")
+        summary, detail = MODULE.split_result(entry["result"])
+        self.assertEqual("1 failed, 1 passed", summary,
+                         "the counts half stopped matching what pytest printed")
+        self.assertTrue(detail.startswith("FAILED "),
+                        "a pytest failure line is not what was recorded: %r" % detail)
+        self.assertIn("::Fixture::test_two", detail, "the recorded line does not name the failing test")
+        self.assertIn("AssertionError: 1 != 2", detail, "the recorded line does not quote the assertion")
+
+
 class AnOkThatRanNothingIsNotTalliedAsAnOkThatRan(unittest.TestCase):
     """friction item 206: `# results: 11 ok` for a PR whose test file printed `OK (skipped=59)`.
 
@@ -1107,6 +1229,10 @@ class AnOkThatRanNothingIsNotTalliedAsAnOkThatRan(unittest.TestCase):
             ("5 skipped", 0),                             # pytest, everything skipped
             ("1 skipped, 4 passed", 4),
             ("1 failed, 4 passed", 5),
+            ("1 failed, 4 passed <- FAILED tests/unit/test_a.py::Fixture::test_1"
+             " - assert 1 == 2", 5),                      # friction 214: counts before the `<-`
+            ("Ran 1 test / FAILED (failures=1) <- FAIL: test_1 (x.Foo): AssertionError: assert 1 == 2",
+             1),
             ("257 passed, 0 failed", 257),                # the 24 self-running test files
             ("cargo test: 97 passed, 0 failed", 97),      # observed_cargo's shape
             ("cargo test: 0 passed, 0 failed", 0),

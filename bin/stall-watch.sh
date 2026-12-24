@@ -33,7 +33,13 @@
 # Heartbeats go to "$log.watchdog", never to "$log": appending to the log moves the very mtime this
 # measures, which made a silent session look alive for ever. The same trap applies one level up: when the
 # log lives inside --worktree, as it does in both shared-checkout lanes ($REPO/tmp/worker-logs), the
-# heartbeat is also a worktree file, so the worktree scan skips the log's own directory.
+# heartbeat is also a worktree file, so the worktree scan skips the log's own directory. The scan skips
+# the worktree's tmp/ the same way and for the same reason, one notch up: tmp/ is scratch - clones,
+# scratch checkouts, logs - that other sessions write to constantly, so counting it keeps every
+# concurrent session's noise alive in this one's silence, and on a large NFS tree the unbounded scan of
+# it is what held a dead session alive for minutes (friction-219, 2026-12-24). The scan is bounded for
+# the same reason: a watchdog that spends minutes walking a tree is not measuring silence, it is
+# producing it.
 #
 # Usage
 #   stall-watch.sh --pid 1234 --log FILE --worktree DIR [--session-cwd DIR]
@@ -95,8 +101,11 @@ newest_signal() {
     [ "$value" -gt "$newest" ] 2>/dev/null && newest=$value
     value=$(git -C "$WORKTREE" log -1 --format=%ct 2>/dev/null || true)
     [ -n "$value" ] && [ "$value" -gt "$newest" ] 2>/dev/null && newest=$value
-    value=$(find "$WORKTREE" -type f -not -path '*/.git/*' -not -path '*/.venv/*' \
-        -not -path "$LOG_DIR_GLOB" -printf '%T@\n' 2>/dev/null | cut -d. -f1 | sort -rn | head -1)
+    # Bounded, and blind to tmp/: if the bound trips the scan reports what it found so far (a lower
+    # bound on the true newest, which is all this signal is good for), and tmp/ writes never count as
+    # this session's work - scratch is where the other lanes live.
+    value=$(timeout 20 find "$WORKTREE" -type f -not -path '*/.git/*' -not -path '*/.venv/*' \
+        -not -path "${WORKTREE%/}/tmp/*" -not -path "$LOG_DIR_GLOB" -printf '%T@\n' 2>/dev/null | cut -d. -f1 | sort -rn | head -1) || true
     [ -n "$value" ] && [ "$value" -gt "$newest" ] 2>/dev/null && newest=$value
     [ -n "$SESSION_DIR" ] || { printf '%s' "$newest"; return; }
     value=$(find "$SESSION_DIR" -maxdepth 1 -name '*.jsonl' -type f \

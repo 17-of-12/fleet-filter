@@ -148,11 +148,18 @@ if [ "$DRY_RUN" -eq 0 ]; then
     GATE_RC=0
     PATH="$HOME/.cargo/bin:$PATH" VENV="$REPO/.venv" TIMEOUT=900 bin/check.sh --all \
         >"$GATE_LOG" 2>&1 || GATE_RC=$?
+    # The failing steps, read whether the gate passed or not: a failing run names them in the
+    # message below, and a measured answer (0 or 1) is handed to the goals episode cache so the next
+    # gate-green check reuses it instead of re-running check.sh --all on the same tree.
+    FAILED=$(grep 'FAIL$' "$GATE_LOG" \
+        | sed -E 's/[[:space:]]+/ /g; s/ FAIL$//' | head -3 | paste -sd';' -)
+    if [ "$GATE_RC" -le 1 ]; then
+        "$(repo_python)" "$REPO/bin/goals.py" --state "$STATE" record-gate \
+            --exit "$GATE_RC" --tail "${FAILED:-check.sh --all passed}" || true
+    fi
     if [ "$GATE_RC" -ne 0 ]; then
         FAILED_GATE_LOG="${GATE_LOG%.log}.failed.log"
         cp -f "$GATE_LOG" "$FAILED_GATE_LOG" 2>/dev/null || true
-        FAILED=$(grep 'FAIL$' "$GATE_LOG" \
-            | sed -E 's/[[:space:]]+/ /g; s/ FAIL$//' | head -3 | paste -sd';' -)
         if [ "$GATE_RC" -eq 75 ]; then
             echo "publish-if-drift: the gate could not run (${FAILED:-no unmeasured step named}); not measured, the next tick retries; see $FAILED_GATE_LOG"
             exit 75

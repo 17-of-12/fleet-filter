@@ -35,6 +35,11 @@ What this suite pins, in the order the two rules matter
   pinned by tests/unit/test_publish_public_gate.py and a cleanup complaint must not relabel a deferred
   release as a failed one.
 
+Friction item 219 widened what "still there" may mean, and its two cases are here too: the run closes the
+publish lock fd before it removes anything (an open descriptor is what makes an NFS/SMB client refuse the
+unlink), and a path left holding nothing but that filesystem's `.nfsXXXX`/`.__smbXXXX` stub name is
+reported without costing the run its exit status - the rule `ScratchTheFilesystemCannotUnlink` pins.
+
 Everything lives under the repository's tmp/, the remote is a bare repository on disk, the export is a
 scratch directory handed over through `--export-dir`, and the token file is fresh by construction, so
 no network and no GitHub is ever reached - the same fixture shape
@@ -190,10 +195,15 @@ class Fixture(unittest.TestCase):
             pass
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def publish(self, *flags):
-        """Run the real script once against the scratch remote; return (exit code, output)."""
+    def publish(self, *flags, state=None):
+        """Run the real script once against the scratch remote; return (exit code, output).
+
+        `state` overrides `FLEET_FILTER_STATE` for the case that needs the state root somewhere other than
+        beside the clone - `ScratchTheFilesystemCannotUnlink` puts it inside the clone's scratch, which is
+        the layout friction-219 hit.
+        """
         env = dict(os.environ)
-        env["FLEET_FILTER_STATE"] = self.state
+        env["FLEET_FILTER_STATE"] = state or self.state
         return run_cmd(["bash", SCRIPT, "--worktree", self.worktree, "--remote", self.remote,
                         "--branch", REMOTE_BRANCH, "--message", "publish the scratch export",
                         "--export-dir", self.export, "--pr", "--token-file", self.token_file, *flags],
@@ -289,6 +299,69 @@ class ScratchThatRefusesToComeOff(Fixture):
         self.assertTrue(os.path.isdir(seeded), "the directory rm was told to remove is gone anyway")
         self.assertNotEqual(0, code,
                             "a publish whose own scratch survived still reported success:\n%s" % out)
+
+
+class ScratchTheFilesystemCannotUnlink(Fixture):
+    """friction-219: an unlink the filesystem defers must not relabel a pushed release as a failed one.
+
+    What the entry recorded: `bin/publish-public.sh --pr` exited 1 although the export gate had passed
+    and the branch had pushed - the EXIT `rm -rf` on the clone's scratch answered `Directory not empty`
+    and left a `.nfsXXXX` behind, because a file that is still open cannot simply be unlinked on a
+    network filesystem (the client renames it to `.nfs<inode>`, or `.__smbXXXX` on SMB, and the directory
+    stays non-empty). The descriptor holding it open was the run's own publish lock, still open on fd 8
+    while its cleanup ran; 201's residue rule turned that into a failed release, and the caller
+    `bin/release-cve.sh` died on `set -e` at its `BRANCH=$(...)` before `bin/publish-open-pr.py` ever
+    ran, so the pull request had to be opened by hand.
+
+    One case per half of the fix, each written to fail without it:
+
+    * the residue rule, with the gate's own stub leaving `tmp/.nfs98765` behind in a directory that
+      cannot come off - the shape the field produces, and the same chmod trick
+      `ScratchThatRefusesToComeOff` already uses. Without the rule the run exits 1 over a name it no
+      longer owns any content in, and `assert_pushed` below is what says so;
+    * the close, with the state root inside the clone's scratch so the lock file the run holds open is
+      itself inside the directory it removes. On this host that file unlinks either way, so what the case
+      pins is the line reporting the release plus the lock file being gone afterwards - a closed
+      descriptor leaves no other trace on a filesystem that unlinks open files without complaint.
+    """
+
+    def test_an_open_file_stub_is_reported_without_costing_the_run_its_exit_status(self):
+        """A scratch left as only `.nfsXXXX` is reported and the run still exits 0 (219).
+
+        The residue comes from the gate itself: the export's `bin/check.sh` writes `tmp/.nfs98765` and
+        chmods `tmp` to 0500, so `rm -rf` can read the directory but cannot unlink the entry inside it -
+        the measured behaviour of a filesystem that renames an open unlink instead of finishing it. The
+        run has to say which path and which entry are left without turning a push that happened into a
+        publish that failed.
+        """
+        write(os.path.join(self.export, "bin/check.sh"),
+              "#!/bin/bash\nmkdir -p tmp\ntouch tmp/.nfs98765\nchmod 500 tmp\nexit 0\n", 0o755)
+        code, out = self.publish()
+        self.assert_pushed(code, out)
+        scratch = os.path.join(self.worktree, "tmp")
+        self.assertIn("cleanup:", out, "the run said nothing about what it could not remove:\n%s" % out)
+        self.assertIn(scratch, out, "the report does not name the path still on disk:\n%s" % out)
+        self.assertIn(".nfs98765", out, "the report does not name the entry that is holding the "
+                      "directory open:\n%s" % out)
+        self.assertTrue(os.path.isdir(scratch),
+                        "the stub directory the run reported is gone anyway:\n%s" % out)
+
+    def test_the_run_releases_the_lock_fd_it_owns_before_it_removes_the_scratch(self):
+        """The lock this run opened is closed before the scratch is removed (219, half (a)).
+
+        `FLEET_FILTER_STATE` is the clone's own `tmp` here, so `$WORKTREE/tmp/publish-public.lock` is a
+        file the run has open *inside* the directory its cleanup removes - the layout the entry describes,
+        and the one where an open descriptor is the reason the unlink cannot finish. The script always
+        opens fd 8 at the same place, so the pair of assertions is the whole contract: it says it released
+        the lock, and the lock file ends up gone with the scratch it lived in.
+        """
+        lock_home = os.path.join(self.worktree, "tmp")
+        code, out = self.publish("--no-gate", state=lock_home)
+        self.assertEqual(0, code, out)
+        self.assertIn("cleanup: released the publish lock (fd 8)", out,
+                      "the run removed the scratch without saying it put the lock down first:\n%s" % out)
+        self.assertFalse(os.path.exists(os.path.join(lock_home, "publish-public.lock")),
+                         "the lock file this run opened is still in the scratch it removed:\n%s" % out)
 
 
 if __name__ == "__main__":

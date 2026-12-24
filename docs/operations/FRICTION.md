@@ -122,3 +122,19 @@ readable by something other than a person reading commit messages.
   real and the choice is the owner's.
 - **A rejection is a judgement, not a finding.** If the same obstacle is reported three times and
   rejected three times, the rejections are the evidence that the prompt, not the environment, is wrong.
+
+
+### Parked items: what the audit disposes and what the goal allows
+
+`bin/friction-gate.py --audit-queue --apply` has four blocked-loop outcomes: a worker's `gave-up`
+park is re-judged on its recorded proof (done / one requeue / terminal `.json.gave-up`); a park whose
+ledger action is already `done` is a stale leftover and is renamed `.json.done` beside its reason
+without re-running anything or writing a new ledger row; a gate low-evidence `defer` park waits for a
+second sighting until `PARK_DAYS` (14 days) and is then expired to `.json.rejected` with a `reject`
+row; anything older with no ledger row is aged on file mtime.
+
+`bin/goals.py check_friction_moving` measures that every parked item is in a shape some deterministic
+code path will move: a worker `gave-up` park or unknown shape older than 24 hours is a violation; a
+gate low-evidence `defer` park inside `PARK_DAYS` (plus two hours' audit grace) is a stated policy
+wait, satisfied and named in the evidence with its age and expiry; past that, or a `defer` record
+whose blocked file has vanished, is a violation.

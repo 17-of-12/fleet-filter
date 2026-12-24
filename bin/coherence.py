@@ -253,9 +253,12 @@ RECORDS = (
         "tokens": ("friction.jsonl",),
         "writers": ("bin/friction.py", "bin/friction-review.sh", "bin/journal.py"),
         "readers": ("bin/digest.py", "bin/friction-gate.py", "bin/friction-report.py",
-                    "bin/journal.py"),
+                    "bin/goals.py", "bin/journal.py"),
         "roles": {"bin/journal.py":
-                  "the append/read chokepoint; friction.py keeps the record shape and the fold"},
+                  "the append/read chokepoint; friction.py keeps the record shape and the fold",
+                  "bin/goals.py":
+                  "reads the folded ledger through bin/friction.py's read()/fold() to classify a "
+                  "parked blocked/ item as done, deferred-in-window or stale; never writes"},
         "fact": {"owner": "bin/friction.py",
                  "appenders": {"bin/friction-review.sh":
                                "files the review session's decisions; the lane lease serialises it",

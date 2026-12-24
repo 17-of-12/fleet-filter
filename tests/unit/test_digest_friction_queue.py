@@ -89,6 +89,25 @@ class FrictionQueueSection(unittest.TestCase):
         lines = self.digest.friction_queue()
         self.assertIn("- expired on the last run: unknown (no expiry marker from the gate)", lines)
 
+    def test_the_retired_count_is_reported_when_the_gate_retired_a_park(self):
+        """A gave-up park that went terminal is not the same as an expired one: the page says what
+        the last run retired, so an operator reads the park's true fate before the queue is re-checked.
+        """
+        self.park(age_days=1)
+        with open(os.path.join(self.tmp, "friction-last-expiry.json"), "w") as handle:
+            json.dump({"at": "2026-12-08T17:00:00Z", "count": 0, "ids": [], "retired": 2}, handle)
+        lines = self.digest.friction_queue()
+        self.assertIn("- expired on the last run: 0 (at 2026-12-08T17:00)", lines)
+        self.assertIn("- retired on the last run: 2 gave-up park(s), terminal", lines)
+
+    def test_no_retirements_says_nothing_about_retirements(self):
+        """A zero retirement count is not news: the line exists only when the last run retired one."""
+        self.park(age_days=1)
+        with open(os.path.join(self.tmp, "friction-last-expiry.json"), "w") as handle:
+            json.dump({"at": "2026-12-08T17:00:00Z", "count": 1, "ids": [7]}, handle)
+        lines = self.digest.friction_queue()
+        self.assertFalse(any("retired" in line for line in lines))
+
     def test_no_parked_items_says_none(self):
         """An empty park is not silence: the section answers the question."""
         lines = self.digest.friction_queue()

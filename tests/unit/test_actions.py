@@ -144,6 +144,9 @@ sys.path.insert(0, os.path.join(ROOT, "web"))
 APP_SPEC = importlib.util.spec_from_file_location("pt_app", os.path.join(ROOT, "web", "app.py"))
 pt_app = importlib.util.module_from_spec(APP_SPEC)
 APP_SPEC.loader.exec_module(pt_app)
+# See test_app.py: the web/ entry must not survive the load, or web/app.py shadows the
+# lab lanes' namespace packages called `app` for the rest of the suite.
+sys.path.remove(os.path.join(ROOT, "web"))
 BASIC = "Basic " + base64.b64encode(b"admin:pw").decode("ascii")
 
 check(pt_app.authenticated_user({}) == "anonymous", "no headers at all resolves to anonymous")

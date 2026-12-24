@@ -126,8 +126,19 @@
 #                   commands that read or hash a file exactly as published, *and the rule that the
 #                   exporter rewrites every body on the way out*, so a published hash is never the
 #                   private file's hash (friction item 119), *and the paths it renames on the way out*,
-#                   printed from the exporter's own table (friction item 141) - the branch is the value
-#                   stage 3 republishes with --branch
+#                   printed from the exporter's own table (friction item 141), *and a pointer to
+#                   rewrites.txt*, which holds the rewrite table this file only describes (friction
+#                   item 218) - the branch is the value stage 3 republishes with --branch
+#   rewrites.txt    the export mapping in full - every `REWRITES` row, in the order the exporter applies
+#                   them, and every `RENAMES` row beside them - read out of `bin/export-public.py` at the
+#                   private commit this packet's export was built from (friction item 218: PR #198's
+#                   stage 1 hashed the published `with/` and `without/` policy.toml files, could not match
+#                   them to the digests the pull request's own evidence cites, and returned FAIL on "a
+#                   possible post-run alteration"; the verifier rebuilt the rewrite offline to reproduce
+#                   the cited digests byte-exactly, which is the friction item 9 / friction item 119 cost
+#                   paid a third time). The export itself is not published, so the private checkout is the
+#                   only source and the file names the commit and the sha256 it read; the text is written
+#                   by bin/export-rewrites.py, and published.txt names the file rather than copying it
 #   checksums.txt   the registry checksum for every pin this pull request changes in a changed
 #                   lockfile, so a version-pin bump can be verified without leaving the packet (friction
 #                   item 9); crates.io answers HTTP 403 to a request with no User-Agent, which is why
@@ -143,16 +154,18 @@
 #                   lookup is bin/packet-tests.py, and the file names the paths that have no test at all
 #                   instead of leaving "nothing here" to be mistaken for "nothing to run"
 #
-# Completeness: the ten names above are the packet, and the script holds them as a list now (friction
-# item 185: PR #169's packet shipped nine of the ten and exited 0 - the header, the skill and the test
+# Completeness: the eleven names above are the packet, and the script holds them as a list now (friction
+# item 185: PR #169's packet shipped nine of the ten it then had and exited 0 - the header, the skill and
+# the test
 # that compares those two documents agreed with each other and none of them looked at the directory, so
 # the friction-35 lookup this packet exists to replace was hand-redone by every session after it, and the
 # missing file was the one bin/packet-tests.py had already been asked to produce). A build that leaves one
 # out is a failed build rather than a smaller packet, and the run ends by naming the gap:
 #   review-packet: tmp/review-169 holds 9 of the 10 documented products, missing: tests.txt
-# A packet already in --out that is being reused gets the two products whose input is the packet itself -
+# A packet already in --out that is being reused gets the three products a single command writes -
 # checksums.txt and tests.txt, written by bin/upstream-checksums.py and bin/packet-tests.py from
-# files.json - filled in before the reuse is reported, because rebuilding is not the only answer to a
+# files.json, and rewrites.txt, written by bin/export-rewrites.py from the repository's exporter -
+# filled in before the reuse is reported, because rebuilding is not the only answer to a
 # file one command writes, and past 300 changed files rebuilding is no answer at all (friction item 60).
 # The other eight come from the API and the clone, so a reuse names them missing instead of rebuilding a
 # packet it has just called current. `--check` still writes nothing, and its exit code still answers only
@@ -249,7 +262,7 @@ fi
 # against the write sites in both directions, so a product can no longer be added, renamed or dropped in
 # one place only.
 PRODUCTS=(diff.patch commits.txt commits.json files.txt files.json meta.json structure.txt
-          published.txt checksums.txt tests.txt)
+          published.txt checksums.txt tests.txt rewrites.txt)
 
 # missing_products DIR - every documented product DIR does not hold, or holds empty, one per line. An
 # empty file counts as absent: bin/packet-tests.py and bin/upstream-checksums.py write a report or
@@ -285,11 +298,17 @@ report_products() {
     return 0
 }
 
-# write_derived_products DIR [FORCE] - the two products whose only input is the packet itself:
-# checksums.txt (bin/upstream-checksums.py) and tests.txt (bin/packet-tests.py), each of which takes
-# `--packet DIR --out DIR/<name>` and reads DIR/files.json. Writing them needs no API call, no clone and
-# no rebuild, so the build calls this with FORCE - its files.json is new, so both answers are new - and a
-# reuse calls it without FORCE, which fills only what is missing (friction item 185: the missing
+# write_derived_products DIR [FORCE] - the three products one command writes. Two of them take their
+# input from the packet itself: checksums.txt (bin/upstream-checksums.py) and tests.txt
+# (bin/packet-tests.py), each of which takes `--packet DIR --out DIR/<name>` and reads DIR/files.json.
+# The third, rewrites.txt (bin/export-rewrites.py, friction item 218), takes its input from the
+# repository's exporter rather than from the packet, and it is here rather than in the python block for
+# the same reason the other two are: a product written by one callable command can be filled in on every
+# path that ends a run - reuse included - while a product written inside the build heredoc can only ever
+# appear on a full rebuild, which is how friction item 185's missing tests.txt stayed missing on a packet
+# everybody called current. All three need no API call and no rebuild.
+# The build calls this with FORCE - its files.json is new, so all three answers are new - and a reuse
+# calls it without FORCE, which fills only what is missing (friction item 185: the missing
 # tests.txt cost every later session the hand-run grep the packet exists to answer, and this is that grep
 # as a call). The extraction is also the friction item 12 rule applied to the script: one answer, one
 # expression, and no way for the build and the reuse to disagree about how a product is produced.
@@ -333,6 +352,24 @@ write_derived_products() {
             0) : ;;
             1) printf 'review-packet: %s\n' "$summary" >&2 ;;
             *) printf 'review-packet: the test lookup could not answer (exit %s): %s\n' \
+                  "$status" "${summary:-no output}" >&2 ;;
+        esac
+    fi
+
+    # The export's rewrite table (friction item 218): the rules that turn a private file into a published
+    # one, so a published digest the reviewer cannot match to a private one is settled from the packet
+    # instead of by an offline reconstruction. bin/export-rewrites.py is the one place the table is read
+    # from, and the file it writes names which copy of bin/export-public.py it read (the exported commit
+    # when one can be named, the working tree otherwise) for the same reason commits.txt names its
+    # commit - friction item 102. The script answers 0 or 2 only: a table is a fact, not a finding, so
+    # there is no exit 1 branch to write here.
+    if [ -n "$force" ] || [ ! -s "$dir/rewrites.txt" ]; then
+        status=0
+        summary=$(python3 "$REPO/bin/export-rewrites.py" --packet "$dir" --repo "$REPO" \
+                      --out "$dir/rewrites.txt" 2>&1) || status=$?
+        case "$status" in
+            0) : ;;
+            *) printf 'review-packet: the export rewrite table could not be written (exit %s): %s\n' \
                   "$status" "${summary:-no output}" >&2 ;;
         esac
     fi
@@ -1053,6 +1090,15 @@ published = [
     "invariant, the classes of identifier and the dry run that prints the table are written up in",
     "the private repository's PUBLISHING.md (\"What a hash mismatch between private and published",
     "means\") - the export ships no copy of that checklist, so it is named without its private path.",
+    "",
+    "The table itself is in `rewrites.txt` beside this file - every REWRITES row, in the order the",
+    "exporter applies them, and the RENAMES rows beside them - read out of bin/export-public.py at the",
+    "commit this packet's export was built from (friction item 218: PR #198's stage 1 hashed the",
+    "published with/ and without/ policy.toml files, could not match them to the digests the pull",
+    "request's own evidence cites, and returned FAIL on a possible post-run alteration the packet could",
+    "have answered - the checksums.txt rule of friction item 9, applied to the rewrites instead of to",
+    "version pins). Naming the file here rather than repeating its rows is the friction item 12 rule: a",
+    "second copy of the table is what goes stale, and the copy is what a reader trusts.",
     "",
     "A path is renamed as well as rewritten, and this file left that half out (friction item 141):",
     "a review of PR 142 looked for a path its own commit message named, found nothing in the public",

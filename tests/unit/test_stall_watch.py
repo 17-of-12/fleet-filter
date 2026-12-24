@@ -144,6 +144,36 @@ class StallWatchTest(unittest.TestCase):
         self.assertEqual(code, 1,
                          "the sibling's transcript was counted as this session's work")
 
+    def test_scratch_in_the_worktrees_tmp_does_not_keep_the_session_alive(self):
+        """tmp/ inside the worktree is scratch - clones, scratch checkouts, logs - that every other
+        session writes to constantly. Counting it kept a dead session alive by another lane's noise, and
+        on a large NFS tree the unbounded walk of it is what stalled the watcher itself (friction-219,
+        2026-12-24). A session whose only activity is writing into the worktree's tmp/ is silent."""
+        scratch = os.path.join(self.worktree, "tmp", "clones")
+        os.makedirs(scratch)
+        noise = os.path.join(scratch, "noise.txt")
+        os.utime(self.log, (time.time() - 60, time.time() - 60))
+        proc = self.sleeper()
+        watcher = self.start_watcher(proc.pid, stall_seconds=2)
+        try:
+            for _ in range(5):
+                with open(noise, "a") as handle:
+                    handle.write("{}\n")
+                time.sleep(1)
+            code = watcher.wait(timeout=20)
+        finally:
+            proc.kill()
+            proc.wait()
+        self.assertEqual(code, 1, "the worktree's tmp/ scratch was counted as this session's work")
+        self.assertTrue(os.path.exists(self.log + ".stalled"))
+
+    def test_the_worktree_scan_is_bounded(self):
+        """A watchdog that spends minutes walking a tree is not measuring silence, it is producing it:
+        the scan runs under a hard timeout and reports what it found so far when the bound trips."""
+        with open(WATCHER) as handle:
+            script = handle.read()
+        self.assertIn("timeout 20 find", script)
+
     def subagent_transcript(self, cwd, name="subagent.jsonl"):
         """A subagent transcript the way pi writes one: the session header carries its cwd."""
         directory = os.path.join(self.pi_home, ".pi", "agent", "sessions", "subagents")

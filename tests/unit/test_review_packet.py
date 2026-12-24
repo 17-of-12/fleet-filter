@@ -138,6 +138,19 @@ survived: nothing could compare "ahead/behind counts" with a key. `MetaJsonField
 header's field list with the keys the `summary` dict holds, in both directions, and needs no pull
 request; the writer gained the two numbers - from GitHub's compare endpoint, with `compare_error` when
 that call cannot be read - and `PacketShape` checks the live packet's numbers against the same answer.
+
+An eighteenth gap, from friction item 218: a packet confined to itself could not adjudicate a sha cited
+by published evidence. PR #198's stage 1 hashed the published `with/policy.toml` (`46a0609e`) and
+`without/policy.toml` (`7c9178ed`), could not match either to the digests the pull request's own
+evidence cites (`fa0e844a`, `ced52e85`), filed "possible post-run alteration" and returned FAIL; the
+verifier had to reconstruct the export's rewrite offline to reproduce the cited digests byte-exactly.
+`checksums.txt` answers the same question for version pins (friction item 9) and `published.txt`
+describes the rewrites in prose (friction item 119), but a description cannot be applied to a private
+file to prove what its published bytes must be - so the packet gained an eleventh product,
+`rewrites.txt`, written by `bin/export-rewrites.py` from the exporter at the commit the packet's export
+was built from. `tests/unit/test_export_rewrites.py` pins that generator (including the reconstruction
+the entry spent a dispatch on); this suite pins the builder's half - the product list, the header entry,
+the command the builder calls, and the file in a packet the script built.
 """
 
 import ast
@@ -902,7 +915,7 @@ class ScriptDocumented(unittest.TestCase):
         """
         text = script_text()
         declared, documented = declared_products(text), documented_products(text)
-        self.assertEqual(10, len(declared),
+        self.assertEqual(11, len(declared),
                          "the script declares %d products: %s" % (len(declared), ", ".join(sorted(declared))))
         self.assertEqual([], sorted(declared - documented),
                          "declared by the script but not in the header: %s" % ", ".join(sorted(declared - documented)))
@@ -1374,6 +1387,73 @@ class PublishedRenameRule(unittest.TestCase):
                         "the header describes published.txt without its rename table: %r" % entry)
 
 
+class ExportedRewriteTable(unittest.TestCase):
+    """The packet has to hold the export mapping as a product, not only as prose (friction item 218).
+
+    PR #198's stage 1 hashed the published `with/policy.toml` (`46a0609e`) and `without/policy.toml`
+    (`7c9178ed`), could not match either to the digests the pull request's own evidence cites
+    (`fa0e844a`, `ced52e85`), filed "possible post-run alteration" and returned FAIL; the verifier then
+    rebuilt the export's rewrite offline and reproduced the cited digests byte-exactly. `checksums.txt`
+    (friction item 9) answers that question for version pins, and `published.txt` describes the rewrites
+    (friction item 119) and prints the renames (friction item 141) - but a description cannot be applied
+    to a private file to prove what its published bytes must be, so a reviewer holding the packet still
+    had to go and run the exporter. The fix is an eleventh product, `rewrites.txt`.
+
+    `tests/unit/test_export_rewrites.py` pins the generator that writes it, including the reconstruction
+    the entry spent a second dispatch on. This class pins the builder's half, which no other suite
+    covers: that `bin/review-packet.sh` fills the product it now declares by calling that script instead
+    of pasting a table into the shell (friction item 12), that the header entry for the new file says
+    where the table comes from, and that `published.txt` points at the file whose rules it describes.
+    """
+
+    def test_the_product_the_entry_named_is_filled_by_the_script_that_owns_the_answer(self):
+        """The friction-12 shape for a shell product: a declared name plus the command that fills it.
+
+        `ScriptDocumented` proves the name is declared and documented; a name in an array is still not a
+        write - the shape friction item 45 filed when a script called a function whose result it never
+        wrote. So the exact invocation is pinned, and with it the fact that the answer comes from
+        `bin/export-rewrites.py` rather than from a list of patterns copied into the packet builder.
+        """
+        self.assertIn('python3 "$REPO/bin/export-rewrites.py" --packet "$dir" --repo "$REPO" \\\n'
+                      '                      --out "$dir/rewrites.txt" 2>&1) || status=$?', script_text(),
+                      "the packet no longer fills rewrites.txt by calling bin/export-rewrites.py - the "
+                      "table it holds is a copy again (friction items 12 and 218)")
+        self.assertIn("rewrites.txt", declared_products(),
+                      "rewrites.txt is written but not declared, so a build cannot notice it is missing "
+                      "(friction item 185)")
+
+    def test_the_header_entry_says_which_commit_the_table_was_read_from(self):
+        """The new entry has to name its source, the way every other product entry now does.
+
+        Friction item 102's lesson applied to a table: the same packet that printed `the exported commit
+        (HEAD)` was a packet whose numbers could not be traced to a source. `rewrites.txt` is derived from
+        a repository, so the entry says so - the exporter, at the private commit the export was built from -
+        and a reader can then tell "the rules moved" apart from "the packet was rebuilt from a newer tree".
+        """
+        entry = header_entry("rewrites.txt")
+        self.assertTrue(entry, "--help does not document rewrites.txt")
+        for phrase in ("bin/export-public.py", "REWRITES", "RENAMES", "friction item 218",
+                       "bin/export-rewrites.py"):
+            self.assertIn(phrase, entry,
+                          "the rewrites.txt entry does not say where its table comes from: %r" % phrase)
+        self.assertIn("private commit this packet's export was built from", entry,
+                      "the entry claims a table without naming the commit it was read at: %r" % entry)
+
+    def test_published_txt_points_at_the_file_whose_rules_it_describes(self):
+        """Two documents, one answer: the prose names the table instead of competing with it.
+
+        `published.txt` and `rewrites.txt` both state the rewrite rule - one in prose, one as rows - and
+        the entry's own complaint was that the prose could not be applied. So `published.txt` now names the
+        file rather than restating it, and this pins the pointer in the list the file is written from
+        (`published_block`, friction item 31's rule that a comment can say anything while the value the
+        script writes is evidence).
+        """
+        self.assertIn("The table itself is in `rewrites.txt` beside this file", published_block(),
+                      "published.txt no longer points at the table it describes")
+        self.assertIn("friction item 218", published_block(),
+                      "the pointer lost the item it came from, so the next reader cannot ask why it exists")
+
+
 class PrivateCommitRecord(unittest.TestCase):
     """bin/private-commits.py, the annotation `commits.txt` appends (friction item 34).
 
@@ -1831,7 +1911,7 @@ class ExcludedPathsMarked(unittest.TestCase):
 # Linked rather than copied, so the test runs the same code a review runs and cannot pass by testing a
 # fixture that only exists in the test.
 LINKED_MODULES = ("packet-freshness.py", "private-commits.py", "diff-index.py", "export-public.py",
-                  "packet-tests.py", "upstream-checksums.py")
+                  "packet-tests.py", "upstream-checksums.py", "export-rewrites.py")
 
 
 def stub_repo_root(root, diff_body="stub diff\n"):
@@ -3021,6 +3101,29 @@ class PacketShape(unittest.TestCase):
         self.assertEqual(expected, printed,
                          "published.txt prints rename rows the exporter's table does not hold (friction "
                          "item 141): %s" % sorted(printed - expected))
+
+    def test_the_packet_holds_the_rewrite_table_the_exporter_of_this_packet_holds(self):
+        """The live half of friction item 218: the packet's rewrites.txt is this packet's own answer.
+
+        `tests/unit/test_export_rewrites.py` pins what the generator answers and `ExportedRewriteTable`
+        pins that the builder calls it; neither proves the packet a review actually reads contains that
+        answer, which is the distinction friction item 45 was filed over (a script that calls a function
+        and a script that writes the field are two different things). Checked on the packet built here
+        rather than on `tmp/review-198`, because the built packet exists on every gate and the scratch one
+        only on the host that has it.
+        """
+        with open(os.path.join(self.tmp, "rewrites.txt")) as handle:
+            written = handle.read()
+        done = subprocess.run([sys.executable, os.path.join(PACKET_REPO, "bin", "export-rewrites.py"),
+                               "--packet", self.tmp, "--repo", PACKET_REPO, "--out", "-"],
+                              capture_output=True, text=True)
+        self.assertEqual(0, done.returncode,
+                         "bin/export-rewrites.py cannot answer for a packet the script just built: %s"
+                         % done.stderr.strip()[:300])
+        self.assertEqual(written, done.stdout,
+                         "the packet's rewrites.txt is not what bin/export-rewrites.py answers for it now")
+        self.assertIn("# summary:", written,
+                      "the packet's rewrites.txt has no header, so it cannot be traced to a source")
 
     def test_published_names_the_branch_stage_three_republishes(self):
         """published.txt has to carry the head branch, not only the head sha (friction item 28).

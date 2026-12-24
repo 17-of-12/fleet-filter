@@ -37,6 +37,13 @@ Design notes
   built-in matrix instead of the lane's probe list). `session.json` now also carries `probes_source` -
   the file the rows came from, or `built-in matrix` - so that second failure is visible in the record
   instead of only in the row list. See `build_parser()`.
+* **State paths come from the policy being recorded against.** `--spool`, `--map` and the gateway log
+  used to default to `var/lab-gw/*` no matter what `--policy` said, so recording a session against a
+  deployed policy (`var/deploy/policy.toml`, `[spool] dir var/deploy/spool`) recorded the wrong -
+  usually absent - spool and exited 0 anyway (friction-215). Unset state flags now take their values
+  from the policy file: spool from `[spool] dir`, map from `[quarantine] map`, gateway log as the
+  policy's sibling `gateway.log`. Explicit flags win; an unreadable policy keeps the old `var/lab-gw`
+  defaults. See `resolve_state()`.
 * **Two claim counters, because the spool is a queue this script empties.** `claims_recorded` counts the
   claims the session captured in its own `spool/`; `claims_in_spool` is what the live spool still held at
   the last snapshot. A single counter over the live spool reported 0 for a session that had filed 13 -
@@ -449,6 +456,77 @@ def probes_source(args):
     return args.probes or "built-in matrix"
 
 
+def policy_strings(path):
+    """Read quoted string values out of a rendered policy file without a TOML dependency.
+
+    The policies this repo ships are generated flat - one `key = "value"` line per setting under a
+    `[table]` header (`bin/render-topology.py` writes exactly this shape), and the script still runs
+    on Python 3.6 with no third-party modules, where `tomllib` does not exist. Table-aware on
+    purpose: a `map` under `[quarantine]` and a `map` under any other table are different settings.
+    An unopenable file yields `{}` - the caller decides what that means.
+    """
+    values = {}
+    table = ""
+    try:
+        with open(path) as handle:
+            text = handle.read()
+    except OSError:
+        return values
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("[") and line.endswith("]"):
+            table = line[1:-1].strip()
+        elif "=" in line and not line.startswith("#"):
+            key, _, value = line.partition("=")
+            value = value.strip()
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+                values.setdefault((table, key.strip()), value[1:-1])
+    return values
+
+
+def resolve_state(args):
+    """Point unset `--spool`/`--map`/`--gateway-log` at the deployment the `--policy` file describes.
+
+    Friction-215. The three defaults were hardcoded to `var/lab-gw/*`, but every lane that follows
+    the deploy procedure renders to `var/deploy/policy.toml` with `[spool] dir var/deploy/spool`, so
+    the first recording of cve-2026-156441-gw-20261224T041402Z printed `claims recorded: 0 (spool
+    now holds 0)` and an empty gateway.log while `var/deploy/spool` held that session's 8 claims -
+    and exited 0 either way. The policy is the one artifact that names the live spool and map, so
+    the recorder reads them from it: spool from `[spool] dir`, map from `[quarantine] map`, and the
+    gateway log as the policy's sibling `gateway.log` (the layout both `var/lab-gw` and `var/deploy`
+    use). Explicit flags win over the policy; a policy we cannot read falls back to the old
+    `var/lab-gw` triplet, so a default-only run on an unrendered checkout behaves as before. The
+    call you make here is which root a *relative* policy value resolves against: rendered relative
+    paths (`--spool-dir var/deploy/spool`) are written relative to the repo root and the gateway
+    resolves them from a cwd inside the repo, so REPO_ROOT is chosen over cwd - it is also the
+    answer when the script is invoked by absolute path from elsewhere. `--db` is not derived:
+    the policy has no key for it, and the friction-215 repro shows a correct record with the
+    default db left in place.
+    """
+    legacy = {"spool": os.path.join(REPO_ROOT, "var", "lab-gw", "spool"),
+              "map": os.path.join(REPO_ROOT, "var", "lab-gw", "tarpit-ips.map"),
+              "gateway_log": os.path.join(REPO_ROOT, "var", "lab-gw", "gateway.log")}
+    derived = policy_strings(args.policy)
+    if os.path.isfile(args.policy):
+        policy_dir = os.path.dirname(os.path.abspath(args.policy))
+
+        def from_policy(value, fallback):
+            """The policy's value, absolutised the way the renderer wrote it; else the fallback."""
+            if not value:
+                return fallback
+            return value if os.path.isabs(value) else os.path.join(REPO_ROOT, value)
+
+        legacy = {
+            "spool": from_policy(derived.get(("spool", "dir")), legacy["spool"]),
+            "map": from_policy(derived.get(("quarantine", "map")), legacy["map"]),
+            "gateway_log": os.path.join(policy_dir, "gateway.log"),
+        }
+    for dest, key in (("spool", "spool"), ("map", "map"), ("gateway_log", "gateway_log")):
+        if getattr(args, dest, None) is None:
+            setattr(args, dest, legacy[key])
+    return args
+
+
 def manifest(args, session_dir):
     """Record what produced this session: commit, policy, store, which probe list, tool versions, hosts."""
     def git(*argv):
@@ -495,6 +573,12 @@ def build_parser():
     `--containers` is deliberately not added: it names nothing this script takes, because the manifest
     reads the victim's own containers over ssh. The parser is a function so the tests can parse the
     runbook's command line without recording a session (friction-25: the script had no tests at all).
+
+    Friction-215. `--gateway-log`, `--spool` and `--map` no longer carry `var/lab-gw/*` defaults;
+    their default is "unset", and `main()` fills the gap from the `--policy` file via
+    `resolve_state()` (see its docstring for the ranking and the repro). `--policy` itself still
+    defaults to `var/lab-gw/policy.toml`, so a bare invocation on this checkout resolves to exactly
+    the paths it used to hardcode.
     """
     parser = argparse.ArgumentParser(description="Record a gateway-in-front session")
     parser.add_argument("--name", default="")
@@ -513,9 +597,12 @@ def build_parser():
     parser.add_argument("--policy", default=os.path.join(REPO_ROOT, "var", "lab-gw", "policy.toml"))
     parser.add_argument("--gateway", default=os.path.expanduser(
         "~/.cache/fleet-filter-gateway/target/release/fleet-filter-gateway"))
-    parser.add_argument("--gateway-log", default=os.path.join(REPO_ROOT, "var", "lab-gw", "gateway.log"))
-    parser.add_argument("--spool", default=os.path.join(REPO_ROOT, "var", "lab-gw", "spool"))
-    parser.add_argument("--map", default=os.path.join(REPO_ROOT, "var", "lab-gw", "tarpit-ips.map"))
+    parser.add_argument("--gateway-log", default=None,
+                        help="defaults to the gateway.log beside --policy (friction-215)")
+    parser.add_argument("--spool", default=None,
+                        help="defaults to [spool] dir from --policy (friction-215)")
+    parser.add_argument("--map", default=None,
+                        help="defaults to [quarantine] map from --policy (friction-215)")
     parser.add_argument("--db", default=os.path.join(REPO_ROOT, "var", "lab-gw", "state.db"))
     parser.add_argument("--drain", action="store_true", help="run the spool drain mid-session")
     parser.add_argument("--settle", type=float, default=0.0,
@@ -532,6 +619,7 @@ def build_parser():
 def main(argv=None):
     """Record one session, or replay a recorded one against a different URL."""
     args = build_parser().parse_args(argv)
+    resolve_state(args)
 
     if args.replay:
         return replay(args)

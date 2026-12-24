@@ -171,6 +171,48 @@ Two calls come with that, both the conservative direction:
     this fix reports, and `tests.txt` is the record rather than the gate, for the reason `exit_status`
     already gives for not failing on a red test.
 
+The FAILED with no reason (friction item 214)
+---------------------------------------------
+A red row used to carry the count and nothing else. `tmp/review-196/tests.txt` reported
+`tests/unit/test_lane_registry.py  Ran 15 tests / FAILED (failures=1, skipped=5)` and the cache stores
+`result`, `sha256` and `status`, so the assertion the run printed went back in the bin with the rest of
+the output; the stage 1 reviewer, the stage 2 verifier and the primary each ran the file and read the same
+`AssertionError` - `bin/export-public.py` rewrites the `config/lanes.json` paths to `<repository>` while
+the published test compares them against runtime-derived absolute paths. That is the same class of cost
+friction item 140 was filed over, one field later: the packet had measured the run and could not say what
+the measurement said.
+
+So a run that did not pass records the line naming the failure next to the counts, in the same field.
+These are the two rows `tests/unit/test_packet_tests.py::AFailedRowSaysWhatFailed` really produces for
+one fixture - the first from `python <file>`, the runner `bin/check.sh` uses, the second from the
+`--python <repo>/.venv/bin/pytest` measurement this module also supports:
+
+    Ran 2 tests / FAILED (failures=1) <- FAIL: test_two (__main__.Fixture.test_two): AssertionError: 1 != 2
+    1 failed, 1 passed <- FAILED test_lanes_like.py::Fixture::test_two - AssertionError: 1 != 2
+
+The review-196 row gains the half it was missing - `Ran 15 tests / FAILED (failures=1, skipped=5)` plus
+the `FAIL:` line that names the test and the `AssertionError` the exporter's `<repository>` rewrite
+produced - instead of leaving the reader to run the file to find out what the run already said.
+
+Three calls come with that, each the conservative direction:
+
+  * the detail goes in `result`, after a ` <- ` separator, rather than in a new field - `result` is the one
+    string `measure` stores per file and `row_for` prints, and a second field is friction item 12's
+    defect: two copies of an answer with nothing to say which one a row was quoting. `split_result` keeps
+    the halves separable, so `executed_tests` still counts from the summary and a measurement cached
+    before this fix reads as one written after it (the same no-migration argument friction item 206 gives);
+  * only the first failure is quoted, the rest counted (`(and 4 more)`) and the whole thing capped at
+    `DETAIL_LIMIT`, because the counts already say how many failed and a whole traceback in a one-line
+    column is what `QUOTED_OUTPUT` refuses for a file that printed no summary at all;
+  * a passing run gains nothing, so every green row friction item 140 started writing is byte for byte
+    what `tests/unit/test_review_packet.py` compares a rebuilt packet against.
+
+The call this deliberately does not make: `observed_cargo` still records `cargo test: N passed, M failed`
+without naming the failing Rust test, because friction item 204 defined that record on purpose and nobody
+has recompiled a crate to learn what the packet already said. What would change it: a red crate row that
+cost a reader a `cargo test` run the way this one cost three readers a `python` run - the cost friction
+item 204 recorded for not running cargo at all.
+
 Usage
 -----
     bin/packet-tests.py --packet tmp/review-132                  # writes tmp/review-132/tests.txt
@@ -323,6 +365,40 @@ HARNESS_SUMMARY = re.compile(r"^(?P<name>[A-Za-z0-9_.-]+\.py): (?P<passed>[0-9]+
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 # Which words in a pytest summary mean the run was not clean.
 PYTEST_FAILED = re.compile(r"\b(?:failed|error|errors)\b")
+
+# friction item 214: the half of a failing run's answer that used to be thrown away. `result` said
+# `Ran 15 tests / FAILED (failures=1, skipped=5)` and stopped, because that line is all the cache holds
+# (`result`, `sha256`, `status`), so `tmp/review-196/tests.txt` reported a red file with no assertion and
+# the stage 1 reviewer, the stage 2 verifier and the primary each ran `tests/unit/test_lane_registry.py`
+# to read the `AssertionError` the run had already printed. The separator joins that detail to the
+# summary inside the same field rather than beside it: `result` is the one string `measure` stores per
+# file and `row_for` prints, and a second field is friction item 12's defect - two copies of an answer,
+# free to disagree.
+DETAIL_SEPARATOR = " <- "
+# How much of the detail is kept, for the same reason `QUOTED_OUTPUT` caps a quoted line: enough to read
+# the assertion, not the traceback.
+DETAIL_LIMIT = 200
+# `FAILED tests/unit/test_x.py::Fixture::test_two - AssertionError: assert 'a' == 'b'` - the line pytest
+# prints once per test that did not pass, in its `short test summary info` section and in `-q` output. One
+# line names the test and quotes the exception, so it is the pair being recovered, used whole.
+PYTEST_FAILURE = re.compile(r"^(?P<verdict>FAILED|ERROR)\s+(?P<node>\S+)(?:\s+-\s+(?P<message>.+))?$")
+# The same fact from `python <file>`: unittest's header above each traceback, `FAIL: test_two
+# (__main__.Fixture)`, or `ERROR: ...` for a test that raised instead of failing. The whole rest of the
+# line is the node, because Python 3.14 puts the method inside the parentheses too
+# (`FAIL: test_1 (__main__.Fixture.test_1)`) and a subTest appends `[case=...]` after them.
+UNITTEST_FAILURE = re.compile(r"^(?P<verdict>FAIL|ERROR): (?P<node>.+)$")
+# The line that ends a unittest traceback block - `AssertionError: ...`, `ModuleNotFoundError: ...` - and
+# the `E   AssertionError: ...` line pytest prints inside a failure block; both spell the same fact, and
+# the header alone never says what was asserted.
+EXCEPTION_LINE = re.compile(r"^(?:E\s+)?(?P<kind>[A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception))"
+                            r"(?::\s*(?P<message>.*))?$")
+# A rule line - the `------` under a unittest failure header, the `======` around a pytest section - which
+# carries no text and is never the line being looked for.
+RULE_LINE = re.compile(r"^[-=~]{5,}$")
+# How many lines after a `FAIL:` header the exception line is looked for. A traceback is the `Traceback
+# (...)` line, its frames and the exception under them; twenty covers a deep frame stack without walking
+# into the next test's block.
+TRACEBACK_WINDOW = 20
 
 # The counts inside a recorded result line, and the question friction item 206 asks about them: how many
 # of the tests a run reported actually ran? `Ran 59 tests / OK (skipped=59)` is an OK that executed
@@ -794,7 +870,7 @@ def executed_tests(entry):
     ...` - is a record that ran nothing and answers None, which `result_counts` puts on the
     not-executed side: the defect being fixed is counting more certainty than a run produced.
     """
-    result = (entry or {}).get("result", "")
+    result = split_result((entry or {}).get("result", ""))[0]
     ran = RAN_TOTAL.match(result)
     if ran:
         skipped = SKIPPED_TOTAL.search(result)
@@ -1130,6 +1206,106 @@ def write_cache(path, document):
     return True
 
 
+def split_result(result):
+    """The (summary, detail) pair one recorded `result` is made of (friction item 214).
+
+    A passing run's record is the summary alone (`Ran 3 tests / OK`), so it answers `(summary, "")` and a
+    measurement written before friction item 214 reads exactly like one written after it - which is the
+    same no-migration property friction item 206 gives for `executed_tests`. A failing run's record is
+    `Ran 1 test / FAILED (failures=1) <- FAIL: test_1 (...)`, and the counts belong to the half before
+    the separator.
+    """
+    summary, _, detail = (result or "").partition(DETAIL_SEPARATOR)
+    return summary, detail
+
+
+def exception_after(lines, index):
+    """The exception line of the traceback block whose header is `lines[index]`, or "" when it has none.
+
+    `FAIL: test_1 (module.Class)` names the test and nothing else; the assertion is the line at the end of
+    the block under it. The scan stops at the next failure header or the `Ran` line so the first block's
+    missing exception is answered `""` rather than borrowed from the second block, and rule lines
+    (`------`, `======`) are skipped because they carry no text.
+    """
+    for following in lines[index + 1:index + 1 + TRACEBACK_WINDOW]:
+        if UNITTEST_FAILURE.match(following) or UNITTEST_RAN.match(following):
+            break
+        if RULE_LINE.match(following):
+            continue
+        if EXCEPTION_LINE.match(following):
+            return following
+    return ""
+
+
+def unittest_failures(lines):
+    """Every `FAIL: test_1 (module.Class)` header in `lines`, each joined to its exception line.
+
+    The header names the test and nothing else, and the `AssertionError: ...` under it says what was
+    asserted without naming the test, so the two are one answer. Python 3.14 puts the method in the
+    parentheses too (`FAIL: test_1 (__main__.Fixture.test_1)`) and a subTest appends `[case=...]`, which
+    is why the whole header is kept rather than the two fields it looks like.
+    """
+    parts = []
+    for index, line in enumerate(lines):
+        if not UNITTEST_FAILURE.match(line):
+            continue
+        detail = " ".join(line.split())
+        exception = exception_after(lines, index)
+        parts.append("%s: %s" % (detail, " ".join(exception.split())) if exception else detail)
+    return parts
+
+
+def join_failures(parts):
+    """The first failure, plus `(and N more)` for the rest, capped - or "" when the run named none.
+
+    One failure is quoted in full and the others counted, because the summary already says how many failed
+    and a whole traceback in a one-line column is what `QUOTED_OUTPUT` refuses to quote for a file that
+    printed no summary at all. Whitespace is collapsed so the two spaces `row_for` writes between its
+    columns stay the row's only separators.
+    """
+    if not parts:
+        return ""
+    detail = parts[0] if len(parts) == 1 else "%s (and %d more)" % (parts[0], len(parts) - 1)
+    return detail if len(detail) <= DETAIL_LIMIT else "%s..." % detail[:DETAIL_LIMIT - 3]
+
+
+def failure_detail(lines, shape):
+    """What a failing run said about the test that failed, in that runner's own words (friction 214).
+
+    The summary line answers how many; this answers which one and with what - the half
+    `tmp/review-196/tests.txt` was filed over, where a row reading `Ran 15 tests / FAILED (failures=1,
+    skipped=5)` cost the stage 1 reviewer, the stage 2 verifier and the primary one re-run each to read an
+    `AssertionError` the run had already printed.
+
+    `shape` is the kind of summary the run printed - `pytest`, `unittest` or `harness` - and the detail is
+    taken from that same runner's words. Asking the shape instead of scanning for every spelling is what
+    stops `FAILED (failures=1)` - a unittest *verdict* - being read as a pytest failure line, the two
+    spellings that mean different things:
+
+      * `pytest` - the `FAILED tests/unit/test_x.py::test_y - assert 1 == 2` lines it prints once per test
+        that did not pass, used whole, falling back to unittest's headers because a pytest run over
+        `unittest.TestCase` files prints both;
+      * `unittest` and `harness` - the `FAIL: test_y (module.Class)` headers (the 24 self-running test
+        files write their own summaries but report failures in unittest's shape).
+
+    A run whose output matched no summary at all is not asked: `observed` already quotes its last line.
+    """
+    if shape == "pytest":
+        return join_failures([line for line in lines if PYTEST_FAILURE.match(line)]
+                             or unittest_failures(lines))
+    return join_failures(unittest_failures(lines))
+
+
+def with_detail(summary, detail):
+    """`<summary>`, or `<summary> <- <detail>` when the run has a failure to name (friction item 214).
+
+    One string, because `measure` stores one string per file and `row_for` prints it; the alternative - a
+    `detail` key beside `result` - is friction item 12's shape, a second value that can disagree with the
+    first and nothing to say which one the row was quoting.
+    """
+    return "%s%s%s" % (summary, DETAIL_SEPARATOR, detail) if detail else summary
+
+
 def observed(output, code):
     """{'status', 'result'} - what a run of one test file produced, in that run's own words.
 
@@ -1144,6 +1320,12 @@ def observed(output, code):
         last line of output instead of inventing a summary, because a file that produced no answer has
         to say that rather than look green (friction items 33 and 46).
 
+    A run that did not pass also carries the line that says which test failed and what it asserted
+    (`failure_detail`, friction item 214), so `Ran 1 test / FAILED (failures=1)` is recorded as
+    `Ran 1 test / FAILED (failures=1) <- FAIL: test_1 (module.Class): AssertionError: ...`. A passing
+    run gains nothing: there was no failure to name, so its recorded line is byte for byte what friction
+    item 140 started recording and what `tests/unit/test_review_packet.py` compares a packet against.
+
     An empty output with exit 0 is `unmeasured`, not `ok`: a test file that runs nothing has not
     measured anything, whatever it exits with.
     """
@@ -1157,18 +1339,24 @@ def observed(output, code):
         verdict = UNITTEST_VERDICT.match(following[0]).group(1) if following \
             and UNITTEST_VERDICT.match(following[0]) else ""
         verdict = verdict or "exit %d" % code
-        return {"status": "ok" if verdict.startswith("OK") else "failed",
-                "result": "%s / %s" % (ran.group(1), verdict)}
+        status = "ok" if verdict.startswith("OK") else "failed"
+        return {"status": status,
+                "result": with_detail("%s / %s" % (ran.group(1), verdict),
+                                      failure_detail(lines, "unittest") if status == "failed" else "")}
     for line in lines:
         summary = PYTEST_SUMMARY.match(line)
         if summary:
-            counts = summary.group("counts")
-            return {"status": "failed" if PYTEST_FAILED.search(counts) else "ok", "result": counts}
+            counts, failed = summary.group("counts"), bool(PYTEST_FAILED.search(summary.group("counts")))
+            return {"status": "failed" if failed else "ok",
+                    "result": with_detail(counts,
+                                          failure_detail(lines, "pytest") if failed else "")}
         harness = HARNESS_SUMMARY.match(line)
         if harness:
             failed = int(harness.group("failed"))
             return {"status": "failed" if failed else "ok",
-                    "result": "%s passed, %s failed" % (harness.group("passed"), harness.group("failed"))}
+                    "result": with_detail("%s passed, %s failed" % (harness.group("passed"),
+                                                                    harness.group("failed")),
+                                          failure_detail(lines, "harness") if failed else "")}
     if not lines:
         return {"status": "unmeasured" if code == 0 else "failed", "result": "(no output; exit %d)" % code}
     return {"status": "unmeasured" if code == 0 else "failed",

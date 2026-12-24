@@ -594,11 +594,41 @@ def everything(records=None):
 
 
 def actionable(records=None):
-    """Accepted items with no recorded attempt or closure, oldest first."""
+    """Accepted items the worker may still take: no closure, or an attempt that did not close them.
+
+    `attempt` is work that did not close the item, so the item stays actionable and the worker's next
+    tick may take it again. `done` and `gave-up` close the item from this list either way: the first
+    says the work is finished, the second says the lane gave up and the queue gate's gave-up path is
+    the only thing that moves it on.
+    """
     records = records if records is not None else read()
     folded = fold(records)
     return [folded[i] for i in sorted(folded)
-            if folded[i].get("decision") == "accept" and not folded[i].get("action")]
+            if folded[i].get("decision") == "accept"
+            and (folded[i].get("action") in (None, "", "attempt"))]
+
+
+def reopen_item(item_id, because, state=None):
+    """Re-open a parked item for one more pass: accept it, clear its action, count the reopen.
+
+    The queue gate calls this when a `gave-up` park's reproduction still fails and the item has not
+    yet spent its one requeue: the item returns to the actionable set (its action cleared, so the
+    worker may take it again), its decision resets to accept, and its `requeues` counter rises so the
+    gate knows when to stop re-queueing it and retire it terminal instead. `because` is the ledger's
+    record of why the item moved, the way a decision carries its own.
+    """
+    with lock(ledger_path(state)) as path:
+        folded = fold(read(path))
+        if item_id not in folded:
+            raise SystemExit("friction: no item %s" % item_id)
+        record = dict(folded[item_id])
+        record["requeues"] = int(record.get("requeues") or 0) + 1
+        record["decision"] = "accept"
+        record["because"] = because.strip()
+        record.pop("action", None)
+        record["reopened_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        write_record(record, path)
+    return record
 
 
 def decide(item_id, decision, because, state=None):

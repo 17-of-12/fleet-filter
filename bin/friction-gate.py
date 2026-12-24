@@ -42,6 +42,13 @@ STATE = os.environ.get("FLEET_FILTER_STATE", "/var/lib/fleet-filter")
 # closed; the budget keeps a dispatcher pass from spending a minute per item on a long queue.
 REPRO_TIMEOUT = 60
 REPRO_PER_PASS = 3
+# A worker-parked item whose ledger action is `gave-up` is re-judged on its own proof in the audit:
+# the session ceiling was spent, the evidence may have moved, and the defer ageing would reach the
+# item only after PARK_DAYS of sitting. It gets a budget of its own (the root queue's allowance is for
+# the root queue) and at most one requeue: after that a still-failing item is retired terminal, and
+# a fresh report with fresh evidence is the way back in.
+GAVEUP_REPRO_PER_PASS = 8
+GAVEUP_REQUEUE_MAX = 1
 
 RECURRENCE_MIN = int(os.environ.get("FLEET_FILTER_FRICTION_RECURRENCE", "2"))
 # How long a parked item may wait for its second sighting before the ledger rejects it. The park
@@ -200,10 +207,18 @@ def audit_queue(module, queue, counts, apply, now=None):
     ledger, with the second sighting as the evidence that un-parks it); a park with no second sighting
     after PARK_DAYS days is rejected as low-evidence and its files are moved to a terminal place beside
     their reasons; anything else is left alone.
+
+    A worker-parked item whose ledger action is `gave-up` gets a disposition of its own, before the
+    defer skip: the worker's session ceiling was spent, not the evidence judged, so the item is
+    re-judged on its recorded proof on the gave-up budget - the failure no longer reproduces and it
+    is done, it still reproduces and it has not spent its one requeue and it goes back to the queue
+    root with a fresh attempt count, or it is retired terminal (`.json.gave-up` beside its reason,
+    rejected in the ledger). Nothing is deleted: the terminal place is where the item is read from.
     """
     now = now if now is not None else time.time()
     retired = []
     repro_budget = REPRO_PER_PASS
+    gaveup_budget = GAVEUP_REPRO_PER_PASS
     if not os.path.isdir(queue):
         return retired
     # The evidence lives in the ledger, not in the queue file: the queue entry is the work item, the
@@ -219,7 +234,18 @@ def audit_queue(module, queue, counts, apply, now=None):
         except (OSError, ValueError):
             continue
         item_id = work.get("friction_id")
-        if not item_id or module.status(item_id) in ("done", "gave-up", "attempt"):
+        if not item_id:
+            continue
+        if module.status(item_id) == "done":
+            retired.append({"id": item_id, "action": "closed", "reason": "",
+                            "why": "queue file for an item already done in the ledger"})
+            if apply:
+                os.replace(path, path + ".done")
+                root_reason = os.path.join(queue, name[:-5] + ".reason")
+                if os.path.exists(root_reason):
+                    os.replace(root_reason, root_reason + ".done")
+            continue
+        if module.status(item_id) in ("gave-up", "attempt"):
             continue
         if repro_budget > 0:
             reported = folded.get(item_id) or {}
@@ -270,6 +296,72 @@ def audit_queue(module, queue, counts, apply, now=None):
         item_id = work.get("friction_id")
         record = folded.get(item_id)
         if not item_id or not record:
+            continue
+        # A worker-parked item with a `gave-up` action is the worker's "I could not run it": the
+        # session ceiling was spent and the evidence was never re-read. The defer ageing below would
+        # reach it only after PARK_DAYS, so it is re-judged here on its own proof, on a budget of its
+        # own so a deep park cannot spend the root queue's repro allowance for this pass.
+        if record.get("action") == "done":
+            retired.append({"id": item_id, "action": "closed", "reason": "",
+                            "why": "stale park: the ledger already says done (actioned %s); "
+                                   "the park file is retired beside its reason"
+                                   % (record.get("actioned_at") or "?")})
+            if apply:
+                with open(reason_path, "a") as handle:
+                    handle.write("audit: ledger action done; park file retired\n")
+                os.replace(path, path + ".done")
+                if os.path.exists(reason_path):
+                    os.replace(reason_path, reason_path + ".done")
+            continue
+        if record.get("action") == "gave-up":
+            proof = record.get("proof") or {}
+            if gaveup_budget > 0:
+                gaveup_budget -= 1
+                still = repro_still_fails(proof.get("repro"), cwd=proof.get("cwd"))
+            else:
+                still = "deferred"
+            if still is False:
+                retired.append({"id": item_id, "action": "done", "reason": "",
+                                "why": "gave-up park: the reported failure no longer reproduces at HEAD"})
+                if apply:
+                    module.action(item_id, "done", state=STATE)
+                    os.replace(path, path + ".done")
+                    if os.path.exists(reason_path):
+                        os.replace(reason_path, reason_path + ".done")
+                continue
+            if still is True and int(record.get("requeues") or 0) < GAVEUP_REQUEUE_MAX:
+                retired.append({"id": item_id, "action": "requeued", "reason": "",
+                                "why": "gave-up park: the reported failure still reproduces; "
+                                       "one requeue, the attempt count starts again"})
+                if apply:
+                    os.replace(path, os.path.join(queue, name))
+                    with open(os.path.join(queue, "friction-%s.attempts" % item_id), "w") as handle:
+                        handle.write("0\n")
+                    if os.path.exists(reason_path):
+                        os.replace(reason_path, reason_path + ".requeued")
+                    module.reopen_item(item_id,
+                                       "gave-up park re-queued: the reported failure still "
+                                       "reproduces at HEAD; the attempt count starts again", STATE)
+                continue
+            if still is True or still is None:
+                why = ("gave-up park: "
+                       + ("the reported failure still reproduces and the one requeue is spent; "
+                          if still is True else
+                          "the reported failure could not be re-judged; ")
+                       + "retired terminal; a new report with fresh evidence re-opens this path")
+                retired.append({"id": item_id, "action": "retired", "reason": "", "why": why})
+                if apply:
+                    os.replace(path, path + ".gave-up")
+                    with open(reason_path, "a") as handle:
+                        handle.write("audit: %s\n" % why)
+                    module.decide(item_id, "reject",
+                                  "retired terminal: gave up after the attempt ceiling; "
+                                  + ("the reproduction still fails at HEAD; " if still is True else
+                                     "the reproduction could not be re-judged; ")
+                                  + "a new report with fresh evidence re-opens this path", STATE)
+                continue
+            # The pass's gave-up budget is spent: the item stays parked, and the next pass gets a
+            # fresh budget. No row: leaving an item alone is not an outcome the digest should count.
             continue
         # A park whose ledger says accept was written by a gate that never recorded its defer, so the
         # ageing below could never see it: `park_time` reads the defer, found none, and left the file
@@ -345,7 +437,9 @@ def audit_queue(module, queue, counts, apply, now=None):
         marker_path = os.path.join(STATE, "friction-last-expiry.json")
         with open(marker_path, "w") as handle:
             json.dump({"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                       "count": len(expired), "ids": expired}, handle, sort_keys=True)
+                       "count": len(expired), "ids": expired,
+                       "retired": sum(1 for row in retired if row["action"] == "retired")},
+                      handle, sort_keys=True)
             handle.write("\n")
     return retired
 
@@ -373,9 +467,14 @@ def main(argv=None):
         expired = sum(1 for row in retired if row["action"] == "expired")
         resolved = sum(1 for row in retired if row["action"] == "done")
         deferred = sum(1 for row in retired if row["action"] == "deferred")
+        closed = sum(1 for row in retired if row["action"] == "closed")
         print("friction-gate: %d parked, %d re-queued, %d expired, %d no longer reproduce, "
-              "%d defer restored%s" % (parked, requeued, expired, resolved, deferred,
-                                       "" if args.apply else " (dry run)"))
+              "%d defer restored, %d stale park(s) closed%s" % (
+                  parked, requeued, expired, resolved, deferred, closed,
+                  "" if args.apply else " (dry run)"))
+        retired_terminal = sum(1 for row in retired if row["action"] == "retired")
+        if retired_terminal:
+            print("friction-gate: %d gave-up park(s) retired terminal" % retired_terminal)
         return 0
     rows = []
     for item_id in sorted(folded):
