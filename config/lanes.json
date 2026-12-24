@@ -321,7 +321,7 @@
         }
       ],
       "item_argument": null,
-      "cadence_seconds": 900,
+      "cadence_seconds": 60,
       "dispatcher_driven": true,
       "agent": null,
       "install": {
