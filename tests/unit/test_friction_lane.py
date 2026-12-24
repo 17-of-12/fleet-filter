@@ -209,8 +209,13 @@ class TheSharedSessionLock(unittest.TestCase):
         with open(os.path.join(self.repo, "bin", "friction.py"), "w") as handle:
             handle.write("#!/usr/bin/env python3\nimport sys\nprint('1 tool a defect')\nsys.exit(0)\n")
         os.chmod(os.path.join(self.repo, "bin", "friction.py"), 0o755)
+        # A passing budget stub: without it the worker's budget check fails before any attempt
+        # write is reachable, so a moved-write regression could not fail this test for its name.
+        with open(os.path.join(self.repo, "bin", "budget.py"), "w") as handle:
+            handle.write("#!/usr/bin/env python3\nimport sys\nsys.exit(0)\n")
+        os.chmod(os.path.join(self.repo, "bin", "budget.py"), 0o755)
         self.git("init", "-q")
-        self.git("add", "bin/friction.py")
+        self.git("add", "bin/friction.py", "bin/budget.py")
         self.git("-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "init")
         self.state = os.path.join(self.tmp, "state")
         os.makedirs(os.path.join(self.state, "friction-queue"))
@@ -241,7 +246,7 @@ class TheSharedSessionLock(unittest.TestCase):
             handle.close()
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("a shared-checkout session is already running", done.stderr)
-        attempts = os.path.join(self.state, "friction-queue", "friction-1.json.attempts")
+        attempts = os.path.join(self.state, "friction-queue", "friction-1.attempts")
         self.assertFalse(os.path.exists(attempts),
                          "a skipped tick recorded an attempt for a session that never started")
         self.assertFalse(os.path.isdir(os.path.join(self.state, "budget")),

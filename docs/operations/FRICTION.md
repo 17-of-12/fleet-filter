@@ -131,7 +131,9 @@ park is re-judged on its recorded proof (done / one requeue / terminal `.json.ga
 ledger action is already `done` is a stale leftover and is renamed `.json.done` beside its reason
 without re-running anything or writing a new ledger row; a gate low-evidence `defer` park waits for a
 second sighting until `PARK_DAYS` (14 days) and is then expired to `.json.rejected` with a `reject`
-row; anything older with no ledger row is aged on file mtime.
+row; mtime ageing reaches only a park whose ledger row is `accept` with no recorded `action`
+(`bin/friction-gate.py:377`), and a blocked file with no ledger row at all is skipped, not aged
+(`bin/friction-gate.py:298`).
 
 `bin/goals.py check_friction_moving` measures that every parked item is in a shape some deterministic
 code path will move: a worker `gave-up` park or unknown shape older than 24 hours is a violation; a

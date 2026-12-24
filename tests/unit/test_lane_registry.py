@@ -113,6 +113,10 @@ class TheRegistryValidates(unittest.TestCase):
         self.assertEqual(len(REGISTRY.unit_pairs()), len(names))
         self.assertEqual(len(REGISTRY.dispatch_driven()), len(names))
 
+    def test_the_unstick_cadence_leaves_room_for_every_timer_tick(self):
+        """A 15-minute timer must never find the unstick lane not due and skip a sample interval."""
+        self.assertLessEqual(int(REGISTRY.scheduled()["unstick"]), 300)
+
     def test_a_duplicate_lane_name_is_refused(self):
         """Two lanes with one name would silently share a lease and a work-order position."""
         document = self.document()
