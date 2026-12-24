@@ -58,7 +58,7 @@ facts:
 
 Three mount spellings exist in the wild and all three are claimed: `/mt/`, `/mt-bin/`, and the CGI
 at the document root (`/mt-data-api.cgi`). A `gateway_prefixes` entry may carry a query string
-here — `match_gateway` compares `path?query` (gateway/src/main.rs:1526) — so the legacy variant
+here — `match_detection` compares `path?query` (gateway/src/main.rs:1526) — so the legacy variant
 declares mount × mode (six prefixes) and the v2 variant declares the three mounts.
 
 `vuln_layer: app` (docs/spec/DETECTION-INPUTS.md §3a): the leaking code is Movable Type's, so the
