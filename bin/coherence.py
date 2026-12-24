@@ -146,11 +146,9 @@ RECORDS = (
                   "bin/journal.py": "records the reclaim stream in journal.jsonl; the "
                                     "leases/reclaimed.log path in its LEGACY table is that stream's "
                                     "old file, and it never creates, renews or releases a lease",
-                  "bin/pipeline-health.py": "reads the table through bin/leases.py "
-                                            "(`_load('leases.py')` then `leases.lease_state`) to answer "
-                                            "whether a lease holder is alive; it never creates, renews "
-                                            "or releases a lease - the 2026-12-21 probe used to ask "
-                                            "`/proc/<pid>` and called a renewed checkout lease dead"},
+                  "bin/goals.py": "reads the table through bin/leases.py (read_lease/lease_state) to "
+                                  "know when a goal is suppressed by a live pass or session; it never "
+                                  "creates, renews or releases a lease"},
         "fact": {"owner": "bin/leases.py", "appenders": {},
                  "claim": "the checkout lease and every lane lease are leases.py's alone"},
     },
@@ -159,7 +157,9 @@ RECORDS = (
         "tokens": ("worktree.lock",),
         "writers": ("bin/worktree-lock.sh",),
         "readers": ("bin/worktree-lock.sh",),
-        "roles": {},
+        "roles": {"bin/unstick.py": "names worktree.lock.holder only as an evidence path a repair "
+                                    "session may read; commits go through bin/worktree-lock.sh and it "
+                                    "never takes or writes the lock"},
         "fact": None,
     },
     {
@@ -203,10 +203,6 @@ RECORDS = (
                   "bin/prune-scratch.py":
                       "deletes stale scratch files whose names match a pattern list, including the "
                       "worktree-lifecycle-* copies tests leave behind; never reads or writes a record",
-                  "bin/pipeline-health.py":
-                      "globs every lifecycle record to judge what is stuck (a `working` record with no "
-                      "session and no queue item, a release with no pull); writes its own log line and "
-                      "never the record",
                   "bin/close-published-releases.py":
                       "reads one CVE's record to tell a published release from a leftover pull, then "
                       "closes the pull through the GitHub API; it never writes the JSON "
@@ -214,7 +210,10 @@ RECORDS = (
                       "2026-12-17..21",
                   "bin/prs-needing-review.py":
                       "reads a pull's CVE record to skip a leftover whose state already reads "
-                      "published, and writes only its own pid file in the state directory"},
+                      "published, and writes only its own pid file in the state directory",
+                  "bin/goals.py":
+                      "reads the lifecycle records to answer whether queued work moved and whether "
+                      "any record is parked; never writes a record"},
         "fact": {"owner": "bin/loop-state.py", "appenders": {},
                  "claim": "loop-state.py is the only module allowed to move a record"},
     },
@@ -269,7 +268,8 @@ RECORDS = (
         "tokens": ("friction-queue",),
         "writers": ("bin/friction-dispatch.py",),
         "readers": ("bin/friction-worker.sh", "bin/digest.py", "bin/friction-dispatch.py"),
-        "roles": {},
+        "roles": {"bin/goals.py": "reads blocked/ mtimes to answer whether a friction item has been "
+                                  "parked longer than a day; never writes the queue"},
         "fact": None,
     },
     {
@@ -292,9 +292,8 @@ RECORDS = (
                   "bin/close-published-releases.py":
                       "requeues a stale release's CVE through bin/queue-item.py (never writing the "
                       "JSON itself) and reads the queue path for FLEET_FILTER_QUEUE",
-                  "bin/pipeline-health.py": "reference: reads the queue to notice a `working` record "
-                                            "whose queue item is gone; never adds, claims or removes "
-                                            "an item"},
+                  "bin/goals.py": "reads the queue items and blocked/ to answer whether work moved "
+                                  "and nothing is parked; never adds, claims or removes an item"},
         "fact": None,
     },
     {
@@ -318,16 +317,8 @@ RECORDS = (
         "name": "blocked lane records",
         "tokens": ('os.path.join(state, "blocked"', 'os.path.join(STATE, "blocked"', "}/blocked"),
         "writers": ("bin/lane-preconditions.py",),
-        "readers": ("bin/lane-preconditions.py", "bin/digest.py"),
+        "readers": ("bin/lane-preconditions.py",),
         "roles": {"bin/install-runtime.sh": "provisioner: creates the state directories"},
-        "fact": None,
-    },
-    {
-        "name": "ops-watch log",
-        "tokens": ("ops-watch.log",),
-        "writers": ("bin/ops-watch.py",),
-        "readers": ("bin/digest.py",),
-        "roles": {},
         "fact": None,
     },
     {

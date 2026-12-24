@@ -11,6 +11,14 @@ script handed to CPython, which exits 1 with a SyntaxError while `./bin/check.sh
 ledger held a record whose evidence measured the interpreter instead of the subject, and the session
 assigned to fix it spent a full gate run and git archaeology rediscovering the command. `CommandLines`
 below tests the reader of a command line; `Evidence` tests what is refused and what is recorded.
+
+The fourth rule is friction-209, the same defect one step later: the reproduction has to be able to *see*
+the line it quotes. Item 200 was closed on the proof `grep -c "spec=+\\$ref:\\$destination"
+bin/review-packet.sh` - 0 matches, exit 1 - while that script writes the line `spec="+$ref:$destination"`,
+so the pattern omitted the quotes and the command exited 1 on the broken tree and on the fixed tree
+alike: no fix could ever satisfy the record that demanded it, and the next session nearly "fixed" a
+correct line by rewriting it into the unquoted form the grep wanted. `SearchProofs` below tests the
+pattern reader; the three search tests in `Evidence` test what the ledger does with its answer.
 """
 
 import importlib.util
@@ -153,6 +161,142 @@ class Evidence(unittest.TestCase):
         self.assertIn("cannot execute", item["proof"]["fault"])
         self.assertEqual(item["proof"]["exit"], 1)
 
+    def test_a_grep_pattern_without_the_code_quotes_is_refused(self):
+        """friction-209's proof, refiled: the pattern was copied out of the file and lost its quoting.
+
+        The line reads `spec="+$ref:$destination"` and the report greps for `spec=+$ref:$destination`, so
+        the command prints 0 and exits 1 whatever that line says, before the fix and after it. Refusing it
+        is what saves the next session the git archaeology this one paid.
+        """
+        script = write(self.state, "packet.sh", '#!/usr/bin/env bash\n    [ -n "$destination" ] && '
+                       'spec="+$ref:$destination"\n')
+        with self.assertRaises(SystemExit) as caught:
+            FRICTION.add("worker", "the refspec is not forced", "tool", "bin/packet.sh:2",
+                         state=self.state, repro=command("grep", "-c", "spec=+$ref:$destination", script))
+        message = str(caught.exception)
+        self.assertIn("only matches it with the quotes removed", message)
+        self.assertIn('line 2 reads `[ -n "$destination" ] && spec="+$ref:$destination"`', message)
+        self.assertEqual(FRICTION.read(FRICTION.ledger_path(self.state)), [],
+                         "a refused report must not be written to the ledger")
+
+    def test_a_grep_for_a_string_the_file_never_had_is_recorded(self):
+        """The `X is missing` report stays fileable: absence is the defect, so absence is not a fault.
+
+        Only a pattern the file holds in a *different quoting* is refused. A pattern the file has no
+        version of is the ordinary case, and refusing it would turn the ledger away from the reports it
+        exists to collect.
+        """
+        script = write(self.state, "packet.sh", "#!/usr/bin/env bash\nexit 0\n")
+        item = FRICTION.add("worker", "the script never exits 3", "tool", "bin/packet.sh:1",
+                            state=self.state, repro=command("grep", "-c", "exit 3", script))
+        self.assertEqual(item["proof"]["exit"], 1)
+        self.assertNotIn("fault", item["proof"])
+
+    def test_a_forced_misquoted_grep_records_the_refusal_instead_of_hiding_it(self):
+        """FORCE files the misquoted report, and the record carries the line the file really holds."""
+        script = write(self.state, "packet.sh", '#!/usr/bin/env bash\nspec="+$ref:$destination"\n')
+        os.environ["FLEET_FILTER_FRICTION_FORCE"] = "1"
+        self.addCleanup(os.environ.pop, "FLEET_FILTER_FRICTION_FORCE", None)
+        item = FRICTION.add("worker", "the refspec is not forced", "tool", "bin/packet.sh:2",
+                            state=self.state,
+                            repro=command("grep", "-c", "spec=+$ref:$destination", script))
+        self.assertIn("only matches it with the quotes removed", item["proof"]["fault"])
+        self.assertEqual(item["proof"]["exit"], 1)
+
+
+class SearchProofs(unittest.TestCase):
+    """`pattern_fault` on its own, apart from the ledger that consults it (friction-209).
+
+    The rule is only worth anything if it refuses the right reports and leaves the rest alone, so every
+    verdict is asserted here: the recorded pattern on the recorded line, the same pattern behind each way
+    a caller spells `grep`'s flags, the programs that are not searches at all, and the two answers that
+    must stay silent - a pattern that matches, and a pattern the file never had.
+    """
+
+    def setUp(self):
+        """A scratch directory of fixture files per test."""
+        self.directory = scratch()
+
+    def file(self, name, text):
+        """One fixture file; returns its path."""
+        return write(self.directory, name, text)
+
+    def test_the_recorded_pattern_is_faulted_on_the_recorded_line(self):
+        """Item 200's command against a file holding both the old line and the fixed one.
+
+        The refusal names the fixed line, which is the whole point: the report was filed on a tree that
+        already carried the fix, and only a check that reads the file could have said so in one line
+        instead of a `git show b47f1dbf^`.
+        """
+        script = self.file("review-packet.sh", '#!/usr/bin/env bash\n    spec="$ref:$destination"\n'
+                           '    spec="+$ref:$destination"\n')
+        fault = FRICTION.pattern_fault(command("grep", "-c", "spec=+$ref:$destination", script))
+        self.assertIsNotNone(fault)
+        self.assertIn('line 3 reads `spec="+$ref:$destination"`', fault)
+        self.assertIn("only matches it with the quotes removed", fault)
+
+    def test_the_same_pattern_is_recognised_behind_every_flag_spelling(self):
+        """`-c`, `-e PATTERN`, `-ePATTERN`, `--regexp=`, `-m 5` and `--include=` all leave one pattern.
+
+        The flags are where a reader goes wrong: `grep -m 5 pat file` read naively makes the pattern
+        `5`. Each spelling here has to reach the same verdict, because a report refused for a flag the
+        shell never passes is a report the lane stops filing.
+        """
+        script = self.file("packet.sh", '#!/usr/bin/env bash\nspec="+$ref:$destination"\n')
+        for words in (("grep", "-c", "spec=+$ref:$destination", script),
+                      ("grep", "-e", "spec=+$ref:$destination", script),
+                      ("grep", "-espec=+$ref:$destination", script),
+                      ("grep", "--regexp=spec=+$ref:$destination", script),
+                      ("grep", "-m", "5", "spec=+$ref:$destination", script),
+                      ("grep", "-rn", "--include=*.sh", "spec=+$ref:$destination", script),
+                      ("rg", "-c", "spec=+$ref:$destination", script),
+                      ("/usr/bin/grep", "-c", "spec=+$ref:$destination", script)):
+            with self.subTest(command=" ".join(words)):
+                fault = FRICTION.pattern_fault(" ".join(shlex.quote(word) for word in words))
+                self.assertIsNotNone(fault)
+                self.assertIn('line 2 reads `spec="+$ref:$destination"`', fault)
+
+    def test_a_pattern_the_file_holds_is_not_a_fault(self):
+        """A pattern that matches outright is the exit-0 rule's business, not this one's."""
+        script = self.file("packet.sh", '#!/usr/bin/env bash\nspec="+$ref:$destination"\n')
+        self.assertIsNone(FRICTION.pattern_fault(
+            command("grep", "-c", 'spec="+$ref:$destination"', script)))
+
+    def test_a_pattern_the_file_never_had_is_not_a_fault(self):
+        """`X is missing` is the normal report, and a missing string proves nothing about quoting."""
+        script = self.file("packet.sh", "#!/usr/bin/env bash\nexit 0\n")
+        self.assertIsNone(FRICTION.pattern_fault(command("grep", "-c", "exit 3", script)))
+
+    def test_only_search_programmes_are_judged(self):
+        """A program that does not search cannot be judged by a pattern it does not take.
+
+        `git grep` is refused a verdict rather than guessed at: its first word is a subcommand, so the
+        operand here is `grep` and the pattern is behind it - and a check that invents a pattern refuses
+        reports that had nothing wrong with them.
+        """
+        script = self.file("packet.sh", '#!/usr/bin/env bash\nspec="+$ref:$destination"\n')
+        for line in (command("cat", script), command("awk", "NR==1", script),
+                     "git grep -c spec=+$ref:$destination -- %s" % shlex.quote(script)):
+            with self.subTest(command=line):
+                self.assertIsNone(FRICTION.pattern_fault(line))
+
+    def test_a_search_of_a_directory_or_an_absent_file_is_not_judged(self):
+        """No readable file, no opinion - the same rule `invocation_fault` follows for a missing path."""
+        self.file("packet.sh", '#!/usr/bin/env bash\nspec="+$ref:$destination"\n')
+        self.assertIsNone(FRICTION.pattern_fault(command("grep", "-c", "spec=+$ref:$destination",
+                                                         self.directory)))
+        self.assertIsNone(FRICTION.pattern_fault(command("grep", "-c", "spec=+$ref:$destination",
+                                                         os.path.join(self.directory, "absent.sh"))))
+        self.assertIsNone(FRICTION.pattern_fault(command("grep", "-c", "", os.path.join(
+            self.directory, "packet.sh"))))
+
+    def test_a_search_in_the_second_command_of_a_line_is_still_judged(self):
+        """A repro is a shell line: the grep worth reading is often not the first command in it."""
+        script = self.file("packet.sh", '#!/usr/bin/env bash\nspec="+$ref:$destination"\n')
+        line = "head -1 %s && %s" % (shlex.quote(script),
+                                     command("grep", "-c", "spec=+$ref:$destination", script))
+        self.assertIn("only matches it with the quotes removed", FRICTION.pattern_fault(line))
+
 
 class Bursts(unittest.TestCase):
     """The cap that stops a lane filing its way through a session."""
@@ -212,6 +356,22 @@ class CommandLines(unittest.TestCase):
                                   ("pytest", None), ("make", None), ("cargo", None), ("less", None)):
             with self.subTest(program=program):
                 self.assertEqual(FRICTION.program_language(program), language)
+
+    def test_the_shells_own_quoting_is_unwrapped_before_a_word_is_used(self):
+        r"""shlex keeps the backslash bash drops inside double quotes; the reader has to disagree with it.
+
+        The recorded repro was written `"spec=+\$ref:\$destination"`. Judge the file against the
+        tokeniser's spelling instead of the shell's and the pattern reads `spec=+\$ref:\$destination` - a
+        string no file holds in any quoting - so the check goes silent on exactly the report it exists to
+        catch. (Raw docstring: `\$` is not a Python escape, it is the two characters the test is about.)
+        """
+        for quoted, plain in ((r"spec=+\$ref:\$destination", "spec=+$ref:$destination"),
+                              (r'a\"b', 'a"b'), (r"a\`b", "a`b"), (r"a\\b", r"a\\b"), ("plain", "plain")):
+            with self.subTest(quoted=quoted):
+                self.assertEqual(FRICTION.shell_value(quoted), plain)
+        self.assertEqual(FRICTION.shell_value("a\\\\b"), "a\\\\b",
+                         "a lone backslash pair stays: single quotes keep it and double quotes drop it, "
+                         "and the tokeniser cannot tell the two apart")
 
     def test_a_file_speaks_through_its_shebang_before_its_extension(self):
         """The `#!` line is the file's own answer, so it wins over the name the file was given."""

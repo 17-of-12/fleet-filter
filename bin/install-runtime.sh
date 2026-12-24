@@ -68,7 +68,6 @@ SCRIPTS=(
     # The reaper for tmp/ (friction-131). Installed so the timer and an operator run the same code the
     # repository ships - the whole point of this list is that a fix in bin/ is the fix the timer runs.
     "prune-scratch.py:fleet-filter-prune-scratch"
-    "pipeline-health.py:fleet-filter-pipeline-health"
 )
 UNITS=(
     fleet-filter-policy-publish.service
@@ -77,8 +76,6 @@ UNITS=(
     fleet-filter-github-audit.timer
     fleet-filter-digest.service
     fleet-filter-digest.timer
-    fleet-filter-ops-watch.service
-    fleet-filter-ops-watch.timer
     # The dispatcher owns the item-driven and cadence lanes now; the per-lane timers stay installed so
     # a lane can still be started by hand, and stay scheduled only where the dispatcher does not drive
     # them. The lane units themselves are appended from the registry below.
@@ -86,8 +83,8 @@ UNITS=(
     fleet-filter-dispatch.timer
     fleet-filter-worker-dispatch.service
     fleet-filter-worker-dispatch.timer
-    fleet-filter-stuck-watch.service
-    fleet-filter-stuck-watch.timer
+    fleet-filter-unstick-dispatch.service
+    fleet-filter-unstick-dispatch.timer
     # tmp/ retention (friction-131): every other unit writes there, this one empties it.
     fleet-filter-scratch-prune.service
     fleet-filter-scratch-prune.timer
@@ -139,7 +136,19 @@ DISPATCH_DRIVEN=()
 mapfile -t DISPATCH_DRIVEN < <(registry dispatch-driven)
 
 retire_dispatch_driven() {
-    # Stop and disable the timers the dispatcher now drives, idempotently, on every install.
+    # Timers retired with their probe (2026-12-23): the goals reader replaced ops-watch and stuck-watch.
+# They stay installed on hosts that had them until removed here, so one install converges any host.
+for unit in fleet-filter-ops-watch.timer fleet-filter-ops-watch.service \
+            fleet-filter-stuck-watch.timer fleet-filter-stuck-watch.service; do
+    if sudo -n systemctl disable --now "$unit" >/dev/null 2>&1; then
+        note "retired ${unit} (the goals reader replaced that probe)"
+    fi
+    if [ -f "${UNITDIR}/${unit}" ]; then
+        sudo -n rm -f "${UNITDIR}/${unit}" || note "could not remove ${UNITDIR}/${unit}"
+    fi
+done
+
+# Stop and disable the timers the dispatcher now drives, idempotently, on every install.
     local timer
     for timer in "${DISPATCH_DRIVEN[@]}"; do
         [ -f "/etc/systemd/system/${timer}" ] || continue

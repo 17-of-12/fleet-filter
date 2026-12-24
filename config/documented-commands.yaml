@@ -26,7 +26,7 @@ commands:
 
   - name: the digest can be built without GitHub
     command: ["bin/digest.py", "--stdout"]
-    expect: {exit: 0, stdout_nonempty: true, contains: ["## Needs a person"]}
+    expect: {exit: 0, stdout_nonempty: true, contains: ["## Needs a session"]}
 
   - name: the friction channel answers
     command: ["bin/friction.py", "list"]

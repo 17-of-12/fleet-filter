@@ -98,7 +98,7 @@ class TheRegistryValidates(unittest.TestCase):
         """The order is the work order's tie-break, so the file's lane order is the contract."""
         document = REGISTRY.load()
         self.assertEqual(list(document), list(REGISTRY.lanes()))
-        self.assertEqual(len(document), 7)
+        self.assertEqual(len(document), 8)
 
     def test_every_lane_has_the_answers_its_consumers_ask_for(self):
         """All nine accessors answer for every lane, including the lanes with no session or cadence."""
@@ -107,7 +107,8 @@ class TheRegistryValidates(unittest.TestCase):
         self.assertEqual(tuple(REGISTRY.session_ceilings()), names)
         self.assertEqual(tuple(REGISTRY.step_sessions()), names)
         self.assertEqual(set(REGISTRY.scheduled()), {"publish-drift", "candidate-intake",
-                                                     "cve-triage", "friction", "reconcile"})
+                                                     "cve-triage", "friction", "reconcile",
+                                                     "unstick"})
         self.assertEqual(REGISTRY.item_arguments(), {"cve-worker": "--item"})
         self.assertEqual(len(REGISTRY.unit_pairs()), len(names))
         self.assertEqual(len(REGISTRY.dispatch_driven()), len(names))

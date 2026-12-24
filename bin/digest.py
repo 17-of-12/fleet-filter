@@ -26,7 +26,6 @@ import calendar
 import importlib.util
 import json
 import os
-import re
 import subprocess
 import sys
 import datetime
@@ -40,7 +39,6 @@ OUT_DIR = os.environ.get("FLEET_FILTER_DIGEST", os.path.join(STATE, "digest"))
 # the other reading elsewhere. The candidate ledger's move (FLEET_FILTER_DECISIONS) is owned by the
 # journal's candidate stream - bin/journal.py legacy_path - so every reader of it moves together.
 QUEUE = os.environ.get("FLEET_FILTER_QUEUE", os.path.join(STATE, "workqueue"))
-WATCH_LOG = os.path.join(STATE, "ops-watch.log")
 # Every timer the runtime installs, the weekly audit included. The tuple used to hold eight of the
 # nine, so `timers: 8/8 active` was the best possible answer even with fleet-filter-github-audit.timer
 # dead - a health check cannot report a unit it does not look at.
@@ -125,91 +123,73 @@ def yesterday():
     return time.time() - 86400
 
 
-def real_errors(unit):
-    """Error lines from a unit in the last day, with journalctl's empty-result placeholder removed.
+def _epoch(stamp):
+    """Epoch seconds for an ISO-8601 UTC stamp written by the loop, or None when unreadable."""
+    try:
+        return datetime.datetime.fromisoformat(str(stamp).replace("Z", "+00:00")).timestamp()
+    except (TypeError, ValueError):
+        return None
 
-    journalctl prints `-- No entries --` and exits 0, which is a non-empty string and made every quiet
-    unit look broken the first time this ran.
+
+def goal_episodes():
+    """Read $STATE/goals/*.json written by bin/goals.py check; return (episodes, note).
+
+    The episodes are the measurements the goal reader recorded; a directory that is not there is a
+    note, not a measured zero, and one unreadable episode blinds the page instead of hiding.
     """
-    out = run("journalctl", "-u", unit, "--since", "-1 day", "--no-pager", "-p", "err")
-    lines = [line for line in out.strip().splitlines()
-             if line.strip() and not line.startswith("--")]
-    return lines
-
-
-RECOVERED = []
+    directory = os.path.join(STATE, "goals")
+    try:
+        names = sorted(f for f in os.listdir(directory) if f.endswith(".json"))
+    except FileNotFoundError:
+        return None, "no goal episodes at %s (bin/goals.py check writes them)" % directory
+    except OSError as problem:
+        note_blind("the goal episodes at %s (%s)"
+                   % (directory, getattr(problem, "strerror", None) or problem))
+        return None, None
+    episodes = []
+    for name in names:
+        try:
+            with open(os.path.join(directory, name)) as handle:
+                record = json.load(handle)
+        except (OSError, ValueError):
+            note_blind("goal episode %s" % name)
+            continue
+        if isinstance(record, dict):
+            episodes.append(record)
+    return episodes, None
 
 
 def section_failures():
-    """Anything that needs a person: parked work, red checks, a unit that never recovered.
+    """What is not satisfied: goal episodes that are violated, stuck or blind.
 
-    A unit that failed and has since finished cleanly is not a finding. It is reported under the loop's
-    health instead, because a section headed "needs a person" that lists something already healthy is
-    how a reader learns to skip the only section that should stop them.
+    Reads the episodes bin/goals.py check writes. The journalctl error archaeology and its recovery
+    arithmetic are gone with the retired probe: a failed unit is runtime-installed's fact, a parked
+    item is queue-moving's, and the remedy for a stuck goal is bin/goals.py reopen.
     """
-    RECOVERED.clear()  # this function is the list's only writer; a second call must not re-emit the last run
+    episodes, note = goal_episodes()
+    if note:
+        return ["- %s" % note]
+    if episodes is None:
+        return ["- the goal episodes could not be read"]
     lines = []
-    blocked_dir = os.path.join(QUEUE, "blocked")
-    if os.path.isdir(blocked_dir):
-        try:
-            names = sorted(os.listdir(blocked_dir))
-        except OSError as problem:
-            # Same rule as the queue itself: a directory that is there and cannot be read is a source
-            # the page could not see, not an empty section.
-            note_blind("the parked work at %s (%s)"
-                       % (blocked_dir, getattr(problem, "strerror", None) or problem))
-            names = []
-        for name in names:
-            if name.endswith(".reason"):
-                with open(os.path.join(blocked_dir, name)) as handle:
-                    body = handle.read().strip().splitlines()
-                lines.append("- **%s** parked: %s" % (
-                    name[:-7], body[0] if body else "(no reason recorded yet)"))
-    # A lane that could not run says so in one place since the exit contract landed: blocked/<lane>.json
-    # carries the precondition, the reason class and a count. Reporting it here is the difference between
-    # a block being countable and a block being visible - the one thing the failure of 2026-12-05 showed
-    # is that a record nobody reads is the same as no record.
-    blocked_state = os.path.join(STATE, "blocked")
-    if os.path.isdir(blocked_state):
-        for name in sorted(os.listdir(blocked_state)):
-            if not name.endswith(".json"):
-                continue
-            try:
-                with open(os.path.join(blocked_state, name)) as handle:
-                    record = json.load(handle)
-            except (OSError, ValueError):
-                continue
-            lines.append("- **%s** blocked on %s: %s (seen %s time(s), first %s)"
-                         % (record.get("lane", name[:-5]), record.get("precondition", "?"),
-                            (record.get("detail") or record.get("reason_class") or "")[:160],
-                            record.get("count", "?"), (record.get("first_seen") or "?")[:16]))
-    # A worker session that fails is retried by design, so a failed start is only a finding when the
-    # unit has not succeeded since. Reporting every retry as an incident is how a digest gets ignored.
-    for unit in TIMERS:
-        errors = real_errors(unit.replace(".timer", ""))
-        if not errors:
-            continue
-        recent = run("journalctl", "-u", unit.replace(".timer", ""), "--since", "-24 hours",
-                     "--no-pager").strip()
-        # Any success marker in the window counts. Reading only the last line made a run that
-        # finished, then logged something from a child process (or failed to start again), read as
-        # an unrecovered incident - the opposite of what this section is for.
-        recovered = "Deactivated successfully" in recent or "Finished" in recent
-        if not recovered:
-            recovered = recovered_by_dispatch(unit, recent)
-        if recovered:
-            RECOVERED.append("%s: %d error line(s) in 24h, most recent run finished cleanly" % (
-                unit, len(errors)))
-        else:
-            lines.append("- **%s** logged errors and has not recovered:\n```\n%s\n```" % (
-                unit, "\n".join(errors[:5])))
-    pulls = api("/pulls?state=open&per_page=20") or []
-    for pull in pulls:
-        checks = api("/commits/%s/check-runs" % pull["head"]["sha"]) or {}
-        red = [c["name"] for c in checks.get("check_runs", []) if c.get("conclusion") == "failure"]
-        if red:
-            lines.append("- **#%d** has failing checks: %s" % (pull["number"], ", ".join(red)))
-    return lines or ["- nothing failed, nothing parked"]
+    now = time.time()
+    for record in episodes:
+        name = record.get("goal") or "?"
+        evidence = (record.get("evidence") or "").strip()
+        attempts = record.get("attempts") or 0
+        if record.get("stuck_at"):
+            lines.append("- **%s** STUCK since %s: %s (attempt %s/3; reopen with "
+                         "bin/goals.py reopen --goal %s --because \"...\")"
+                         % (name, record.get("stuck_at"), evidence[:160], attempts, name))
+        elif record.get("last_verdict") == "violated":
+            started = _epoch(record.get("first_violated_at"))
+            age = ("%.1fh" % ((now - started) / 3600.0)) if started else "unknown"
+            lines.append("- **%s** violated for %s: %s (attempt %s/3, next retry %s)"
+                         % (name, age, evidence[:160], attempts,
+                            record.get("next_attempt_at") or "now"))
+        elif record.get("last_verdict") == "unknown":
+            lines.append("- **%s** unknown (blind): %s" % (name, evidence[:160]))
+    return lines or ["- every goal satisfied or suppressed"]
 
 
 def section_changed():
@@ -467,112 +447,99 @@ def unit_state(unit):
     return "unknown"
 
 
-def recovered_by_dispatch(unit, recent):
-    """Said whether a dispatcher-driven lane has run cleanly since this unit's last error.
-
-    pr-review, publish-drift, cve-worker, cve-triage, candidate-intake and friction are installed but
-    disabled: the dispatcher runs them, so their unit journal only ever shows the failure that made
-    somebody disable the timer. The page then reported "logged errors and has not recovered" for days
-    while the same lane ran clean every ten minutes - a false alarm on the one page an operator reads
-    is how the real one gets ignored.
-
-    The rows are the dispatch stream through the journal's dual read; a source nobody can read still
-    answers False, as before - the caller then reports the unit as not recovered and the BLIND rule is
-    section_dispatch's to state.
-    """
-    lane = unit.replace(".timer", "").replace(".service", "")
-    lane = lane[len("fleet-filter-"):] if lane.startswith("fleet-filter-") else lane
+def _repair_seconds(days):
+    """Mean hours from violated to satisfied per goal over the window, from each goal's history."""
+    directory = os.path.join(STATE, "goals")
+    cutoff = time.time() - days * 86400
+    result = {}
     try:
-        rows = _journal.rows("dispatch", state=STATE)
+        names = sorted(f for f in os.listdir(directory) if f.endswith(".history.jsonl"))
     except OSError:
-        return False
-    ran = [row.get("at") or "" for row in rows
-           if isinstance(row, dict) and row.get("lane") == lane and row.get("outcome") == "ran"]
-    if not ran:
-        return False
-    # The unit's most recent failure line carries its own timestamp; compare against the newest
-    # successful pass rather than against "now", so an old failure is never laundered by the clock.
-    for line in recent.splitlines():
-        stamp = re.match(r"^(\w{3} \d{2} \d{2}:\d{2}:\d{2})", line)
-        if not stamp:
-            continue
+        return result
+    for name in names:
+        durations = []
+        started = None
         try:
-            failed_at = datetime.datetime.strptime(
-                "%d %s" % (datetime.datetime.now().year, stamp.group(1)),
-                "%Y %b %d %H:%M:%S")
-        except ValueError:
+            with open(os.path.join(directory, name)) as handle:
+                lines = handle.read().splitlines()
+        except OSError:
             continue
-        newest = max(ran)
-        try:
-            ran_at = datetime.datetime.strptime(newest[:19], "%Y-%m-%dT%H:%M:%S")
-        except ValueError:
-            continue
-        return ran_at > failed_at
-    return bool(ran)
+        for line in lines:
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            stamp = _epoch(row.get("at"))
+            if stamp is None or stamp < cutoff:
+                continue
+            verdict = row.get("verdict")
+            if verdict == "violated" and started is None:
+                started = stamp
+            elif verdict in ("satisfied", "suppressed") and started is not None:
+                durations.append(stamp - started)
+                started = None
+        if durations:
+            result[name[:-len(".history.jsonl")]] = sum(durations) / len(durations) / 3600.0
+    return result
 
 
 def section_interventions(days=14):
-    """How many of the last N days had a lane failure - the operator's own measure of the loop.
+    """Per-goal uptime over the last N days, repair latency, and unstick sessions.
 
-    "It ran unattended" is not something to remember; it is a count. A day counts as clean when no
-    dispatch row in it ended failed, blocked, timed-out or cannot-look. The dispatch stream is read
-    through the journal's dual read, so the count spans the writer cutover.
+    Reads $STATE/goals/checks.jsonl (one aggregate sample per full check) and each goal's history for
+    violation durations, plus the dispatch journal for unstick attempts. This replaces the "days with
+    no lane failure" proxy, which charged harness noise like exit-75 contention as a lane failure.
     """
-    path = os.path.join(STATE, "dispatch", "outcomes.jsonl")
-    rows = []
+    path = os.path.join(STATE, "goals", "checks.jsonl")
     try:
         with open(path) as handle:
-            rows = [json.loads(line) for line in handle.read().splitlines() if line.strip()]
-    except (OSError, ValueError):
-        rows = []
+            raw = [line for line in handle.read().splitlines() if line.strip()]
+    except FileNotFoundError:
+        return ["- goal uptime: no goal check history yet"]
+    except OSError as problem:
+        note_blind("the goal history at %s (%s)" % (path, getattr(problem, "strerror", None) or problem))
+        return ["- goal uptime: could not be read"]
+    cutoff = time.time() - days * 86400
+    counts = {}
+    for line in raw:
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        stamp = _epoch(row.get("at")) if isinstance(row, dict) else None
+        if stamp is None or stamp < cutoff:
+            continue
+        for name, verdict in (row.get("verdicts") or {}).items():
+            bucket = counts.setdefault(name, {"good": 0, "bad": 0, "blind": 0})
+            if verdict in ("satisfied", "suppressed"):
+                bucket["good"] += 1
+            elif verdict == "unknown":
+                bucket["blind"] += 1
+            else:
+                bucket["bad"] += 1
+    if not counts:
+        return ["- goal uptime: no goal samples in the last %d day(s)" % days]
+    lines = []
+    for name in sorted(counts):
+        bucket = counts[name]
+        total = bucket["good"] + bucket["bad"] + bucket["blind"]
+        extra = (", %d blind" % bucket["blind"]) if bucket["blind"] else ""
+        lines.append("- %s: %.1f%% satisfied (%d/%d samples%s)"
+                     % (name, 100.0 * bucket["good"] / total, bucket["good"], total, extra))
+    mttr = _repair_seconds(days)
+    if mttr:
+        lines.append("- mean violation-to-satisfied on repaired goals: %s"
+                     % ", ".join("%s %.1fh" % pair for pair in sorted(mttr.items())))
     try:
-        spec = importlib.util.spec_from_file_location(
-            "journal_for_digest", os.path.join(REPO, "bin", "journal.py"))
-        journal = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(journal)
-        rows = journal.rows("dispatch", old_path=path, state=STATE)
-    except (OSError, ValueError, AttributeError):
-        note_blind("the intervention count (the journal could not be read)")
-        return ["- interventions: could not be counted"]
-    # `deferred` (exit 75 from bin/check.sh, carried out by publish-if-drift.sh) is deliberately not
-    # here: friction-194 made 75 the busy-lock retry answer, and friction-208 made the dispatcher
-    # record it as `deferred` rather than `failed` - a contended lock is not a lane failure.
-    bad = ("failed", "blocked", "timeout", "cannot-look")
-    today = datetime.datetime.now(datetime.timezone.utc).date()
-    counted = {}
-    for row in rows:
-        if not isinstance(row, dict) or row.get("outcome") not in bad:
-            continue
-        at = (row.get("at") or "")[:10]
-        try:
-            day = datetime.datetime.strptime(at, "%Y-%m-%d").date()
-        except ValueError:
-            continue
-        if (today - day).days < days:
-            counted.setdefault(day, set()).add(row.get("lane") or "?")
-    # Only days the journal actually covers can be called clean. Before the journal existed there was no
-    # record, and counting silence as a clean day is the same overclaim as a blind read reporting zero.
-    covered = set()
-    for row in rows:
-        at = (row.get("at") or "")[:10] if isinstance(row, dict) else ""
-        try:
-            covered.add(datetime.datetime.strptime(at, "%Y-%m-%d").date())
-        except ValueError:
-            continue
-    if not covered:
-        return ["- days with no lane failure: no dispatch history to count yet"]
-    first = min(covered)
-    # Today is not a full day yet, so it cannot be counted clean: a morning with no failures is not the
-    # bar ("a day of work without intervention"), and counting it would flatter the number every morning.
-    window = [today - datetime.timedelta(days=n) for n in range(1, days + 1)]
-    window = [day for day in window if day >= first]
-    clean = [day for day in window if day not in counted]
-    lines = ["- days with no lane failure: **%d of %d recorded** (since %s)"
-             % (len(clean), len(window), first.isoformat())]
-    if today in counted:
-        lines.append("- today so far: %s" % ", ".join(sorted(counted[today])))
-    for day in sorted((d for d in counted if d != today), reverse=True)[:5]:
-        lines.append("- %s: %s" % (day.isoformat(), ", ".join(sorted(counted[day]))))
+        rows = _journal.rows("dispatch", state=STATE)
+        sessions = [row for row in rows
+                    if isinstance(row, dict) and row.get("lane") == "unstick"
+                    and row.get("goal")
+                    and row.get("outcome") in ("ran", "failed", "predicate-changed")
+                    and (_epoch(row.get("at")) or 0) >= cutoff]
+        lines.append("- unstick sessions in the last %d day(s): %d" % (days, len(sessions)))
+    except OSError:
+        lines.append("- unstick sessions: the journal could not be read")
     return lines
 
 
@@ -632,8 +599,6 @@ def section_health():
     lines = []
     states = {unit: unit_state(unit) for unit in TIMERS}
     inactive = [unit for unit, state in states.items() if state != "active"]
-    for note in RECOVERED:
-        lines.append("- recovered: %s" % note)
     # The per-lane timers are inert by design now: the dispatcher drives those lanes on one lease and
     # one work order. Saying so is the difference between a deliberate arrangement and a broken loop.
     driven = "fleet-filter-dispatch.timer"
@@ -649,11 +614,6 @@ def section_health():
     lint = subprocess.run([sys.executable, os.path.join(REPO, "bin", "ledger-lint.py")],
                           capture_output=True, text=True, cwd=REPO)
     lines.append("- ledger lint: %s" % (lint.stdout.strip().splitlines() or ["-"])[-1])
-    if os.path.exists(WATCH_LOG):
-        with open(WATCH_LOG) as handle:
-            tail = handle.read().strip().splitlines()[-1:]
-        if tail:
-            lines.append("- last ops watch: %s" % tail[0])
     for kind in ("worker", "review"):
         count = run(sys.executable, os.path.join(REPO, "bin", "budget.py"), "--kind", kind).strip()
         if count:
@@ -690,7 +650,7 @@ def build():
                   "> not absent - merges, open pull requests and decisions in particular. Could not read: "
                   + "; ".join(sorted(set(BLIND))[:6]),
                   ""]
-    lines = (["# fleet-filter digest — %s" % stamp, ""] + banner + ["## Needs a person", ""] + failures +
+    lines = (["# fleet-filter digest — %s" % stamp, ""] + banner + ["## Needs a session", ""] + failures +
              ["", "## Changed in the last day", ""] + changed +
              ["", "## Waiting", ""] + waiting +
              ["", "## Friction reported by sessions", ""] + friction +

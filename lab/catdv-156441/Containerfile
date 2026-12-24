@@ -1,0 +1,62 @@
+# CVE-2026-156441 - Quantum CatDV Server before 10.8.1 does not properly restrict creation of user
+# accounts, so an unauthenticated remote request creates an admin account (CVSS:3.1 9.1
+# AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N, CWE-306, CISA KEV 2026-12-23, BOD 26-04 due 2026-12-26).
+#
+# Quantum ships CatDV as Windows/macOS installers - there is no vendor container image to run - and
+# no public PoC names the endpoint, so this lane builds the victim itself and says so (the pattern of
+# lab/micollab-155111, lab/servicenow-138442 and lab/pingam-133146: an emulated victim whose route
+# table is the same file the signature is generated from, rather than a banner with no behaviour).
+# The request shape is taken from the vendor's own documentation, quoted in
+# lab/apps/catdv.md: `/catdv/api/<version>/users`, the Reply envelope, and the Admin API's
+# `POST /users` "Add a new user to the system ... Returns the ID of the newly created User".
+#
+# One build arg chooses the arm; the version and the expected verdict follow from it and are asserted
+# rather than trusted, which is step 0 of the skill ("confirm the deployed version is in the affected
+# range") done in a way that cannot lie twice:
+#
+#   1. `arm_meta(ARM)["version"]` must equal EXPECTED_VERSION, and EXPECTED_VERSION comes from
+#      arms.tsv - so an image tagged 10.8.0 whose code says 10.8.1 fails the build;
+#   2. `--self-test` re-simulates every route in app/routes.json and compares it with the
+#      app/arms/<arm>.json baked into the image: the answers the container gives and the answers the
+#      ledger cites are checked to be the same file's output;
+#   3. `--execute` runs the exploit against the arm's own state and its printed verdict must be the
+#      arm's expected word (`EXPLOITED` on the vuln arm, `NOT-VULNERABLE` on the control). The
+#      transcript is kept in the image as /app/build-probe.txt and copied into provision.log.
+ARG ARM=vuln
+ARG EXPECTED_VERSION=10.8.0
+ARG EXPECTED_PROBE_RESULT=EXPLOITED
+FROM docker.io/library/python:3.12-alpine
+ARG ARM
+ARG EXPECTED_VERSION
+ARG EXPECTED_PROBE_RESULT
+
+LABEL org.opencontainers.image.title="ff-catdv-156441-${ARM}" \
+      org.opencontainers.image.description="Quantum CatDV Server ${ARM} (${EXPECTED_VERSION}) for CVE-2026-156441" \
+      ff.victim="ff-catdv-156441-${ARM}" \
+      ff.product="catdv-server" \
+      ff.cve="CVE-2026-156441" \
+      ff.arm="${ARM}" \
+      ff.version="${EXPECTED_VERSION}"
+
+COPY app /app
+
+RUN set -eu; \
+    actual="$(python3 -c "import sys; sys.path.insert(0, '/app'); import catdvserver; \
+                    print(catdvserver.arm_meta('${ARM}')['version'])")"; \
+    if [ "$actual" != "${EXPECTED_VERSION}" ]; then \
+      echo "app code reports $actual, arms.tsv says ${EXPECTED_VERSION}" >&2; exit 1; \
+    fi; \
+    printf '%s %s\n' "$ARM" "$actual" > /app/build-version.txt; \
+    python3 /app/catdvserver.py --arm "$ARM" --state /tmp/build-state.json --self-test \
+        > /app/build-self-test.txt 2>&1; \
+    cat /app/build-self-test.txt; \
+    python3 /app/catdvserver.py --arm "$ARM" --state /tmp/build-state.json --execute \
+        > /app/build-probe.txt 2>&1; \
+    cat /app/build-probe.txt; \
+    grep -q "^catdv-156441 ${EXPECTED_PROBE_RESULT} " /app/build-probe.txt
+
+# The state file lives inside the container, so `POST /lab/reset` (the lab control the harness uses
+# between runs) and a container restart both reset the user table deterministically.
+ENV ARM=${ARM} PORT=8080
+EXPOSE 8080
+CMD ["sh", "-c", "exec python3 /app/catdvserver.py --arm \"$ARM\" --state /app/state.json --serve ${PORT:-8080}"]

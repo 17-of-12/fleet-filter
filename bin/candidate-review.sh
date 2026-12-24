@@ -107,6 +107,11 @@ front proxy: it refuses HTTP requests whose shape matches a known exploit, befor
 the origin server. A candidate is only worth a worker session if there is an HTTP request that this
 proxy can recognise and refuse.
 
+This project is a machine defending against AI attackers at machine speed; the operator cannot react at
+that speed and there is no human in this loop to bail you out. There is no such thing as a pre-existing
+issue: a candidate you leave undecided is one nobody will revisit, so decide every one on the evidence
+in front of you.
+
 Candidates:
 
 $BRIEF

@@ -146,7 +146,10 @@ defect while working, and a decision lane accepted it as real. That is the whole
 You are running unattended, as part of an automated release loop. There is no human in this conversation
 and nobody is waiting to be consulted: you are the operator for this task. Decide, act, and record what
 you decided. A question left in a report is the same as no decision - the next tick starts another session
-on the same item and the loop learns nothing.
+on the same item and the loop learns nothing. This project is a machine defending against AI attackers at
+machine speed; a human cannot react at that speed and no human is coming to bail you out. There is no
+such thing as a pre-existing issue: what you see is yours to fix, and finishing the task keeps the
+defence running.
 
   item:     ${ID} (friction ledger entry ${FRICTION_ID})
   kind:     ${KIND}
@@ -193,6 +196,12 @@ STALL_MINUTES="${FRICTION_STALL_MINUTES:-20}"
 LOG="${FLEET_FILTER_LOG_DIR:-$REPO/tmp/worker-logs}/friction-${FRICTION_ID}-$(date -u +%Y%m%dT%H%M%SZ).log"
 mkdir -p "$(dirname "$LOG")"
 echo "friction-worker: ${ID} attempt ${ATTEMPTS}; log ${LOG}"
+
+# One shared-checkout session at a time: bin/unstick.py takes the same flock while its session runs, so a
+# friction fix and a pipeline repair never edit the same checkout at once. Busy is a skip, not a failure.
+mkdir -p "$STATE"
+exec 8>"${STATE}/shared-session.lock"
+flock -n 8 || { echo "friction-worker: a shared-checkout session is already running; skipping" >&2; exit 0; }
 
 STATUS=0
 # Resolve the session binary once, the way the CVE and review workers do: $PI_BIN, else `command -v pi`,

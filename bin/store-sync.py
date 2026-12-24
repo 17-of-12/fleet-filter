@@ -120,6 +120,18 @@ DECLARED = {
                   "when the lane re-renders the entry with `--write` and commits it.",
     "iis-145705": "the store's entry and the render are the same data but not the same bytes; closes "
                   "when the lane re-renders the entry with `--write` and commits it.",
+    # Added by the CVE-2026-156441 lane, the entry appended after it. The generator ends an entry block at
+    # the next `- id:` line at the same indentation (lab/node-143945/gen_store_entry.py:596) rather than at
+    # that entry's header comment, so every comment line written between two entries is hashed as part of
+    # the earlier one. The CVE-2026-143945 block is byte-identical to the one main carries (1908e3ad...),
+    # and adding CVE-2026-156441's header comment is what turned `in-sync` into `drift` - the same shape as
+    # the xdb-127507 row below, arrived at from the other side; closes when the generator stops a block at
+    # the next entry's header comment instead of at its `- id:` line.
+    "node-143945": "the generator ends its block at the next `- id:` line at the same indentation "
+                   "(lab/node-143945/gen_store_entry.py:596), so it claims the following entry's header "
+                   "comment as its own bytes; CVE-2026-156441's entry now follows it and the CVE-2026-143945 "
+                   "block itself is unchanged (1908e3ad739b...). Closes when the generator bounds its own "
+                   "block at the next entry's header comment.",
     # Added by the CVE-2026-143945 lane, which is the entry that exposed it: this is the same shape as the
     # two iis rows above, arrived at from the other side. `lab/xdb-127507/gen_store_entry.py:826` reads its
     # block as "from my header comment to end-of-file", so the check can only pass while its entry is the

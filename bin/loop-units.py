@@ -21,16 +21,15 @@ REPO = os.environ.get("FLEET_FILTER_REPO", os.path.dirname(os.path.dirname(os.pa
 # own units, which no lane owns and which therefore stay named where the loop is.
 INFRA_TIMERS = (
     ("fleet-filter-policy-publish.timer", "fleet-filter-policy-publish.service"),
-    ("fleet-filter-ops-watch.timer", "fleet-filter-ops-watch.service"),
     ("fleet-filter-digest.timer", "fleet-filter-digest.service"),
     ("fleet-filter-github-audit.timer", "fleet-filter-github-audit.service"),
     ("fleet-filter-dispatch.timer", "fleet-filter-dispatch.service"),
     # The cve-worker lane's own dispatcher: it holds only its lane lease, so a four-hour session
     # cannot starve the maintenance lanes the checkout-lease dispatcher runs.
     ("fleet-filter-worker-dispatch.timer", "fleet-filter-worker-dispatch.service"),
-    # The "is anything stuck" probe: one exit status over records, queue, lanes and pull requests,
-    # logged every fifteen minutes so a clean day is a record and not a memory.
-    ("fleet-filter-stuck-watch.timer", "fleet-filter-stuck-watch.service"),
+    # The unstick lane's own dispatcher: one bounded repair session per pass, its own lane lease and
+    # the shared-session flock with the friction worker (goals.py/unstick.py, owner directive 2026-12-23).
+    ("fleet-filter-unstick-dispatch.timer", "fleet-filter-unstick-dispatch.service"),
     # Every other unit writes into tmp/; this one empties it. The dispatcher prunes its own state while it
     # holds the checkout lease, and bin/prune-build-host.py prunes the build host's images, but the
     # repository's scratch directory had no owner until friction-131.

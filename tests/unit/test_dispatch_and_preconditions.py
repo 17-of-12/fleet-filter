@@ -634,14 +634,14 @@ class Order(unittest.TestCase):
                          ["CVE-2026-0003", "CVE-2026-0002"])
 
     def test_a_parked_record_is_skipped_with_the_rule_s_own_reason(self):
-        """The dispatcher must not work what bin/loop-state.py says only a person may unstick."""
+        """The dispatcher must not work what bin/loop-state.py says only a session may unstick."""
         lifecycle_record(self.state, "CVE-2026-0004", status="parked")
         queue_item(self.state, "CVE-2026-0004")
         with mock.patch.dict(os.environ, self.env):
             order = DISPATCH.work_order(repo=str(self.repo), state=str(self.state),
                                         consult_selector=False)
         self.assertNotIn("CVE-2026-0004", [item["cve"] for item in order.items])
-        self.assertIn("only a person unsticks it",
+        self.assertIn("only a session that re-opens the record unsticks it",
                       [skipped["reason"] for skipped in order.skipped
                        if skipped["cve"] == "CVE-2026-0004"][0])
 
@@ -790,9 +790,9 @@ class Cadence(unittest.TestCase):
             order = DISPATCH.work_order(repo=str(self.repo), state=str(self.state),
                                         consult_selector=False)
         self.assertEqual(["cve-worker", "publish-drift", "reconcile", "candidate-intake",
-                          "cve-triage"],
+                          "cve-triage", "unstick"],
                          [item["lane"] for item in order.items])
-        self.assertEqual(["working", "schedule", "schedule", "schedule", "schedule"],
+        self.assertEqual(["working", "schedule", "schedule", "schedule", "schedule", "schedule"],
                          [item["kind"] for item in order.items])
         self.assertIn("friction: scheduled: ran",
                       " ".join(json.dumps(skip) for skip in order.skipped))
@@ -815,7 +815,7 @@ class Cadence(unittest.TestCase):
             code, _outcomes, why = DISPATCH.run_order(order, repo=str(self.repo),
                                                       state=str(self.state))
         self.assertEqual(0, code, why)
-        self.assertIn("5 lane(s) are not in this checkout", why)
+        self.assertIn("6 lane(s) are not in this checkout", why)
 
     def test_force_due_without_a_lane_is_refused_rather_than_ignored(self):
         """--force-due names the lane to run now; with no --lane it used to be accepted and ignored."""

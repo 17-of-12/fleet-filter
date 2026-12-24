@@ -78,7 +78,7 @@ whatever is left of it. So the review is its own unit: `bin/pr-review-worker.sh`
 timer asks "is there an open release pull request with a green gate and no verdict", and if there is,
 it dispatches a session that spawns an adversarial reviewer, verifies its claims, posts the verdict and
 merges on PASS. The queue is the pull requests themselves, so a session that times out leaves work for
-the next one instead of leaving it for a person.
+the next one instead of leaving it unowned.
 
 ## Why not a bespoke harness
 

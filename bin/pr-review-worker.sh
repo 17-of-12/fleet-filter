@@ -169,7 +169,7 @@ if [ "$MODE" = "machine" ]; then
             ;;
         1)
             "${REPO}/bin/publish-review.py" --pr "$PR" --verdict fail --machine \
-                --notes "machine-checked: refused - ${WHY}. This needs a human or a review session, not a bump." \
+                --notes "machine-checked: refused - ${WHY}. This needs a review session, not a bump." \
                 || die "could not post the refusal for #${PR}"
             ;;
         *)
@@ -199,8 +199,10 @@ LOG="${LOG_DIR}/pr-${PR}-$(date -u +%Y%m%dT%H%M%SZ).log"
 
 PROMPT=$(cat <<PROMPT_END
 Finish the release of pull request #${PR} in 17-of-12/fleet-filter. Nobody else will do it: the
-session that opened it ran out of time. Work in ${REPO}. The skill section "Release review" is the
-procedure; this is the budget that makes it fit.
+session that opened it ran out of time. There is no such thing as a pre-existing issue, and no human is
+coming to bail this loop out - this is a machine defending against AI attackers at machine speed, and
+what this review finds is yours to fix or refute. Work in ${REPO}. The skill section "Release review" is
+the procedure; this is the budget that makes it fit.
 
 BUDGET - the last session spent 56 minutes and 63 bash calls on a two-file diff. That was exploration,
 not review. Hold to this:

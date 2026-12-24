@@ -146,6 +146,31 @@ The exit status still answers the question it always answered - does a test exis
 and says nothing about what the tests printed, because `bin/check.sh` is the gate that decides whether a
 red test may ship and this file is the packet's record of what was measured. `exit_status` says why.
 
+The OK that ran nothing (friction item 206)
+-------------------------------------------
+`ok` used to mean "this file's run ended without a failure", which is a different claim from "this file
+ran its tests". PR #188's `tests.txt:18` read `# results: 11 ok, 0 failed, 0 unmeasured` while the row
+at `tests.txt:21` read `tests/unit/test_export_policy.py  Ran 59 tests / OK (skipped=59)` - fifty-nine
+tests, none of them executed, because the exporter is excluded from the export and every test in that
+file is guarded by `exporter_present()`. The friction-35 lookup therefore certified a release from suites
+that executed nothing, and nothing in the file said so: the tally and the row were both true and only the
+tally was readable. So the tally now separates the two kinds of OK, and the number comes from the line
+the run already printed (`executed_tests`), which means no new cache field and no migration - a
+measurement recorded before this fix reads the same way as one recorded after:
+
+    # results: 10 ok (executed), 1 ok (all skipped), 0 failed, 0 unmeasured
+
+Two calls come with that, both the conservative direction:
+
+  * an `ok` whose recorded line carries no counts is counted as **not** executed. The defect this one
+    fixes is counting more certainty than a run produced, so refusing an unreadable line is the cheap
+    failure and accepting it is the one that shipped item 206;
+  * the exit status is unchanged (`exit_status` still asks only whether a test exists). A suite that
+    skips everything is not a suite that failed, and `bin/check.sh` is the gate that decides what ships.
+    What would change the call: a `--strict` mode that treats an all-skipped suite as a gate failure -
+    this fix reports, and `tests.txt` is the record rather than the gate, for the reason `exit_status`
+    already gives for not failing on a red test.
+
 Usage
 -----
     bin/packet-tests.py --packet tmp/review-132                  # writes tmp/review-132/tests.txt
@@ -298,6 +323,24 @@ HARNESS_SUMMARY = re.compile(r"^(?P<name>[A-Za-z0-9_.-]+\.py): (?P<passed>[0-9]+
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 # Which words in a pytest summary mean the run was not clean.
 PYTEST_FAILED = re.compile(r"\b(?:failed|error|errors)\b")
+
+# The counts inside a recorded result line, and the question friction item 206 asks about them: how many
+# of the tests a run reported actually ran? `Ran 59 tests / OK (skipped=59)` is an OK that executed
+# nothing, and `Ran 59 tests` and `skipped=59` are the two numbers that tell it apart from a run that
+# ran fifty-nine tests - both numbers are already in the recorded line, so asking the line costs nothing
+# and needs no new field in the cache (a measurement stored before this fix answers the same way).
+RAN_TOTAL = re.compile(r"^Ran (\d+) tests?\b")
+SKIPPED_TOTAL = re.compile(r"\bskipped=(\d+)")
+# `cargo test: 97 passed, 0 failed` - the shape `observed_cargo` records, unwrapped to its counts so the
+# same counting rule below applies to a Rust suite as to a Python one.
+CARGO_SUMMARY = re.compile(r"^cargo test: (?P<counts>\d+ passed, \d+ failed)")
+# `10 passed, 18 subtests passed` / `5 skipped` / `257 passed, 0 failed` - a run summary that is nothing
+# but counts, which is what `observed` keeps from pytest and from the 24 self-running test files.
+COUNT_LIST = re.compile(r"^(?P<counts>\d+ [a-z][a-z ]*(?:, \d+ [a-z][a-z ]*)*)$")
+COUNT_PAIRS = re.compile(r"(\d+) ([a-z][a-z ]*)")
+# The counts a summary reports without having executed anything: skipped tests were collected and
+# deselected tests were excluded. Everything else (passed, failed, errored, subtests passed) ran.
+NOT_EXECUTED = ("skipped", "deselected")
 
 
 def repo_default():
@@ -728,18 +771,62 @@ def result_for(results, test):
     return results.get(test) or {"status": "unmeasured", "result": "(no result recorded)", "tree": ""}
 
 
-def result_counts(results):
-    """{'ok': n, 'failed': n, 'unmeasured': n} - the tally behind the `# results:` header line.
+def executed_tests(entry):
+    """How many tests a recorded result actually executed, or None when the record cannot say.
 
-    Every test the lookup named has exactly one entry in `results`, so the three numbers always add up
-    to `counts_of(rows)["test_files"]`; `tests/unit/test_packet_tests.py` pins that sum, because the
-    day a listed file has no entry is the day the report is quietly shorter than the lookup (friction
-    item 46's "green by running nothing" shape).
+    friction item 206: PR #188's packet counted `tests/unit/test_export_policy.py` as `ok` on the
+    strength of `Ran 59 tests / OK (skipped=59)` - every test in that file skips in the published tree,
+    because the exporter itself is excluded from the export - so the summary at `tmp/review-188/tests.txt:18`
+    certified a release from eleven suites while one of them had executed nothing. The answer is read out
+    of the recorded line rather than stored beside it, because that line *is* the runner's own summary
+    (friction item 140) and every cache entry - including the ones written before this fix - already has
+    it, so there is no second value to disagree with and nothing to migrate.
+
+    The three shapes `observed` and `observed_cargo` write, and what each one says ran:
+
+      * `Ran 59 tests / OK (skipped=59)` - the `Ran` count minus the `skipped` count (a verdict with no
+        parentheses skipped nothing, so the whole count ran);
+      * `cargo test: 97 passed, 0 failed` - passed plus failed; and
+      * `10 passed, 18 subtests passed` / `5 skipped` - every count except `skipped` and `deselected`,
+        which are tests collected but not executed.
+
+    Anything else - `(no output; exit 0)`, `(not run: inside a test run)`, `(no result line; exit 1)
+    ...` - is a record that ran nothing and answers None, which `result_counts` puts on the
+    not-executed side: the defect being fixed is counting more certainty than a run produced.
     """
-    counts = {"ok": 0, "failed": 0, "unmeasured": 0}
+    result = (entry or {}).get("result", "")
+    ran = RAN_TOTAL.match(result)
+    if ran:
+        skipped = SKIPPED_TOTAL.search(result)
+        return max(int(ran.group(1)) - int(skipped.group(1) if skipped else 0), 0)
+    for pattern in (CARGO_SUMMARY, COUNT_LIST):
+        match = pattern.match(result)
+        if match:
+            return sum(int(number) for number, label in COUNT_PAIRS.findall(match.group("counts"))
+                       if not label.startswith(NOT_EXECUTED))
+    return None
+
+
+def result_counts(results):
+    """{'ok', 'ok_executed', 'ok_all_skipped', 'failed', 'unmeasured'} - the tally behind `# results:`.
+
+    Every test the lookup named has exactly one entry in `results`, so `ok + failed + unmeasured` still
+    adds up to `counts_of(rows)["test_files"]`; `tests/unit/test_packet_tests.py` pins that sum, because
+    the day a listed file has no entry is the day the report is quietly shorter than the lookup (friction
+    item 46's "green by running nothing" shape).
+
+    `ok` keeps the meaning it always had - every run that ended without a failure - and friction item
+    206 adds the split inside it: `ok_executed` is the ones that ran a test and `ok_all_skipped` is the
+    ones whose every test skipped (`Ran 59 tests / OK (skipped=59)`, `executed_tests`). An `ok` that
+    cannot say how many tests it ran counts as not executed, because the failure mode being fixed here
+    is a report that is more confident than the run it summarises.
+    """
+    counts = {"ok": 0, "ok_executed": 0, "ok_all_skipped": 0, "failed": 0, "unmeasured": 0}
     for entry in results.values():
         status = entry.get("status", "unmeasured")
         counts[status] = counts.get(status, 0) + 1
+        if status == "ok":
+            counts["ok_executed" if executed_tests(entry) else "ok_all_skipped"] += 1
     return counts
 
 
@@ -1489,8 +1576,12 @@ def render(rows, files, repo, tests_dir, source, results, head="", runner="", ti
         ("# test files searched: %d test_*.py file(s) under %s" % (len(files), tests_dir)),
         "# summary: %d test file(s) to run, %d of %d code path(s) with no test naming them"
         % (counts["test_files"], counts["code_without_test"], counts["code_paths"]),
-        "# results: %d ok, %d failed, %d unmeasured (friction item 140: what running them printed)"
-        % (measured["ok"], measured["failed"], measured["unmeasured"]),
+        # One `ok` used to cover both kinds (friction item 206: `Ran 59 tests / OK (skipped=59)` counted
+        # beside suites that ran), so the two numbers are printed even when one of them is zero.
+        "# results: %d ok (executed), %d ok (all skipped), %d failed, %d unmeasured "
+        "(friction item 140: what running them printed)"
+        % (measured["ok_executed"], measured["ok_all_skipped"], measured["failed"],
+           measured["unmeasured"]),
         "#",
     ])
     for path, found in rows:
@@ -1653,10 +1744,13 @@ def main(argv=None):
             sys.stderr.write("packet-tests: cannot write %s: %s\n" % (destination, error))
             return EXIT_CANNOT_ANSWER
         measured = result_counts(results)
+        # The same split the file's own `# results:` line makes (friction item 206), so a caller that
+        # reads the exit line instead of the file cannot read an all-skipped suite as a passing one.
         print("packet-tests: wrote %s (%d path(s), %d test file(s), %d code path(s) with no test, "
-              "%d test file(s) ok, %d failed, %d unmeasured)"
+              "%d test file(s) ok (%d executed, %d all skipped), %d failed, %d unmeasured)"
               % (destination, counts["paths"], counts["test_files"], counts["code_without_test"],
-                 measured["ok"], measured["failed"], measured["unmeasured"]))
+                 measured["ok"], measured["ok_executed"], measured["ok_all_skipped"],
+                 measured["failed"], measured["unmeasured"]))
     return exit_status(counts)
 
 

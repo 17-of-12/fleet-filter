@@ -250,7 +250,7 @@ class TheDrainBlocksAMissingVerdictWithoutRejecting(Scratch):
 
     A reject is a review's no, and the lifecycle says rejected. A missing fold means no path
     reviewed the CVE yet, and recording rejected for it would burn the state before a review
-    ever happened - the only way out of rejected is a person retracting a decision that was
+    ever happened - the only way out of rejected is a session retracting a decision that was
     never made.
     """
 

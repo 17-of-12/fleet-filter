@@ -39,8 +39,23 @@ A variant is enforceable by the gateway only if its URI pattern can be stated as
 Usage
 -----
     bin/render-gateway-detection.py [--store PATH] [--out PATH] [--stdout]
+                                    [--only SIG_ID] ... [--exclude SIG_ID] ...
 
-Exit status: 0 rendered; 1 the store produced nothing enforceable or a declaration was invalid.
+Which selections are renderable (friction-210)
+----------------------------------------------
+`--only`/`--exclude` exist so an A/B run can render two rule sets out of one store without editing
+the source of truth - `lab/xdb-127507/gw-ab.py` and `lab/iis-145705/gw-ab.py` both document
+`--only <CVE>` as their `with` arm. A selection is renderable when at least one variant it keeps is
+enforceable through one of the three surfaces `render()` writes, which is what `ENFORCEABLE_STATUSES`
+states and `main()` checks: `prefixes`/`shapes` (status `enforced`, a URI prefix or a header-value
+literal) and `body_markers` (status `body`). The check used to read the first of those only, so a
+body-marker-only entry - CVE-2026-143945, and the four upload-progress entries with the same shape -
+printed the section it had rendered, marker included, to stderr, exited 1 and left the file unwritten;
+the CVE-2026-143945 lane recorded that as forcing a full-store/`--exclude` A/B instead (the
+"Walls that looked like the bug and were not" section of docs/EXPLOIT-CORPUS.md).
+
+Exit status: 0 rendered; 1 a store with no variants, or a selection with nothing enforceable in it;
+2 `--only` named a signature the store does not contain.
 """
 
 import argparse
@@ -408,6 +423,36 @@ def toml_string(value):
     return '"%s"' % escaped
 
 
+# The statuses that mean the gateway will act on a variant, as opposed to naming it. `enforced` is
+# the request-side projection - a URI prefix (declared or derived) landing in `prefixes`, or a
+# header-value literal landing in `shapes`. `body` is the third surface: the variant's whole `match`
+# is a body marker, so the gateway does enforce it, just through `body_markers` rather than through
+# a URI prefix - which is what `render()` says out loud two lines from where it skips `body` from
+# the "not enforced by the gateway" comments, and what the CLI's refusal check did not agree with
+# (friction-210): it asked whether anything was in `prefixes`, so `--only CVE-2026-143945`
+# rendered the section, printed it to stderr, refused to write the file and exited 1. `log-only`,
+# `disabled` and `unsupported` stay outside the tuple - a variant in one of those states is exactly
+# what the refusal exists to catch, and dropping the check entirely would turn "nothing to enforce"
+# into a policy that says nothing.
+ENFORCEABLE_STATUSES = ("enforced", "body")
+
+
+def enforceable_references(rows):
+    """Return the references of the variants a rendered rule set enforces, over every surface.
+
+    `rows` is the third value `render()` returns, one `(reference, status, prefixes, reason)` tuple
+    per variant the selection kept. Deriving the answer from the rows rather than from the
+    `prefixes` pairs is the point of the helper: the two sets are not the same, because a `body`
+    variant is enforced through `body_markers` and carries no prefix - the mistake the comment above
+    describes. A variant whose only projection is a shape line while its status says `unsupported`
+    (CVE-2026-119618's two framing-only variants) is still counted through its signature's
+    `enforced` siblings; relabelling the shape surface's statuses is a separate question from the
+    one friction-210 reported, and this fix does not open it.
+    """
+    return [reference for reference, status, _prefixes, _reason in rows
+            if status in ENFORCEABLE_STATUSES]
+
+
 def render(store_text, store_path, selected=None, excluded=(), generated_at=None):
     """Render the `[detection]` section plus a provenance comment from the store text.
 
@@ -558,14 +603,18 @@ def main(argv=None):
         # for, and the run would look like "the signature changed nothing".
         sys.stderr.write("unknown signature id(s) in --only: %s\n" % ", ".join(unknown))
         return 2
-    rendered, enforced, rows = render(text, args.store,
-                                      selected=set(args.only) or None,
-                                      excluded=set(args.exclude))
+    rendered, _enforced, rows = render(text, args.store,
+                                       selected=set(args.only) or None,
+                                       excluded=set(args.exclude))
     if not rows:
         sys.stderr.write("store contains no signatures; refusing to write an empty detection section\n")
         return 1
-    if not enforced:
-        sys.stderr.write("no variant in the store is enforceable by the gateway; refusing to write\n%s" % rendered)
+    # Every enforceable surface, not the `prefixes` list alone - see `ENFORCEABLE_STATUSES` and
+    # `enforceable_references` above (friction-210), and the "Which selections are renderable"
+    # section of the module docstring.
+    if not enforceable_references(rows):
+        sys.stderr.write("no variant in this rule set is enforceable by the gateway; refusing to write\n%s"
+                         % rendered)
         return 1
 
     if args.out:

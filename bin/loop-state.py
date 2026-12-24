@@ -25,7 +25,7 @@ States:
               whole private tree, so most content reaches public that way, and the record is about the
               fact (is it out?) rather than about which door it used. `bin/reconcile-published.py`
               moves a record on that evidence when the tree already has the ledger manifest.
-  parked      the loop gave up; a person has to unstick it
+  parked      the loop gave up; only a session that re-opens the record unsticks it
   rejected    a review decided it is not work for this project
 
 `retracted` is not a state but a decision type: a rejection that no longer holds. The decisions ledger
@@ -85,14 +85,15 @@ def _journal_module():
 STATES = ("candidate", "decided", "working", "released", "reviewing", "published", "parked", "rejected")
 
 # Illegal moves are mostly about skipping the world. You cannot go from "decided" to "published"
-# without working and releasing, and you cannot leave "parked" without a person - the loop retrying
-# itself out of a park is how a permanently unworkable CVE burns sessions for a whole triage window.
+# without working and releasing, and you cannot leave "parked" without a session that re-opens the
+# record - the loop retrying itself out of a park is how a permanently unworkable CVE burns sessions
+# for a whole triage window.
 LEGAL = {
     "candidate": {"decided", "rejected", "parked"},
     "decided": {"working", "parked", "rejected"},
-    # `decided` is reachable from `working` on purpose: a person who unsticks a parked item, or fixes a
-    # worktree a session left broken, is putting it back in the queue, and refusing that would mean the
-    # only way to retry is to forge a record by hand.
+    # `decided` is reachable from `working` on purpose: a session that unsticks a parked item, or fixes
+    # a worktree a session left broken, is putting it back in the queue, and refusing that would mean
+    # the only way to retry is to forge a record by hand.
     "working": {"working", "released", "parked", "rejected", "decided"},
     "released": {"reviewing", "published", "working"},
     "reviewing": {"published", "released", "working", "parked"},
@@ -162,12 +163,12 @@ def transition(cve, target, because, owner="loop", force=False):
     record = load(cve)
     if (record["state"] == "parked" and target in ("decided", "working") and not force
             and owner in ("loop", "drain")):
-        # Parking means "this needs a person": the loop parked it for a reason the loop cannot resolve,
-        # and re-entering it would spend another session on the same wall. A person re-queues with
-        # --force, which is recorded like any other transition.
+        # Parking means "the loop stopped here": it parked the item for a reason the loop cannot
+        # resolve, and re-entering it would spend another session on the same wall. A session
+        # re-queues with --force, which is recorded like any other transition.
         # Both automated owners are refused here. --owner defaults to "loop", so a guard naming only
         # "drain" let every unqualified call walk a parked CVE back onto the queue without --force.
-        # A named owner - a person, or a decision lane that read the record and the environment - may
+        # A named owner - a session, or a decision lane that read the record and the environment - may
         # reopen a park it did not resolve, and its owner and reason are recorded.
         raise SystemExit("loop-state: refusing %s -> %s for %s (%s); %s may not reopen a park"
                          % (record["state"], target, cve, because,

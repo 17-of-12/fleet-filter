@@ -271,6 +271,83 @@ proc = subprocess.run([sys.executable, SCRIPT, "--store", missing, "--out", out]
                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 check(proc.returncode != 0, "a missing store path exits non-zero")
 
+# --- which selections --only can render (friction-210) ----------------------------------------------
+# `--only <CVE>` is how an A/B run renders its `with` arm (lab/xdb-127507/gw-ab.py,
+# lab/iis-145705/gw-ab.py), and the render used to gate the write on one thing: whether any selected
+# variant landed in `prefixes`. A variant whose whole `match` is a body marker is enforced through
+# `body_markers` instead (status `body`), so selecting one printed the section it *had* rendered -
+# marker included - to stderr, refused to write the file and exited 1. CVE-2026-143945 is the entry
+# that reported it; the matrix below is what stops the fix from degrading into "always exit 0", in
+# the same file and next to the check that was wrong.
+FIXTURES = [
+    {"id": "FIX-URI", "code": 0, "why": "a URI-prefix entry renders",
+     "variants": [{"name": "page", "tier": [1], "match": {"uri_regex": "^/fixme\\.php$"}}]},
+    {"id": "FIX-HEADER", "code": 0, "why": "a header-value entry renders too (friction-182's surface)",
+     "variants": [{"name": "token", "tier": [1],
+                   "match": {"header": "Authorization", "header_value": "bWl0ZWw6bWl0ZWw="}}]},
+    {"id": "FIX-BODY", "code": 0, "why": "a body-marker-only entry renders too (friction-210: it used to exit 1)",
+     "variants": [{"name": "marker", "tier": [1], "match": {"body_marker": "FIX_MARKER"}}]},
+    {"id": "FIX-LOGONLY", "code": 1, "why": "a tier-2-only entry is still refused (the gate was fixed, not removed)",
+     "variants": [{"name": "logged", "tier": [2], "match": {"uri_regex": "^/logged\\.php$"}}]},
+    {"id": "FIX-DISABLED", "code": 1, "why": "an enabled:false entry is still refused, for the same reason",
+     "variants": [{"name": "off", "enabled": False, "disabled_reason": "fixture",
+                   "match": {"uri_regex": "^/off\\.php$"}}]},
+    {"id": "FIX-NOPE", "code": 2, "why": "an id the store does not contain is refused, and not silently",
+     "variants": []},
+]
+fixture_store = os.path.join(work, "fixture-store.yaml")
+with open(fixture_store, "w") as handle:
+    handle.write(rgd.yaml.safe_dump(
+        {"signatures": [{"id": fixture["id"], "variants": fixture["variants"]}
+                        for fixture in FIXTURES if fixture["variants"]]},
+        default_flow_style=False))
+
+
+def run_cli(*args):
+    """Run the CLI and return (code, stdout, stderr), both streams captured.
+
+    The status alone is not the whole claim here: the defect exited 1 while printing a section, and
+    a fix could pass a status-only check by writing garbage, so every row below also reads the file
+    the run left on disk.
+    """
+    proc = subprocess.run([sys.executable, SCRIPT] + list(args),
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    return (proc.returncode, proc.stdout.decode("utf-8", "replace"),
+            proc.stderr.decode("utf-8", "replace"))
+
+
+for fixture in FIXTURES:
+    fixture_id, wanted, why = fixture["id"], fixture["code"], fixture["why"]
+    fixture_out = os.path.join(work, "only-%s.toml" % fixture_id)
+    code, _, _ = run_cli("--store", fixture_store, "--only", fixture_id, "--out", fixture_out)
+    check(code == wanted, "--only %s exits %d (%s)" % (fixture_id, wanted, why))
+    check((code == 0) == os.path.isfile(fixture_out),
+          "--only %s writes a file exactly when it exits 0" % fixture_id)
+
+body_only_path = os.path.join(work, "only-FIX-BODY.toml")
+body_only_render = open(body_only_path).read() if os.path.isfile(body_only_path) else ""
+check("FIX_MARKER" in body_only_render,
+      "the file --only FIX-BODY writes is the render that carries the marker it was asked for")
+if tomllib is not None and body_only_render:
+    parsed_body_only = tomllib.loads(body_only_render)
+    check(parsed_body_only["detection"]["body_markers"] == ["FIX_MARKER"]
+          and parsed_body_only["detection"]["prefixes"] == [],
+          "that file declares the marker and an empty prefixes list, and still parses as TOML")
+
+# The same question asked of the shipped store without hardcoding which ids qualify: a signature
+# whose every variant is `body` is the shape that was reported (CVE-2026-143945), and this stays
+# honest if the store grows more of them or retires the ones it has.
+shipped_body_only = sorted(
+    sig["id"] for sig in rgd.yaml.safe_load(store_text)["signatures"]
+    if sig.get("variants")
+    and {rgd.classify_variant(sig["id"], variant)[1] for variant in sig["variants"]} == {"body"})
+check(bool(shipped_body_only),
+      "the shipped store has body-marker-only signatures to check (%s)" % ", ".join(shipped_body_only))
+for sig_id in shipped_body_only:
+    code, _, _ = run_cli("--store", STORE, "--only", sig_id,
+                         "--out", os.path.join(work, "store-%s.toml" % sig_id))
+    check(code == 0, "--only %s exits 0 (body-marker-only entry of the shipped store)" % sig_id)
+
 
 # A signature edit changes the store's sha256, and every shipped topology policy embeds it in its
 # [detection] header. This file names the store, so it is one of the tests a session runs after

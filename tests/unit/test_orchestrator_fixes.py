@@ -106,7 +106,7 @@ class ParkingIsTerminal(unittest.TestCase):
         """A parked item left queued is a session spent hitting the same wall on every tick."""
         drain = read("bin", "cve-worker-drain.sh")
         self.assertIn("parked)", drain)
-        self.assertIn("a person has to requeue it", drain)
+        self.assertIn("a session has to requeue it", drain)
 
 
 class AttemptsAreEarned(unittest.TestCase):

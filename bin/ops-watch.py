@@ -2,7 +2,7 @@
 """Watch the release loop while nobody is looking, and record what it saw.
 
 Why this is a timer and not a `sleep 21600` in an agent session: the session ends, the timer does not.
-A watch that only exists while a person is watching is not a watch.
+A watch that only exists while someone is watching is not a watch.
 
 What it checks, per run:
 
@@ -17,7 +17,7 @@ What it checks, per run:
   disk          the run directories and logs are not filling the disk
 
 It repairs the one thing that is safe to repair unattended - an inactive unit it manages - and writes
-everything else to a log for a person to read. A watcher that "fixes" what it does not understand is
+everything else to a log for a session to read. A watcher that "fixes" what it does not understand is
 how a quiet failure becomes a loud one.
 
 Usage:
@@ -70,7 +70,9 @@ _document = _registry.load()
 SESSION_LANES = tuple(dict.fromkeys(
     os.path.basename(session["script"])
     for lane in _document.values() for session in lane["sessions"]))
-CEILING_PATTERN = re.compile(r'^TIMEOUT="\$\{[A-Z_]+:-(\d+)\}"', re.M)
+CEILING_PATTERN = re.compile(
+    r'^(?:TIMEOUT="\$\{[A-Z_]+:-|SESSION_TIMEOUT = int\(os\.environ\.get\("FLEET_FILTER_UNSTICK_TIMEOUT", ")(\d+)',
+    re.M)
 # Used only when no lane script can be read at all - an installed copy with no checkout behind it. It is
 # the longest ceiling the registry declares, so the fallback cannot under-report either.
 FALLBACK_CEILING_SECONDS = max(

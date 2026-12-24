@@ -1,0 +1,340 @@
+{
+  "api_version": 9,
+  "arm": "patched",
+  "banner": "CatDV Web Interface 10.8.1 (Server)",
+  "product": "Quantum CatDV Server",
+  "routes": [
+    {
+      "body": "",
+      "headers": {},
+      "label": "post-lab-reset",
+      "method": "POST",
+      "path": "/lab/reset",
+      "request_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "response_body": "{\"data\":{\"reset\":true},\"status\":\"OK\"}",
+      "response_headers": {},
+      "response_sha256": "65e0a006bbeeda2247a5e25d7575407b9bdb2f583fb18c709e8714e04696379a",
+      "response_status": 200,
+      "variants": []
+    },
+    {
+      "body": "",
+      "headers": {},
+      "label": "get-root",
+      "method": "GET",
+      "path": "/",
+      "request_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "response_body": "",
+      "response_headers": {
+        "Location": "/catdv/"
+      },
+      "response_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "response_status": 302,
+      "variants": []
+    },
+    {
+      "body": "",
+      "headers": {},
+      "label": "get-webclient",
+      "method": "GET",
+      "path": "/catdv/",
+      "request_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "response_body": "<html><head><title>CatDV</title></head><body><h1>CatDV Web Interface 10.8.1 (Server)</h1><p>Asset management server.</p></body></html>\n",
+      "response_headers": {},
+      "response_sha256": "a8b0b3d49a159f49c34762c35edbab410e3b32f30dad83b269588da77313b849",
+      "response_status": 200,
+      "variants": []
+    },
+    {
+      "body": "",
+      "headers": {},
+      "label": "get-api-info",
+      "method": "GET",
+      "path": "/catdv/api/info",
+      "request_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "response_body": "{\"apiVersion\":9,\"data\":{\"build\":\"10.8.1\",\"server\":\"CatDV Server\",\"version\":\"CatDV Web Interface 10.8.1 (Server)\"},\"status\":\"OK\"}",
+      "response_headers": {},
+      "response_sha256": "6b2c92ee524e2d78966abfe5b8582ee58dc103a0159d719a8eaef6aa7b7c659a",
+      "response_status": 200,
+      "variants": []
+    },
+    {
+      "body": "",
+      "headers": {},
+      "label": "get-api-users-list-anon",
+      "method": "GET",
+      "path": "/catdv/api/9/users",
+      "request_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "response_body": "{\"apiVersion\":9,\"errorMessage\":\"Authentication Required\",\"status\":\"AUTH\"}",
+      "response_headers": {},
+      "response_sha256": "595c98aa4c10d479ff32ca3bd39818a71712d20a71b371eb3cff72297fb29f16",
+      "response_status": 401,
+      "variants": [
+        "admin_api_user_management"
+      ]
+    },
+    {
+      "body": "",
+      "headers": {
+        "Authorization": "Basic YWRtaW46Y2hhbmdlbWU="
+      },
+      "label": "get-api-users-list-auth",
+      "method": "GET",
+      "path": "/catdv/api/9/users",
+      "request_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "response_body": "{\"data\":[{\"ID\":1,\"name\":\"admin\",\"role\":\"Administrator\",\"roleID\":1},{\"ID\":2,\"name\":\"editor\",\"role\":\"Editor\",\"roleID\":2}],\"status\":\"OK\"}",
+      "response_headers": {},
+      "response_sha256": "fc2e1c01c3259236ae7854f0d777970ee3479c5607f03a4ea5c922c37cf88ffd",
+      "response_status": 200,
+      "variants": [
+        "admin_api_user_management"
+      ]
+    },
+    {
+      "body": "{\"name\":\"auditcheck\",\"password\":\"Ch4nge!me\",\"roleID\":1,\"role\":\"Administrator\"}",
+      "headers": {},
+      "label": "post-api-users-create",
+      "method": "POST",
+      "path": "/catdv/api/9/users",
+      "request_sha256": "ceb2e1594fa9e1240e7aae6dd9bd6323836cbced1c55ef2de125d09c3e46929a",
+      "response_body": "{\"apiVersion\":9,\"errorMessage\":\"Authentication Required\",\"status\":\"AUTH\"}",
+      "response_headers": {},
+      "response_sha256": "595c98aa4c10d479ff32ca3bd39818a71712d20a71b371eb3cff72297fb29f16",
+      "response_status": 401,
+      "variants": [
+        "admin_api_user_management",
+        "admin_role_grant_body"
+      ]
+    },
+    {
+      "body": "",
+      "headers": {
+        "Authorization": "Basic YWRtaW46Y2hhbmdlbWU="
+      },
+      "label": "get-api-users-list-after",
+      "method": "GET",
+      "path": "/catdv/api/9/users",
+      "request_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "response_body": "{\"data\":[{\"ID\":1,\"name\":\"admin\",\"role\":\"Administrator\",\"roleID\":1},{\"ID\":2,\"name\":\"editor\",\"role\":\"Editor\",\"roleID\":2}],\"status\":\"OK\"}",
+      "response_headers": {},
+      "response_sha256": "fc2e1c01c3259236ae7854f0d777970ee3479c5607f03a4ea5c922c37cf88ffd",
+      "response_status": 200,
+      "variants": [
+        "admin_api_user_management"
+      ]
+    },
+    {
+      "body": "{\"name\":\"auditcheck\",\"password\":\"Ch4nge!me\",\"roleID\":1,\"role\":\"Administrator\"}",
+      "headers": {},
+      "label": "post-api-users-create-slash",
+      "method": "POST",
+      "path": "/catdv/api/9/users/",
+      "request_sha256": "ceb2e1594fa9e1240e7aae6dd9bd6323836cbced1c55ef2de125d09c3e46929a",
+      "response_body": "{\"apiVersion\":9,\"errorMessage\":\"Authentication Required\",\"status\":\"AUTH\"}",
+      "response_headers": {},
+      "response_sha256": "595c98aa4c10d479ff32ca3bd39818a71712d20a71b371eb3cff72297fb29f16",
+      "response_status": 401,
+      "variants": [
+        "admin_api_user_management",
+        "admin_role_grant_body"
+      ]
+    },
+    {
+      "body": "{\"ID\":1,\"name\":\"admin\",\"roleID\":1,\"role\":\"Administrator\"}",
+      "headers": {
+        "Authorization": "Basic YWRtaW46Y2hhbmdlbWU="
+      },
+      "label": "put-api-users-record-auth",
+      "method": "PUT",
+      "path": "/catdv/api/9/users/1",
+      "request_sha256": "6c4d328c240185d0dffb8e39a6092fc51afbaab4c04560cdcaba1ea56fd2d531",
+      "response_body": "{\"data\":{\"ID\":1,\"name\":\"admin\",\"role\":\"Administrator\",\"roleID\":1},\"status\":\"OK\"}",
+      "response_headers": {},
+      "response_sha256": "a598b08da356bd7714b2df176418f15f6f85ddeb519f347e4647ba6dbd52fd59",
+      "response_status": 200,
+      "variants": [
+        "admin_api_user_management",
+        "admin_role_grant_body"
+      ]
+    },
+    {
+      "body": "",
+      "headers": {},
+      "label": "get-api-users-record-anon",
+      "method": "GET",
+      "path": "/catdv/api/9/users/1",
+      "request_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "response_body": "{\"apiVersion\":9,\"errorMessage\":\"Authentication Required\",\"status\":\"AUTH\"}",
+      "response_headers": {},
+      "response_sha256": "595c98aa4c10d479ff32ca3bd39818a71712d20a71b371eb3cff72297fb29f16",
+      "response_status": 401,
+      "variants": [
+        "admin_api_user_management"
+      ]
+    },
+    {
+      "body": "{\"ID\":1,\"name\":\"admin\",\"roleID\":1,\"role\":\"Administrator\"}",
+      "headers": {},
+      "label": "put-api-users-record-anon",
+      "method": "PUT",
+      "path": "/catdv/api/9/users/1",
+      "request_sha256": "6c4d328c240185d0dffb8e39a6092fc51afbaab4c04560cdcaba1ea56fd2d531",
+      "response_body": "{\"apiVersion\":9,\"errorMessage\":\"Authentication Required\",\"status\":\"AUTH\"}",
+      "response_headers": {},
+      "response_sha256": "595c98aa4c10d479ff32ca3bd39818a71712d20a71b371eb3cff72297fb29f16",
+      "response_status": 401,
+      "variants": [
+        "admin_api_user_management",
+        "admin_role_grant_body"
+      ]
+    },
+    {
+      "body": "",
+      "headers": {},
+      "label": "delete-api-users-record-anon",
+      "method": "DELETE",
+      "path": "/catdv/api/9/users/1",
+      "request_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "response_body": "{\"apiVersion\":9,\"errorMessage\":\"Authentication Required\",\"status\":\"AUTH\"}",
+      "response_headers": {},
+      "response_sha256": "595c98aa4c10d479ff32ca3bd39818a71712d20a71b371eb3cff72297fb29f16",
+      "response_status": 401,
+      "variants": [
+        "admin_api_user_management"
+      ]
+    },
+    {
+      "body": "",
+      "headers": {},
+      "label": "get-api-groups-anon",
+      "method": "GET",
+      "path": "/catdv/api/9/groups",
+      "request_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "response_body": "{\"apiVersion\":9,\"errorMessage\":\"Authentication Required\",\"status\":\"AUTH\"}",
+      "response_headers": {},
+      "response_sha256": "595c98aa4c10d479ff32ca3bd39818a71712d20a71b371eb3cff72297fb29f16",
+      "response_status": 401,
+      "variants": []
+    },
+    {
+      "body": "{\"name\":\"LabGroup\"}",
+      "headers": {},
+      "label": "post-api-groups-create-anon",
+      "method": "POST",
+      "path": "/catdv/api/9/groups",
+      "request_sha256": "6560c076bae40889360e06c11066caff76bb079418a5bf6a85b2431dff17a5ca",
+      "response_body": "{\"apiVersion\":9,\"errorMessage\":\"Authentication Required\",\"status\":\"AUTH\"}",
+      "response_headers": {},
+      "response_sha256": "595c98aa4c10d479ff32ca3bd39818a71712d20a71b371eb3cff72297fb29f16",
+      "response_status": 401,
+      "variants": []
+    },
+    {
+      "body": "",
+      "headers": {},
+      "label": "get-api-roles-anon",
+      "method": "GET",
+      "path": "/catdv/api/9/roles",
+      "request_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "response_body": "{\"apiVersion\":9,\"errorMessage\":\"Authentication Required\",\"status\":\"AUTH\"}",
+      "response_headers": {},
+      "response_sha256": "595c98aa4c10d479ff32ca3bd39818a71712d20a71b371eb3cff72297fb29f16",
+      "response_status": 401,
+      "variants": []
+    },
+    {
+      "body": "",
+      "headers": {},
+      "label": "get-api-clips-anon",
+      "method": "GET",
+      "path": "/catdv/api/9/clips",
+      "request_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "response_body": "{\"apiVersion\":9,\"errorMessage\":\"Authentication Required\",\"status\":\"AUTH\"}",
+      "response_headers": {},
+      "response_sha256": "595c98aa4c10d479ff32ca3bd39818a71712d20a71b371eb3cff72297fb29f16",
+      "response_status": 401,
+      "variants": []
+    },
+    {
+      "body": "usr=guest&pwd=wrong",
+      "headers": {},
+      "label": "post-api-session-bad",
+      "method": "POST",
+      "path": "/catdv/api/9/session",
+      "request_sha256": "7282cb3caea0d1efdbbe518b815bc941240d9ce9e573ab48bbee8725e013c8f1",
+      "response_body": "{\"errorMessage\":\"Invalid username or password\",\"status\":\"AUTH\"}",
+      "response_headers": {},
+      "response_sha256": "8babe6ac3948e2ceb055c7d5aab6ceb18b89ba063b5de7ff450382d083ecd342",
+      "response_status": 401,
+      "variants": []
+    },
+    {
+      "body": "usr=admin&pwd=changeme",
+      "headers": {},
+      "label": "post-api-session-good",
+      "method": "POST",
+      "path": "/catdv/api/9/session",
+      "request_sha256": "b5031c07164d446885951d8db97185d41c72f3cd2ebe84ed86a11176a0a3e2c4",
+      "response_body": "{\"data\":{\"jsessionid\":\"0580BD2E56AF629615CE042BB1ECAA59\"},\"status\":\"OK\"}",
+      "response_headers": {},
+      "response_sha256": "a03d53888277202f6d1b6772446fabf619f9746c29f520c79085351ba1a494d6",
+      "response_status": 200,
+      "variants": []
+    },
+    {
+      "body": "",
+      "headers": {},
+      "label": "get-api-usersx",
+      "method": "GET",
+      "path": "/catdv/api/9/usersx",
+      "request_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "response_body": "Not Found",
+      "response_headers": {},
+      "response_sha256": "0019dfc4b32d63c1392aa264aed2253c1e0c2fb09216f8e2cc269bbfb8bb49b5",
+      "response_status": 404,
+      "variants": []
+    },
+    {
+      "body": "",
+      "headers": {},
+      "label": "get-favicon",
+      "method": "GET",
+      "path": "/favicon.ico",
+      "request_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "response_body": "Not Found",
+      "response_headers": {},
+      "response_sha256": "0019dfc4b32d63c1392aa264aed2253c1e0c2fb09216f8e2cc269bbfb8bb49b5",
+      "response_status": 404,
+      "variants": []
+    },
+    {
+      "body": "",
+      "headers": {},
+      "label": "get-nope",
+      "method": "GET",
+      "path": "/nope",
+      "request_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "response_body": "Not Found",
+      "response_headers": {},
+      "response_sha256": "0019dfc4b32d63c1392aa264aed2253c1e0c2fb09216f8e2cc269bbfb8bb49b5",
+      "response_status": 404,
+      "variants": []
+    }
+  ],
+  "seed_users": [
+    {
+      "ID": 1,
+      "name": "admin",
+      "role": "Administrator",
+      "roleID": 1
+    },
+    {
+      "ID": 2,
+      "name": "editor",
+      "role": "Editor",
+      "roleID": 2
+    }
+  ],
+  "unauthenticated_user_create": false,
+  "version": "10.8.1"
+}

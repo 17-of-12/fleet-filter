@@ -306,6 +306,53 @@
           "RandomizedDelaySec": "120"
         }
       }
+    },
+    {
+      "name": "unstick",
+      "chain": [
+        "bin/unstick.py"
+      ],
+      "sessions": [
+        {
+          "script": "bin/unstick.py",
+          "variable": "FLEET_FILTER_UNSTICK_TIMEOUT",
+          "seconds": 7200,
+          "owner_step": "bin/unstick.py"
+        }
+      ],
+      "item_argument": null,
+      "cadence_seconds": 900,
+      "dispatcher_driven": true,
+      "agent": "unstick",
+      "install": {
+        "bin/unstick.py": "fleet-filter-unstick",
+        "bin/goals.py": "fleet-filter-goals"
+      },
+      "unit": {
+        "service": "fleet-filter-unstick.service",
+        "timer": "fleet-filter-unstick.timer",
+        "description": "Work one stalled loop goal with a bounded session",
+        "timer_description": "Dispatch the unstick lane every fifteen minutes",
+        "documentation": "file:<repository>/docs/operations/RELEASE-LOOP.md",
+        "environment": {
+          "HOME": "/home/operator",
+          "PATH": "/home/operator/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:/bin",
+          "FLEET_FILTER_REPO": "<repository>",
+          "FLEET_FILTER_STATE": "/var/lib/fleet-filter",
+          "FLEET_FILTER_UNSTICK_TIMEOUT": "7200",
+          "GIT_TERMINAL_PROMPT": "0"
+        },
+        "notes": [
+          "One session at a time globally: the dispatcher's lane lease plus the shared-session flock with\n the friction worker keep two repair sessions off one checkout.",
+          "The unit ceiling covers the 7200s session plus verification; the session's own timeout fires first."
+        ],
+        "nice": 10,
+        "timeout_start_sec": 12600,
+        "schedule": {
+          "OnCalendar": "*:04/15",
+          "Persistent": "true"
+        }
+      }
     }
   ]
 }

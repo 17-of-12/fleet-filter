@@ -8,6 +8,20 @@ Pre-1.0, a breaking change to the policy schema or the detection store bumps the
 project will not cut a 1.0 until the policy format has survived a release without a schema change.
 
 ## [Unreleased]
+### Added
+
+- **Goals and bounded unstick repair.** `bin/goals.py` measures nine named goals over artifacts the
+  loop already writes (git, journal, leases, GitHub, systemctl, installed files) with four verdicts:
+  `satisfied`, `violated`, `suppressed` (stated by-design exception) and `unknown` (cannot look, never
+  folded into yes or no), keeping episodes and append-only history and answering `certify --hours 24`.
+  `bin/unstick.py` is the repair driver, declared as the `unstick` lane: when a goal is violated past
+  its grace it pins the predicate closure, launches one bounded `pi -p` session, and re-runs the
+  pinned predicate so the session cannot pass by editing the check (a live-only pass is recorded
+  `predicate-changed`); three failed attempts mark the goal stuck until `goals.py reopen`. The
+  friction worker and the driver share a session lock. The digest's first section and "Running
+  unattended" now read the goal episodes and history; the old probe (`bin/pipeline-health.py`), the
+  clean-day certifier (`bin/certify-clean-day.py`) and the ops-watch/stuck-watch timers were retired
+  in the same change. `bin/ops-watch.py` remains as the measurement library the goals reader imports.
 
 ## [0.2.0] - 2026-11-28
 ### Added

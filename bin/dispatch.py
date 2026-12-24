@@ -181,7 +181,7 @@ LANE_PREFIX = _leases.LANE_PREFIX
 # only to stop the maintenance lanes: a 2026-12-20 pass put a 4 h worker session ahead of everything
 # and release PRs piled up behind it. The worker lane runs in its own dispatch pass on its own lane
 # lease; the maintenance lanes keep the checkout lease. See bin/loop-units.py for the two timers.
-CHECKOUT_FREE_LANES = {"cve-worker"}
+CHECKOUT_FREE_LANES = {"cve-worker", "unstick"}
 LEASE_GRACE = _leases.LEASE_GRACE
 UNREADABLE_GRACE = _leases.UNREADABLE_GRACE
 HEARTBEAT_ENV = _leases.HEARTBEAT_ENV
@@ -210,10 +210,11 @@ release = _leases.release
 lease_rows = _leases.lease_rows
 
 # The lifecycle states the dispatcher does not pick up, with the rule's own reason. Read off
-# bin/loop-state.py's table rather than invented here: `parked` needs a person, `rejected` is a
-# decision, and `released`, `reviewing` and `published` have moved on to the release lanes.
+# bin/loop-state.py's table rather than invented here: `parked` needs a session to re-open it,
+# `rejected` is a decision, and `released`, `reviewing` and `published` have moved on to the
+# release lanes.
 SKIP_STATES = collections.OrderedDict((
-    ("parked", "the record says parked: only a person unsticks it"),
+    ("parked", "the record says parked: only a session that re-opens the record unsticks it"),
     ("rejected", "the record says rejected: a decision refuses this work"),
     ("published", "the record says published: the work is done and merged"),
     ("released", "the record says released: the release lane owns it now, not the worker"),

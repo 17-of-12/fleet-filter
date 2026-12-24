@@ -1,0 +1,15 @@
+# GENERATED from config/lanes.json by bin/lane-registry.py emit-units.
+# Edit the registry, then run that command; lane-registry.py check compares this file
+# byte for byte with what the registry produces.
+# unstick: Dispatch the unstick lane every fifteen minutes
+
+[Unit]
+Description=Dispatch the unstick lane every fifteen minutes
+
+[Timer]
+OnCalendar=*:04/15
+Persistent=true
+Unit=fleet-filter-unstick.service
+
+[Install]
+WantedBy=timers.target

@@ -465,7 +465,7 @@ class ABranchOffMainIsNotRepublishedOnto(unittest.TestCase):
     over that same base, because the export is the whole private HEAD and the intervening 1090 were the
     php-151056 lane that had merged on main since the base. The pull request was widened instead of
     updated, and after that `bin/publish-review.py --pr 162 --verdict pass` refuses (exit 3, base stale)
-    and `bin/recut-pr.py --pr 162` exits 1 ('the branch conflicts with main; a person has to resolve
+    and `bin/recut-pr.py --pr 162` exits 1 ('the branch conflicts with main; a session has to resolve
     it'), so the review cannot be recorded at all even though the fix is on the branch.
 
     The rule this suite pins is the one that stops the widening where it starts: a branch may only be

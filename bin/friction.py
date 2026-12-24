@@ -12,8 +12,8 @@ session, and by then the context has been compacted many times over.
 This loop is the long-session regime. A worker session holds one CVE for two hours and a review holds
 one pull request for ninety minutes, so an instruction that only fires at the end fires when it is least
 likely to be remembered. The reports go here instead, one line each, at the moment a check fails or a
-default surprises the session - and they are read by the digest, adjudicated by a person, and (when
-accepted) turned into a change on disk before the next session starts.
+default surprises the session - and they are read by the digest, adjudicated by the review session, and
+(when accepted) turned into a change on disk before the next session starts.
 
 Record shape
 ------------
@@ -166,7 +166,8 @@ def _stamp(text):
         return 0.0
 
 
-# What a --repro has to be able to do before its exit status means anything (friction-117).
+# What a --repro has to be able to do before its exit status means anything (friction-117,
+# friction-209).
 #
 # `add` below records the exit status of --repro as the proof of a report, which makes that status the
 # whole evidence - and a status says something about the reported subject only when the command can
@@ -176,8 +177,11 @@ def _stamp(text):
 # while `./bin/check.sh --all` exits 0. The ledger therefore certified a Python parse error as the
 # reproduction of a defect about the test gate, and the session later assigned to fix it spent a full
 # gate run plus git archaeology rediscovering the command the record should have held. The block below
-# reads a command line the way the shell would and refuses the one shape that cannot be evidence: a
-# program asked to execute a file written in a language it does not run.
+# reads a command line the way the shell would and refuses the two shapes that cannot be evidence: a
+# program asked to execute a file written in a language it does not run (`invocation_fault`,
+# friction-114/117), and a search command whose pattern is not the text the file holds
+# (`pattern_fault`, friction-209 - a grep written without the quotes the code has exits 1 before the fix
+# and after it, so its status measured the transcription and not the defect).
 #
 PYTHON_NAMES = re.compile(r"^python(?:[0-9](?:\.[0-9]+)?)?[emw]?$")
 SHELL_NAMES = ("sh", "bash", "dash", "ksh", "zsh", "mksh", "rbash", "ash", "csh", "tcsh", "fish", "pwsh")
@@ -325,12 +329,150 @@ def invocation_fault(repro):
     return None
 
 
+# Search programs, whose exit status is decided by a pattern a person typed (friction-209). `git grep` is
+# deliberately absent: its first word is a subcommand, so telling its pattern from its arguments needs
+# git's grammar, and a check that guesses at a pattern is worse than one that stays silent.
+SEARCH_PROGRAMS = ("grep", "egrep", "fgrep", "ugrep", "rg", "ag", "ack", "sift")
+QUOTE_CHARS = "\"'`"
+# Above this size a file is not something a --repro was quoting a line out of; skip it rather than read
+# it into every report the lane files.
+MAX_PATTERN_FILE = 4 << 20
+# Search flags whose next word belongs to the flag rather than being the pattern: `-m 5`, `-A 2`,
+# `-f FILE`, `--include '*.py'`, `--glob`, `--type`. Knowing them is what stops `-m 5` from being read
+# as "the pattern is 5".
+SEARCH_VALUE_FLAGS = ("-m", "-A", "-B", "-C", "-f", "--max-count", "--after-context", "--before-context",
+                      "--context", "--file", "--include", "--exclude", "--glob", "-g", "--type", "-t")
+# The backslash escapes bash removes inside double quotes. shlex keeps them, so `"spec=+\$ref"` tokenises
+# to a word carrying a backslash the shell never hands the program - the exact spelling friction-209's
+# repro was filed with. `\\` is deliberately not in the set: a lone pair could have been written inside
+# single quotes, where bash keeps both characters, and a value this function gets wrong may only ever
+# cost a check, never invent a refusal (see `pattern_fault`).
+SHELL_ESCAPES = re.compile(r"\\([`$\"])")
+
+
+def shell_value(word):
+    """What the shell actually passes a program for this word, once its own quoting is applied."""
+    return SHELL_ESCAPES.sub(r"\1", word)
+
+
+def _without_quotes(text):
+    """`text` with every quote character removed - the file's own answer to 'how is this line quoted'."""
+    return text.translate(dict((ord(char), None) for char in QUOTE_CHARS))
+
+
+def pattern_fault(repro):
+    """Why a search command's --repro proves nothing, or None when its pattern is written correctly.
+
+    friction-209's record held `grep -c "spec=+\\$ref:\\$destination" bin/review-packet.sh` while the line
+    it was quoting reads `spec="+$ref:$destination"`. The pattern omits the quotes, so it matches nothing
+    on a tree that already carries the fix and never matched the broken line either: the command exited 1
+    before the fix and exits 1 after it, and the ledger certified a status that could not change. The
+    session assigned the item spent its time on `git show b47f1dbf^` to find out the fix had landed, and
+    nearly 'fixed' a correct line by rewriting it into the unquoted form the grep wanted.
+
+    A search command's status is a fact about its pattern, so the pattern has to be checked against the
+    file the way the command reads it. One shape is refused here: a pattern that is absent from the file
+    as written and present once the file's quote characters are removed - a line copied out of the source
+    with its quoting lost. Then the status measures the transcription, not the code, and the refusal
+    quotes the line the file actually holds. A pattern that matches outright is left to the exit-status
+    rule in `add` (the command exits 0, so nothing failed), and a pattern that matches nothing in either
+    form is a report about a string the file does not have - the normal case for 'X is missing', and the
+    one this rule must not touch.
+    """
+    for words in _segments(repro):
+        while words and ASSIGN_PREFIX.match(words[0]):
+            words = words[1:]
+        if not words or os.path.basename(words[0]) not in SEARCH_PROGRAMS:
+            continue
+        raw_pattern, raw_target = _search_operands(words)
+        pattern, target = shell_value(raw_pattern or ""), shell_value(raw_target or "")
+        if not pattern.strip() or not target or not os.path.isfile(target):
+            continue                      # a directory, a glob, or a file that is not there: no opinion
+        if os.path.getsize(target) > MAX_PATTERN_FILE:
+            continue
+        try:
+            with open(target, "r", errors="replace") as handle:
+                text = handle.read(MAX_PATTERN_FILE)
+        except (OSError, ValueError):
+            continue
+        if pattern in text:
+            continue                      # the command matches, so it exits 0 and `add` refuses on that
+        lines = [(number, line) for number, line in enumerate(text.splitlines(), start=1)
+                 if pattern in _without_quotes(line)]
+        if not lines:
+            continue                      # the file simply lacks the string: that is the report, not a fault
+        number, quoted = lines[0]
+        return ('the pattern %s is not how %s writes it: line %d reads `%s`, and the pattern only matches '
+                'it with the quotes removed, so the command exits 1 whatever that line says; grep for the '
+                'text the file holds instead' % (pattern, target, number, quoted.strip()))
+    return None
+
+
+def _search_operands(words):
+    """The (pattern, file) a search command names, or (None, None) when the words do not say clearly.
+
+    `invocations` reads a command line looking for a *file*, which is the wrong question to ask a
+    `grep`: its first operand is a pattern and its file comes after it. The flags in between are the
+    risk, so only the shapes this function can read are answered, longest form first: `-e PATTERN`,
+    `--regexp=PATTERN` and `-ePATTERN` all name the pattern itself; the flags in SEARCH_VALUE_FLAGS
+    (`-m 5`, `-A 2`, `-f FILE`, `--include '*.py'`) are walked past together with the value they own - a
+    `for` loop cannot skip a word it has already named, so this walks `index` by hand; every other
+    leading `-flag` is a switch (`-c`, `-n`, `-rn`) and is skipped; the first remaining word is the
+    pattern and the next is the file. A command the function cannot read that way yields nothing rather
+    than a guess, because a pattern guessed here refuses a report that had nothing wrong with it.
+    """
+    index, pattern = 1, None
+    while index < len(words):
+        word = words[index]
+        if word in ("-e", "--regexp"):                 # the pattern is the word after the flag
+            if index + 1 >= len(words):
+                return None, None
+            pattern, index = words[index + 1], index + 1
+            break
+        if word.startswith("--regexp="):               # the pattern is the half after the equals
+            pattern = word.split("=", 1)[1]
+            break
+        if word.startswith("-e") and len(word) > 2:    # `-ePATTERN`, the same flag with its word attached
+            pattern = word[2:]
+            break
+        if word.startswith("-") and "=" in word:       # `--include='*.py'` carries its own value
+            index += 1
+            continue
+        if word in SEARCH_VALUE_FLAGS:                 # `-m 5`: the flag and its value go together
+            index += 2
+            continue
+        if NON_ARGUMENT.match(word):                   # a leftover `|`, `&`, paren or redirect
+            index += 1
+            continue
+        if word.startswith("-"):                       # `-c`, `-n`, `--silent`: switches, no operand
+            index += 1
+            continue
+        pattern = word
+        break
+    if pattern is None or not pattern.strip():
+        return None, None
+    return pattern, _file_argument(words[index + 1:])[0]
+
+
+def proof_fault(repro):
+    """Every way this --repro's exit status can fail to be evidence about the code it reports on.
+
+    Two classes, both learned from an accepted record that could not be verified: a program asked to run a
+    file it cannot execute (friction-114, judged by `invocation_fault`) and a search pattern that is a
+    mis-transcription of the line it quotes (friction-209, judged by `pattern_fault`). Either answer is
+    enough to refuse a report; the record of a forced one keeps the answer in `proof.fault`.
+    """
+    return invocation_fault(repro) or pattern_fault(repro)
+
+
 def add(lane, what, kind="tool", where="", cve="", state=None, repro=None):
     """Record one friction item and return it with its assigned id.
 
     The --repro is judged before the report is written: it has to fail (a passing command means nothing is
-    in the way) and it has to be capable of running the file it names (friction-117), because an exit
-    status from a command that could not execute its own file is not evidence about the subject reported.
+    in the way) and it has to be capable of measuring what the report claims (friction-117 judged the
+    interpreter with `invocation_fault`, friction-209 the search pattern with `pattern_fault`; both are
+    reached through `proof_fault`), because an exit status from a command that could not run its own file,
+    or from a pattern that cannot match the code it quotes, is not evidence about the subject reported.
     FLEET_FILTER_FRICTION_FORCE files either way and records the reason as `proof.fault`.
 
     The directory the command ran in is stored as `proof.cwd`: a relative path in the command names the
@@ -351,11 +493,11 @@ def add(lane, what, kind="tool", where="", cve="", state=None, repro=None):
         # `import` is ImageMagick's screen capture, so a shell ran it with a window named sys, wrote a
         # 22 MB PostScript called `sys` into the checkout and blocked on the display for the full 120s
         # timeout. Three lanes then refused to run on the stray file, and it was traced to this test.
-        fault = invocation_fault(repro)
+        fault = proof_fault(repro)
         if fault and not os.environ.get("FLEET_FILTER_FRICTION_FORCE"):
             raise SystemExit(
-                "friction: the reproduction command cannot execute the file it names - do not file this.\n"
-                "  command: %s\n  why:     %s" % (repro, fault))
+                "friction: the reproduction command cannot be the evidence for this report - do not file "
+                "it.\n  command: %s\n  why:     %s" % (repro, fault))
         done = subprocess.run(repro, shell=True, capture_output=True, text=True, timeout=120)
         proof = {"repro": repro, "exit": done.returncode, "cwd": os.getcwd(),
                  "output": (done.stdout + done.stderr).strip().splitlines()[:2]}

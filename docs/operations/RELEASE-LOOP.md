@@ -1,6 +1,6 @@
 # The release loop
 
-How a vulnerability becomes a merged signature without a person in the path, what each stage guarantees,
+How a vulnerability becomes a merged signature with no human in the path, what each stage guarantees,
 and how it fails when it fails.
 
 This document describes what is implemented. Where something is not implemented, it says so in the
@@ -78,7 +78,7 @@ corrupting the pipeline.
 | `policy-publish` | 15 min | renders and signs per-host policy bundles |
 | `publish-drift` | 1 h at :41 | publishes the tree when it has drifted ahead of the published one |
 | `ops-watch` | 6 h | records timer, queue, PR and disk state; repairs only an inactive unit it manages |
-| `digest` | daily 07:12 | one page: what needs a person, what changed, what is waiting, loop health |
+| `digest` | daily 07:12 | one page: what needs a session, what changed, what is waiting, loop health |
 | `github-audit` | weekly | eight repository security settings, read from the API fields that carry them |
 | `scratch-prune` | daily 04:37 | reaps `tmp/`: the scratch every tool writes and none of them reaped - 48 h for tool scratch, 30 days for packets and captures (friction-131) |
 
@@ -100,20 +100,17 @@ the lease. The lanes are now split by what they need:
   gate is not green or whose verdict failed and requeue its CVE; republish a `released` record with no
   pull request through `release-cve.sh --pr-only`), and `bin/loop-state.py reconcile` (queue hygiene:
   retire a live `.json` beside its `.json.done`, drop orphan `.attempts`).
-- `bin/pipeline-health.py` answers "is anything stuck" as one exit status over records, queue, lanes,
-  pull requests, drift and unpushed commits. `fleet-filter-stuck-watch.timer` runs it every 15 minutes
-  and appends one block per run to `/var/lib/fleet-filter/stuck-watch.log`: `== <time>` followed by
-  `NOTHING STUCK (...)` or one `STUCK: <finding>` line each.
-- `bin/certify-clean-day.py` reads that archive: exit 0 when it holds a continuous 24 h stretch of clean
-  samples no more than 20 minutes apart, every cadence lane ran successfully inside it and at least one
-  cve-worker session closed `ran`; exit 1 with the reason otherwise.
+- `bin/goals.py` answers "is anything wrong" as nine deterministic goal verdicts (see "Goals and the
+  unstick loop" below); `bin/unstick.py`, the `unstick` lane, repairs a stalled goal with one bounded
+  `pi -p` session and verifies it with the pinned predicate. The old probe and the clean-day
+  certifier were deleted on 2026-12-23; `goals.py certify` replaces the certifier.
 
-Two rules the clean-day window depends on. A dependabot bump merged on public must be carried into the
+Two rules keep a certified stretch honest. A dependabot bump merged on public must be carried into the
 private tree first - `bin/pr-review-worker.sh`'s merge path calls `bin/ingest-public-bump.py --pr N`,
 which applies the diff under `bin/worktree-lock.sh` and refuses the merge when it no longer applies,
 because a public-only commit makes `publish-public.sh --verify-stamp` refuse every later publish (PR
-#178, 2026-12-21). And no manual edit or publish in the shared checkout while the clock runs: the probe
-measures the loop's own leases and rows, so a hand-run session collides with a pass and resets the
+#178, 2026-12-21). And no manual edit or publish in the shared checkout while the clock runs: the goals
+measure the loop's own leases and rows, so a hand-run session collides with a pass and resets the
 stretch (the 18:43Z failures of 2026-12-21 were one).
 
 ## One work item
@@ -356,7 +353,7 @@ candidate ─┬─► decided ─┬─► working ─┬─► released ─┬
 | released | reviewing, published, working |
 | reviewing | published, released, working, parked |
 | published | reviewing, released |
-| parked | decided, working — only a person unsticks it |
+| parked | decided, working — only a session that re-opens the record unsticks it |
 | rejected | candidate, decided (a retraction) |
 
 That table **is** `LEGAL` in `bin/loop-state.py`; it is written out as a table because a drawn diagram
@@ -404,7 +401,7 @@ ledger that only lists wins is selling.
 | review finds defects | fix commits, republish, re-review — same PR where possible |
 | public and private trees differ | `publish-drift` opens a release pull request |
 | unit inactive | `ops-watch` starts it, if it manages that unit; everything else is reported |
-| anything else | the digest lists it under **Needs a person**, and says so in one line |
+| anything else | the digest lists it under **Needs a session**, and says so in one line |
 
 ## Reading the loop without babysitting it
 
@@ -459,8 +456,8 @@ to replace.
 
 ```bash
 sudo systemctl enable --now fleet-filter-dispatch.timer fleet-filter-policy-publish.timer \
-    fleet-filter-ops-watch.timer fleet-filter-digest.timer fleet-filter-github-audit.timer \
-    fleet-filter-scratch-prune.timer
+    fleet-filter-digest.timer fleet-filter-github-audit.timer fleet-filter-scratch-prune.timer \
+    fleet-filter-unstick-dispatch.timer
 ```
 
 Deployment order matters: the gateway binary that validates rendered policy must be built from the same
@@ -485,3 +482,40 @@ happened here for a day; `ops-watch` now compares the binary's mtime with the st
 - Cross-host attacker classification is **not bundled**. Signed policy delivery and local quarantine
   are; distributing classifications needs your monitoring or orchestration layer.
 - The agent is **not in the request path**. It proposes controls; deterministic code applies them.
+
+## Goals and the unstick loop (2026-12-23)
+
+The loop's self-monitoring is a small deterministic facts reader plus one bounded general-purpose
+repair session, not a growing rulebook. The boundary: deterministic code owns measurement, safety
+(leases, locks, budgets, attempt ceilings) and verification; a `pi -p` session owns diagnosis and
+repair, and never decides whether it succeeded.
+
+`bin/goals.py` evaluates nine goals and returns one of `satisfied`, `violated(evidence)`,
+`suppressed(reason)` (a stated by-design exception: open release pull request, live session, spent
+budget, busy lock) or `unknown(reason)` (could not look - never folded into yes or no):
+
+    github-reachable  published-current  pr-verdicts  queue-moving  friction-moving
+    runtime-installed  gateway-current  gate-green  private-pushed
+
+Episodes live in `$FLEET_FILTER_STATE/goals/<goal>.json` (violation clock, attempts, next retry,
+stuck_at) with append-only history beside them. `goals.py certify --hours 24` reads the aggregate
+history (`checks.jsonl`) and replaces the old "no lane failure" proxy: all goals satisfied or
+suppressed for a continuous stretch, samples no more than 20 minutes apart, no open stuck episode.
+
+`bin/unstick.py` is the driver, declared as the `unstick` lane in `config/lanes.json`:
+
+* a goal becomes eligible when violated for its grace period, attempts < 3 and the 30/60/120-minute
+  backoff has expired; one session per pass (the lane's own lease), 6/day budget (kind `unstick`),
+  7200s ceiling and the shared stall watchdog;
+* before spawning it copies the predicate closure (`goals.py` and the measurement helpers it loads)
+  into `$FLEET_FILTER_STATE/unstick/<goal>-<attempt>/pin/bin/` and re-runs THE PINNED COPY
+  afterwards - the session's report is never proof, and a session that edits the live predicate
+  while pinned fails is recorded as `predicate-changed` (a failed attempt);
+* after three failed attempts the goal is recorded stuck and no further session is launched for it;
+  `goals.py reopen --goal NAME --because TEXT` resets attempts while keeping the history;
+* the friction worker and the unstick driver share `$FLEET_FILTER_STATE/shared-session.lock` so two
+  checkout-editing sessions never overlap.
+
+The lane has its own 15-minute dispatcher (`fleet-filter-unstick-dispatch.timer`). The digest's
+first section and its "Running unattended" section read the goal episodes and history; the old probe, the clean-day certifier, and the ops-watch/stuck-watch timers were retired in the same
+change.

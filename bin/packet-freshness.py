@@ -108,6 +108,37 @@ What would change the call: a caller that treats 3 as "rebuild anyway" can keep 
 line names `bin/recut-pr.py` in both cases - and if GitHub's `mergeable_state` grows another value
 meaning "cannot merge as-is", it joins `MERGEABLE_STALE` rather than becoming a fifth status.
 
+A merged pull request answers `merged` (friction item 207)
+----------------------------------------------------------
+Three statuses covered every pull request until one of them finished. PR #189 merged, and `--check` on its
+packet answered `stale_base` - "base moved: ... the pull request needs bin/recut-pr.py" - which sent a
+session to re-cut a pull request that had already merged. That is the defect friction item 130 fixed in
+`bin/publish-review.py`: a merged pull request keeps the base it was cut from while `main` moves to its
+merge commit, so the base comparison cannot tell "this merge happened" from "this branch needs a re-cut"
+and answers both with "recut". `bin/publish-review.py:1641` now asks whether the pull request merged
+before it asks whether the base moved, and answers `#109 is already merged (<sha>)` with exit 0; this
+module is the same defect one command earlier, and it gets the same answer.
+
+So `merged` is a status, and the two halves stop being asked about a pull request that has merged:
+
+  * `merged` / 0 - the pull request has merged, so nothing is rebuilt and nothing is re-cut. The shared 0
+    is the conservative half of the call: it is what `bin/publish-review.py` already answers with
+    ("0 ... when the pull request had already merged"), so the two scripts that report on one pull
+    request give one code for one fact instead of two tables to learn (friction item 166's rule about a
+    shared 3,
+    applied the other way), and `bin/lane-preconditions.py:86` already maps two verdicts onto 0 for the
+    same reason. What would change the call: a caller that has to tell "reuse this packet" from "the work
+    is done" *in code* rather than by reading the status word - it should get its own code, and the
+    precedent to copy is the number `bin/publish-review.py` uses, not a new one.
+  * a merged pull request reports no base reason. `base moved` and `mergeable_state: behind|dirty` are
+    what a merge leaves behind - the base tip becomes the merge commit while the pull request's own
+    `base.sha` stays where it was - so printing them would repeat the exact sentence the report was filed
+    over. The head half is still asked, because a packet that does not match the merged head is a real
+    difference and not an artefact of the merge.
+  * a pull request that is closed *without* merging is not `merged`. It still needs a verdict or an
+    explanation, so it keeps answering `stale`/`stale_base` as it always did; widening this status to
+    "closed" would need its own word and a reason naming `bin/close-published-releases.py`.
+
 Usage
 -----
     bin/packet-freshness.py --packet tmp/review-80                    # ask GitHub
@@ -121,7 +152,10 @@ caller wants that pairing checked rather than assumed.
 
 Exit status is the answer, so a gate can branch on it:
 
-    0  the packet still describes the pull request *and* the pull request still sits on its base
+    0  two answers share it: `fresh`, the packet still describes the pull request *and* that pull request
+       still sits on its base; and `merged`, the pull request has already merged (friction item 207), so
+       there is nothing to rebuild and nothing to re-cut - the code `bin/publish-review.py` also uses to
+       answer "already merged"
     1  the packet's own half moved - head, stamp, title or counts - so the packet has to be rebuilt; every
        difference found is printed, not just the first, and a base that moved with it is named as well
     2  the question could not be answered: no packet, an unreadable packet, or GitHub gave no answer
@@ -163,7 +197,14 @@ SHA_RE = re.compile(r"^[0-9a-f]+$", re.IGNORECASE)
 # every session after PR #161 rebuilt a packet that could not be fixed by rebuilding it. 3 is the number
 # `bin/publish-review.py:466` (`STALE_BASE_EXIT`) already means by it, so the two scripts that answer
 # "the base moved" agree on the code a worker branches on.
-EXIT_CODES = {"fresh": 0, "stale": 1, "stale_base": 3, "unknown": 2}
+#
+# `merged` shares 0 with `fresh` for the same reason one step further on (friction item 207):
+# `bin/publish-review.py` answers a merged pull request with 0 - `bin/publish-review.py:459`, "0 ... when
+# the pull request had already merged" - and a caller that asks the same question of the same pull request
+# two commands earlier should not get a code that means "failed" there and "done" here. `bin/lane-
+# preconditions.py:86` is the same shape (`{READY: 0, NOTHING: 0, BLOCKED: 3}`), so a status set with two
+# statuses on one code is already this repository's answer for "nothing to do".
+EXIT_CODES = {"fresh": 0, "merged": 0, "stale": 1, "stale_base": 3, "unknown": 2}
 
 # `mergeable_state` values that mean the head can no longer be merged onto the base branch as the packet
 # recorded it, and what each one means - the base half of the answer (friction item 148). Only these two:
@@ -191,6 +232,16 @@ def instant(value):
         return datetime.datetime.strptime(value, STAMP_FORMAT).replace(tzinfo=datetime.timezone.utc)
     except (TypeError, ValueError):
         return None
+
+
+def timestamp(value):
+    """A GitHub timestamp field as a string, or "" when the field is missing or is not a timestamp.
+
+    `null` is what GitHub sends for a timestamp that has not happened (`merged_at` on an open pull
+    request), and `""` is what this project writes for a value it could not read (friction item 181's
+    `base_tip`). A number or an object is neither, so it reads as missing rather than as a value.
+    """
+    return value.strip() if isinstance(value, str) else ""
 
 
 def sha_field(node):
@@ -256,6 +307,13 @@ def stamp(pull, generated_at=None):
         "generated_at": generated_at or now_iso(),
         "head_sha": sha_field(pull.get("head")),
         "pr_updated_at": pull.get("updated_at"),
+        # The merge (friction item 207): `bin/review-packet.sh --check` could tell a *drifted* pull
+        # request from a fresh one and nothing else, so a packet whose pull request had merged was sent to
+        # `bin/recut-pr.py` - the same cost `bin/publish-review.py:1641` records for `--merge-only`, which
+        # now answers "already merged". A packet that records the timestamp can answer the same question
+        # offline, from the file, the way it answers the base question with `mergeable_state`; "" is an
+        # open pull request, not an unknown one.
+        "merged_at": timestamp(pull.get("merged_at")),
     }
 
 
@@ -287,6 +345,12 @@ def recorded(meta):
         "base_tip": (meta.get("base_tip") or "").strip(),
         "base_ref": None,
         "mergeable_state": meta.get("mergeable_state"),
+        # The merge (friction item 207), read the same way `mergeable_state` is read: the summary writes
+        # `merged_at` as a string (or "" for an open pull request) and the raw payload shape carries the
+        # `merged` boolean, so both are read and neither is assumed from the other.
+        "merged": meta.get("merged") if isinstance(meta.get("merged"), bool) else bool(
+            timestamp(meta.get("merged_at"))),
+        "merged_at": timestamp(meta.get("merged_at")),
         "generated_at": meta.get("generated_at"),
         "pr_updated_at": meta.get("pr_updated_at") or meta.get("updated_at"),
         "changed_files": meta.get("changed_files"),
@@ -304,6 +368,12 @@ def from_pull(pull):
         "base_sha": sha_field(pull.get("base")),
         "base_ref": base_ref(pull),
         "mergeable_state": pull.get("mergeable_state"),
+        # The merge pair (friction item 207). `merge_commit_sha` is the commit the pull request became on
+        # its base branch; the reason line names it and the answer carries it, because a measured value
+        # that lives only in a sentence is friction item 181's defect on a new field.
+        "merged": pull.get("merged"),
+        "merged_at": timestamp(pull.get("merged_at")),
+        "merge_commit_sha": sha_field(pull.get("merge_commit_sha")),
         "generated_at": None,
         "pr_updated_at": pull.get("updated_at"),
         "changed_files": pull.get("changed_files"),
@@ -355,6 +425,47 @@ def base_tip(packet, live, main=None):
     return ""
 
 
+def merged_state(packet, live):
+    """Whether the pull request has merged, and when - the live answer first, the packet's as the fallback.
+
+    `base_reasons()`' precedence rule (friction item 148), applied to the merge: the live payload is the
+    current fact and the packet is a snapshot of it, so a payload that says anything - a `merged` boolean
+    or a `merged_at` timestamp, which GitHub always sets together - answers on its own, and the packet's
+    own `merged_at` answers only for a saved payload that carries neither field. A packet that recorded a
+    merge is never contradicted by a payload that forgot the field, because a merge cannot be undone by
+    closing the pull request; a payload that answers `merged: false` for a pull request the packet says
+    merged is reported as open, which is the direction that keeps on asking rather than the one that stops.
+
+    Returns `(merged, merged_at)`; `merged_at` is "" when nobody recorded one, and a pull request with a
+    timestamp and no boolean still counts as merged (friction item 12: read both spellings).
+    """
+    packet, live = packet or {}, live or {}
+    live_says = live.get("merged") is not None or timestamp(live.get("merged_at")) != ""
+    source = live if live_says else packet
+    merged_at = timestamp(source.get("merged_at"))
+    return bool(source.get("merged") or merged_at), merged_at
+
+
+def merge_reason(packet, live):
+    """The reason string for a pull request that has merged, or None when it has not.
+
+    Friction item 207's answer, in the shape every other answer in this module has: a string that names
+    the fact and rules out both actions the other statuses would send a caller to do. Without it,
+    `bin/review-packet.sh --check` on a merged pull request printed "the pull request needs
+    bin/recut-pr.py" - the sentence friction item 130 recorded for `bin/publish-review.py --merge-only`,
+    where the fix was to ask this same question first and print `#109 is already merged (<sha>)`.
+    """
+    merged, merged_at = merged_state(packet, live)
+    if not merged:
+        return None
+    commit = (live.get("merge_commit_sha") or "") if isinstance(live, dict) else ""
+    return ("pull request #%s has merged%s%s: its content is in the base branch, so neither a rebuilt "
+            "packet nor bin/recut-pr.py can change what happened"
+            % (live.get("number") if isinstance(live, dict) else None,
+               " at %s" % merged_at if merged_at else "",
+               " (%s)" % short(commit) if is_sha(commit) else ""))
+
+
 def base_reasons(packet, live, main=None):
     """Every way the pull request's base has moved out from under the packet, and what to do about it.
 
@@ -373,7 +484,18 @@ def base_reasons(packet, live, main=None):
 
     A base that moved is answered with a re-cut and not a rebuild: rebuilding the packet rewrites the same
     base, so the reason says which fix it means.
+
+    A pull request that has merged has no base to be stale about and says so through `merge_reason()`
+    instead (friction item 207). Every finding this function can make about a merged pull request -
+    `base moved`, or a `mergeable_state` of `behind` or `dirty` - is what the merge itself leaves behind:
+    the base branch's tip becomes the merge commit while the pull request's own `base.sha` stays where it
+    was, and GitHub keeps reporting the pre-merge relationship for a while afterwards. Printing them is
+    the exact sentence a session then acts on, which is why `bin/publish-review.py:1641` asks the merge
+    question before this one; the head half stays reported because a packet that does not match the merged
+    head is a real difference and not an artefact.
     """
+    if merged_state(packet, live)[0]:
+        return []
     reasons = []
     tip = base_tip(packet, live, main)
     if is_sha(tip) and is_sha(packet["base_sha"]) and not same_sha(packet["base_sha"], tip):
@@ -475,7 +597,10 @@ def assess(packet_meta, live_pull, main=None):
         return dict(unknown, reasons=["the packet records no head commit sha (rebuild it)"])
 
     head, base = head_reasons(packet, live), base_reasons(packet, live, main)
-    if head:
+    merged = merge_reason(packet, live)
+    if merged:
+        status, reasons = "merged", [merged] + head
+    elif head:
         status, reasons = "stale", head + base
     elif base:
         status, reasons = "stale_base", list(base)

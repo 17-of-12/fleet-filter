@@ -88,8 +88,8 @@ spec.loader.exec_module(journal)
 verdicts = loop_state.fold(decisions)
 seen = {cve for cve, row in verdicts.items() if row.get("decision") in ("accept", "reject")}
 # But re-offering an unanswered candidate on every hourly run is not free: each offering is a fresh
-# review session, and a question that has gone unanswered three times in a row is a question a person
-# has to look at. The streak counts consecutive "missing" rows only - accept, reject and a retraction
+# review session, and a question that has gone unanswered three times in a row is one a session has
+# to look at. The streak counts consecutive "missing" rows only - accept, reject and a retraction
 # all end it - and once it is spent the candidate is blocked in the shared ledger with the reason,
 # which is what keeps every later run, and the other intake path, from offering it.
 streak = {}
@@ -110,7 +110,7 @@ for row in rows:
     blocked.append(cve)
     if not dry_run:
         entry = {"id": cve, "decision": "reject", "reason": "review-never-answered",
-                 "why": "blocked after %d consecutive reviews with no decision; a person has to "
+                 "why": "blocked after %d consecutive reviews with no decision; a session has to "
                         "re-review it (bin/loop-state.py retract %s restores it)" % (streak[cve], cve),
                  "at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
                  "by": "candidate-intake",

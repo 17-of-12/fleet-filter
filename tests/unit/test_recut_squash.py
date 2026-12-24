@@ -3,7 +3,7 @@
 Friction-165. `rebase_onto` used to do one thing - replay `pull/N/head`'s commits onto main - and a
 branch whose commits main already carries cannot be replayed: PR #160's aab755f changed `.published-tree`
 from 5665be10 to 4fcc7c23 while main replaced those same two lines with 7b799ccc, so `git rebase`
-conflicted, the tool printed "a person has to resolve it" and exited 1. `bin/publish-review.py` refuses
+conflicted, the tool printed "a session has to resolve it" and exited 1. `bin/publish-review.py` refuses
 any verdict while the base is stale (exit 3), so with the re-cut refused, the review of #160 could not be
 recorded at all and the commit was built by hand with `git commit-tree <branch tree> -p main`
 (ce6d00ba), opened as #167, and #160 closed.
