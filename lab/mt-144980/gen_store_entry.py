@@ -264,10 +264,14 @@ VARIANTS = [
       # document layouts Movable Type installs use. The collection segment is a character class rather
       # than a closed list because the Data API's published route table is wider than the content this
       # lab holds; the fixture list below is the tested subset and the header comment says which is which.
-      # The three declared prefixes are the mount spellings rather than the fixture list: the gateway
-      # enforces a rule by prefix AND regex together, so a mount prefix cannot widen the claim (a URI
-      # has to match the regex too), and it is what the vendor's own workaround enforces - mt-data-api.cgi
-      # as a whole - at the granularity of one request at a time.""",
+      # The three declared prefixes are the mount spellings rather than the fixture list. The shipped
+      # gateway enforces a rule by the case-folded literal prefix alone (match_detection,
+      # gateway/src/main.rs:1526; full regex matching is Bundle S and no regex crate is linked), so
+      # every URI under a mount is claimed and the uri_regex records which variant claimed it - the
+      # prefix widening the earlier wording denied is in fact the enforcement, and it is what the
+      # vendor's own workaround enforces - mt-data-api.cgi as a whole - at the granularity of one
+      # request at a time. The PR #199 review corrected the earlier claim that prefix AND regex
+      # together enforced the rule.""",
     },
     {
         "name": "data_api_legacy_query",
@@ -287,7 +291,7 @@ VARIANTS = [
       # variant rather than part of the one above because it is matched on the query string: a single
       # regex covering both would make the fixture set of one spelling the negative set of the other,
       # which is the CVE-2026-142748 argument for splitting `.cspx` from `.cspx.cs`. A gateway prefix
-      # may legitimately carry a query string here (match_gateway compares the request target as
+      # may legitimately carry a query string here (match_detection compares the request target as
       # `path?query`, see gateway/src/main.rs:1526), so the six prefixes are mount x mode.""",
     },
     {

@@ -158,6 +158,32 @@ signatures) — follow §3a.
     rebase by making the end absolute (`start + sum(…)`), verified against main's store and the
     merged one (`OK entry matches the render`, and `tests/unit/test_store_sync.py` 13/13).
 
+15. **The entry comment described an enforcement model the shipped gateway does not run, and a
+    store hash that no commit ever had after the rebase.** The v2_list comment claimed "the gateway
+    enforces a rule by prefix AND regex together, so a mount prefix cannot widen the claim" - the
+    shipped binary matches the case-folded literal prefix only (`match_detection`,
+    `gateway/src/main.rs:1526`; regex matching is Bundle S and no regex crate is linked, :180-182),
+    and the comment cited a `match_gateway` that does not exist. A generator comment that renders
+    into the store *is* product text: the PR #199 reviewer read it as a claim about enforcement and
+    correctly called it false. Same session, same class as wall 12's citation rot: corrections n=1
+    had said "the store this commit ships is 91ce40a6..." - true of `edeaf268`, false of every
+    post-rebase commit (the merged store re-hashes to `05e7af85...`, and to yet another hash in the
+    exported tree). Record the correction (`correction 2`), fix the generator text, regenerate,
+    re-render - and remember that any doc sentence naming a hash or a function name must be
+    re-derived after a rebase, not carried over.
+
+## Review loop (PR #199)
+
+- Verdict cycle: the first adversarial review returned FAIL on six record findings (store hash
+  claim, enforcement comment, no test pinning the enforcement model, corpus wall count, the
+  "A/B has no such row" sentence, the "discards it" log wording); all six were verified against
+  the files before fixing, `correction 2` recorded, the entry regenerated (block now
+  `7c2a00af9fbb447e82a830c4740eb0c35bd714464a6c4257cffae4fefbf5aa81`), and the corpus/victims
+  wording fixed. The reviewer's standing suggestion - one reordered probe
+  (`/mt/mt-data-api.cgi?blog_id=1&__mode=list&type=entry`) that discriminates prefix-matching from
+  regex-matching - is not measured here: the fix corrected the claim instead of re-measuring, and
+  a future run that re-arms the victim pair should add it.
+
 
 ## Measured results (the numbers the store quotes)
 
@@ -192,15 +218,16 @@ not "64 rows".
 
 In the recorded session, one `data_api_v2_list` probe answered `404` with **0 bytes after 30.005 s**,
 where every other inline row answered 404 with the 155-byte `exploit-probe` body in ~2.6 s. The A/B
-run has no such row, so it is a property of that recording, not of the rule. The full pytest suite was
+run has the same row and the same 404 with a 0-byte body but records no timing or curl error, so the
+wait and the truncated answer (`curl_exit 18`, 155 bytes missing) are visible only in the session -
+it is a property of that recording, not of the rule. The full pytest suite was
 running on the same host at the time (its summary line printed while the session was being written),
 which is the obvious suspect and unverified. Re-record the session once the host is quiet before
 reusing this lane's timings as a baseline.
 
 ## Still ahead in this lane
 
-`bin/release-cve.sh --cve CVE-2026-144980 --open-only`, then `bin/review-packet.sh --pr N --out
-tmp/review-N` and an adversarial review by a read-only reviewer plus verification of its claims
-(`bin/publish-review.py`). Everything the gates check exists as of this commit: the store entry, the
-lane directory, `lab/exploits/CVE-2026-144980/manifest.json`, the poc run directory, the recorded
-session, the corpus row, and the deployment block quoting the real `aa497daf… -> d1e66981…` reload.
+Done since the last row: `bin/release-cve.sh --cve CVE-2026-144980 --open-only` merged the branch to
+main and published PR #199; the first adversarial review returned FAIL (see *Review loop* above);
+this commit carries the fixes. Remaining: republish the export so PR #199's head carries this
+commit, a second review to `pass`, and `bin/publish-review.py --pr 199 --merge-only`.
