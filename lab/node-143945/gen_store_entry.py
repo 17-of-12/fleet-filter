@@ -597,6 +597,16 @@ def find_existing_block(text: str) -> str | None:
         if same_indent(lines[index]) and key_of(lines[index]) in ("id", "name"):
             end = index
             break
+    # The next entry's banner is not part of this block. Stating only "up to the next `- id:`" is what
+    # let CVE-2026-144980's banner be read as this entry's trailing prose the moment that entry was
+    # appended after this one - the same friction-105 class the start rule above exists for, seen from
+    # the other side, and lab/micollab-155111's `entry_block` is the version that states it: walk back
+    # over the comments written at the *following* entry's indentation before closing the block.
+    if end < len(lines):
+        banner = len(lines[end]) - len(lines[end].lstrip())
+        while end > start + 1 and lines[end - 1].lstrip().startswith("#") and (
+                len(lines[end - 1]) - len(lines[end - 1].lstrip())) == banner:
+            end -= 1
     return "\n".join(lines[first:end]).rstrip("\n")
 
 

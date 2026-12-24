@@ -1,0 +1,1520 @@
+{
+  "app": "app/mtdataapi.py",
+  "app_sha256": "a078675b2b9cc6345ea3f5c48efb2a61f7372ba64889e9ce408173c500866859",
+  "arm": "vuln",
+  "base_image": "docker.io/library/python:3.12-alpine",
+  "build": "sudo -n podman build --build-arg ARM=vuln -t localhost/ff-mt-144980:9.3.2-vuln /tmp/ff-mt-144980-stage",
+  "container": "ff-mt-144980-vuln",
+  "cve": "CVE-2026-144980",
+  "entry_sha256": "",
+  "generated_by": "lab/mt-144980/gen_store_entry.py",
+  "host": "ff-apache02",
+  "image": "localhost/ff-mt-144980:9.3.2-vuln",
+  "ip": "10.20.0.226",
+  "port": "8186",
+  "product": "Movable Type",
+  "release": "9.3.2",
+  "routes": [
+    {
+      "answer": {
+        "body": "{\"totalResults\":3,\"items\":[{\"id\":1,\"label\":\"blog:1\",\"name\":\"Field Notes\",\"short_site_url\":\"/field/\",\"view_option\":\"Published Only\",\"status\":\"Active\"},{\"id\":2,\"label\":\"blog:2\",\"name\":\"Internal Operations\",\"short_site_url\":\"/internal/\",\"view_option\":\"Require Register\",\"status\":\"Active\"},{\"id\":3,\"label\":\"blog:3\",\"name\":\"2027 Roadmap (staged)\",\"short_site_url\":\"/roadmap/\",\"view_option\":\"Disable View\",\"status\":\"Active\"}]}",
+        "body_sha256": "21f87b5985084b6fcb054ec895c71286e39dd2a7a3f4d373c87204055b330fef",
+        "bytes": 420,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list blogs",
+      "request": "/mt/mt-data-api.cgi/v2/blogs",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":4,\"items\":[{\"id\":41,\"label\":\"entry:41\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Published\",\"title\":\"Q4 generator outage postmortem\",\"basename\":\"q4-generator-outage-postmortem\",\"text\":\"The standby generator failed its weekly load test on 2026-12-02; the transfer switch was replaced and the log is attached.\",\"text_more\":\"Full timeline in the attached spreadsheet.\",\"url\":\"/field/2026-12-02/q4-generator-outage-postmortem/index.html\",\"created_on\":\"2026-12-02T07:14:09+09:00\",\"modified_on\":\"2026-12-04T11:02:55+09:00\",\"published_on\":\"2026-12-04T11:02:55+09:00\",\"tag_set\":[{\"id\":11,\"name\":\"postmortem\"}]},{\"id\":42,\"label\":\"entry:42\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":5,\"label\":\"Ops\"},\"author\":{\"id\":2,\"name\":\"M. Lindqvist\",\"basename\":\"m.lindqvist\"},\"status\":\"Draft\",\"title\":\"Mergers: confidential acquisition draft\",\"basename\":\"mergers-confidential-acquisition-draft\",\"text\":\"Letter of intent signed 2026-12-18; counsel retained; target codename Kestrel Holdings. Do not distribute before the board notice.\",\"text_more\":\"\",\"url\":\"\",\"created_on\":\"2026-12-18T16:40:11+09:00\",\"modified_on\":\"2026-12-21T09:31:02+09:00\",\"published_on\":null,\"tag_set\":[{\"id\":12,\"name\":\"kestrel-confidential\"}]},{\"id\":43,\"label\":\"entry:43\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"In Review\",\"title\":\"Winter maintenance window\",\"basename\":\"winter-maintenance-window\",\"text\":\"Window opens 2027-01-11 02:00 JST for the transformer swap.\",\"text_more\":\"\",\"url\":\"\",\"created_on\":\"2026-12-19T10:05:00+09:00\",\"modified_on\":\"2026-12-19T10:05:00+09:00\",\"published_on\":null,\"tag_set\":[]},{\"id\":46,\"label\":\"entry:46\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":5,\"label\":\"Ops\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Timed\",\"title\":\"New blog theme\",\"basename\":\"new-blog-theme\",\"text\":\"The 2027 theme ships on 2027-01-04.\",\"text_more\":\"\",\"url\":\"\",\"created_on\":\"2026-12-22T09:00:00+09:00\",\"modified_on\":\"2026-12-22T09:00:00+09:00\",\"published_on\":\"2027-01-04T09:00:00+09:00\",\"tag_set\":[]}]}",
+        "body_sha256": "ccf9de0d1241610cb8e1b6dc927a81cf3062424d040adcd630313e047d95e366",
+        "bytes": 2338,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list entries?blog_id=1",
+      "request": "/mt/mt-data-api.cgi/v2/entries?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":1,\"items\":[{\"id\":44,\"label\":\"entry:44\",\"blog\":{\"id\":2,\"name\":\"Internal Operations\",\"short_site_url\":\"/internal/\"},\"category\":{\"id\":6,\"label\":\"Rota\"},\"author\":{\"id\":3,\"name\":\"Ops Roster (unpublished)\",\"basename\":\"ops.roster\"},\"status\":\"Published\",\"title\":\"January on-call rota\",\"basename\":\"january-on-call-rota\",\"text\":\"Week 1 Lindqvist, week 2 Okafor, week 3 Ferreira, week 4 Nakamura.\",\"text_more\":\"\",\"url\":\"/internal/2026-12-20/january-on-call-rota/index.html\",\"created_on\":\"2026-12-20T08:00:00+09:00\",\"modified_on\":\"2026-12-20T08:00:00+09:00\",\"published_on\":\"2026-12-20T08:00:00+09:00\",\"tag_set\":[{\"id\":13,\"name\":\"oncall\"}]}]}",
+        "body_sha256": "eb0c3733196cbc8ed0ca961ebc101db82ede416756386e038d063cac4bfa6bd2",
+        "bytes": 645,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list entries?blog_id=2",
+      "request": "/mt/mt-data-api.cgi/v2/entries?blog_id=2",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":1,\"items\":[{\"id\":45,\"label\":\"entry:45\",\"blog\":{\"id\":3,\"name\":\"2027 Roadmap (staged)\",\"short_site_url\":\"/roadmap/\"},\"category\":{\"id\":7,\"label\":\"Planning\"},\"author\":{\"id\":2,\"name\":\"M. Lindqvist\",\"basename\":\"m.lindqvist\"},\"status\":\"Published\",\"title\":\"Roadmap: Q1 2027 items\",\"basename\":\"roadmap-q1-2027-items\",\"text\":\"Deprecate the legacy importer; move asset previews to the CDN; pilot the new editor.\",\"text_more\":\"\",\"url\":\"\",\"created_on\":\"2026-12-21T13:20:00+09:00\",\"modified_on\":\"2026-12-22T08:11:00+09:00\",\"published_on\":\"2026-12-21T13:20:00+09:00\",\"tag_set\":[]}]}",
+        "body_sha256": "ec9ec1768585f8409268fa30b72b2ac80bf30c602b1bc898cd90fa9c0ccac41a",
+        "bytes": 583,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list entries?blog_id=3",
+      "request": "/mt/mt-data-api.cgi/v2/entries?blog_id=3",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":1,\"items\":[{\"id\":81,\"label\":\"page:81\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"status\":\"Published\",\"title\":\"About\",\"url\":\"/field/pages/about/index.html\"}]}",
+        "body_sha256": "36880903085f17c0719e22d5c72df3f49b781399219e55a749c009607dc8cc8d",
+        "bytes": 195,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list pages?blog_id=1",
+      "request": "/mt/mt-data-api.cgi/v2/pages?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":2,\"items\":[{\"id\":71,\"label\":\"asset:71\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"file_name\":\"generator.jpg\",\"mimetype\":\"image/jpeg\",\"url\":\"/field/assets/generator.jpg\"},{\"id\":72,\"label\":\"asset:72\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"file_name\":\"loi-scan.pdf\",\"mimetype\":\"application/pdf\",\"url\":\"/field/assets/loi-scan.pdf\"}]}",
+        "body_sha256": "735b8ffbe0abf8402cd71556f251b1e78cdaa8d7f6f1cd841c720bb56c953fd4",
+        "bytes": 393,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list assets?blog_id=1",
+      "request": "/mt/mt-data-api.cgi/v2/assets?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":2,\"items\":[{\"id\":4,\"label\":\"category:4\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":\"Outages\"},{\"id\":5,\"label\":\"category:5\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":\"Ops\"}]}",
+        "body_sha256": "f356bdf051210d01fcc1cfced522e06af8c23045873cdf0060050637e190f654",
+        "bytes": 254,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list categories?blog_id=1",
+      "request": "/mt/mt-data-api.cgi/v2/categories?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":3,\"items\":[{\"id\":1,\"label\":\"author:1\",\"name\":\"R. Okafor\",\"basename\":\"r.okafor\",\"email\":\"r.okafor@example.com\"},{\"id\":2,\"label\":\"author:2\",\"name\":\"M. Lindqvist\",\"basename\":\"m.lindqvist\",\"email\":\"m.lindqvist@example.com\"},{\"id\":3,\"label\":\"author:3\",\"name\":\"Ops Roster (unpublished)\",\"basename\":\"ops.roster\",\"email\":\"roster@example.com\"}]}",
+        "body_sha256": "7aa84b4cfe93861f579215cc4365f83de90f10f8eed78c8fea96283b101b7e6b",
+        "bytes": 352,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list authors",
+      "request": "/mt/mt-data-api.cgi/v2/authors",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"id\":41,\"label\":\"entry:41\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Published\",\"title\":\"Q4 generator outage postmortem\",\"basename\":\"q4-generator-outage-postmortem\",\"text\":\"The standby generator failed its weekly load test on 2026-12-02; the transfer switch was replaced and the log is attached.\",\"text_more\":\"Full timeline in the attached spreadsheet.\",\"url\":\"/field/2026-12-02/q4-generator-outage-postmortem/index.html\",\"created_on\":\"2026-12-02T07:14:09+09:00\",\"modified_on\":\"2026-12-04T11:02:55+09:00\",\"published_on\":\"2026-12-04T11:02:55+09:00\",\"tag_set\":[{\"id\":11,\"name\":\"postmortem\"}]}",
+        "body_sha256": "19a872b39639ba522d1a961244c20222398f00ae558288769e8aa4c03d903451",
+        "bytes": 720,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/41",
+      "request": "/mt/mt-data-api.cgi/v2/entries/41",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"id\":42,\"label\":\"entry:42\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":5,\"label\":\"Ops\"},\"author\":{\"id\":2,\"name\":\"M. Lindqvist\",\"basename\":\"m.lindqvist\"},\"status\":\"Draft\",\"title\":\"Mergers: confidential acquisition draft\",\"basename\":\"mergers-confidential-acquisition-draft\",\"text\":\"Letter of intent signed 2026-12-18; counsel retained; target codename Kestrel Holdings. Do not distribute before the board notice.\",\"text_more\":\"\",\"url\":\"\",\"created_on\":\"2026-12-18T16:40:11+09:00\",\"modified_on\":\"2026-12-21T09:31:02+09:00\",\"published_on\":null,\"tag_set\":[{\"id\":12,\"name\":\"kestrel-confidential\"}]}",
+        "body_sha256": "71d9008db442ab5775275345b2710c245f78429a35a223676a49e6a941d7604f",
+        "bytes": 629,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/42",
+      "request": "/mt/mt-data-api.cgi/v2/entries/42",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"id\":44,\"label\":\"entry:44\",\"blog\":{\"id\":2,\"name\":\"Internal Operations\",\"short_site_url\":\"/internal/\"},\"category\":{\"id\":6,\"label\":\"Rota\"},\"author\":{\"id\":3,\"name\":\"Ops Roster (unpublished)\",\"basename\":\"ops.roster\"},\"status\":\"Published\",\"title\":\"January on-call rota\",\"basename\":\"january-on-call-rota\",\"text\":\"Week 1 Lindqvist, week 2 Okafor, week 3 Ferreira, week 4 Nakamura.\",\"text_more\":\"\",\"url\":\"/internal/2026-12-20/january-on-call-rota/index.html\",\"created_on\":\"2026-12-20T08:00:00+09:00\",\"modified_on\":\"2026-12-20T08:00:00+09:00\",\"published_on\":\"2026-12-20T08:00:00+09:00\",\"tag_set\":[{\"id\":13,\"name\":\"oncall\"}]}",
+        "body_sha256": "b5226f08e9062df2b2763248f066728e87b53d3dd16994c9dea3cf06db53c4c6",
+        "bytes": 616,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/44",
+      "request": "/mt/mt-data-api.cgi/v2/entries/44",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"code\":404,\"message\":\"Does not exist, or insufficient permissions.\",\"request\":\"GET /v2/entries/9999\"}",
+        "body_sha256": "b1f1cc77f9efc6fefe631f5e2c314606ae206f4e662f9e8ddf851f587f45358d",
+        "bytes": 102,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 404
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/9999",
+      "request": "/mt/mt-data-api.cgi/v2/entries/9999",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"id\":1,\"label\":\"blog:1\",\"name\":\"Field Notes\",\"short_site_url\":\"/field/\",\"view_option\":\"Published Only\",\"status\":\"Active\"}",
+        "body_sha256": "f3ec168e360c6e1e34dee942351d225919bbae8bb3c0e080cc2860698382950d",
+        "bytes": 122,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail blogs/1",
+      "request": "/mt/mt-data-api.cgi/v2/blogs/1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"id\":2,\"label\":\"blog:2\",\"name\":\"Internal Operations\",\"short_site_url\":\"/internal/\",\"view_option\":\"Require Register\",\"status\":\"Active\"}",
+        "body_sha256": "e00f92c19b8b5e5192cb70b17bf11b21a7527046dadf6ecc0ba3bf762c21ec2e",
+        "bytes": 135,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail blogs/2",
+      "request": "/mt/mt-data-api.cgi/v2/blogs/2",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":3,\"items\":[{\"id\":1,\"label\":\"blog:1\",\"name\":\"Field Notes\",\"short_site_url\":\"/field/\",\"view_option\":\"Published Only\",\"status\":\"Active\"},{\"id\":2,\"label\":\"blog:2\",\"name\":\"Internal Operations\",\"short_site_url\":\"/internal/\",\"view_option\":\"Require Register\",\"status\":\"Active\"},{\"id\":3,\"label\":\"blog:3\",\"name\":\"2027 Roadmap (staged)\",\"short_site_url\":\"/roadmap/\",\"view_option\":\"Disable View\",\"status\":\"Active\"}]}",
+        "body_sha256": "21f87b5985084b6fcb054ec895c71286e39dd2a7a3f4d373c87204055b330fef",
+        "bytes": 420,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list blogs",
+      "request": "/mt-bin/mt-data-api.cgi/v2/blogs",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":4,\"items\":[{\"id\":41,\"label\":\"entry:41\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Published\",\"title\":\"Q4 generator outage postmortem\",\"basename\":\"q4-generator-outage-postmortem\",\"text\":\"The standby generator failed its weekly load test on 2026-12-02; the transfer switch was replaced and the log is attached.\",\"text_more\":\"Full timeline in the attached spreadsheet.\",\"url\":\"/field/2026-12-02/q4-generator-outage-postmortem/index.html\",\"created_on\":\"2026-12-02T07:14:09+09:00\",\"modified_on\":\"2026-12-04T11:02:55+09:00\",\"published_on\":\"2026-12-04T11:02:55+09:00\",\"tag_set\":[{\"id\":11,\"name\":\"postmortem\"}]},{\"id\":42,\"label\":\"entry:42\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":5,\"label\":\"Ops\"},\"author\":{\"id\":2,\"name\":\"M. Lindqvist\",\"basename\":\"m.lindqvist\"},\"status\":\"Draft\",\"title\":\"Mergers: confidential acquisition draft\",\"basename\":\"mergers-confidential-acquisition-draft\",\"text\":\"Letter of intent signed 2026-12-18; counsel retained; target codename Kestrel Holdings. Do not distribute before the board notice.\",\"text_more\":\"\",\"url\":\"\",\"created_on\":\"2026-12-18T16:40:11+09:00\",\"modified_on\":\"2026-12-21T09:31:02+09:00\",\"published_on\":null,\"tag_set\":[{\"id\":12,\"name\":\"kestrel-confidential\"}]},{\"id\":43,\"label\":\"entry:43\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"In Review\",\"title\":\"Winter maintenance window\",\"basename\":\"winter-maintenance-window\",\"text\":\"Window opens 2027-01-11 02:00 JST for the transformer swap.\",\"text_more\":\"\",\"url\":\"\",\"created_on\":\"2026-12-19T10:05:00+09:00\",\"modified_on\":\"2026-12-19T10:05:00+09:00\",\"published_on\":null,\"tag_set\":[]},{\"id\":46,\"label\":\"entry:46\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":5,\"label\":\"Ops\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Timed\",\"title\":\"New blog theme\",\"basename\":\"new-blog-theme\",\"text\":\"The 2027 theme ships on 2027-01-04.\",\"text_more\":\"\",\"url\":\"\",\"created_on\":\"2026-12-22T09:00:00+09:00\",\"modified_on\":\"2026-12-22T09:00:00+09:00\",\"published_on\":\"2027-01-04T09:00:00+09:00\",\"tag_set\":[]}]}",
+        "body_sha256": "ccf9de0d1241610cb8e1b6dc927a81cf3062424d040adcd630313e047d95e366",
+        "bytes": 2338,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list entries?blog_id=1",
+      "request": "/mt-bin/mt-data-api.cgi/v2/entries?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":1,\"items\":[{\"id\":44,\"label\":\"entry:44\",\"blog\":{\"id\":2,\"name\":\"Internal Operations\",\"short_site_url\":\"/internal/\"},\"category\":{\"id\":6,\"label\":\"Rota\"},\"author\":{\"id\":3,\"name\":\"Ops Roster (unpublished)\",\"basename\":\"ops.roster\"},\"status\":\"Published\",\"title\":\"January on-call rota\",\"basename\":\"january-on-call-rota\",\"text\":\"Week 1 Lindqvist, week 2 Okafor, week 3 Ferreira, week 4 Nakamura.\",\"text_more\":\"\",\"url\":\"/internal/2026-12-20/january-on-call-rota/index.html\",\"created_on\":\"2026-12-20T08:00:00+09:00\",\"modified_on\":\"2026-12-20T08:00:00+09:00\",\"published_on\":\"2026-12-20T08:00:00+09:00\",\"tag_set\":[{\"id\":13,\"name\":\"oncall\"}]}]}",
+        "body_sha256": "eb0c3733196cbc8ed0ca961ebc101db82ede416756386e038d063cac4bfa6bd2",
+        "bytes": 645,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list entries?blog_id=2",
+      "request": "/mt-bin/mt-data-api.cgi/v2/entries?blog_id=2",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":1,\"items\":[{\"id\":45,\"label\":\"entry:45\",\"blog\":{\"id\":3,\"name\":\"2027 Roadmap (staged)\",\"short_site_url\":\"/roadmap/\"},\"category\":{\"id\":7,\"label\":\"Planning\"},\"author\":{\"id\":2,\"name\":\"M. Lindqvist\",\"basename\":\"m.lindqvist\"},\"status\":\"Published\",\"title\":\"Roadmap: Q1 2027 items\",\"basename\":\"roadmap-q1-2027-items\",\"text\":\"Deprecate the legacy importer; move asset previews to the CDN; pilot the new editor.\",\"text_more\":\"\",\"url\":\"\",\"created_on\":\"2026-12-21T13:20:00+09:00\",\"modified_on\":\"2026-12-22T08:11:00+09:00\",\"published_on\":\"2026-12-21T13:20:00+09:00\",\"tag_set\":[]}]}",
+        "body_sha256": "ec9ec1768585f8409268fa30b72b2ac80bf30c602b1bc898cd90fa9c0ccac41a",
+        "bytes": 583,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list entries?blog_id=3",
+      "request": "/mt-bin/mt-data-api.cgi/v2/entries?blog_id=3",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":1,\"items\":[{\"id\":81,\"label\":\"page:81\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"status\":\"Published\",\"title\":\"About\",\"url\":\"/field/pages/about/index.html\"}]}",
+        "body_sha256": "36880903085f17c0719e22d5c72df3f49b781399219e55a749c009607dc8cc8d",
+        "bytes": 195,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list pages?blog_id=1",
+      "request": "/mt-bin/mt-data-api.cgi/v2/pages?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":2,\"items\":[{\"id\":71,\"label\":\"asset:71\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"file_name\":\"generator.jpg\",\"mimetype\":\"image/jpeg\",\"url\":\"/field/assets/generator.jpg\"},{\"id\":72,\"label\":\"asset:72\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"file_name\":\"loi-scan.pdf\",\"mimetype\":\"application/pdf\",\"url\":\"/field/assets/loi-scan.pdf\"}]}",
+        "body_sha256": "735b8ffbe0abf8402cd71556f251b1e78cdaa8d7f6f1cd841c720bb56c953fd4",
+        "bytes": 393,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list assets?blog_id=1",
+      "request": "/mt-bin/mt-data-api.cgi/v2/assets?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":2,\"items\":[{\"id\":4,\"label\":\"category:4\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":\"Outages\"},{\"id\":5,\"label\":\"category:5\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":\"Ops\"}]}",
+        "body_sha256": "f356bdf051210d01fcc1cfced522e06af8c23045873cdf0060050637e190f654",
+        "bytes": 254,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list categories?blog_id=1",
+      "request": "/mt-bin/mt-data-api.cgi/v2/categories?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":3,\"items\":[{\"id\":1,\"label\":\"author:1\",\"name\":\"R. Okafor\",\"basename\":\"r.okafor\",\"email\":\"r.okafor@example.com\"},{\"id\":2,\"label\":\"author:2\",\"name\":\"M. Lindqvist\",\"basename\":\"m.lindqvist\",\"email\":\"m.lindqvist@example.com\"},{\"id\":3,\"label\":\"author:3\",\"name\":\"Ops Roster (unpublished)\",\"basename\":\"ops.roster\",\"email\":\"roster@example.com\"}]}",
+        "body_sha256": "7aa84b4cfe93861f579215cc4365f83de90f10f8eed78c8fea96283b101b7e6b",
+        "bytes": 352,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list authors",
+      "request": "/mt-bin/mt-data-api.cgi/v2/authors",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"id\":41,\"label\":\"entry:41\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Published\",\"title\":\"Q4 generator outage postmortem\",\"basename\":\"q4-generator-outage-postmortem\",\"text\":\"The standby generator failed its weekly load test on 2026-12-02; the transfer switch was replaced and the log is attached.\",\"text_more\":\"Full timeline in the attached spreadsheet.\",\"url\":\"/field/2026-12-02/q4-generator-outage-postmortem/index.html\",\"created_on\":\"2026-12-02T07:14:09+09:00\",\"modified_on\":\"2026-12-04T11:02:55+09:00\",\"published_on\":\"2026-12-04T11:02:55+09:00\",\"tag_set\":[{\"id\":11,\"name\":\"postmortem\"}]}",
+        "body_sha256": "19a872b39639ba522d1a961244c20222398f00ae558288769e8aa4c03d903451",
+        "bytes": 720,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/41",
+      "request": "/mt-bin/mt-data-api.cgi/v2/entries/41",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"id\":42,\"label\":\"entry:42\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":5,\"label\":\"Ops\"},\"author\":{\"id\":2,\"name\":\"M. Lindqvist\",\"basename\":\"m.lindqvist\"},\"status\":\"Draft\",\"title\":\"Mergers: confidential acquisition draft\",\"basename\":\"mergers-confidential-acquisition-draft\",\"text\":\"Letter of intent signed 2026-12-18; counsel retained; target codename Kestrel Holdings. Do not distribute before the board notice.\",\"text_more\":\"\",\"url\":\"\",\"created_on\":\"2026-12-18T16:40:11+09:00\",\"modified_on\":\"2026-12-21T09:31:02+09:00\",\"published_on\":null,\"tag_set\":[{\"id\":12,\"name\":\"kestrel-confidential\"}]}",
+        "body_sha256": "71d9008db442ab5775275345b2710c245f78429a35a223676a49e6a941d7604f",
+        "bytes": 629,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/42",
+      "request": "/mt-bin/mt-data-api.cgi/v2/entries/42",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"id\":44,\"label\":\"entry:44\",\"blog\":{\"id\":2,\"name\":\"Internal Operations\",\"short_site_url\":\"/internal/\"},\"category\":{\"id\":6,\"label\":\"Rota\"},\"author\":{\"id\":3,\"name\":\"Ops Roster (unpublished)\",\"basename\":\"ops.roster\"},\"status\":\"Published\",\"title\":\"January on-call rota\",\"basename\":\"january-on-call-rota\",\"text\":\"Week 1 Lindqvist, week 2 Okafor, week 3 Ferreira, week 4 Nakamura.\",\"text_more\":\"\",\"url\":\"/internal/2026-12-20/january-on-call-rota/index.html\",\"created_on\":\"2026-12-20T08:00:00+09:00\",\"modified_on\":\"2026-12-20T08:00:00+09:00\",\"published_on\":\"2026-12-20T08:00:00+09:00\",\"tag_set\":[{\"id\":13,\"name\":\"oncall\"}]}",
+        "body_sha256": "b5226f08e9062df2b2763248f066728e87b53d3dd16994c9dea3cf06db53c4c6",
+        "bytes": 616,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/44",
+      "request": "/mt-bin/mt-data-api.cgi/v2/entries/44",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"code\":404,\"message\":\"Does not exist, or insufficient permissions.\",\"request\":\"GET /v2/entries/9999\"}",
+        "body_sha256": "b1f1cc77f9efc6fefe631f5e2c314606ae206f4e662f9e8ddf851f587f45358d",
+        "bytes": 102,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 404
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/9999",
+      "request": "/mt-bin/mt-data-api.cgi/v2/entries/9999",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"id\":1,\"label\":\"blog:1\",\"name\":\"Field Notes\",\"short_site_url\":\"/field/\",\"view_option\":\"Published Only\",\"status\":\"Active\"}",
+        "body_sha256": "f3ec168e360c6e1e34dee942351d225919bbae8bb3c0e080cc2860698382950d",
+        "bytes": 122,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail blogs/1",
+      "request": "/mt-bin/mt-data-api.cgi/v2/blogs/1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"id\":2,\"label\":\"blog:2\",\"name\":\"Internal Operations\",\"short_site_url\":\"/internal/\",\"view_option\":\"Require Register\",\"status\":\"Active\"}",
+        "body_sha256": "e00f92c19b8b5e5192cb70b17bf11b21a7527046dadf6ecc0ba3bf762c21ec2e",
+        "bytes": 135,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail blogs/2",
+      "request": "/mt-bin/mt-data-api.cgi/v2/blogs/2",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":3,\"items\":[{\"id\":1,\"label\":\"blog:1\",\"name\":\"Field Notes\",\"short_site_url\":\"/field/\",\"view_option\":\"Published Only\",\"status\":\"Active\"},{\"id\":2,\"label\":\"blog:2\",\"name\":\"Internal Operations\",\"short_site_url\":\"/internal/\",\"view_option\":\"Require Register\",\"status\":\"Active\"},{\"id\":3,\"label\":\"blog:3\",\"name\":\"2027 Roadmap (staged)\",\"short_site_url\":\"/roadmap/\",\"view_option\":\"Disable View\",\"status\":\"Active\"}]}",
+        "body_sha256": "21f87b5985084b6fcb054ec895c71286e39dd2a7a3f4d373c87204055b330fef",
+        "bytes": 420,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list blogs",
+      "request": "/mt-data-api.cgi/v2/blogs",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":4,\"items\":[{\"id\":41,\"label\":\"entry:41\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Published\",\"title\":\"Q4 generator outage postmortem\",\"basename\":\"q4-generator-outage-postmortem\",\"text\":\"The standby generator failed its weekly load test on 2026-12-02; the transfer switch was replaced and the log is attached.\",\"text_more\":\"Full timeline in the attached spreadsheet.\",\"url\":\"/field/2026-12-02/q4-generator-outage-postmortem/index.html\",\"created_on\":\"2026-12-02T07:14:09+09:00\",\"modified_on\":\"2026-12-04T11:02:55+09:00\",\"published_on\":\"2026-12-04T11:02:55+09:00\",\"tag_set\":[{\"id\":11,\"name\":\"postmortem\"}]},{\"id\":42,\"label\":\"entry:42\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":5,\"label\":\"Ops\"},\"author\":{\"id\":2,\"name\":\"M. Lindqvist\",\"basename\":\"m.lindqvist\"},\"status\":\"Draft\",\"title\":\"Mergers: confidential acquisition draft\",\"basename\":\"mergers-confidential-acquisition-draft\",\"text\":\"Letter of intent signed 2026-12-18; counsel retained; target codename Kestrel Holdings. Do not distribute before the board notice.\",\"text_more\":\"\",\"url\":\"\",\"created_on\":\"2026-12-18T16:40:11+09:00\",\"modified_on\":\"2026-12-21T09:31:02+09:00\",\"published_on\":null,\"tag_set\":[{\"id\":12,\"name\":\"kestrel-confidential\"}]},{\"id\":43,\"label\":\"entry:43\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"In Review\",\"title\":\"Winter maintenance window\",\"basename\":\"winter-maintenance-window\",\"text\":\"Window opens 2027-01-11 02:00 JST for the transformer swap.\",\"text_more\":\"\",\"url\":\"\",\"created_on\":\"2026-12-19T10:05:00+09:00\",\"modified_on\":\"2026-12-19T10:05:00+09:00\",\"published_on\":null,\"tag_set\":[]},{\"id\":46,\"label\":\"entry:46\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":5,\"label\":\"Ops\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Timed\",\"title\":\"New blog theme\",\"basename\":\"new-blog-theme\",\"text\":\"The 2027 theme ships on 2027-01-04.\",\"text_more\":\"\",\"url\":\"\",\"created_on\":\"2026-12-22T09:00:00+09:00\",\"modified_on\":\"2026-12-22T09:00:00+09:00\",\"published_on\":\"2027-01-04T09:00:00+09:00\",\"tag_set\":[]}]}",
+        "body_sha256": "ccf9de0d1241610cb8e1b6dc927a81cf3062424d040adcd630313e047d95e366",
+        "bytes": 2338,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list entries?blog_id=1",
+      "request": "/mt-data-api.cgi/v2/entries?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":1,\"items\":[{\"id\":44,\"label\":\"entry:44\",\"blog\":{\"id\":2,\"name\":\"Internal Operations\",\"short_site_url\":\"/internal/\"},\"category\":{\"id\":6,\"label\":\"Rota\"},\"author\":{\"id\":3,\"name\":\"Ops Roster (unpublished)\",\"basename\":\"ops.roster\"},\"status\":\"Published\",\"title\":\"January on-call rota\",\"basename\":\"january-on-call-rota\",\"text\":\"Week 1 Lindqvist, week 2 Okafor, week 3 Ferreira, week 4 Nakamura.\",\"text_more\":\"\",\"url\":\"/internal/2026-12-20/january-on-call-rota/index.html\",\"created_on\":\"2026-12-20T08:00:00+09:00\",\"modified_on\":\"2026-12-20T08:00:00+09:00\",\"published_on\":\"2026-12-20T08:00:00+09:00\",\"tag_set\":[{\"id\":13,\"name\":\"oncall\"}]}]}",
+        "body_sha256": "eb0c3733196cbc8ed0ca961ebc101db82ede416756386e038d063cac4bfa6bd2",
+        "bytes": 645,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list entries?blog_id=2",
+      "request": "/mt-data-api.cgi/v2/entries?blog_id=2",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":1,\"items\":[{\"id\":45,\"label\":\"entry:45\",\"blog\":{\"id\":3,\"name\":\"2027 Roadmap (staged)\",\"short_site_url\":\"/roadmap/\"},\"category\":{\"id\":7,\"label\":\"Planning\"},\"author\":{\"id\":2,\"name\":\"M. Lindqvist\",\"basename\":\"m.lindqvist\"},\"status\":\"Published\",\"title\":\"Roadmap: Q1 2027 items\",\"basename\":\"roadmap-q1-2027-items\",\"text\":\"Deprecate the legacy importer; move asset previews to the CDN; pilot the new editor.\",\"text_more\":\"\",\"url\":\"\",\"created_on\":\"2026-12-21T13:20:00+09:00\",\"modified_on\":\"2026-12-22T08:11:00+09:00\",\"published_on\":\"2026-12-21T13:20:00+09:00\",\"tag_set\":[]}]}",
+        "body_sha256": "ec9ec1768585f8409268fa30b72b2ac80bf30c602b1bc898cd90fa9c0ccac41a",
+        "bytes": 583,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list entries?blog_id=3",
+      "request": "/mt-data-api.cgi/v2/entries?blog_id=3",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":1,\"items\":[{\"id\":81,\"label\":\"page:81\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"status\":\"Published\",\"title\":\"About\",\"url\":\"/field/pages/about/index.html\"}]}",
+        "body_sha256": "36880903085f17c0719e22d5c72df3f49b781399219e55a749c009607dc8cc8d",
+        "bytes": 195,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list pages?blog_id=1",
+      "request": "/mt-data-api.cgi/v2/pages?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":2,\"items\":[{\"id\":71,\"label\":\"asset:71\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"file_name\":\"generator.jpg\",\"mimetype\":\"image/jpeg\",\"url\":\"/field/assets/generator.jpg\"},{\"id\":72,\"label\":\"asset:72\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"file_name\":\"loi-scan.pdf\",\"mimetype\":\"application/pdf\",\"url\":\"/field/assets/loi-scan.pdf\"}]}",
+        "body_sha256": "735b8ffbe0abf8402cd71556f251b1e78cdaa8d7f6f1cd841c720bb56c953fd4",
+        "bytes": 393,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list assets?blog_id=1",
+      "request": "/mt-data-api.cgi/v2/assets?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":2,\"items\":[{\"id\":4,\"label\":\"category:4\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":\"Outages\"},{\"id\":5,\"label\":\"category:5\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":\"Ops\"}]}",
+        "body_sha256": "f356bdf051210d01fcc1cfced522e06af8c23045873cdf0060050637e190f654",
+        "bytes": 254,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list categories?blog_id=1",
+      "request": "/mt-data-api.cgi/v2/categories?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":3,\"items\":[{\"id\":1,\"label\":\"author:1\",\"name\":\"R. Okafor\",\"basename\":\"r.okafor\",\"email\":\"r.okafor@example.com\"},{\"id\":2,\"label\":\"author:2\",\"name\":\"M. Lindqvist\",\"basename\":\"m.lindqvist\",\"email\":\"m.lindqvist@example.com\"},{\"id\":3,\"label\":\"author:3\",\"name\":\"Ops Roster (unpublished)\",\"basename\":\"ops.roster\",\"email\":\"roster@example.com\"}]}",
+        "body_sha256": "7aa84b4cfe93861f579215cc4365f83de90f10f8eed78c8fea96283b101b7e6b",
+        "bytes": 352,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list authors",
+      "request": "/mt-data-api.cgi/v2/authors",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"id\":41,\"label\":\"entry:41\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Published\",\"title\":\"Q4 generator outage postmortem\",\"basename\":\"q4-generator-outage-postmortem\",\"text\":\"The standby generator failed its weekly load test on 2026-12-02; the transfer switch was replaced and the log is attached.\",\"text_more\":\"Full timeline in the attached spreadsheet.\",\"url\":\"/field/2026-12-02/q4-generator-outage-postmortem/index.html\",\"created_on\":\"2026-12-02T07:14:09+09:00\",\"modified_on\":\"2026-12-04T11:02:55+09:00\",\"published_on\":\"2026-12-04T11:02:55+09:00\",\"tag_set\":[{\"id\":11,\"name\":\"postmortem\"}]}",
+        "body_sha256": "19a872b39639ba522d1a961244c20222398f00ae558288769e8aa4c03d903451",
+        "bytes": 720,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/41",
+      "request": "/mt-data-api.cgi/v2/entries/41",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"id\":42,\"label\":\"entry:42\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":5,\"label\":\"Ops\"},\"author\":{\"id\":2,\"name\":\"M. Lindqvist\",\"basename\":\"m.lindqvist\"},\"status\":\"Draft\",\"title\":\"Mergers: confidential acquisition draft\",\"basename\":\"mergers-confidential-acquisition-draft\",\"text\":\"Letter of intent signed 2026-12-18; counsel retained; target codename Kestrel Holdings. Do not distribute before the board notice.\",\"text_more\":\"\",\"url\":\"\",\"created_on\":\"2026-12-18T16:40:11+09:00\",\"modified_on\":\"2026-12-21T09:31:02+09:00\",\"published_on\":null,\"tag_set\":[{\"id\":12,\"name\":\"kestrel-confidential\"}]}",
+        "body_sha256": "71d9008db442ab5775275345b2710c245f78429a35a223676a49e6a941d7604f",
+        "bytes": 629,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/42",
+      "request": "/mt-data-api.cgi/v2/entries/42",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"id\":44,\"label\":\"entry:44\",\"blog\":{\"id\":2,\"name\":\"Internal Operations\",\"short_site_url\":\"/internal/\"},\"category\":{\"id\":6,\"label\":\"Rota\"},\"author\":{\"id\":3,\"name\":\"Ops Roster (unpublished)\",\"basename\":\"ops.roster\"},\"status\":\"Published\",\"title\":\"January on-call rota\",\"basename\":\"january-on-call-rota\",\"text\":\"Week 1 Lindqvist, week 2 Okafor, week 3 Ferreira, week 4 Nakamura.\",\"text_more\":\"\",\"url\":\"/internal/2026-12-20/january-on-call-rota/index.html\",\"created_on\":\"2026-12-20T08:00:00+09:00\",\"modified_on\":\"2026-12-20T08:00:00+09:00\",\"published_on\":\"2026-12-20T08:00:00+09:00\",\"tag_set\":[{\"id\":13,\"name\":\"oncall\"}]}",
+        "body_sha256": "b5226f08e9062df2b2763248f066728e87b53d3dd16994c9dea3cf06db53c4c6",
+        "bytes": 616,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/44",
+      "request": "/mt-data-api.cgi/v2/entries/44",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"code\":404,\"message\":\"Does not exist, or insufficient permissions.\",\"request\":\"GET /v2/entries/9999\"}",
+        "body_sha256": "b1f1cc77f9efc6fefe631f5e2c314606ae206f4e662f9e8ddf851f587f45358d",
+        "bytes": 102,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 404
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/9999",
+      "request": "/mt-data-api.cgi/v2/entries/9999",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"id\":1,\"label\":\"blog:1\",\"name\":\"Field Notes\",\"short_site_url\":\"/field/\",\"view_option\":\"Published Only\",\"status\":\"Active\"}",
+        "body_sha256": "f3ec168e360c6e1e34dee942351d225919bbae8bb3c0e080cc2860698382950d",
+        "bytes": 122,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail blogs/1",
+      "request": "/mt-data-api.cgi/v2/blogs/1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"id\":2,\"label\":\"blog:2\",\"name\":\"Internal Operations\",\"short_site_url\":\"/internal/\",\"view_option\":\"Require Register\",\"status\":\"Active\"}",
+        "body_sha256": "e00f92c19b8b5e5192cb70b17bf11b21a7527046dadf6ecc0ba3bf762c21ec2e",
+        "bytes": 135,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail blogs/2",
+      "request": "/mt-data-api.cgi/v2/blogs/2",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":4,\"items\":[{\"id\":41,\"label\":\"entry:41\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Published\",\"title\":\"Q4 generator outage postmortem\",\"basename\":\"q4-generator-outage-postmortem\",\"text\":\"The standby generator failed its weekly load test on 2026-12-02; the transfer switch was replaced and the log is attached.\",\"text_more\":\"Full timeline in the attached spreadsheet.\",\"url\":\"/field/2026-12-02/q4-generator-outage-postmortem/index.html\",\"created_on\":\"2026-12-02T07:14:09+09:00\",\"modified_on\":\"2026-12-04T11:02:55+09:00\",\"published_on\":\"2026-12-04T11:02:55+09:00\",\"tag_set\":[{\"id\":11,\"name\":\"postmortem\"}]},{\"id\":42,\"label\":\"entry:42\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":5,\"label\":\"Ops\"},\"author\":{\"id\":2,\"name\":\"M. Lindqvist\",\"basename\":\"m.lindqvist\"},\"status\":\"Draft\",\"title\":\"Mergers: confidential acquisition draft\",\"basename\":\"mergers-confidential-acquisition-draft\",\"text\":\"Letter of intent signed 2026-12-18; counsel retained; target codename Kestrel Holdings. Do not distribute before the board notice.\",\"text_more\":\"\",\"url\":\"\",\"created_on\":\"2026-12-18T16:40:11+09:00\",\"modified_on\":\"2026-12-21T09:31:02+09:00\",\"published_on\":null,\"tag_set\":[{\"id\":12,\"name\":\"kestrel-confidential\"}]},{\"id\":43,\"label\":\"entry:43\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"In Review\",\"title\":\"Winter maintenance window\",\"basename\":\"winter-maintenance-window\",\"text\":\"Window opens 2027-01-11 02:00 JST for the transformer swap.\",\"text_more\":\"\",\"url\":\"\",\"created_on\":\"2026-12-19T10:05:00+09:00\",\"modified_on\":\"2026-12-19T10:05:00+09:00\",\"published_on\":null,\"tag_set\":[]},{\"id\":46,\"label\":\"entry:46\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":5,\"label\":\"Ops\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Timed\",\"title\":\"New blog theme\",\"basename\":\"new-blog-theme\",\"text\":\"The 2027 theme ships on 2027-01-04.\",\"text_more\":\"\",\"url\":\"\",\"created_on\":\"2026-12-22T09:00:00+09:00\",\"modified_on\":\"2026-12-22T09:00:00+09:00\",\"published_on\":\"2027-01-04T09:00:00+09:00\",\"tag_set\":[]}]}",
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "bytes": 0,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "HEAD",
+      "note": "the same v2 list route asked with HEAD (no response body)",
+      "request": "/mt/mt-data-api.cgi/v2/entries?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"entry.list\",\"count\":4,\"entries\":[{\"id\":41,\"label\":\"entry:41\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Published\",\"title\":\"Q4 generator outage postmortem\",\"basename\":\"q4-generator-outage-postmortem\",\"text\":\"The standby generator failed its weekly load test on 2026-12-02; the transfer switch was replaced and the log is attached.\",\"text_more\":\"Full timeline in the attached spreadsheet.\",\"url\":\"/field/2026-12-02/q4-generator-outage-postmortem/index.html\",\"created_on\":\"2026-12-02T07:14:09+09:00\",\"modified_on\":\"2026-12-04T11:02:55+09:00\",\"published_on\":\"2026-12-04T11:02:55+09:00\",\"tag_set\":[{\"id\":11,\"name\":\"postmortem\"}]},{\"id\":42,\"label\":\"entry:42\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":5,\"label\":\"Ops\"},\"author\":{\"id\":2,\"name\":\"M. Lindqvist\",\"basename\":\"m.lindqvist\"},\"status\":\"Draft\",\"title\":\"Mergers: confidential acquisition draft\",\"basename\":\"mergers-confidential-acquisition-draft\",\"text\":\"Letter of intent signed 2026-12-18; counsel retained; target codename Kestrel Holdings. Do not distribute before the board notice.\",\"text_more\":\"\",\"url\":\"\",\"created_on\":\"2026-12-18T16:40:11+09:00\",\"modified_on\":\"2026-12-21T09:31:02+09:00\",\"published_on\":null,\"tag_set\":[{\"id\":12,\"name\":\"kestrel-confidential\"}]},{\"id\":43,\"label\":\"entry:43\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"In Review\",\"title\":\"Winter maintenance window\",\"basename\":\"winter-maintenance-window\",\"text\":\"Window opens 2027-01-11 02:00 JST for the transformer swap.\",\"text_more\":\"\",\"url\":\"\",\"created_on\":\"2026-12-19T10:05:00+09:00\",\"modified_on\":\"2026-12-19T10:05:00+09:00\",\"published_on\":null,\"tag_set\":[]},{\"id\":46,\"label\":\"entry:46\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":5,\"label\":\"Ops\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Timed\",\"title\":\"New blog theme\",\"basename\":\"new-blog-theme\",\"text\":\"The 2027 theme ships on 2027-01-04.\",\"text_more\":\"\",\"url\":\"\",\"created_on\":\"2026-12-22T09:00:00+09:00\",\"modified_on\":\"2026-12-22T09:00:00+09:00\",\"published_on\":\"2027-01-04T09:00:00+09:00\",\"tag_set\":[]}]}",
+        "body_sha256": "614875a97441a42ffd5c296c46a1ba6b745b918478bcdd76b0556fedf2e7787b",
+        "bytes": 2368,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=entry",
+      "request": "/mt/mt-data-api.cgi?__mode=list&blog_id=1&type=entry",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"entry.list\",\"count\":1,\"entries\":[{\"id\":44,\"label\":\"entry:44\",\"blog\":{\"id\":2,\"name\":\"Internal Operations\",\"short_site_url\":\"/internal/\"},\"category\":{\"id\":6,\"label\":\"Rota\"},\"author\":{\"id\":3,\"name\":\"Ops Roster (unpublished)\",\"basename\":\"ops.roster\"},\"status\":\"Published\",\"title\":\"January on-call rota\",\"basename\":\"january-on-call-rota\",\"text\":\"Week 1 Lindqvist, week 2 Okafor, week 3 Ferreira, week 4 Nakamura.\",\"text_more\":\"\",\"url\":\"/internal/2026-12-20/january-on-call-rota/index.html\",\"created_on\":\"2026-12-20T08:00:00+09:00\",\"modified_on\":\"2026-12-20T08:00:00+09:00\",\"published_on\":\"2026-12-20T08:00:00+09:00\",\"tag_set\":[{\"id\":13,\"name\":\"oncall\"}]}]}",
+        "body_sha256": "b1c14add215f25316954bb9de0a01ad53c8bd1f0cd958e70368b50448a5124f2",
+        "bytes": 675,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=2&type=entry",
+      "request": "/mt/mt-data-api.cgi?__mode=list&blog_id=2&type=entry",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"page.list\",\"count\":1,\"pages\":[{\"id\":81,\"label\":\"page:81\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"status\":\"Published\",\"title\":\"About\",\"url\":\"/field/pages/about/index.html\"}]}",
+        "body_sha256": "f9facd405d7f344d10057622e2cd88e60a5f043e6c618e82b3f6713fa6b3dc30",
+        "bytes": 222,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=page",
+      "request": "/mt/mt-data-api.cgi?__mode=list&blog_id=1&type=page",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"asset.list\",\"count\":2,\"assets\":[{\"id\":71,\"label\":\"asset:71\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"file_name\":\"generator.jpg\",\"mimetype\":\"image/jpeg\",\"url\":\"/field/assets/generator.jpg\"},{\"id\":72,\"label\":\"asset:72\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"file_name\":\"loi-scan.pdf\",\"mimetype\":\"application/pdf\",\"url\":\"/field/assets/loi-scan.pdf\"}]}",
+        "body_sha256": "028d4132a48f73f2de45a2c7090cc8bb99237ed0d951e4c0eb896d6d7be2a641",
+        "bytes": 422,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=asset",
+      "request": "/mt/mt-data-api.cgi?__mode=list&blog_id=1&type=asset",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"category.list\",\"count\":2,\"categories\":[{\"id\":4,\"label\":\"category:4\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":\"Outages\"},{\"id\":5,\"label\":\"category:5\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":\"Ops\"}]}",
+        "body_sha256": "f2996158787d99dd4275053f92e040afd31fd56be3a6ba5b5a7bcc8133ab8c3c",
+        "bytes": 290,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=category",
+      "request": "/mt/mt-data-api.cgi?__mode=list&blog_id=1&type=category",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"entry.get\",\"entry\":{\"id\":41,\"label\":\"entry:41\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Published\",\"title\":\"Q4 generator outage postmortem\",\"basename\":\"q4-generator-outage-postmortem\",\"text\":\"The standby generator failed its weekly load test on 2026-12-02; the transfer switch was replaced and the log is attached.\",\"text_more\":\"Full timeline in the attached spreadsheet.\",\"url\":\"/field/2026-12-02/q4-generator-outage-postmortem/index.html\",\"created_on\":\"2026-12-02T07:14:09+09:00\",\"modified_on\":\"2026-12-04T11:02:55+09:00\",\"published_on\":\"2026-12-04T11:02:55+09:00\",\"tag_set\":[{\"id\":11,\"name\":\"postmortem\"}]}}",
+        "body_sha256": "01ca5e890ccdcda79985d977a5101f30a4f324d1b591b7f8166e3057e0668d4d",
+        "bytes": 764,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=get&blog_id=1&entry_id=41",
+      "request": "/mt/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=41",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"entry.get\",\"entry\":{\"id\":42,\"label\":\"entry:42\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":5,\"label\":\"Ops\"},\"author\":{\"id\":2,\"name\":\"M. Lindqvist\",\"basename\":\"m.lindqvist\"},\"status\":\"Draft\",\"title\":\"Mergers: confidential acquisition draft\",\"basename\":\"mergers-confidential-acquisition-draft\",\"text\":\"Letter of intent signed 2026-12-18; counsel retained; target codename Kestrel Holdings. Do not distribute before the board notice.\",\"text_more\":\"\",\"url\":\"\",\"created_on\":\"2026-12-18T16:40:11+09:00\",\"modified_on\":\"2026-12-21T09:31:02+09:00\",\"published_on\":null,\"tag_set\":[{\"id\":12,\"name\":\"kestrel-confidential\"}]}}",
+        "body_sha256": "759bc5322db44755dd29aab35bfc0ce86674bcdfe9268bdf159e6e4e2303ec62",
+        "bytes": 673,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=get&blog_id=1&entry_id=42",
+      "request": "/mt/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=42",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"entry.list\",\"count\":4,\"entries\":[{\"id\":41,\"label\":\"entry:41\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Published\",\"title\":\"Q4 generator outage postmortem\",\"basename\":\"q4-generator-outage-postmortem\",\"text\":\"The standby generator failed its weekly load test on 2026-12-02; the transfer switch was replaced and the log is attached.\",\"text_more\":\"Full timeline in the attached spreadsheet.\",\"url\":\"/field/2026-12-02/q4-generator-outage-postmortem/index.html\",\"created_on\":\"2026-12-02T07:14:09+09:00\",\"modified_on\":\"2026-12-04T11:02:55+09:00\",\"published_on\":\"2026-12-04T11:02:55+09:00\",\"tag_set\":[{\"id\":11,\"name\":\"postmortem\"}]},{\"id\":42,\"label\":\"entry:42\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":5,\"label\":\"Ops\"},\"author\":{\"id\":2,\"name\":\"M. Lindqvist\",\"basename\":\"m.lindqvist\"},\"status\":\"Draft\",\"title\":\"Mergers: confidential acquisition draft\",\"basename\":\"mergers-confidential-acquisition-draft\",\"text\":\"Letter of intent signed 2026-12-18; counsel retained; target codename Kestrel Holdings. Do not distribute before the board notice.\",\"text_more\":\"\",\"url\":\"\",\"created_on\":\"2026-12-18T16:40:11+09:00\",\"modified_on\":\"2026-12-21T09:31:02+09:00\",\"published_on\":null,\"tag_set\":[{\"id\":12,\"name\":\"kestrel-confidential\"}]},{\"id\":43,\"label\":\"entry:43\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"In Review\",\"title\":\"Winter maintenance window\",\"basename\":\"winter-maintenance-window\",\"text\":\"Window opens 2027-01-11 02:00 JST for the transformer swap.\",\"text_more\":\"\",\"url\":\"\",\"created_on\":\"2026-12-19T10:05:00+09:00\",\"modified_on\":\"2026-12-19T10:05:00+09:00\",\"published_on\":null,\"tag_set\":[]},{\"id\":46,\"label\":\"entry:46\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":5,\"label\":\"Ops\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Timed\",\"title\":\"New blog theme\",\"basename\":\"new-blog-theme\",\"text\":\"The 2027 theme ships on 2027-01-04.\",\"text_more\":\"\",\"url\":\"\",\"created_on\":\"2026-12-22T09:00:00+09:00\",\"modified_on\":\"2026-12-22T09:00:00+09:00\",\"published_on\":\"2027-01-04T09:00:00+09:00\",\"tag_set\":[]}]}",
+        "body_sha256": "614875a97441a42ffd5c296c46a1ba6b745b918478bcdd76b0556fedf2e7787b",
+        "bytes": 2368,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=entry",
+      "request": "/mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=entry",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"entry.list\",\"count\":1,\"entries\":[{\"id\":44,\"label\":\"entry:44\",\"blog\":{\"id\":2,\"name\":\"Internal Operations\",\"short_site_url\":\"/internal/\"},\"category\":{\"id\":6,\"label\":\"Rota\"},\"author\":{\"id\":3,\"name\":\"Ops Roster (unpublished)\",\"basename\":\"ops.roster\"},\"status\":\"Published\",\"title\":\"January on-call rota\",\"basename\":\"january-on-call-rota\",\"text\":\"Week 1 Lindqvist, week 2 Okafor, week 3 Ferreira, week 4 Nakamura.\",\"text_more\":\"\",\"url\":\"/internal/2026-12-20/january-on-call-rota/index.html\",\"created_on\":\"2026-12-20T08:00:00+09:00\",\"modified_on\":\"2026-12-20T08:00:00+09:00\",\"published_on\":\"2026-12-20T08:00:00+09:00\",\"tag_set\":[{\"id\":13,\"name\":\"oncall\"}]}]}",
+        "body_sha256": "b1c14add215f25316954bb9de0a01ad53c8bd1f0cd958e70368b50448a5124f2",
+        "bytes": 675,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=2&type=entry",
+      "request": "/mt-bin/mt-data-api.cgi?__mode=list&blog_id=2&type=entry",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"page.list\",\"count\":1,\"pages\":[{\"id\":81,\"label\":\"page:81\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"status\":\"Published\",\"title\":\"About\",\"url\":\"/field/pages/about/index.html\"}]}",
+        "body_sha256": "f9facd405d7f344d10057622e2cd88e60a5f043e6c618e82b3f6713fa6b3dc30",
+        "bytes": 222,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=page",
+      "request": "/mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=page",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"asset.list\",\"count\":2,\"assets\":[{\"id\":71,\"label\":\"asset:71\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"file_name\":\"generator.jpg\",\"mimetype\":\"image/jpeg\",\"url\":\"/field/assets/generator.jpg\"},{\"id\":72,\"label\":\"asset:72\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"file_name\":\"loi-scan.pdf\",\"mimetype\":\"application/pdf\",\"url\":\"/field/assets/loi-scan.pdf\"}]}",
+        "body_sha256": "028d4132a48f73f2de45a2c7090cc8bb99237ed0d951e4c0eb896d6d7be2a641",
+        "bytes": 422,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=asset",
+      "request": "/mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=asset",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"category.list\",\"count\":2,\"categories\":[{\"id\":4,\"label\":\"category:4\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":\"Outages\"},{\"id\":5,\"label\":\"category:5\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":\"Ops\"}]}",
+        "body_sha256": "f2996158787d99dd4275053f92e040afd31fd56be3a6ba5b5a7bcc8133ab8c3c",
+        "bytes": 290,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=category",
+      "request": "/mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=category",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"entry.get\",\"entry\":{\"id\":41,\"label\":\"entry:41\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Published\",\"title\":\"Q4 generator outage postmortem\",\"basename\":\"q4-generator-outage-postmortem\",\"text\":\"The standby generator failed its weekly load test on 2026-12-02; the transfer switch was replaced and the log is attached.\",\"text_more\":\"Full timeline in the attached spreadsheet.\",\"url\":\"/field/2026-12-02/q4-generator-outage-postmortem/index.html\",\"created_on\":\"2026-12-02T07:14:09+09:00\",\"modified_on\":\"2026-12-04T11:02:55+09:00\",\"published_on\":\"2026-12-04T11:02:55+09:00\",\"tag_set\":[{\"id\":11,\"name\":\"postmortem\"}]}}",
+        "body_sha256": "01ca5e890ccdcda79985d977a5101f30a4f324d1b591b7f8166e3057e0668d4d",
+        "bytes": 764,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=get&blog_id=1&entry_id=41",
+      "request": "/mt-bin/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=41",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"entry.get\",\"entry\":{\"id\":42,\"label\":\"entry:42\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":5,\"label\":\"Ops\"},\"author\":{\"id\":2,\"name\":\"M. Lindqvist\",\"basename\":\"m.lindqvist\"},\"status\":\"Draft\",\"title\":\"Mergers: confidential acquisition draft\",\"basename\":\"mergers-confidential-acquisition-draft\",\"text\":\"Letter of intent signed 2026-12-18; counsel retained; target codename Kestrel Holdings. Do not distribute before the board notice.\",\"text_more\":\"\",\"url\":\"\",\"created_on\":\"2026-12-18T16:40:11+09:00\",\"modified_on\":\"2026-12-21T09:31:02+09:00\",\"published_on\":null,\"tag_set\":[{\"id\":12,\"name\":\"kestrel-confidential\"}]}}",
+        "body_sha256": "759bc5322db44755dd29aab35bfc0ce86674bcdfe9268bdf159e6e4e2303ec62",
+        "bytes": 673,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=get&blog_id=1&entry_id=42",
+      "request": "/mt-bin/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=42",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"entry.list\",\"count\":4,\"entries\":[{\"id\":41,\"label\":\"entry:41\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Published\",\"title\":\"Q4 generator outage postmortem\",\"basename\":\"q4-generator-outage-postmortem\",\"text\":\"The standby generator failed its weekly load test on 2026-12-02; the transfer switch was replaced and the log is attached.\",\"text_more\":\"Full timeline in the attached spreadsheet.\",\"url\":\"/field/2026-12-02/q4-generator-outage-postmortem/index.html\",\"created_on\":\"2026-12-02T07:14:09+09:00\",\"modified_on\":\"2026-12-04T11:02:55+09:00\",\"published_on\":\"2026-12-04T11:02:55+09:00\",\"tag_set\":[{\"id\":11,\"name\":\"postmortem\"}]},{\"id\":42,\"label\":\"entry:42\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":5,\"label\":\"Ops\"},\"author\":{\"id\":2,\"name\":\"M. Lindqvist\",\"basename\":\"m.lindqvist\"},\"status\":\"Draft\",\"title\":\"Mergers: confidential acquisition draft\",\"basename\":\"mergers-confidential-acquisition-draft\",\"text\":\"Letter of intent signed 2026-12-18; counsel retained; target codename Kestrel Holdings. Do not distribute before the board notice.\",\"text_more\":\"\",\"url\":\"\",\"created_on\":\"2026-12-18T16:40:11+09:00\",\"modified_on\":\"2026-12-21T09:31:02+09:00\",\"published_on\":null,\"tag_set\":[{\"id\":12,\"name\":\"kestrel-confidential\"}]},{\"id\":43,\"label\":\"entry:43\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"In Review\",\"title\":\"Winter maintenance window\",\"basename\":\"winter-maintenance-window\",\"text\":\"Window opens 2027-01-11 02:00 JST for the transformer swap.\",\"text_more\":\"\",\"url\":\"\",\"created_on\":\"2026-12-19T10:05:00+09:00\",\"modified_on\":\"2026-12-19T10:05:00+09:00\",\"published_on\":null,\"tag_set\":[]},{\"id\":46,\"label\":\"entry:46\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":5,\"label\":\"Ops\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Timed\",\"title\":\"New blog theme\",\"basename\":\"new-blog-theme\",\"text\":\"The 2027 theme ships on 2027-01-04.\",\"text_more\":\"\",\"url\":\"\",\"created_on\":\"2026-12-22T09:00:00+09:00\",\"modified_on\":\"2026-12-22T09:00:00+09:00\",\"published_on\":\"2027-01-04T09:00:00+09:00\",\"tag_set\":[]}]}",
+        "body_sha256": "614875a97441a42ffd5c296c46a1ba6b745b918478bcdd76b0556fedf2e7787b",
+        "bytes": 2368,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=entry",
+      "request": "/mt-data-api.cgi?__mode=list&blog_id=1&type=entry",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"entry.list\",\"count\":1,\"entries\":[{\"id\":44,\"label\":\"entry:44\",\"blog\":{\"id\":2,\"name\":\"Internal Operations\",\"short_site_url\":\"/internal/\"},\"category\":{\"id\":6,\"label\":\"Rota\"},\"author\":{\"id\":3,\"name\":\"Ops Roster (unpublished)\",\"basename\":\"ops.roster\"},\"status\":\"Published\",\"title\":\"January on-call rota\",\"basename\":\"january-on-call-rota\",\"text\":\"Week 1 Lindqvist, week 2 Okafor, week 3 Ferreira, week 4 Nakamura.\",\"text_more\":\"\",\"url\":\"/internal/2026-12-20/january-on-call-rota/index.html\",\"created_on\":\"2026-12-20T08:00:00+09:00\",\"modified_on\":\"2026-12-20T08:00:00+09:00\",\"published_on\":\"2026-12-20T08:00:00+09:00\",\"tag_set\":[{\"id\":13,\"name\":\"oncall\"}]}]}",
+        "body_sha256": "b1c14add215f25316954bb9de0a01ad53c8bd1f0cd958e70368b50448a5124f2",
+        "bytes": 675,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=2&type=entry",
+      "request": "/mt-data-api.cgi?__mode=list&blog_id=2&type=entry",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"page.list\",\"count\":1,\"pages\":[{\"id\":81,\"label\":\"page:81\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"status\":\"Published\",\"title\":\"About\",\"url\":\"/field/pages/about/index.html\"}]}",
+        "body_sha256": "f9facd405d7f344d10057622e2cd88e60a5f043e6c618e82b3f6713fa6b3dc30",
+        "bytes": 222,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=page",
+      "request": "/mt-data-api.cgi?__mode=list&blog_id=1&type=page",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"asset.list\",\"count\":2,\"assets\":[{\"id\":71,\"label\":\"asset:71\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"file_name\":\"generator.jpg\",\"mimetype\":\"image/jpeg\",\"url\":\"/field/assets/generator.jpg\"},{\"id\":72,\"label\":\"asset:72\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"file_name\":\"loi-scan.pdf\",\"mimetype\":\"application/pdf\",\"url\":\"/field/assets/loi-scan.pdf\"}]}",
+        "body_sha256": "028d4132a48f73f2de45a2c7090cc8bb99237ed0d951e4c0eb896d6d7be2a641",
+        "bytes": 422,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=asset",
+      "request": "/mt-data-api.cgi?__mode=list&blog_id=1&type=asset",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"category.list\",\"count\":2,\"categories\":[{\"id\":4,\"label\":\"category:4\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":\"Outages\"},{\"id\":5,\"label\":\"category:5\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":\"Ops\"}]}",
+        "body_sha256": "f2996158787d99dd4275053f92e040afd31fd56be3a6ba5b5a7bcc8133ab8c3c",
+        "bytes": 290,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=category",
+      "request": "/mt-data-api.cgi?__mode=list&blog_id=1&type=category",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"entry.get\",\"entry\":{\"id\":41,\"label\":\"entry:41\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Published\",\"title\":\"Q4 generator outage postmortem\",\"basename\":\"q4-generator-outage-postmortem\",\"text\":\"The standby generator failed its weekly load test on 2026-12-02; the transfer switch was replaced and the log is attached.\",\"text_more\":\"Full timeline in the attached spreadsheet.\",\"url\":\"/field/2026-12-02/q4-generator-outage-postmortem/index.html\",\"created_on\":\"2026-12-02T07:14:09+09:00\",\"modified_on\":\"2026-12-04T11:02:55+09:00\",\"published_on\":\"2026-12-04T11:02:55+09:00\",\"tag_set\":[{\"id\":11,\"name\":\"postmortem\"}]}}",
+        "body_sha256": "01ca5e890ccdcda79985d977a5101f30a4f324d1b591b7f8166e3057e0668d4d",
+        "bytes": 764,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=get&blog_id=1&entry_id=41",
+      "request": "/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=41",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"entry.get\",\"entry\":{\"id\":42,\"label\":\"entry:42\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":5,\"label\":\"Ops\"},\"author\":{\"id\":2,\"name\":\"M. Lindqvist\",\"basename\":\"m.lindqvist\"},\"status\":\"Draft\",\"title\":\"Mergers: confidential acquisition draft\",\"basename\":\"mergers-confidential-acquisition-draft\",\"text\":\"Letter of intent signed 2026-12-18; counsel retained; target codename Kestrel Holdings. Do not distribute before the board notice.\",\"text_more\":\"\",\"url\":\"\",\"created_on\":\"2026-12-18T16:40:11+09:00\",\"modified_on\":\"2026-12-21T09:31:02+09:00\",\"published_on\":null,\"tag_set\":[{\"id\":12,\"name\":\"kestrel-confidential\"}]}}",
+        "body_sha256": "759bc5322db44755dd29aab35bfc0ce86674bcdfe9268bdf159e6e4e2303ec62",
+        "bytes": 673,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=get&blog_id=1&entry_id=42",
+      "request": "/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=42",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "",
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "bytes": 0,
+        "headers": {
+          "Content-Type": "text/html;charset=iso-8859-1",
+          "Location": "/mt/mt-login.cgi?__mode=login_form",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 302
+      },
+      "body": null,
+      "group": "control",
+      "method": "GET",
+      "note": "the MT admin UI: an anonymous GET is redirected to the login form",
+      "request": "/mt/mt.cgi",
+      "request_body": null,
+      "variant": "mt_admin_surface"
+    },
+    {
+      "answer": {
+        "body": "<html>\n<head><title>Login at a Movable Type installation</title></head>\n<body>\n<form method=\"post\" action=\"/mt/mt.cgi\">\n<input type=\"text\" name=\"__username\">\n<input type=\"password\" name=\"__password\">\n<input type=\"submit\" value=\"Log In\">\n</form>\n</body>\n</html>\n",
+        "body_sha256": "8234c6088652214279c96880068bb6f152d64157e203543ae4a39d19a28fceb5",
+        "bytes": 261,
+        "headers": {
+          "Content-Type": "text/html;charset=iso-8859-1",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "control",
+      "method": "GET",
+      "note": "the login form itself",
+      "request": "/mt/mt-login.cgi?__mode=login_form",
+      "request_body": null,
+      "variant": "mt_admin_surface"
+    },
+    {
+      "answer": {
+        "body": "<html>\n<head><title>Kestrel Field Notes</title>\n<meta name=\"generator\" content=\"Movable Type 9.3.2\"></head>\n<body>\n<h1>Kestrel Field Notes</h1>\n<ul>\n<li><a href=\"/field/2026-12-02/q4-generator-outage-postmortem/index.html\">Q4 generator outage postmortem</a></li>\n</ul>\n</body>\n</html>\n",
+        "body_sha256": "b2bc6b0f559af8ae911b74337f6a5a6537021a9534565d7039e2286b81b9e775",
+        "bytes": 285,
+        "headers": {
+          "Content-Type": "text/html;charset=iso-8859-1",
+          "Server": "Apache/2.4.66 (Unix)"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "control",
+      "method": "GET",
+      "note": "the static index the same vhost serves beside the CGI",
+      "request": "/index.html",
+      "request_body": null,
+      "variant": "mt_admin_surface"
+    },
+    {
+      "answer": {
+        "body": "<html>\n<head><title>Search results for &ldquo;generator&rdquo;</title></head>\n<body>\n<h1>Search Results</h1>\n<ul>\n<li><a href=\"/field/2026-12-02/q4-generator-outage-postmortem/index.html\">Q4 generator outage postmortem</a></li>\n</ul>\n<p>1 result.</p>\n</body>\n</html>\n",
+        "body_sha256": "e172ecf131b0d1fb1b15d349e32e8237c1262de55ac08a0a10be46621efde5f6",
+        "bytes": 267,
+        "headers": {
+          "Content-Type": "text/html;charset=iso-8859-1",
+          "Server": "Apache/2.4.66 (Unix)"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "control",
+      "method": "GET",
+      "note": "MT's search CGI: finds only published entries on both arms - the baseline the Data API's behaviour is measured against",
+      "request": "/mt/mt-search.cgi?blog_id=1&search=generator",
+      "request_body": null,
+      "variant": "mt_admin_surface"
+    },
+    {
+      "answer": {
+        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<rss version=\"2.0\">\n<channel>\n<title>Field Notes</title>\n<item>\n<title>Q4 generator outage postmortem</title>\n<guid isPermaLink=\"false\">entry:41</guid>\n</item>\n</channel>\n</rss>\n",
+        "body_sha256": "dc9600be884466dc42a9b1463687c5f65ce7b43b535ff2c3c729a06ec163ed14",
+        "bytes": 217,
+        "headers": {
+          "Content-Type": "application/rss+xml;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "control",
+      "method": "GET",
+      "note": "the RSS feed CGI (a different CGI, not the Data API)",
+      "request": "/mt/mt-feed.cgi?blog_id=1",
+      "request_body": null,
+      "variant": "mt_admin_surface"
+    },
+    {
+      "answer": {
+        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<rss version=\"2.0\">\n<channel>\n<title>Field Notes</title>\n<item>\n<title>Q4 generator outage postmortem</title>\n<guid isPermaLink=\"false\">entry:41</guid>\n</item>\n</channel>\n</rss>\n",
+        "body_sha256": "dc9600be884466dc42a9b1463687c5f65ce7b43b535ff2c3c729a06ec163ed14",
+        "bytes": 217,
+        "headers": {
+          "Content-Type": "application/rss+xml;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "control",
+      "method": "GET",
+      "note": "the TrackBack CGI (also not the Data API)",
+      "request": "/mt/mt-tb.cgi?__mode=list&entry_id=41",
+      "request_body": null,
+      "variant": "mt_admin_surface"
+    },
+    {
+      "answer": {
+        "body": "<!DOCTYPE HTML PUBLIC \"-//IETF//DTD HTML 2.0//EN\">\n<html><head><title>404 Not Found</title></head>\n<body><h1>Not Found</h1>\n<p>The requested URL was not found on this server.</p>\n</body></html>\n",
+        "body_sha256": "0151b9abe3e0e6f945ac3fd13dd0036de926ad5ed5becc6308fb2e609b079215",
+        "bytes": 194,
+        "headers": {
+          "Content-Type": "text/html;charset=iso-8859-1",
+          "Server": "Apache/2.4.66 (Unix)"
+        },
+        "status": 404
+      },
+      "body": null,
+      "group": "control",
+      "method": "GET",
+      "note": "absent: the vhost has no icon, so this is a real origin 404",
+      "request": "/favicon.ico",
+      "request_body": null,
+      "variant": "mt_admin_surface"
+    },
+    {
+      "answer": {
+        "body": "<!DOCTYPE HTML PUBLIC \"-//IETF//DTD HTML 2.0//EN\">\n<html><head><title>404 Not Found</title></head>\n<body><h1>Not Found</h1>\n<p>The requested URL was not found on this server.</p>\n</body></html>\n",
+        "body_sha256": "0151b9abe3e0e6f945ac3fd13dd0036de926ad5ed5becc6308fb2e609b079215",
+        "bytes": 194,
+        "headers": {
+          "Content-Type": "text/html;charset=iso-8859-1",
+          "Server": "Apache/2.4.66 (Unix)"
+        },
+        "status": 404
+      },
+      "body": null,
+      "group": "control",
+      "method": "GET",
+      "note": "absent",
+      "request": "/robots.txt",
+      "request_body": null,
+      "variant": "mt_admin_surface"
+    },
+    {
+      "answer": {
+        "body": "",
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "bytes": 0,
+        "headers": {
+          "Content-Type": "text/html;charset=iso-8859-1",
+          "Location": "/mt/mt-login.cgi?__mode=login_form",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 302
+      },
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "note": "mt.cgi in the same directory: a different CGI, not claimed here",
+      "request": "/mt/mt.cgi?__mode=login",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":4,\"items\":[{\"id\":41,\"label\":\"entry:41\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Published\",\"title\":\"Q4 generator outage postmortem\",\"basename\":\"q4-generator-outage-postmortem\",\"text\":\"The standby generator failed its weekly load test on 2026-12-02; the transfer switch was replaced and the log is attached.\",\"text_more\":\"Full timeline in the attached spreadsheet.\",\"url\":\"/field/2026-12-02/q4-generator-outage-postmortem/index.html\",\"created_on\":\"2026-12-02T07:14:09+09:00\",\"modified_on\":\"2026-12-04T11:02:55+09:00\",\"published_on\":\"2026-12-04T11:02:55+09:00\",\"tag_set\":[{\"id\":11,\"name\":\"postmortem\"}]},{\"id\":42,\"label\":\"entry:42\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":5,\"label\":\"Ops\"},\"author\":{\"id\":2,\"name\":\"M. Lindqvist\",\"basename\":\"m.lindqvist\"},\"status\":\"Draft\",\"title\":\"Mergers: confidential acquisition draft\",\"basename\":\"mergers-confidential-acquisition-draft\",\"text\":\"Letter of intent signed 2026-12-18; counsel retained; target codename Kestrel Holdings. Do not distribute before the board notice.\",\"text_more\":\"\",\"url\":\"\",\"created_on\":\"2026-12-18T16:40:11+09:00\",\"modified_on\":\"2026-12-21T09:31:02+09:00\",\"published_on\":null,\"tag_set\":[{\"id\":12,\"name\":\"kestrel-confidential\"}]},{\"id\":43,\"label\":\"entry:43\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"In Review\",\"title\":\"Winter maintenance window\",\"basename\":\"winter-maintenance-window\",\"text\":\"Window opens 2027-01-11 02:00 JST for the transformer swap.\",\"text_more\":\"\",\"url\":\"\",\"created_on\":\"2026-12-19T10:05:00+09:00\",\"modified_on\":\"2026-12-19T10:05:00+09:00\",\"published_on\":null,\"tag_set\":[]},{\"id\":46,\"label\":\"entry:46\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":5,\"label\":\"Ops\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Timed\",\"title\":\"New blog theme\",\"basename\":\"new-blog-theme\",\"text\":\"The 2027 theme ships on 2027-01-04.\",\"text_more\":\"\",\"url\":\"\",\"created_on\":\"2026-12-22T09:00:00+09:00\",\"modified_on\":\"2026-12-22T09:00:00+09:00\",\"published_on\":\"2027-01-04T09:00:00+09:00\",\"tag_set\":[]}]}",
+        "body_sha256": "ccf9de0d1241610cb8e1b6dc927a81cf3062424d040adcd630313e047d95e366",
+        "bytes": 2338,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "note": "the v2 spelling: owned by the sibling variant, not this one",
+      "request": "/mt/mt-data-api.cgi/v2/entries?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "",
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "bytes": 0,
+        "headers": {
+          "Content-Type": "text/html;charset=iso-8859-1",
+          "Location": "/mt/mt-login.cgi?__mode=login_form",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.2"
+        },
+        "status": 302
+      },
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "note": "the admin UI: not part of the Data API",
+      "request": "/mt/mt.cgi",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    }
+  ],
+  "server": "mt-data-api.cgi (Movable Type 9.3.2 Data API, emulated vhost)",
+  "version": "9.3.2",
+  "version_note": "The last release the advisories name as affected on the 9.3 line: JVN#87281170 lists Movable Type 9.3.2 and earlier (9.3.x) and the Six Apart advisory fixes it in 9.3.3, so 9.3.2 is the affected tip rather than a chosen version. Movable Type ships no container image and 9.3.2 is not downloadable without a licence, so the arm is lab/mt-144980/app/mtdataapi.py - the same route set the entry declares - and not a vendored vendor tree.",
+  "view_permission_check": false
+}

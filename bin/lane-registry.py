@@ -22,6 +22,7 @@ question a consumer used to answer from its own copy:
     judges by the dispatcher rather than by their own state
   * `unit_pairs()` - the timer/service pairs the loop monitors
   * `install_pairs()` - repository script to installed name, for the installer
+  * `agent_roster()` - the pi agent definitions this host exposes, and the rule the runtime uses to name them
 
 `emit-units` writes the six lane service/timer pairs from the same registry, and `check` regenerates
 them in memory and compares the bytes with systemd/, so a registry value and a shipped unit cannot
@@ -116,6 +117,24 @@ def _optional_int(lane, key, where):
     return value
 
 
+def _string_or_null(lane, key, where):
+    """Return a required string-or-null field, refusing a missing key and an empty value alike.
+
+    `null` is a real answer for `agent`: it means the lane runs no pi agent. Omitting the field is not,
+    because a lane that does not answer the question is a lane whose third file nobody can go looking for
+    (friction-211: seven lanes answered with names no host had, and the only check that could notice was
+    written so it never ran).
+    """
+    if key not in lane:
+        _fail(where, "%s must be a non-empty string or null" % key)
+    value = lane[key]
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        _fail(where, "%s must be a non-empty string or null" % key)
+    return value
+
+
 def validate(document, where="lanes"):
     """Refuse a registry a consumer could not use, before any consumer reads it.
 
@@ -172,7 +191,10 @@ def validate(document, where="lanes"):
         _optional_int(lane, "cadence_seconds", here)
         if not isinstance(lane.get("dispatcher_driven"), bool):
             _fail(here, "dispatcher_driven must be true or false")
-        _string(lane, "agent", here)
+        # The pi agent the lane's work is done by, or null for a lane that runs none: a chain of shell
+        # scripts dispatches no agent, and a plain `pi -p` session runs the default one rather than a
+        # definition. Naming a class commits the registry to a definition the host has to have.
+        _string_or_null(lane, "agent", here)
         unit = lane.get("unit")
         if not isinstance(unit, dict):
             _fail(here, "unit must be an object")
@@ -414,6 +436,37 @@ def emit_units(repo=None, document=None):
     return written
 
 
+def agent_roster(agents_directory=None, environ=None):
+    """Where this host's pi agents live and what they are called: `(where, names)`, or `(None, None)`.
+
+    This is `bin/pi-preflight.sh`'s rule, and since friction-211 it is the only Python copy of it. The
+    script resolves the roster as `PI_AGENTS_DIR=${PI_AGENTS_DIR:-${HOME}/.pi/agent/agents}` with
+    `PI_AGENTS` as the documented override; the two tests that needed the same answer each wrote their
+    own reading, and the one the lane/agent contract used read `PI_AGENTS_DIR` alone - a variable no
+    unit and no env file on this host sets - so it skipped while the shell two directories away listed
+    45 definitions. The order here is the script's:
+
+      1. `PI_AGENTS`, space-separated names - the escape hatch for a host that spawns a subset, and it
+         wins over any directory, exactly as the script's `if [ -z "${PI_AGENTS:-}" ]` decides;
+      2. `PI_AGENTS_DIR`, or the explicit `agents_directory` a caller passes;
+      3. `$HOME/.pi/agent/agents`.
+
+    A directory that does not exist means the host names no roster (`names` is None). One that exists
+    and holds nothing is an *empty* roster, not a missing one - the same distinction the shell makes
+    when it refuses with "exists but holds no agent definitions" - so a lane that names an agent still
+    fails against it.
+    """
+    env = os.environ if environ is None else environ
+    override = env.get("PI_AGENTS")
+    if override and agents_directory is None:
+        return "PI_AGENTS", set(override.split())
+    directory = agents_directory or env.get("PI_AGENTS_DIR") or (
+        os.path.join(env["HOME"], ".pi", "agent", "agents") if env.get("HOME") else None)
+    if not directory or not os.path.isdir(directory):
+        return None, None
+    return directory, {entry[:-len(".md")] for entry in os.listdir(directory) if entry.endswith(".md")}
+
+
 def check(document=None, systemd_directory=None, agents_directory=None):
     """Every way the registry and the tree disagree, as a list of problems (empty means clean).
 
@@ -421,11 +474,19 @@ def check(document=None, systemd_directory=None, agents_directory=None):
       * the unit files the registry names exist on disk and their bytes match what it generates;
       * TimeoutStartSec covers the chain the lane runs, so systemd cannot kill a lane inside its own
         declared ceiling;
-      * when a pi agent roster is named, every lane's agent definition is in it - the third file a
-        lane is addable in.
+      * every lane that names an agent has that definition in the roster the caller names with
+        `agents_directory` - the third file a lane is addable in. `agent_roster` is the single Python
+        rule for finding that directory (`bin/pi-preflight.sh:60`'s), so the caller and the tests ask one
+        question one way; a caller that names no roster gets no verdict on agents, and a lane that names
+        no agent (`agent: null`) has no third file to look for.
     """
     document = document or load()
     directory = systemd_directory or systemd_dir()
+    # An empty `agents_directory` means "no roster was named", and the clause says nothing - which is
+    # what keeps a fixture document (tests/unit/test_coherence.py:737 checks a fake root's units) from
+    # being judged against this host's roster. `agent_roster` is where the roster is looked up when a
+    # caller wants it checked; the test that owns the lane/agent contract passes it in.
+    agents_at, agents = (None, None) if agents_directory is None else agent_roster(agents_directory)
     generated = render_units(document)
     problems = []
     for name, lane in document.items():
@@ -444,10 +505,9 @@ def check(document=None, systemd_directory=None, agents_directory=None):
         if timeout < needed:
             problems.append("%s: TimeoutStartSec=%d is below the chain's %ds"
                             % (name, timeout, needed))
-        if agents_directory is not None and os.path.isdir(agents_directory):
-            definition = os.path.join(agents_directory, lane["agent"] + ".md")
-            if not os.path.exists(definition):
-                problems.append("%s: no agent definition at %s" % (name, definition))
+        if lane.get("agent") is not None and agents is not None and lane["agent"] not in agents:
+            problems.append("%s: no agent definition for %s at %s"
+                            % (name, lane["agent"], agents_at))
     return problems
 
 
@@ -486,7 +546,9 @@ def main(argv=None):
             print("lane-registry: wrote %s" % path)
         return 0
     # The agent roster is a host fact, not a repository one: the installer gates on the units it can
-    # compare, and the lane/agent contract is asserted by the test that can see a roster.
+    # compare, and the lane/agent contract is asserted by the test that can see a roster - which reads
+    # it through `agent_roster`, the one Python copy of the rule `bin/pi-preflight.sh` also implements
+    # (friction-211, see `tests/unit/test_lane_registry.py`).
     problems = check(document=document)
     if problems:
         for problem in problems:

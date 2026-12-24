@@ -16,7 +16,7 @@
       "item_argument": "--item",
       "cadence_seconds": null,
       "dispatcher_driven": true,
-      "agent": "cve-worker",
+      "agent": "fleet-filter-reviewer",
       "install": {
         "bin/cve-worker-drain.sh": "fleet-filter-cve-worker-drain",
         "bin/cve-worker.sh": "fleet-filter-cve-worker"
@@ -64,7 +64,7 @@
       "item_argument": null,
       "cadence_seconds": null,
       "dispatcher_driven": true,
-      "agent": "pr-review",
+      "agent": "fleet-filter-reviewer",
       "install": {
         "bin/pr-review-worker.sh": "fleet-filter-pr-review"
       },
@@ -103,7 +103,7 @@
       "item_argument": null,
       "cadence_seconds": 3600,
       "dispatcher_driven": true,
-      "agent": "publish-drift",
+      "agent": null,
       "install": {
         "bin/publish-if-drift.sh": "fleet-filter-publish-drift"
       },
@@ -141,7 +141,7 @@
       "item_argument": null,
       "cadence_seconds": 1800,
       "dispatcher_driven": true,
-      "agent": "publish-drift",
+      "agent": null,
       "install": {
         "bin/reconcile-published.py": "fleet-filter-reconcile-published",
         "bin/close-published-releases.py": "fleet-filter-close-published-releases",
@@ -179,7 +179,7 @@
       "item_argument": null,
       "cadence_seconds": 3600,
       "dispatcher_driven": true,
-      "agent": "candidate-intake",
+      "agent": null,
       "install": {
         "bin/candidate-intake.sh": "fleet-filter-candidate-intake"
       },
@@ -217,7 +217,7 @@
       "item_argument": null,
       "cadence_seconds": 14400,
       "dispatcher_driven": true,
-      "agent": "cve-triage",
+      "agent": null,
       "install": {
         "bin/cve-daily.sh": "fleet-filter-cve-daily"
       },
@@ -272,7 +272,7 @@
       "item_argument": null,
       "cadence_seconds": 3600,
       "dispatcher_driven": true,
-      "agent": "friction",
+      "agent": null,
       "install": {
         "bin/friction-gate.py": "fleet-filter-friction-gate",
         "bin/friction-review.sh": "fleet-filter-friction-review",
@@ -323,7 +323,7 @@
       "item_argument": null,
       "cadence_seconds": 900,
       "dispatcher_driven": true,
-      "agent": "unstick",
+      "agent": null,
       "install": {
         "bin/unstick.py": "fleet-filter-unstick",
         "bin/goals.py": "fleet-filter-goals"
