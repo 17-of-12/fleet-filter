@@ -26,6 +26,15 @@
 # answer that printed nothing but the closing summary, so a caller could not tell "built now" from
 # "rebuilt" without opening the stamp.
 #
+# A fourth answer, and the one that used to be wrong: MERGED (friction item 207). PR #189 merged and its
+# packet went on answering STALE_BASE - "base moved ... the pull request needs bin/recut-pr.py", which is
+# what every merged pull request says, because main moves to the merge commit while the pull request keeps
+# the base it was cut from - so a session following the skill rule set out to re-cut a pull request that
+# had already merged. `bin/publish-review.py --merge-only` was fixed for that in friction item 130 and
+# answers "already merged" with exit 0; the freshness module now answers `merged`, and a build that hears
+# it leaves the packet alone and says so instead of reusing it as if it were merely current or rebuilding
+# it as if a merge could be undone by fetching a diff.
+#
 # Refresh: a build also fetches the pull request's own head commit into that same clone before it writes
 # anything (friction item 101). PR 121's packet was built while the clone still sat at the pull request's
 # *base* (0fbe9447), so structure.txt could only fall back to the private checkout (056a22ea), whose
@@ -70,12 +79,20 @@
 #   files.txt       per-file change counts, every page of them
 #   files.json      the same file list as data, straight from the API
 #   meta.json       every key the builder writes, by name: `number` `title` `base` `base_tip`
-#                   `head` `head_sha` `generated_at` `pr_updated_at` `head_ref` `public_clone`
-#                   `public_clone_has_head` `private_head` `structure_sources` `commits`
+#                   `head` `head_sha` `generated_at` `pr_updated_at` `merged_at` `head_ref`
+#                   `public_clone` `public_clone_has_head` `private_head` `structure_sources` `commits`
 #                   `changed_files` `files_listed` `mergeable_state` `ahead` `behind`
 #                   `compare_error` `body`. The three age fields are computed by
-#                   bin/packet-freshness.py (friction item 41), and `base_tip` is the other half of what
-#                   that module measures: the current tip of the base branch, which the check has always
+#                   bin/packet-freshness.py (friction item 41) along with `merged_at`, GitHub's merge
+#                   timestamp and the field friction item 207 was filed over: the packet carried
+#                   `mergeable_state`, so it could tell a *blocked* pull request from a mergeable one but
+#                   nothing in it could tell a *merged* one from a drifted one, and PR #189's packet read
+#                   as "the pull request needs bin/recut-pr.py" after the pull request had merged - the
+#                   same cost friction item 130 recorded for `bin/publish-review.py --merge-only`, which
+#                   now answers "already merged". It is "" while the pull request is open, and
+#                   bin/packet-freshness.py reads a payload that leaves the field out as merged. The
+#                   other half of what that module measures is `base_tip`: the current tip of the base
+#                   branch, which the check has always
 #                   printed and the packet never stored until now - PR #166 answered "the packet was
 #                   built on 52f52a5feaf5, main is now 12f72cbad621" from a meta.json that named only the
 #                   first half of that sentence, so the claim that made the packet stale was the one thing
@@ -146,7 +163,8 @@
 # Usage: review-packet.sh --pr 12 --out tmp/review-12
 #        review-packet.sh --pr 12 --out tmp/review-12 --check
 #                   ask only whether the packet in --out still matches pull request 12 (friction item
-#                   41) and change nothing, instead of rebuilding a packet to find out
+#                   41) - and, since friction item 207, whether that pull request has since merged -
+#                   and change nothing, instead of rebuilding a packet to find out
 #        review-packet.sh --pr 12 --out tmp/review-12 --pull pr.json
 #                   answer that question from a saved pull request payload instead of the API - the
 #                   offline seam bin/packet-freshness.py documents, so a test (or a reviewer holding a
@@ -467,11 +485,29 @@ refresh_public_clone() {
 # case the rule was written to save. What would change the call: a --force flag that rebuilds a fresh
 # packet anyway, worth adding the first time
 # someone needs a packet re-cut for a reason freshness cannot see (a rebuilt clone, a changed exporter).
+#
+# The fourth answer, MERGED (friction item 207): a pull request that has merged answers 0 with the word
+# MERGED, because "it is finished" and "it is current" are both cases in which this build has nothing to
+# do - the same shared 0 `bin/publish-review.py` uses to answer "already merged" (friction item 130). The
+# status word is read off the line `render()` prints, which tests/unit/test_packet_freshness.py pins for
+# every status, so the branch is on a token and not on prose; without it a merged pull request fell into
+# the FRESH branch and was reported as "current, reusing it", which is the half of the report the module
+# fixed and the half this line exists to say differently.
 if [ -f "$OUT/meta.json" ]; then
     status=0
     verdict=$(ask_freshness 2>&1) || status=$?
     answer=$(printf '%s\n' "$verdict" | head -n 1)             # "pull request 83: FRESH", or the error
     reasons=$(printf '%s\n' "$verdict" | tail -n +2 | sed 's/^/  /')   # one line per way it differs
+    word=${answer##*: }              # the status token render() puts after "pull request 83: "
+    # Merged wins the 0 before FRESH does: rebuilding cannot unfinalise it and bin/recut-pr.py - the fix
+    # every earlier answer pointed at - has nothing left to re-cut.
+    if [ "$status" = "0" ] && [ "$word" = "MERGED" ] && [ -s "$OUT/diff.patch" ]; then
+        printf 'review-packet: %s - %s is left as it is, the pull request has merged and there is nothing to rebuild or re-cut\n' \
+               "$answer" "$OUT"
+        write_derived_products "$OUT"
+        report_products "$OUT" || :
+        exit 0
+    fi
     # FRESH proves the stamp describes this pull request; it says nothing about whether the packet is
     # still whole. meta.json is the last product written, so a build killed after the stamp - or a
     # directory someone emptied by hand - is stamped, describes the right pull request, and has no

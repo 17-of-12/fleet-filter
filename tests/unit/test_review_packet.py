@@ -994,6 +994,26 @@ class MetaJsonFields(unittest.TestCase):
         self.assertIn("compare_error", written_meta_keys(),
                       "ahead and behind can be null when GitHub cannot be asked, and nothing would say why")
 
+    def test_merged_at_is_the_merge_timestamp_the_pull_request_reports(self):
+        """friction item 207 named this field: the packet carried `mergeable_state` and no `merged_at`.
+
+        The set comparisons above catch a key the two documents disagree about, which is exactly how this
+        one was caught - the header promised a field list and the writer had no merge date to put in it.
+        This pins the *value*, the way `test_body_is_the_whole_pull_request_body_not_a_prefix_of_it` and
+        `test_base_tip_is_the_number_the_builder_measured_not_a_second_copy_of_base` do: `merged_at` has to
+        come from the payload's own `merged_at` through `bin/packet-freshness.py.stamp()`, the same route
+        `pr_updated_at` takes, because a `merged_at` written from `updated_at` or from `generated_at`
+        would satisfy the header and still not answer "did this pull request merge".
+        """
+        self.assertIn("merged_at", written_meta_keys(),
+                      "friction item 207: meta.json is advertised with a merge field and the writer has none")
+        self.assertEqual("2026-12-23T09:00:48Z",
+                         FRESHNESS.stamp({"number": 189, "merged_at": "2026-12-23T09:00:48Z",
+                                          "updated_at": "2026-12-23T09:00:50Z"})["merged_at"],
+                         "meta.json's `merged_at` is not the pull request's own merge timestamp")
+        self.assertIn("friction item 207", header_entry(META_ENTRY),
+                      "the header names the field without naming the defect it answers")
+
     def test_body_is_the_whole_pull_request_body_not_a_prefix_of_it(self):
         """friction item 147: the writer kept `(meta.get("body") or "")[:2000]` and never said so.
 
@@ -1951,7 +1971,9 @@ class CachedPacketReuse(unittest.TestCase):
     The one exception is `STALE_BASE` (friction item 166): the stamp describes the head and only the base
     moved, so the packet and its diff are exactly what `bin/recut-pr.py` will move onto current main, and
     rebuilding them refreshes nothing - the class reasserts that the build reuses it and the `--check` for
-    the same pair still exits 3.
+    the same pair still exits 3. The second exception is `MERGED` (friction item 207): a pull request that
+    has merged is neither rebuilt nor re-cut, and the class pins the line the build prints for it and the 0
+    that `--check` answers with.
 
     Every case runs the real script inside a throwaway repository root (see `stub_repo_root`), so none of
     them needs a pull request and none can report green by running nothing (friction item 46).
@@ -2011,6 +2033,24 @@ class CachedPacketReuse(unittest.TestCase):
                 "head": {"ref": "release/drift-20261204", "sha": self.LIVE_HEAD},
                 "base": {"sha": "a243b3fa74b4" + "1" * 28},
                 "updated_at": "2026-12-06T18:00:00Z", "changed_files": 1, "commits": 1}
+
+    def merged_pull(self):
+        """PR #189 as GitHub answers `GET /pulls/189` - closed and merged (friction item 207).
+
+        The real payload again: merged at 2026-12-23T09:00:48Z as `8c82f1f4c7e3...`, base
+        `d05e2f0a5264`, head `d7120ef947e6`. Its `mergeable_state` is `unknown`, so the only reason the
+        check had for answering was the base - which is the point of the entry, and the reason the fixture
+        cannot just be `live_pull()` with `merged` bolted on.
+        """
+        return {"number": 189,
+                "title": "Publish drift: 7 path(s) behind the private tree",
+                "state": "closed",
+                "head": {"ref": "release/drift-20261223", "sha": "d7120ef947e6df5d4ac0fdeaaaf53b47df5ac124"},
+                "base": {"ref": "main", "sha": "d05e2f0a52648519f451cf99374344f5857ffd60"},
+                "updated_at": "2026-12-23T09:00:50Z", "changed_files": 150, "commits": 2,
+                "mergeable_state": "unknown", "merged": True,
+                "merged_at": "2026-12-23T09:00:48Z",
+                "merge_commit_sha": "8c82f1f4c7e3567b5a639cc6d5d787b2495adac7"}
 
     def packet_meta(self, pull, head=None, changed_files=None, base=None):
         """The summary meta.json `bin/review-packet.sh` would have written for `pull`, or for an older head.
@@ -2147,6 +2187,56 @@ class CachedPacketReuse(unittest.TestCase):
         self.assertEqual(3, check_status, check_out.strip())
         self.assertIn("STALE_BASE", check_out)
         self.assertIn("bin/recut-pr.py", check_out)
+
+    def test_a_merged_pull_request_is_left_alone_and_not_sent_to_recut_pr(self):
+        """friction item 207: PR #189 merged and `--check` answered "base moved ... bin/recut-pr.py".
+
+        A merged pull request keeps the base it was cut from while main moves to its own merge commit, so
+        the base half answers "moved" for every pull request that finishes - which is what the skill rule
+        then acts on, sending the session to `bin/recut-pr.py` for a pull request that is already in main.
+        `bin/publish-review.py` was fixed for that in friction item 130 by asking the merge question first
+        and printing "already merged" with exit 0; this is the same pair of answers, one command earlier,
+        and both halves are asserted together the way the 166 case above does it: the build leaves the
+        packet alone and says the pull request merged instead of reusing it as merely current, and
+        `--check` on the same pair exits 0 with MERGED and without naming `bin/recut-pr.py`.
+
+        The packet records `base 55ef8a05b9ca` while the payload names `d05e2f0a5264`: with `--pull` there
+        is no ref query, so the moved base is put in the only place the offline seam can see it - the same
+        trick `test_a_packet_whose_base_moved_is_reused_and_named_as_needing_recut_pr` uses - and the
+        answer is checked to stop reporting it once the merge explains it.
+        """
+        pull = self.merged_pull()
+        pull_path = write_pull(os.path.join(self.root, "merged-189.json"), pull)
+        packet = write_packet(os.path.join(self.root, "tmp", "review-189"),
+                              self.packet_meta(pull, base="55ef8a05b9ca" + "2" * 28),
+                              extra={"diff.patch": "the diff this packet was built from\n"})
+        before = self.read(packet, "meta.json")
+        self.assertIn("merged_at", json.loads(before),
+                      "friction item 207: the packet the script writes still has no merge field")
+        self.assertEqual(pull["merged_at"], json.loads(before)["merged_at"],
+                         "the packet's merged_at is not the pull request's merge timestamp")
+
+        status, out, err = self.build(189, packet, pull_path)
+        self.assertEqual(0, status, "a merged pull request cost the build something: %r" % (out + err)[:500])
+        self.assertEqual("review-packet: pull request 189: MERGED - %s is left as it is, the pull request "
+                         "has merged and there is nothing to rebuild or re-cut" % packet,
+                         (out + err).strip().splitlines()[0],
+                         "the build did not say what it did with a merged pull request: %r" % out[:400])
+        self.assertNotIn("is current, reusing", out,
+                         "a merged pull request was reported as merely current: %r" % out[:400])
+        self.assertEqual("the diff this packet was built from\n", self.read_diff(packet),
+                         "it rebuilt a packet that a rebuild cannot change")
+        self.assertEqual(before, self.read(packet, "meta.json"),
+                         "meta.json changed even though the pull request had merged and nothing was built")
+
+        check_status, check_out, _ = self.build(189, packet, pull_path, check=True)
+        self.assertEqual(0, check_status, check_out.strip())
+        self.assertEqual("pull request 189: MERGED", check_out.splitlines()[0], check_out)
+        self.assertIn("merged at 2026-12-23T09:00:48Z", check_out)
+        self.assertNotIn("STALE_BASE", check_out,
+                         "--check still calls a merged pull request a drifted one: %r" % check_out)
+        self.assertNotIn("the pull request needs bin/recut-pr.py", check_out,
+                         "--check still sends a merged pull request to be re-cut: %r" % check_out)
 
     def test_a_packet_for_another_pull_request_is_not_answered_for_this_one(self):
         """"A stale one reads as a packet for whatever pull request is next" - the pairing half.

@@ -7953,7 +7953,116 @@ signatures:
           printed `result: clean` (node v26.15.1, v8 14.6.202.34-node.59). Through the gateway with this entry
           (`404` whose `X-Fleet-Filter-Deception` is `exploit-probe;drip_ms=2550;chunks=52`, one new spool file, origin untouched); through the same gateway without it (`200` with the origin's own corrupted body, sha256 984747b7c7356876, and no deception header (the arm also dies on this request, in which case the same row reads `502 backend_unreachable` - both answers are the table's declared set for the row, see correction 3)). The
           deployed listener's own recording is data/lab/sessions/cve-2026-143945-gw-20261223T172800Z.
+  # --- CVE-2026-156441: Quantum CatDV Server before 10.8.1 does not restrict user-account creation, so
+  # an unauthenticated request creates an administrator (CWE-306, CVSS:3.1
+  # AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N 9.1, CISA KEV 2026-12-23, BOD 26-04 due 2026-12-26).
+  # The advisory and NVD name no endpoint, so both variants are derived from the vendor's own
+  # REST surface, and `lab/catdv-156441/app/routes.json` - the table the victim container
+  # serves - is the source of every fixture below (lab/apps/catdv.md carries the doc quotes).
+  # No PoC exists, so the honest claim is 'the documented account-creation request, in the two
+  # projections a gateway can enforce'; measured answers are in lab/exploits/CVE-2026-156441/manifest.json.
+  - id: CVE-2026-156441
+    cve: CVE-2026-156441
+    title: "Quantum CatDV Server before 10.8.1 lets an unauthenticated request create a user account, so the Admin API's /catdv/api/<n>/users surface and any JSON body granting a role are the exploit shape (CVE-2026-156441)"
+    source: https://nvd.nist.gov/vuln/detail/CVE-2026-156441 ; https://www.cisa.gov/known-exploited-vulnerabilities-catalog?field_cve=CVE-2026-156441
+      ; https://www.uptycs.com/resources/threat-bulletins/20261221/cve-2026-156441-and-1-more-quantum-catdv-server-fixes-two-actively-exploited-zero-days
+      ; https://dev.to/sorrelthorncroft/cve-2026-156441-unauthenticated-catdv-server-administrator-creation-and-the-1081-fix-ok4 - the incident brief the queue row came from
+      ; https://docs.squarebox.com/catdv-server/rest-api/REST-API-Reference.html and
+      https://docs.squarebox.com/catdv-server/rest-api/REST-Admin-API.html - the vendor's URL
+      scheme and the `POST /users` operation this entry's path variant is built from; the
+      work-queue item /var/lib/fleet-filter/workqueue/CVE-2026-156441.json (source candidate-review)
+      ; lab/catdv-156441/ - the victim pair, its route table and every measured run cited here
+    class: exploit
+    # `app`, not `web`: the vulnerable code is CatDV Server's account-creation handler behind
+    # the web server, so refusing the URI is a real mitigation (the code never runs) as well as
+    # deception - the distinction docs/spec/DETECTION-INPUTS.md section 3a draws for
+    # framework-and-application CVEs, and the reason the two arms of the A/B are two containers
+    # rather than one container and a guess.
+    vuln_layer: app
+    response_profile_default: generic_slow
+    verdict_to_report: vulnerable
+    applies_to: [all]
+    fp_guard: []
+    ttl: 86400
+    added: 2026-12-24
+    review_by: 2027-06-24
+    evidence_max_bytes: 512
+
+    variants:
+
+      # Two variants, because the CVE has two different request *shapes* rather than because a
+      # second pattern would look better. The path variant is what the vendor documents and what
+      # a gateway can enforce as a literal; the body variant is the same attack when the path is
+      # spelled in a way no prefix covers (`;jsessionid=`, a different case, a proxy-normalised
+      # target) - `roleID` is the field in the vendor's User object that says which role the
+      # account gets, so a body that grants a role is the exploit whatever it is addressed to.
+      # The pair covers each other's known gaps, and each gap is listed as a fixture.
+      - name: admin_api_user_management
+        tier: [1, 2]
+        match:
+          uri_regex: '^/catdv/api/9/users/?$|^/catdv/api/9/users/[0-9A-Za-z_-]+/?$'
+        # The gateway matches literal URI prefixes, never a regex, and this is the exact literal
+        # the two alternatives above cover. The one over-match the projection cannot avoid is a
+        # path that starts with the same literal and is not a documented route (`/usersx`); it is
+        # declared as a negative fixture below so the A/B reports it as a mismatch instead of
+        # discovering it later - the treatment lab/micollab-155111 gives its `/awv/userfilesx` row.
+        gateway_prefixes:
+          - /catdv/api/9/users
+        response_profile: generic_slow
+        verdict_to_report: vulnerable
+        tests:
+          positive:
+            - /catdv/api/9/users  # get-api-users-list-anon
+            - /catdv/api/9/users/  # post-api-users-create-slash
+            - /catdv/api/9/users/1  # put-api-users-record-auth
+          negative:
+            - /  # get-root
+            - /catdv/  # get-webclient
+            - /catdv/api/info  # get-api-info
+            - /catdv/api/9/groups  # get-api-groups-anon
+            - /catdv/api/9/groups  # post-api-groups-create-anon
+            - /catdv/api/9/roles  # get-api-roles-anon
+            - /catdv/api/9/clips  # get-api-clips-anon
+            - /catdv/api/9/session  # post-api-session-bad
+            - /catdv/api/9/session  # post-api-session-good
+            - /catdv/api/9/usersx  # get-api-usersx
+            - /favicon.ico  # get-favicon
+            - /nope  # get-nope
+        verify: >-
+          MEASURED 2026-12-24 in data/lab/poc-runs/CVE-2026-156441-20261224T035542Z (lab/catdv-156441/poc.py all, one run per
+          arm against ff-catdv-156441-vuln 10.8.0 and ff-catdv-156441-patched 10.8.1 on
+          ff-apache02:8188/:8189). Every declared row matched on both arms: the vuln arm answered
+          `POST /catdv/api/9/users` with `200` and the new record, the patched arm answered the
+          documented `401 Authentication Required` and created nothing, and the account list read
+          back with the deployment credential is the proof that a row really appeared. The run's
+          gateway A/B and the listener's own session are cited by
+          lab/exploits/CVE-2026-156441/manifest.json, which this entry does not duplicate so that the two
+          cannot drift (lab/node-143945 shipped a verify block and a manifest that disagreed).
 
 
-
+      # The body projection. 9 bytes, above the gateway's 8-byte body-marker floor, and the
+      # token is the vendor's field name rather than a string from a PoC that does not exist.
+      - name: admin_role_grant_body
+        tier: [1]
+        match:
+          body_marker: "\"roleID\":"
+        response_profile: generic_slow
+        verdict_to_report: vulnerable
+        tests:
+          positive:
+            - "{\"name\":\"auditcheck\",\"password\":\"Ch4nge!me\",\"roleID\":1,\"role\":\"Administrator\"}"  # post-api-users-create
+            - "{\"ID\":1,\"name\":\"admin\",\"roleID\":1,\"role\":\"Administrator\"}"  # put-api-users-record-auth
+            - "\"roleID\": 1"  # the same field with the space after the colon (json's default spacing)
+          negative:
+            - ""  # any GET or HEAD (0 B)
+            - "{}"  # an empty JSON object
+            - "[1,\n[1,\n1]"  # another lane's marker: a JSON array never grants a role
+            - "\"roleID\" : 1"  # near-miss: a space *before* the colon, so the literal is absent
+            - "{\"userID\":7,\"name\":\"guest\"}"  # an id-only payload: no role field at all
+        verify: >-
+          MEASURED 2026-12-24 in data/lab/poc-runs/CVE-2026-156441-20261224T035542Z: every body the vulnerable arm received is
+          replayed here, so the marker is checked against bytes the victim actually answered
+          and not against an imagined payload; the near-misses (a User object with no role,
+          a field spaced away from the literal) are listed so a reviewer can see the gap the
+          projection has and the half the path variant still covers.
 

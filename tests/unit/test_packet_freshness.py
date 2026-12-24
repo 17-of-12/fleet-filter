@@ -42,17 +42,30 @@ value. `fetch_base_tip()` had computed the number and `render()` had printed it;
 `assess()`/`--json` carrying the value in a field as well as in a sentence); the packet's half - writing
 it into `meta.json` - is pinned by `tests/unit/test_review_packet.py`.
 
+Friction item 207 is the fifth report on the same file, and the first one about a pull request that
+finished. PR #189 merged at 2026-12-23T09:00:48Z, and `--check` on its packet went on answering
+`stale_base` - "base moved: the packet was built on d05e2f0a5264, main is now 8c82f1f4c7e3; the pull
+request needs bin/recut-pr.py" - because a merged pull request keeps the base it was cut from while main
+moves to its own merge commit. A session following the skill rule (a moved base is answered with
+`bin/recut-pr.py`) was sent to re-cut a pull request that had already merged, which is the same cost
+friction item 130 recorded for `bin/publish-review.py --merge-only` and fixed there by asking whether the
+pull request had merged before asking whether the base moved. The `MergedPullRequest` class below pins the
+fourth status (`merged`), the field it is read from (`merged_at`, now stamped into `meta.json`) and the
+rule that a merged pull request reports no base reason at all.
+
 What is pinned
 --------------
-* `stamp()` - the exact fields `bin/review-packet.sh` merges into `meta.json` (friction item 41's fix),
-  so the packet's content and this module cannot drift into two different answers;
+* `stamp()` - the exact fields `bin/review-packet.sh` merges into `meta.json` (friction item 41's fix,
+  plus `merged_at` from friction item 207), so the packet's content and this module cannot drift into two
+  different answers;
 * `same_sha()` - a 12-character `head` counts as the commit it abbreviates, and a 6-character string
   does not count as a sha at all;
-* `assess()` - fresh, stale (with every difference named), stale_base and unknown, which the exit codes
-  separate;
+* `assess()` - fresh, merged, stale (with every difference named), stale_base and unknown, which the exit
+  codes separate;
 * `EXIT_CODES` - the status-to-exit-code table a gate branches on, including the 3 it shares with
-  `bin/publish-review.py`'s `STALE_BASE_EXIT`, and the precedence rule for a packet that is stale in both
-  halves (friction item 166);
+  `bin/publish-review.py`'s `STALE_BASE_EXIT`, the 0 it shares with that script's "already merged" answer
+  (friction item 207) and `bin/lane-preconditions.py`'s two verdicts on one code, and the precedence rule
+  for a packet that is stale in both halves (friction item 166);
 * `base_reasons()` and both of its sources - the base sha a packet recorded against the base tip named by
   `--main` or by the payload, and `mergeable_state`, with one case per state so that only `behind` and
   `dirty` can ever call a pull request unmergeable (friction item 148);
@@ -127,6 +140,30 @@ PR166 = {
 
 # main as measured by `fetch_base_tip()` on that run - the sha the verdict named and the packet omitted.
 MAIN_AFTER_166 = "12f72cbad621" + "0" * 28
+
+# PR #189 exactly as friction item 207 recorded it, read off `GET /pulls/189`: `Publish drift: 7 path(s)
+# behind the private tree`, closed and merged at 2026-12-23T09:00:48Z as `8c82f1f4c7e3...`, base
+# `d05e2f0a5264`, head `d7120ef947e6`, `mergeable_state: "unknown"`. The real payload again, for the same
+# reason PR151 and PR166 are: the shape the bug lived in is a merged pull request whose `mergeable_state`
+# is not `behind` or `dirty`, so a fixture that merely sets `merged` cannot reproduce why the base half
+# went on complaining.
+PR189 = {
+    "number": 189,
+    "title": "Publish drift: 7 path(s) behind the private tree",
+    "state": "closed",
+    "head": {"ref": "release/drift-20261223", "sha": "d7120ef947e6df5d4ac0fdeaaaf53b47df5ac124"},
+    "base": {"ref": "main", "sha": "d05e2f0a52648519f451cf99374344f5857ffd60"},
+    "updated_at": "2026-12-23T09:00:50Z",
+    "changed_files": 150,
+    "commits": 2,
+    "mergeable_state": "unknown",
+    "merged": True,
+    "merged_at": "2026-12-23T09:00:48Z",
+    "merge_commit_sha": "8c82f1f4c7e3567b5a639cc6d5d787b2495adac7",
+}
+
+# main after that merge: the base tip the check measured, and the whole reason it printed.
+MAIN_AFTER_189 = PR189["merge_commit_sha"]
 
 
 def scratch():
@@ -207,6 +244,26 @@ class Stamp(unittest.TestCase):
     def test_a_pull_request_with_no_head_still_stamps_something(self):
         """A payload with no head is odd, not fatal: an empty sha is honest where a crash would not be."""
         self.assertEqual("", FRESHNESS.stamp({"number": 1})["head_sha"])
+
+    def test_the_merge_timestamp_is_recorded_and_an_open_pull_request_records_empty(self):
+        """friction item 207's field: `merged_at` in meta.json, so `--check` can tell merged from open.
+
+        The report's own words were "meta.json carries mergeable_state but not merged_at" - the packet
+        could say a pull request was unmergeable without being able to say it had merged, and
+        `bin/review-packet.sh --check` answered a finished pull request as a drifting one. The field is
+        written by `stamp()` for the same reason `head_sha` and `pr_updated_at` are (friction item 41):
+        the packet, this module and the test beside it then share one implementation. An open pull request
+        records `""` - the same spelling friction item 181 settled on for a value that has no answer - and
+        not `null`, which a shell reader would have to special-case.
+        """
+        self.assertEqual("", FRESHNESS.stamp(PULL)["merged_at"],
+                         "friction item 207: an open pull request's merged_at is not the empty string")
+        self.assertEqual(PR189["merged_at"], FRESHNESS.stamp(PR189)["merged_at"],
+                         "merged_at is not the merge timestamp the pull request reports")
+        # `merged_at` has to be a string even when GitHub sends something that is not one: a number or an
+        # object would blow up the `.strip()` every reader here performs, and friction item 33's rule for
+        # a reader is to answer "nothing" rather than to raise.
+        self.assertEqual("", FRESHNESS.stamp({"number": 1, "merged_at": 0})["merged_at"])
 
 
 class ShaComparison(unittest.TestCase):
@@ -571,6 +628,163 @@ class BaseTip(unittest.TestCase):
                          "--main changed the verdict but not the tip the answer reports")
 
 
+class MergedPullRequest(unittest.TestCase):
+    """The fourth status (friction item 207): a pull request that has merged, answered as one.
+
+    PR #189 merged at 2026-12-23T09:00:48Z and `bin/review-packet.sh --check` still answered
+    `stale_base`/3 - "base moved: the packet was built on d05e2f0a5264, main is now 8c82f1f4c7e3; the
+    pull request needs bin/recut-pr.py" - which is true of every merged pull request and tells the caller
+    nothing: the base tip became the merge commit while the pull request's own `base.sha` stayed where it
+    was. The skill rule a session follows - a moved base is answered with `bin/recut-pr.py` - sent it to
+    re-cut a pull request that had already merged, and `bin/recut-pr.py` does not ask whether the pull
+    request merged before it starts.
+
+    `bin/publish-review.py:1641` has answered that case since friction item 130 with
+    `publish-review: #109 is already merged (3f3e85c96c2f...)` and exit 0, asked *before* the base
+    comparison. This module is the same defect one command earlier, and the class pins the same answer:
+    the status is `merged`, its code is the 0 that script already uses, no base reason is printed (the
+    base half was the half that lied), and the packet's own `merged_at` answers for a saved payload that
+    leaves the field out.
+    """
+
+    def setUp(self):
+        """A throwaway directory shared by the cases in this test."""
+        self.tmp = scratch()
+
+    def tearDown(self):
+        """Remove the throwaway files written by this case."""
+        import shutil
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def packet(self, pull=PR189, **overrides):
+        """PR #189's packet directory, written the way the builder writes one, plus what this case needs."""
+        return summary_packet(os.path.join(self.tmp, "packet-%s" % self.id()), pull, **overrides)
+
+    def recorded(self, pull=PR189, **overrides):
+        """The same packet read back through the module, the way `assess()` reads it (friction item 12).
+
+        `recorded()` takes the mapping and `assess()` takes the directory through `read_meta()`; handing
+        `recorded()` a directory answers `{}` for anything it cannot parse, which is how the first draft of
+        this class passed its `base_reasons` assertion on an empty packet - the same mistake `BaseTip`
+        documents and the reason this helper exists next to it.
+        """
+        return FRESHNESS.recorded(FRESHNESS.read_meta(self.packet(pull, **overrides)))
+
+    def test_a_merged_pull_request_answers_merged_instead_of_sending_the_caller_to_recut_pr(self):
+        """The report in one assertion: merged, and the answer says nothing can change what happened.
+
+        The pair is PR #189's own packet and payload with `main` at the merge commit - exactly the state
+        that produced "base moved ... bin/recut-pr.py" - so this asserts both halves of the fix: the
+        status word a session reads, and the sentence it used to act on being gone.
+        """
+        assessment = FRESHNESS.assess(self.packet(), PR189, main=MAIN_AFTER_189)
+        self.assertEqual("merged", assessment["status"], json.dumps(assessment.get("reasons")))
+        joined = " ".join(assessment["reasons"])
+        self.assertIn("pull request #189 has merged at 2026-12-23T09:00:48Z", joined,
+                      "the answer does not say the pull request merged, or when")
+        self.assertIn("8c82f1f4c7e3", joined,
+                      "the answer does not name the commit it merged as - the value "
+                      "bin/publish-review.py prints in the same sentence")
+        self.assertIn("neither a rebuilt packet nor bin/recut-pr.py", joined,
+                      "the answer does not rule out both actions, so a caller cannot tell this from "
+                      "a stale packet that needs one of them")
+        self.assertNotIn("base moved", joined,
+                         "a merged pull request was still reported as a drifted one: %r" % joined)
+        self.assertEqual(MAIN_AFTER_189, assessment["base_tip"],
+                         "the answer stopped reporting the tip it measured just because it is merged")
+
+    def test_a_merged_pull_request_has_no_base_reason_however_its_base_moved(self):
+        """`base moved` and `mergeable_state: behind|dirty` are what a merge leaves behind, not findings.
+
+        Pinned on `base_reasons()` directly because `assess()` could hide it and `--check`'s text is what a
+        session acts on: with a `behind` state and a base two commits off, an open pull request answers
+        "the pull request needs bin/recut-pr.py" and the same pull request, merged, must not.
+        """
+        for state in (PR189["mergeable_state"], "behind", "dirty"):
+            with self.subTest(mergeable_state=state):
+                self.assertEqual([], FRESHNESS.base_reasons(self.recorded(),
+                                                            FRESHNESS.from_pull(
+                                                                dict(PR189, mergeable_state=state)),
+                                                            MAIN_AFTER_189),
+                                 "a merged pull request still produced a base reason for %s" % state)
+        # ...and the same sha pair with no merge answers stale_base, so the silence above is about the
+        # merge and not about these shas being uncomparable.
+        open_pr = {k: v for k, v in PR189.items() if k not in ("merged", "merged_at", "merge_commit_sha")}
+        assessment = FRESHNESS.assess(packet_dir(os.path.join(self.tmp, "open-pr"),
+                                                 {"number": 189, "title": PR189["title"],
+                                                  "base": PR189["base"]["sha"][:12],
+                                                  "head": PR189["head"]["sha"][:12],
+                                                  "head_sha": PR189["head"]["sha"],
+                                                  "generated_at": "2026-12-23T08:00:00Z",
+                                                  "changed_files": 150, "commits": 2}),
+                                     open_pr, main=MAIN_AFTER_189)
+        self.assertEqual("stale_base", assessment["status"], json.dumps(assessment["reasons"]))
+        self.assertIn("base moved", " ".join(assessment["reasons"]),
+                      "an unmerged pull request with the same shas stopped answering as a moved base")
+
+    def test_merged_wins_over_a_packet_behind_the_head_and_still_prints_that_reason(self):
+        """A packet that describes an older commit is still reported - the merge does not hide it.
+
+        `bin/publish-review.py --verdict pass` answers "already merged" without reposting the verdict, and
+        friction item 130 called that the right call because "the pass being re-run is the pass that
+        merged"; the same reasoning here means the answer is `merged` whatever the head half says, but the
+        head reason stays printed because a packet that is not the merged content is information the
+        reviewer would otherwise have to re-derive (friction item 41's whole point).
+        """
+        assessment = FRESHNESS.assess(self.packet(head_sha="aaaaaaaa" + "0" * 32),
+                                      PR189, main=MAIN_AFTER_189)
+        self.assertEqual("merged", assessment["status"], json.dumps(assessment["reasons"]))
+        self.assertIn("head moved: the packet holds aaaaaaaa0000, pull request #189 is now at "
+                      "d7120ef947e6", " ".join(assessment["reasons"]))
+
+    def test_the_live_answer_wins_and_the_packet_s_field_answers_for_a_payload_that_omits_it(self):
+        """Precedence, both ways - the same rule `BaseFreshness` pins for `mergeable_state`.
+
+        The live payload answers whenever it says anything (`merged`, or the `merged_at` GitHub sets with
+        it); the packet's own field answers only for a payload that carries neither, which is what makes an
+        older packet usable and stops a snapshot contradicting a fact. A payload that answers
+        `merged: false` is believed over a packet that recorded a merge - a pull request whose merge was
+        reverted keeps its `merged_at`, and the answer that keeps asking beats the one that stops.
+        """
+        with self.subTest(case="payload omits both fields, packet recorded a merge"):
+            bare = {k: v for k, v in PR189.items() if k not in ("merged", "merged_at", "merge_commit_sha")}
+            self.assertEqual((True, PR189["merged_at"]),
+                             FRESHNESS.merged_state(self.recorded(),
+                                                    FRESHNESS.from_pull(bare)))
+            self.assertEqual("merged",
+                             FRESHNESS.assess(self.packet(), bare, MAIN_AFTER_189)["status"])
+        with self.subTest(case="payload says open, packet recorded a merge"):
+            self.assertEqual((False, ""),
+                             FRESHNESS.merged_state(self.recorded(),
+                                                    FRESHNESS.from_pull({"number": 189, "merged": False,
+                                                                         "merged_at": None})))
+        with self.subTest(case="neither side mentions a merge"):
+            self.assertEqual((False, ""), FRESHNESS.merged_state({}, FRESHNESS.from_pull(PULL)))
+        with self.subTest(case="merged true with no timestamp is still merged"):
+            self.assertEqual((True, ""), FRESHNESS.merged_state({}, {"number": 1, "merged": True,
+                                                                     "merged_at": None}))
+
+    def test_the_command_line_prints_merged_in_both_output_shapes_and_exits_zero(self):
+        """`--json` and the text line both carry it, and the code is the 0 a caller already accepts.
+
+        The exit code is the half a gate branches on; the two output shapes are what friction item 46
+        refuses to let one test assert for the other.
+        """
+        packet = self.packet()
+        pull = os.path.join(self.tmp, "pr-189.json")
+        with open(pull, "w") as handle:
+            json.dump(PR189, handle)
+        code, printed, _ = run_cli("--packet", packet, "--pull", pull, "--main", MAIN_AFTER_189)
+        self.assertEqual(0, code, printed)
+        self.assertIn("pull request 189: MERGED", printed)
+        code, printed, _ = run_cli("--packet", packet, "--pull", pull, "--main", MAIN_AFTER_189, "--json")
+        self.assertEqual(0, code, printed)
+        payload = json.loads(printed)
+        self.assertEqual("merged", payload["status"], printed)
+        self.assertEqual(PR189["merged_at"], payload["live"]["merged_at"], printed)
+        self.assertEqual(MAIN_AFTER_189, payload["base_tip"], printed)
+
+
 class StatusVocabulary(unittest.TestCase):
     """Which answer maps to which exit code, and which answer a packet that is stale twice over gets.
 
@@ -594,12 +808,20 @@ class StatusVocabulary(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_the_table_is_the_documented_contract_and_every_status_has_exactly_one_code(self):
-        """The four answers and their codes, in one assertion, because the table IS the interface.
+        """The five answers and their codes, in one assertion, because the table IS the interface.
 
-        A test on the literal dict is not tautology here: the docstring publishes 0/1/2/3 to every caller
-        in the repository, and this is the only place all four are compared at once.
+        A test on the literal dict is not tautology here: the docstring publishes 0 (twice), 1, 2 and 3 to
+        every caller in the repository, and this is the only place all five are compared at once.
+
+        Two statuses share 0 and that is the shape friction item 207 chose deliberately: `merged` is what
+        `bin/publish-review.py` answers with 0 for the same fact (its usage block: "Exit status is 0 when
+        the verdict was posted, or when the pull request had already merged"), and `bin/lane-
+        preconditions.py:86` already maps two verdicts - READY and NOTHING - onto 0. A fifth code for
+        "finished" would have left a caller with two codes for one fact across two scripts, which is the
+        complaint friction item 166 filed in the other direction.
         """
-        self.assertEqual({"fresh": 0, "stale": 1, "stale_base": 3, "unknown": 2}, FRESHNESS.EXIT_CODES,
+        self.assertEqual({"fresh": 0, "merged": 0, "stale": 1, "stale_base": 3, "unknown": 2},
+                         FRESHNESS.EXIT_CODES,
                          "the exit-code table drifted from the one the module docstring publishes")
 
     def test_the_base_answer_uses_the_code_publish_review_already_gives_a_stale_base(self):

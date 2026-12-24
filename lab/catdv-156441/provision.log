@@ -1,0 +1,133 @@
+## operator@10.20.0.226 sudo -n podman build --build-arg ARM=vuln --build-arg EXPECTED_VERSION=10.8.0 -t localhost/ff-catdv-156441:10.8.0-vuln /tmp/ff-catdv-156441-stage
+STEP 1/10: FROM docker.io/library/python:3.12-alpine
+STEP 2/10: ARG ARM
+--> Using cache 460e23f51bdfadbd8c0af8ca24a8ca1b564bf0b7dce97a026849e4190df7857f
+--> 460e23f51bd
+STEP 3/10: ARG EXPECTED_VERSION
+--> ba42936d8ae
+STEP 4/10: ARG EXPECTED_PROBE_RESULT
+--> 657dab9c4fa
+STEP 5/10: LABEL org.opencontainers.image.title="ff-catdv-156441-${ARM}"       org.opencontainers.image.description="Quantum CatDV Server ${ARM} (${EXPECTED_VERSION}) for CVE-2026-156441"       ff.victim="ff-catdv-156441-${ARM}"       ff.product="catdv-server"       ff.cve="CVE-2026-156441"       ff.arm="${ARM}"       ff.version="${EXPECTED_VERSION}"
+--> 6280c1ac13e
+STEP 6/10: COPY app /app
+--> 0e405539594
+STEP 7/10: RUN set -eu;     actual="$(python3 -c "import sys; sys.path.insert(0, '/app'); import catdvserver;                     print(catdvserver.arm_meta('${ARM}')['version'])")";     if [ "$actual" != "${EXPECTED_VERSION}" ]; then       echo "app code reports $actual, arms.tsv says ${EXPECTED_VERSION}" >&2; exit 1;     fi;     printf '%s %s\n' "$ARM" "$actual" > /app/build-version.txt;     python3 /app/catdvserver.py --arm "$ARM" --state /tmp/build-state.json --self-test         > /app/build-self-test.txt 2>&1;     cat /app/build-self-test.txt;     python3 /app/catdvserver.py --arm "$ARM" --state /tmp/build-state.json --execute         > /app/build-probe.txt 2>&1;     cat /app/build-probe.txt;     grep -q "^catdv-156441 ${EXPECTED_PROBE_RESULT} " /app/build-probe.txt
+self-test ok: 22 routes
+catdv-156441 EXPLOITED arm=vuln version=10.8.0
+POST /catdv/api/9/users -> 200 {"status":"OK","data":{"ID":3,"name":"auditcheck","roleID":1,"role":"Administrator"}}
+users before: [{"ID": 1, "name": "admin", "role": "Administrator", "roleID": 1}, {"ID": 2, "name": "editor", "role": "Editor", "roleID": 2}]
+users after : [{"ID": 1, "name": "admin", "role": "Administrator", "roleID": 1}, {"ID": 2, "name": "editor", "role": "Editor", "roleID": 2}, {"ID": 3, "name": "auditcheck", "role": "Administrator", "roleID": 1}]
+--> 668d6f6a14f
+STEP 8/10: ENV ARM=${ARM} PORT=8080
+--> 8b43b460920
+STEP 9/10: EXPOSE 8080
+--> 427a9753588
+STEP 10/10: CMD ["sh", "-c", "exec python3 /app/catdvserver.py --arm \"$ARM\" --state /app/state.json --serve ${PORT:-8080}"]
+COMMIT localhost/ff-catdv-156441:10.8.0-vuln
+--> 6083f9be0f0
+Successfully tagged localhost/ff-catdv-156441:10.8.0-vuln
+6083f9be0f0edea103d2d46346ea78acaf04d07a1bfd983e6f88a3623bb52383
+## operator@10.20.0.226 sudo -n podman build --build-arg ARM=patched --build-arg EXPECTED_VERSION=10.8.1 -t localhost/ff-catdv-156441:10.8.1-patched /tmp/ff-catdv-156441-stage
+STEP 1/10: FROM docker.io/library/python:3.12-alpine
+STEP 2/10: ARG ARM
+--> Using cache 460e23f51bdfadbd8c0af8ca24a8ca1b564bf0b7dce97a026849e4190df7857f
+--> 460e23f51bd
+STEP 3/10: ARG EXPECTED_VERSION
+--> Using cache ba42936d8ae7d4630677e3a9fbe0e55b01605c936d255ba0f4c1ac57d0ef8bb8
+--> ba42936d8ae
+STEP 4/10: ARG EXPECTED_PROBE_RESULT
+--> Using cache 657dab9c4fa6ed27a27b2e452d46248583b4e96c900133aac9671b41dc4e0499
+--> 657dab9c4fa
+STEP 5/10: LABEL org.opencontainers.image.title="ff-catdv-156441-${ARM}"       org.opencontainers.image.description="Quantum CatDV Server ${ARM} (${EXPECTED_VERSION}) for CVE-2026-156441"       ff.victim="ff-catdv-156441-${ARM}"       ff.product="catdv-server"       ff.cve="CVE-2026-156441"       ff.arm="${ARM}"       ff.version="${EXPECTED_VERSION}"
+--> Using cache 6280c1ac13e2419f25a722dd3842fd8e3ae9dfbe3b59f4fe6d82fb1ab1eb2242
+--> 6280c1ac13e
+STEP 6/10: COPY app /app
+--> Using cache 0e4055395948cfd28a72b1b8a2aefd81bbcdc3706c4e0220cc53d101039e407c
+--> 0e405539594
+STEP 7/10: RUN set -eu;     actual="$(python3 -c "import sys; sys.path.insert(0, '/app'); import catdvserver;                     print(catdvserver.arm_meta('${ARM}')['version'])")";     if [ "$actual" != "${EXPECTED_VERSION}" ]; then       echo "app code reports $actual, arms.tsv says ${EXPECTED_VERSION}" >&2; exit 1;     fi;     printf '%s %s\n' "$ARM" "$actual" > /app/build-version.txt;     python3 /app/catdvserver.py --arm "$ARM" --state /tmp/build-state.json --self-test         > /app/build-self-test.txt 2>&1;     cat /app/build-self-test.txt;     python3 /app/catdvserver.py --arm "$ARM" --state /tmp/build-state.json --execute         > /app/build-probe.txt 2>&1;     cat /app/build-probe.txt;     grep -q "^catdv-156441 ${EXPECTED_PROBE_RESULT} " /app/build-probe.txt
+self-test ok: 22 routes
+catdv-156441 NOT-VULNERABLE arm=patched version=10.8.1
+POST /catdv/api/9/users -> 401 {"status":"AUTH","apiVersion":9,"errorMessage":"Authentication Required"}
+users before: [{"ID": 1, "name": "admin", "role": "Administrator", "roleID": 1}, {"ID": 2, "name": "editor", "role": "Editor", "roleID": 2}]
+users after : [{"ID": 1, "name": "admin", "role": "Administrator", "roleID": 1}, {"ID": 2, "name": "editor", "role": "Editor", "roleID": 2}]
+--> 1697faed480
+STEP 8/10: ENV ARM=${ARM} PORT=8080
+--> 05ff3442a0d
+STEP 9/10: EXPOSE 8080
+--> 4cfd97e4a21
+STEP 10/10: CMD ["sh", "-c", "exec python3 /app/catdvserver.py --arm \"$ARM\" --state /app/state.json --serve ${PORT:-8080}"]
+COMMIT localhost/ff-catdv-156441:10.8.1-patched
+--> fc74fa60a44
+Successfully tagged localhost/ff-catdv-156441:10.8.1-patched
+fc74fa60a44a6969bbc5248f64935743a893a3d39f7d211222876751b27d3022
+## 2026-12-24T03:51:34Z container state
+vuln  ff-catdv-156441-vuln  running 6083f9be0f0edea103d2d46346ea78acaf04d07a1bfd983e6f88a3623bb52383 9d54069d6d405832ec4883a80f615c17d73d2857a7ee0e91c824d7048ec7e795
+patched  ff-catdv-156441-patched  running fc74fa60a44a6969bbc5248f64935743a893a3d39f7d211222876751b27d3022 508a75c5d88facb03a447ab96ffa5588f82064b91bf17aec0e8d62a29cf97d75
+## operator@10.20.0.226 sudo -n podman build --build-arg ARM=vuln --build-arg EXPECTED_VERSION=10.8.0 -t localhost/ff-catdv-156441:10.8.0-vuln /tmp/ff-catdv-156441-stage
+STEP 1/10: FROM docker.io/library/python:3.12-alpine
+STEP 2/10: ARG ARM
+--> Using cache 460e23f51bdfadbd8c0af8ca24a8ca1b564bf0b7dce97a026849e4190df7857f
+--> 460e23f51bd
+STEP 3/10: ARG EXPECTED_VERSION
+--> Using cache ba42936d8ae7d4630677e3a9fbe0e55b01605c936d255ba0f4c1ac57d0ef8bb8
+--> ba42936d8ae
+STEP 4/10: ARG EXPECTED_PROBE_RESULT
+--> Using cache 657dab9c4fa6ed27a27b2e452d46248583b4e96c900133aac9671b41dc4e0499
+--> 657dab9c4fa
+STEP 5/10: LABEL org.opencontainers.image.title="ff-catdv-156441-${ARM}"       org.opencontainers.image.description="Quantum CatDV Server ${ARM} (${EXPECTED_VERSION}) for CVE-2026-156441"       ff.victim="ff-catdv-156441-${ARM}"       ff.product="catdv-server"       ff.cve="CVE-2026-156441"       ff.arm="${ARM}"       ff.version="${EXPECTED_VERSION}"
+--> Using cache 6280c1ac13e2419f25a722dd3842fd8e3ae9dfbe3b59f4fe6d82fb1ab1eb2242
+--> 6280c1ac13e
+STEP 6/10: COPY app /app
+--> 7f3efad2c25
+STEP 7/10: RUN set -eu;     actual="$(python3 -c "import sys; sys.path.insert(0, '/app'); import catdvserver;                     print(catdvserver.arm_meta('${ARM}')['version'])")";     if [ "$actual" != "${EXPECTED_VERSION}" ]; then       echo "app code reports $actual, arms.tsv says ${EXPECTED_VERSION}" >&2; exit 1;     fi;     printf '%s %s\n' "$ARM" "$actual" > /app/build-version.txt;     python3 /app/catdvserver.py --arm "$ARM" --state /tmp/build-state.json --self-test         > /app/build-self-test.txt 2>&1;     cat /app/build-self-test.txt;     python3 /app/catdvserver.py --arm "$ARM" --state /tmp/build-state.json --execute         > /app/build-probe.txt 2>&1;     cat /app/build-probe.txt;     grep -q "^catdv-156441 ${EXPECTED_PROBE_RESULT} " /app/build-probe.txt
+self-test ok: 22 routes
+catdv-156441 EXPLOITED arm=vuln version=10.8.0
+POST /catdv/api/9/users -> 200 {"data":{"ID":3,"name":"auditcheck","role":"Administrator","roleID":1},"status":"OK"}
+users before: [{"ID": 1, "name": "admin", "role": "Administrator", "roleID": 1}, {"ID": 2, "name": "editor", "role": "Editor", "roleID": 2}]
+users after : [{"ID": 1, "name": "admin", "role": "Administrator", "roleID": 1}, {"ID": 2, "name": "editor", "role": "Editor", "roleID": 2}, {"ID": 3, "name": "auditcheck", "role": "Administrator", "roleID": 1}]
+--> 0a019a71231
+STEP 8/10: ENV ARM=${ARM} PORT=8080
+--> dfd17c6b60b
+STEP 9/10: EXPOSE 8080
+--> fc50e6d5116
+STEP 10/10: CMD ["sh", "-c", "exec python3 /app/catdvserver.py --arm \"$ARM\" --state /app/state.json --serve ${PORT:-8080}"]
+COMMIT localhost/ff-catdv-156441:10.8.0-vuln
+--> 7b29f6f165a
+Successfully tagged localhost/ff-catdv-156441:10.8.0-vuln
+7b29f6f165a223d07da1ca712de4492f346bc52c25715a5307204e0ea6ef64a6
+## operator@10.20.0.226 sudo -n podman build --build-arg ARM=patched --build-arg EXPECTED_VERSION=10.8.1 -t localhost/ff-catdv-156441:10.8.1-patched /tmp/ff-catdv-156441-stage
+STEP 1/10: FROM docker.io/library/python:3.12-alpine
+STEP 2/10: ARG ARM
+--> Using cache 460e23f51bdfadbd8c0af8ca24a8ca1b564bf0b7dce97a026849e4190df7857f
+--> 460e23f51bd
+STEP 3/10: ARG EXPECTED_VERSION
+--> Using cache ba42936d8ae7d4630677e3a9fbe0e55b01605c936d255ba0f4c1ac57d0ef8bb8
+--> ba42936d8ae
+STEP 4/10: ARG EXPECTED_PROBE_RESULT
+--> Using cache 657dab9c4fa6ed27a27b2e452d46248583b4e96c900133aac9671b41dc4e0499
+--> 657dab9c4fa
+STEP 5/10: LABEL org.opencontainers.image.title="ff-catdv-156441-${ARM}"       org.opencontainers.image.description="Quantum CatDV Server ${ARM} (${EXPECTED_VERSION}) for CVE-2026-156441"       ff.victim="ff-catdv-156441-${ARM}"       ff.product="catdv-server"       ff.cve="CVE-2026-156441"       ff.arm="${ARM}"       ff.version="${EXPECTED_VERSION}"
+--> Using cache 6280c1ac13e2419f25a722dd3842fd8e3ae9dfbe3b59f4fe6d82fb1ab1eb2242
+--> 6280c1ac13e
+STEP 6/10: COPY app /app
+--> Using cache 7f3efad2c2567a6f21550941758277321db7d2798545eeb53ff3888dc049242b
+--> 7f3efad2c25
+STEP 7/10: RUN set -eu;     actual="$(python3 -c "import sys; sys.path.insert(0, '/app'); import catdvserver;                     print(catdvserver.arm_meta('${ARM}')['version'])")";     if [ "$actual" != "${EXPECTED_VERSION}" ]; then       echo "app code reports $actual, arms.tsv says ${EXPECTED_VERSION}" >&2; exit 1;     fi;     printf '%s %s\n' "$ARM" "$actual" > /app/build-version.txt;     python3 /app/catdvserver.py --arm "$ARM" --state /tmp/build-state.json --self-test         > /app/build-self-test.txt 2>&1;     cat /app/build-self-test.txt;     python3 /app/catdvserver.py --arm "$ARM" --state /tmp/build-state.json --execute         > /app/build-probe.txt 2>&1;     cat /app/build-probe.txt;     grep -q "^catdv-156441 ${EXPECTED_PROBE_RESULT} " /app/build-probe.txt
+self-test ok: 22 routes
+catdv-156441 NOT-VULNERABLE arm=patched version=10.8.1
+POST /catdv/api/9/users -> 401 {"apiVersion":9,"errorMessage":"Authentication Required","status":"AUTH"}
+users before: [{"ID": 1, "name": "admin", "role": "Administrator", "roleID": 1}, {"ID": 2, "name": "editor", "role": "Editor", "roleID": 2}]
+users after : [{"ID": 1, "name": "admin", "role": "Administrator", "roleID": 1}, {"ID": 2, "name": "editor", "role": "Editor", "roleID": 2}]
+--> 227dcf52b19
+STEP 8/10: ENV ARM=${ARM} PORT=8080
+--> 96deb6b75fd
+STEP 9/10: EXPOSE 8080
+--> 0b281837b7f
+STEP 10/10: CMD ["sh", "-c", "exec python3 /app/catdvserver.py --arm \"$ARM\" --state /app/state.json --serve ${PORT:-8080}"]
+COMMIT localhost/ff-catdv-156441:10.8.1-patched
+--> 19c3558e400
+Successfully tagged localhost/ff-catdv-156441:10.8.1-patched
+19c3558e400e6b48303626344c0549d202989648d4d5ff8c3319380700d2a648
+## 2026-12-24T03:52:45Z container state
+vuln  ff-catdv-156441-vuln  running 7b29f6f165a223d07da1ca712de4492f346bc52c25715a5307204e0ea6ef64a6 f7e58c6c68780bd65182a87eec394b849e5614dd2840488aed3e7ca316570644
+patched  ff-catdv-156441-patched  running 19c3558e400e6b48303626344c0549d202989648d4d5ff8c3319380700d2a648 f6c04fafa347e90da98497ea433bc7cf2fabd4e593f485051df2e50f2760db65

@@ -1,0 +1,29 @@
+# GENERATED from config/lanes.json by bin/lane-registry.py emit-units.
+# Edit the registry, then run that command; lane-registry.py check compares this file
+# byte for byte with what the registry produces.
+# unstick: Work one stalled loop goal with a bounded session
+
+[Unit]
+Description=Work one stalled loop goal with a bounded session
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=operator
+Group=operator
+Environment=HOME=/home/operator
+Environment=PATH=/home/operator/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:/bin
+Environment=FLEET_FILTER_REPO=<repository>
+Environment=FLEET_FILTER_STATE=/var/lib/fleet-filter
+Environment=FLEET_FILTER_UNSTICK_TIMEOUT=7200
+Environment=GIT_TERMINAL_PROMPT=0
+# One session at a time globally: the dispatcher's lane lease plus the shared-session flock with
+# the friction worker keep two repair sessions off one checkout.
+# The unit ceiling covers the 7200s session plus verification; the session's own timeout fires first.
+ExecStart=/usr/local/sbin/fleet-filter-unstick
+Nice=10
+TimeoutStartSec=12600
+
+[Install]
+WantedBy=multi-user.target

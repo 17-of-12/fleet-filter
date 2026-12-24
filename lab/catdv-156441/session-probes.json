@@ -1,0 +1,182 @@
+[
+ {
+  "group": "baseline",
+  "source": "127.0.0.41",
+  "method": "GET",
+  "path": "/",
+  "ua": "ff-lab-poc/1.0 (CVE-2026-156441)",
+  "data": "",
+  "note": "get-root: GET /"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.42",
+  "method": "GET",
+  "path": "/catdv/",
+  "ua": "ff-lab-poc/1.0 (CVE-2026-156441)",
+  "data": "",
+  "note": "get-webclient: GET /catdv/"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.43",
+  "method": "GET",
+  "path": "/catdv/api/info",
+  "ua": "ff-lab-poc/1.0 (CVE-2026-156441)",
+  "data": "",
+  "note": "get-api-info: GET /catdv/api/info"
+ },
+ {
+  "group": "positive",
+  "source": "127.0.0.44",
+  "method": "GET",
+  "path": "/catdv/api/9/users",
+  "ua": "ff-lab-poc/1.0 (CVE-2026-156441)",
+  "data": "",
+  "note": "get-api-users-list-after: GET /catdv/api/9/users - claimed by admin_api_user_management"
+ },
+ {
+  "group": "positive",
+  "source": "127.0.0.45",
+  "method": "POST",
+  "path": "/catdv/api/9/users",
+  "ua": "ff-lab-poc/1.0 (CVE-2026-156441)",
+  "data": "{\"name\":\"auditcheck\",\"password\":\"Ch4nge!me\",\"roleID\":1,\"role\":\"Administrator\"}",
+  "note": "post-api-users-create: POST /catdv/api/9/users - claimed by admin_api_user_management,admin_role_grant_body"
+ },
+ {
+  "group": "positive",
+  "source": "127.0.0.46",
+  "method": "POST",
+  "path": "/catdv/api/9/users/",
+  "ua": "ff-lab-poc/1.0 (CVE-2026-156441)",
+  "data": "{\"name\":\"auditcheck\",\"password\":\"Ch4nge!me\",\"roleID\":1,\"role\":\"Administrator\"}",
+  "note": "post-api-users-create-slash: POST /catdv/api/9/users/ - claimed by admin_api_user_management,admin_role_grant_body"
+ },
+ {
+  "group": "positive",
+  "source": "127.0.0.47",
+  "method": "PUT",
+  "path": "/catdv/api/9/users/1",
+  "ua": "ff-lab-poc/1.0 (CVE-2026-156441)",
+  "data": "{\"ID\":1,\"name\":\"admin\",\"roleID\":1,\"role\":\"Administrator\"}",
+  "note": "put-api-users-record-anon: PUT /catdv/api/9/users/1 - claimed by admin_api_user_management,admin_role_grant_body"
+ },
+ {
+  "group": "positive",
+  "source": "127.0.0.48",
+  "method": "GET",
+  "path": "/catdv/api/9/users/1",
+  "ua": "ff-lab-poc/1.0 (CVE-2026-156441)",
+  "data": "",
+  "note": "get-api-users-record-anon: GET /catdv/api/9/users/1 - claimed by admin_api_user_management"
+ },
+ {
+  "group": "positive",
+  "source": "127.0.0.49",
+  "method": "DELETE",
+  "path": "/catdv/api/9/users/1",
+  "ua": "ff-lab-poc/1.0 (CVE-2026-156441)",
+  "data": "",
+  "note": "delete-api-users-record-anon: DELETE /catdv/api/9/users/1 - claimed by admin_api_user_management"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.50",
+  "method": "GET",
+  "path": "/catdv/api/9/groups",
+  "ua": "ff-lab-poc/1.0 (CVE-2026-156441)",
+  "data": "",
+  "note": "get-api-groups-anon: GET /catdv/api/9/groups"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.51",
+  "method": "POST",
+  "path": "/catdv/api/9/groups",
+  "ua": "ff-lab-poc/1.0 (CVE-2026-156441)",
+  "data": "{\"name\":\"LabGroup\"}",
+  "note": "post-api-groups-create-anon: POST /catdv/api/9/groups"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.52",
+  "method": "GET",
+  "path": "/catdv/api/9/roles",
+  "ua": "ff-lab-poc/1.0 (CVE-2026-156441)",
+  "data": "",
+  "note": "get-api-roles-anon: GET /catdv/api/9/roles"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.53",
+  "method": "GET",
+  "path": "/catdv/api/9/clips",
+  "ua": "ff-lab-poc/1.0 (CVE-2026-156441)",
+  "data": "",
+  "note": "get-api-clips-anon: GET /catdv/api/9/clips"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.54",
+  "method": "POST",
+  "path": "/catdv/api/9/session",
+  "ua": "ff-lab-poc/1.0 (CVE-2026-156441)",
+  "data": "usr=guest&pwd=wrong",
+  "note": "post-api-session-bad: POST /catdv/api/9/session"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.55",
+  "method": "POST",
+  "path": "/catdv/api/9/session",
+  "ua": "ff-lab-poc/1.0 (CVE-2026-156441)",
+  "data": "usr=admin&pwd=changeme",
+  "note": "post-api-session-good: POST /catdv/api/9/session"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.56",
+  "method": "GET",
+  "path": "/catdv/api/9/usersx",
+  "ua": "ff-lab-poc/1.0 (CVE-2026-156441)",
+  "data": "",
+  "note": "get-api-usersx: GET /catdv/api/9/usersx"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.57",
+  "method": "GET",
+  "path": "/favicon.ico",
+  "ua": "ff-lab-poc/1.0 (CVE-2026-156441)",
+  "data": "",
+  "note": "get-favicon: GET /favicon.ico"
+ },
+ {
+  "group": "baseline",
+  "source": "127.0.0.58",
+  "method": "GET",
+  "path": "/nope",
+  "ua": "ff-lab-poc/1.0 (CVE-2026-156441)",
+  "data": "",
+  "note": "get-nope: GET /nope"
+ },
+ {
+  "group": "after",
+  "source": "127.0.0.45",
+  "method": "GET",
+  "path": "/favicon.ico",
+  "ua": "ff-lab-poc/1.0 (CVE-2026-156441)",
+  "data": "",
+  "note": "the address the exploit POST came from, asking for something harmless after the drain: on_quarantined=inline means this is answered from the map and not proxied, which is the difference between a claim and a verdict"
+ },
+ {
+  "group": "after",
+  "source": "127.0.0.9",
+  "method": "GET",
+  "path": "/favicon.ico",
+  "ua": "ff-lab-poc/1.0 (CVE-2026-156441)",
+  "data": "",
+  "note": "the same request from a fresh address: still proxied, so the quarantine is per source and not a listener that stopped answering (the dlink failure mode recorded in lab/apps/dlink.md)"
+ }
+]

@@ -30,7 +30,7 @@ scratch the reaper cannot name) plus two further categories, each with its own a
                       (tests/unit/test_worktree_lifecycle.py:63). `mktemp -d` produces a
                       6-character `[A-Za-z0-9]` tail and Python's `tempfile` produces an
                       8-character `[A-Za-z0-9_]` tail, and those two widths are the rule - a name that
-                      does not end in one of them was typed by a person and is not this tool's to delete.
+                      does not end in one of them was typed by hand and is not this tool's to delete.
                       The floor itself is documented at `SCRATCH_MIN_AGE_DAYS`, with the alternatives it
                       was chosen over.
   record    30 days   what a run produced and left behind: a `review-139` packet, a `check-all-91.log`,
@@ -45,7 +45,7 @@ scratch the reaper cannot name) plus two further categories, each with its own a
                       directories other tools keep open. `PROTECTED`, one citation each, checked before
                       every pattern so a future pattern cannot catch one by accident.
   unknown   never     everything else: reported by count with examples, never removed. If this file
-                      cannot attribute a name to a writer, a person decides, not a sweep.
+                      cannot attribute a name to a writer, a session decides, not a sweep.
 
 Why age, and not "is anybody using it"
 -------------------------------------
@@ -70,7 +70,7 @@ failure that can never stop happening is the noise that makes the next session s
 output, so the two cases are now separate:
 
   * `EACCES`/`EPERM` on an entry whose uid is not the caller's -> `unremovable`: reported with the errno
-    and the owner's uid, and the run still exits 0. The entry is named so a person can decide to chown or
+    and the owner's uid, and the run still exits 0. The entry is named so a session can decide to chown or
     remove it with sudo; the reaper does not decide that on their behalf, and running the whole timer as
     root - the other way out - would delete with more privilege than a `tmp/` sweep needs, against the
     `fleet-filter-friction.service` (`User=operator`) precedent.
@@ -174,6 +174,8 @@ SCRATCH_PREFIXES = (
     ("gw-ab-silent", "tests/unit/test_gw_ab.py"),
     ("gw-ab-sha", "tests/unit/test_gw_ab.py"),
     ("journal-equivalence", "tests/unit/test_journal_equivalence.py"),
+    ("goals-test", "tests/unit/test_goals.py"),
+    ("unstick-test", "tests/unit/test_unstick.py"),
     ("ops-watch-gateway-test", "tests/unit/test_ops_watch_gateway.py"),
     ("ops-watch-binary", "tests/unit/test_ops_watch_gateway.py"),
     ("ops-watch-binary-records", "tests/unit/test_ops_watch_gateway.py"),
@@ -258,7 +260,7 @@ def scratch_pattern(prefix):
     The prefix is stored exactly as the producer writes it, so the trailing separator (`check-lock-`,
     `ops-watch-flat.`) is folded out with `scratch_stem` and re-accepted as either `-` or `.`: `tmp` is
     written with no separator at all (`tmp003wrkc9`). The tail is what has to be there, which is the
-    difference between `export.vlwbrv83` (scratch) and `export-pr8` (a person typed that).
+    difference between `export.vlwbrv83` (scratch) and `export-pr8` (typed by hand).
     """
     return re.compile(r"^%s[.-]?%s$" % (re.escape(scratch_stem(prefix)), TAILS))
 

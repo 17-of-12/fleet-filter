@@ -5,7 +5,7 @@ answered - was re-offered on every hourly run, and each offering is a fresh revi
 `missing` is not a decision (accept and reject are), but it is not free either: after three
 consecutive misses the candidate is blocked with a recorded reason in the shared decision
 ledger, which is what keeps every later run - and the other intake path - from offering it,
-until a person re-reviews the candidate.
+until a session re-reviews the candidate.
 
 The cases drive the real bin/candidate-intake.sh against a scratch state root: a triage window
 with one KEV-listed candidate, and a ledger the selector folds the way production does.
@@ -93,7 +93,7 @@ class Intake(unittest.TestCase):
         self.assertIn("would review 1 candidate(s)", result.stdout)
 
     def test_blocking_records_the_reason_in_the_shared_ledger(self):
-        """The block is a record, not a mood: the ledger carries the reason a person can act on."""
+        """The block is a record, not a mood: the ledger carries the reason a session can act on."""
         self.ledger([("missing", ""), ("missing", ""), ("missing", "")])
         result = self.run_intake()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

@@ -40,6 +40,12 @@ What is pinned
   was itself started by a run (`FLEET_FILTER_PACKET_TESTS`) never starts a second run inside the first -
   together those two rules are why asking the same packet twice gives the same bytes, which is the
   property `tests/unit/test_review_packet.py:2394` depends on;
+* that an `ok` which ran nothing is not tallied as an `ok` that ran (friction item 206: PR #188's
+  `tests.txt` read `# results: 11 ok, 0 failed, 0 unmeasured` above a row reading
+  `tests/unit/test_export_policy.py  Ran 59 tests / OK (skipped=59)`, so a release was certifiable from
+  suites that executed nothing) - `executed_tests()` reads the number out of the recorded line and
+  `result_counts()` splits `ok` into `# results: N ok (executed), M ok (all skipped), ...`, with a table
+  over every shape a result arrives in and a build whose fixture really skips its own tests;
 * the report names the object it is a report on (friction item 146) - `subject_of()` reads the packet's
   own `meta.json` (`head_sha`, not the twelve-character `head`) or the `--subject-head` flag, and
   `# coverage:` answers `yes`, `no` or `unknown` to "do these results measure the change under review",
@@ -164,17 +170,24 @@ def run(*args, env=None):
     return done.returncode, done.stdout, done.stderr
 
 
-def runnable(marker, tests=2, body="pass"):
+def runnable(marker, tests=2, body="pass", skipped=0):
     """A unittest module the module under test can actually run: `tests` tests with `body`, `marker` inside.
 
     `fake_checkout` fixtures are bare assignments, which `observed` records as `(no output; exit 0)` - the
     honest answer for a file that runs nothing, and useless for asserting what a *passing* or *failing*
     run prints. This writes a file that really has tests in it, so the recorded line is real.
+
+    `skipped` decorates that many of the methods with `@unittest.skip`, which is how a fixture reproduces
+    the shape friction item 206 was filed over - a file whose run prints `Ran 59 tests / OK (skipped=59)`
+    because everything in it is guarded by something the tree does not have.
     """
-    methods = "\n".join("    def test_%d(self):\n        %s" % (number, body)
-                        for number in range(1, tests + 1))
+    methods = []
+    for number in range(1, tests + 1):
+        if number <= skipped:
+            methods.append('    @unittest.skip("excluded from the export")')
+        methods.append("    def test_%d(self):\n        %s" % (number, body))
     return ('"""%s"""\nimport unittest\n\n\nclass Fixture(unittest.TestCase):\n%s\n\n\n'
-            'if __name__ == "__main__":\n    unittest.main()\n' % (marker, methods))
+            'if __name__ == "__main__":\n    unittest.main()\n' % (marker, "\n".join(methods)))
 
 
 def read(path):
@@ -496,7 +509,9 @@ class TheReportSaysWhatItFound(unittest.TestCase):
         """friction item 140: the tally is counted from the rows, so a result cannot go missing quietly."""
         rendered = [line for line in self.text.splitlines() if line.startswith("# results:")]
         self.assertEqual(1, len(rendered), "tests.txt states its results tally more than once")
-        self.assertEqual({"ok": 0, "failed": 0, "unmeasured": 2}, MODULE.result_counts(self.results))
+        self.assertEqual({"ok": 0, "ok_executed": 0, "ok_all_skipped": 0, "failed": 0,
+                          "unmeasured": 2},
+                         MODULE.result_counts(self.results))
         self.assertEqual({name: entry["result"] for name, entry in self.results.items()},
                          results_of(self.text), "a listed test file has no result on its row")
 
@@ -996,7 +1011,7 @@ class TheResultsAreRecorded(unittest.TestCase):
         root, packet = fake_checkout(scratch(), {"unit/test_a.py": 'X = "one.py"\n'}, ["bin/one.py"])
         text, _counts, results = MODULE.build(packet, root)
         self.assertEqual("unmeasured", results["tests/unit/test_a.py"]["status"])
-        self.assertIn("# results: 0 ok, 0 failed, 1 unmeasured", text)
+        self.assertIn("# results: 0 ok (executed), 0 ok (all skipped), 0 failed, 1 unmeasured", text)
 
     def test_the_run_is_reused_for_the_commit_it_was_measured_at_instead_of_running_again(self):
         """The cost rule: one run per file per commit, however many packets ask for it.
@@ -1039,7 +1054,7 @@ class TheResultsAreRecorded(unittest.TestCase):
                                       env=dict(os.environ, **{MODULE.RUNNER_ENV: "1"}))
         self.assertEqual(0, status)
         self.assertEqual("(not run: inside a test run)", results_of(stdout)["tests/unit/test_a.py"])
-        self.assertIn("# results: 0 ok, 0 failed, 1 unmeasured", stdout)
+        self.assertIn("# results: 0 ok (executed), 0 ok (all skipped), 0 failed, 1 unmeasured", stdout)
         self.assertFalse(os.path.isfile(MODULE.cache_path(root)),
                          "a run that did not measure wrote a measurement down")
 
@@ -1058,7 +1073,125 @@ class TheResultsAreRecorded(unittest.TestCase):
                                       "paths.txt", {}, "", sys.executable, MODULE.DEFAULT_TIMEOUT)
         self.assertIn("# head: unknown (git could not read %s)" % missing, text)
         self.assertIn("results not cached (no commit to key a measurement on)", text)
-        self.assertIn("# results: 0 ok, 0 failed, 0 unmeasured", text)
+        self.assertIn("# results: 0 ok (executed), 0 ok (all skipped), 0 failed, 0 unmeasured", text)
+
+
+class AnOkThatRanNothingIsNotTalliedAsAnOkThatRan(unittest.TestCase):
+    """friction item 206: `# results: 11 ok` for a PR whose test file printed `OK (skipped=59)`.
+
+    `tmp/review-188/tests.txt:18` read `# results: 11 ok, 0 failed, 0 unmeasured`; the row at `:21` read
+    `tests/unit/test_export_policy.py  Ran 59 tests / OK (skipped=59)`. Fifty-nine tests, none of them
+    executed - the exporter is excluded from the export, so every test in that file is guarded by
+    `exporter_present()` and skips in the published tree - and the friction-35 lookup still certified the
+    release from it. The tally and the row were both true; only the tally was readable, and it said the
+    wrong thing. `executed_tests()` answers the question from the recorded line (no new field, so a
+    measurement cached before the fix reads the same way as one after it) and `result_counts()` splits the
+    two kinds of OK apart.
+
+    Two calls are pinned here as deliberately as the split is: an `ok` whose line carries no counts counts
+    as *not* executed (the defect is a report more confident than its runs, so the cheap direction is to
+    refuse an unreadable line), and the exit status does not change - a suite that skips everything is
+    not a suite that failed, and `bin/check.sh` is the gate. `test_a_fully_skipped_suite_still_exits_0`
+    is that second call written down.
+    """
+
+    def test_every_shape_a_result_is_recorded_in_says_how_many_tests_it_ran(self):
+        """One table over the three shapes `observed`/`observed_cargo` write, plus the shapes that ran nothing."""
+        cases = [
+            ("Ran 59 tests / OK (skipped=59)", 0),        # the row PR #188 published
+            ("Ran 59 tests / OK", 59),                    # no parentheses: nothing skipped
+            ("Ran 12 tests / OK (skipped=3)", 9),         # a partial skip still executed nine tests
+            ("Ran 1 test / FAILED (failures=1)", 1),
+            ("Ran 1 test / exit 1", 1),
+            ("10 passed, 18 subtests passed", 28),        # pytest keeps subtests as their own count
+            ("5 skipped", 0),                             # pytest, everything skipped
+            ("1 skipped, 4 passed", 4),
+            ("1 failed, 4 passed", 5),
+            ("257 passed, 0 failed", 257),                # the 24 self-running test files
+            ("cargo test: 97 passed, 0 failed", 97),      # observed_cargo's shape
+            ("cargo test: 0 passed, 0 failed", 0),
+            ("(no output; exit 0)", None),                # ran nothing, and cannot claim to have
+            ("(not run: inside a test run)", None),
+            ("(no result line; exit 1) SyntaxError: invalid syntax", None),
+            ("(timed out after 300s)", None),
+        ]
+        for result, expected in cases:
+            self.assertEqual(expected, MODULE.executed_tests({"status": "ok", "result": result}),
+                             "wrong reading of a recorded result %r" % result)
+
+    def test_the_tally_splits_ok_into_the_ones_that_ran_and_the_ones_that_did_not(self):
+        """`ok` keeps its old total and gains the two halves the report used to blur together."""
+        results = {
+            "tests/unit/test_a.py": {"status": "ok", "result": "Ran 59 tests / OK (skipped=59)"},
+            "tests/unit/test_b.py": {"status": "ok", "result": "Ran 3 tests / OK"},
+            "tests/unit/test_c.py": {"status": "failed", "result": "Ran 1 test / FAILED (failures=1)"},
+            "tests/unit/test_d.py": {"status": "unmeasured", "result": "(no output; exit 0)"},
+        }
+        counts = MODULE.result_counts(results)
+        self.assertEqual({"ok": 2, "ok_executed": 1, "ok_all_skipped": 1, "failed": 1,
+                          "unmeasured": 1}, counts)
+        self.assertEqual(len(results), counts["ok"] + counts["failed"] + counts["unmeasured"],
+                         "the tally stopped accounting for every entry it was given")
+        self.assertEqual(counts["ok"], counts["ok_executed"] + counts["ok_all_skipped"],
+                         "the two halves do not add up to the `ok` the file has always reported")
+
+    def test_a_fully_skipped_suite_is_reported_and_still_exits_0(self):
+        """PR #188's pair, rebuilt: the row says `OK (skipped=59)` and the tally no longer calls it a pass.
+
+        The fixture really has fifty-nine tests and really skips every one of them, so the row and the
+        tally come from one run rather than from two hand-written strings. The exit status is asserted in
+        the same place because that is the other half of the call: an all-skipped suite is not a red
+        suite, and this tool's status has always answered "does a test exist", not "did it run".
+        """
+        root, packet = fake_checkout(scratch(),
+                                     {"unit/test_export_policy.py":
+                                          runnable("export policy", tests=59, skipped=59)},
+                                     ["tests/unit/test_export_policy.py"])
+        status, stdout, _stderr = run("--packet", packet, "--repo", root, "--out", "-")
+        self.assertEqual(0, status, "an all-skipped suite is not this tool's failure to report")
+        self.assertEqual("Ran 59 tests / OK (skipped=59)",
+                         results_of(stdout)["tests/unit/test_export_policy.py"],
+                         "the row stopped quoting the runner's own line")
+        self.assertIn("# results: 0 ok (executed), 1 ok (all skipped), 0 failed, 0 unmeasured", stdout)
+        self.assertNotIn("# results: 1 ok, 0 failed, 0 unmeasured", stdout,
+                         "the old tally shape is back, and it is the one that certified nothing")
+
+    def test_a_partially_skipped_suite_counts_as_executed(self):
+        """One skip out of three still ran two tests, so it belongs on the `ok (executed)` side."""
+        root, packet = fake_checkout(scratch(),
+                                     {"unit/test_mixed.py": runnable("mixed.py", tests=3, skipped=1)},
+                                     ["bin/mixed.py"])
+        status, stdout, _stderr = run("--packet", packet, "--repo", root, "--out", "-")
+        self.assertEqual(0, status)
+        self.assertEqual("Ran 3 tests / OK (skipped=1)", results_of(stdout)["tests/unit/test_mixed.py"])
+        self.assertIn("# results: 1 ok (executed), 0 ok (all skipped), 0 failed, 0 unmeasured", stdout)
+
+    def test_an_existing_packet_is_rewritten_with_the_split_tally(self):
+        """The live PR #188 packet answers without re-running anything, and its numbers come from its rows.
+
+        Every other case here builds a fixture; this one asks about the packet friction item 206 names,
+        so the answer cannot be an artefact of a fixture the fix invented. `tmp/` is gitignored, so the
+        packet is a host-local artefact and the case skips where it is absent; the assertion is the
+        header line the fix writes over the old one, plus the old line still sitting in the file that was
+        never rewritten (`--out -`, so the report is printed, not written).
+        """
+        packet = os.path.join(ROOT, "tmp", "review-188")
+        if not os.path.isfile(os.path.join(packet, "files.json")):
+            self.skipTest("no review-188 packet on this host")
+        with open(os.path.join(packet, "tests.txt")) as handle:
+            published = handle.read()
+        self.assertIn("# results: 11 ok, 0 failed, 0 unmeasured", published,
+                      "tmp/review-188/tests.txt is not the file friction item 206 was filed against")
+        text, _counts, results = MODULE.build(packet, ROOT)
+        measured = MODULE.result_counts(results)
+        self.assertIn("# results: %d ok (executed), %d ok (all skipped), %d failed, %d unmeasured"
+                      % (measured["ok_executed"], measured["ok_all_skipped"], measured["failed"],
+                         measured["unmeasured"]), text)
+        self.assertGreaterEqual(measured["ok_all_skipped"], 1,
+                                "the published tree has a suite that skips everything, and the tally "
+                                "says nothing skipped")
+        self.assertLess(measured["ok_executed"], measured["ok"],
+                        "every ok now claims it ran, which is the claim item 206 says cannot be true")
 
 
 class ARustPathIsAnsweredByItsCrateSuite(unittest.TestCase):
@@ -1196,7 +1329,7 @@ class ARustPathIsAnsweredByItsCrateSuite(unittest.TestCase):
         self.assertEqual(0, status, "a red suite is not what this tool's status has ever reported")
         self.assertEqual("cargo test: 4 passed, 1 failed",
                          results_of(stdout)["gateway/Cargo.toml (cargo test)"])
-        self.assertIn("# results: 0 ok, 1 failed, 1 unmeasured", stdout)
+        self.assertIn("# results: 0 ok (executed), 0 ok (all skipped), 1 failed, 1 unmeasured", stdout)
 
     def test_a_crate_suite_is_not_run_while_another_run_holds_the_lock(self):
         """A busy target lock is named as unmeasured, and cargo is not started without it."""
@@ -1214,7 +1347,7 @@ class ARustPathIsAnsweredByItsCrateSuite(unittest.TestCase):
         self.assertIn("(cargo lock unavailable: another cargo run holds %s)"
                       % os.path.join(self.target, MODULE.CARGO_LOCK), results_of(stdout)
                       ["gateway/Cargo.toml (cargo test)"])
-        self.assertIn("# results: 0 ok, 0 failed, 2 unmeasured", stdout)
+        self.assertIn("# results: 0 ok (executed), 0 ok (all skipped), 0 failed, 2 unmeasured", stdout)
         self.assertFalse(os.path.exists(log), "cargo was started unlocked while another run held the lock")
         status, stdout, _stderr = run("--packet", self.packet, "--repo", self.root, "--out", "-",
                                       "--cargo", stub, "--cargo-target", self.target)
@@ -1233,7 +1366,7 @@ class ARustPathIsAnsweredByItsCrateSuite(unittest.TestCase):
         self.assertEqual(0, status)
         self.assertIn("cannot run %s" % missing,
                       results_of(stdout)["gateway/Cargo.toml (cargo test)"])
-        self.assertIn("# results: 0 ok, 0 failed, 2 unmeasured", stdout)
+        self.assertIn("# results: 0 ok (executed), 0 ok (all skipped), 0 failed, 2 unmeasured", stdout)
 
     def test_a_rust_path_with_no_manifest_stays_untested(self):
         """The conservative edge: a `.rs` file no Cargo.toml covers is not claimed by a suite."""

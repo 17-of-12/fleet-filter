@@ -3,7 +3,7 @@
 
 Strict required checks compare the commit being merged, so once main moves, a pull request cannot be
 merged: the rebase merge produces a commit neither check ran on. The escape is to rebase the branch onto
-current main and open it again - which is mechanical, and which used to be a thing a person did by hand.
+current main and open it again - which is mechanical, and which used to be a thing done by hand.
 
 This does it from the pull request's own commits (`pull/N/head`), so it works the same for a release
 branch and for a dependabot bump: nothing is reconstructed from the private tree, and the content that
@@ -14,11 +14,11 @@ already carries - a superseded drift branch, or a release branch that is a stack
 snapshots - cannot be replayed: two sides edited the same line and `git rebase` stops with exit 1 even
 though the branch's content is obvious. The tool now falls back to a single commit over main, and
 `--squash` asks for that form directly. See `rebase_onto` for what each form does and which ones are a
-person's decision.
+session's decision.
 
 Asking before running (friction-195). The two gates on a stale pull request refused in sequence and the
 session paid for both: `bin/publish-public.sh` refuses while the base has moved and names this tool as
-the fix, and this tool then refused too - it printed "a person has to resolve it" and exited 1, and only
+the fix, and this tool then refused too - it printed "a session has to resolve it" and exited 1, and only
 `--squash` would have worked. The caller had to run the command to learn which form the command would
 have taken, so it took the other escape hatch instead and shipped 149 files where 5 had been reviewed.
 `--plan --base <main> --head <branch>` answers that question without the API, without a push and without
@@ -99,7 +99,7 @@ def tree_merge(clone, base_sha, head_sha):
     writes the result into the object database and prints the tree oid, and exits non-zero when the
     content conflicts. That answer is what separates the two failures a re-cut can hit - main already
     carrying the branch's changes, which merges, and main disagreeing with the branch about a line,
-    which does not. Only the second needs a person, and only the second may discard a side.
+    which does not. Only the second needs a session to decide, and only the second may discard a side.
 
     A git without `--write-tree` (before 2.38) exits 129 with a usage error, which reads as a conflict
     here and lands the caller on the same answer as any other unresolvable merge.
@@ -117,8 +117,8 @@ def tree_cost(clone, base_sha, head_sha):
     Friction-184. When the rebase conflicts *and* the two trees conflict, the tool refuses and asks for
     `--squash`, but it printed no number to weigh, so the session on #168 had to run the diff itself
     (`0 deletions, 117 additions, 16 modifications` against main) before it could tell that taking the
-    branch's tree cost nothing - and only then land the release. A refusal that asks a person to decide
-    has to carry what that person decides on, so the refusal now reports the measurement instead of
+    branch's tree cost nothing - and only then land the release. A refusal that asks the session to decide
+    has to carry what the session decides on, so the refusal now reports the measurement instead of
     leaving it to be re-derived.
 
     A rename (`R100\told\tnew`) is counted apart from the three: it is neither an add nor a change of
@@ -154,7 +154,7 @@ def refusal(git_error, cost):
     Verified on #185: the first version appended the counts *after* git's rebase stderr, and `main()`
     prints `message[:500]`. On the shape the report described, git's stderr alone is 474 characters, so
     the numbers began at character 721 - computed, formatted, returned, and never shown. The measurement
-    leads and the git error follows, which is also the order a person reads it in: what the squash costs,
+    leads and the git error follows, which is also the order a session reads it in: what the squash costs,
     why the tool will not choose it, then the raw git output behind it.
 
     The measurement is `cost_line`, the same formatting `plan` prints, because the two answers are read
@@ -242,7 +242,7 @@ def plan(clone, base_sha, head_sha):
 def commit_over_main(clone, tree, main_sha, head_sha, branch, subject):
     """Point `branch` at one commit of `tree`; return the sha. Parents are main and head_sha.
 
-    Two parents rather than one is deliberate. A single parent - what a person did by hand on #160
+    Two parents rather than one is deliberate. A single parent - what a session did by hand on #160
     (`git commit-tree <branch^{tree}> -p main`) - throws away the link to the commit that was reviewed;
     two parents keep the replaced pull request's head an ancestor of its replacement, which is the
     guarantee friction-41 asked for and friction-184 found missing when a re-cut orphaned de1b4f61.
@@ -367,7 +367,7 @@ def main(argv=None):
     if not ok:
         # Printed whole. The 500-character cut here is what made the first version of the measured
         # refusal inert (see `refusal`): the message is the deliverable, and it is short.
-        print("recut: the branch conflicts with main; a person has to resolve it:\n" + message)
+        print("recut: the branch conflicts with main; a session has to resolve it:\n" + message)
         return 1
     auth_push(clone, branch)
 

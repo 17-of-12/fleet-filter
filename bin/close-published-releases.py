@@ -372,8 +372,8 @@ def main(argv=None):
                                  "--reason", "re-cut after stale release #%s" % number,
                                  "--queue-dir", queue_dir], capture_output=True, text=True, timeout=120)
         if queued.returncode != 0:
-            print("close-published-releases: could not queue %s for a re-cut; it needs a person"
-                  % cve, file=sys.stderr)
+            print("close-published-releases: could not queue %s for a re-cut; a session has to "
+                  "re-cut it" % cve, file=sys.stderr)
     return 1 if failed else 0
 
 

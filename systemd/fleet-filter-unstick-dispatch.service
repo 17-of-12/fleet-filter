@@ -1,0 +1,26 @@
+[Unit]
+Description=Dispatch the unstick lane: repair one stalled loop goal with a bounded session
+After=network-online.target
+
+[Service]
+Type=oneshot
+# 3 is the dispatch contract's BLOCKED (the unstick budget or another lock refused the launch);
+# 75 is a busy shared-session lock, which is a deferral the next pass retries. Neither is a fault.
+SuccessExitStatus=3 75
+User=operator
+Group=operator
+Environment=HOME=/home/operator
+Environment=PATH=/home/operator/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:/bin
+Environment=FLEET_FILTER_REPO=<repository>
+Environment=FLEET_FILTER_STATE=/var/lib/fleet-filter
+Environment=GIT_TERMINAL_PROMPT=0
+Environment=FLEET_FILTER_UNSTICK_TIMEOUT=7200
+# The lane's chain ceiling is 7200s session + 3600s allowance (bin/lane-registry.py). Each pass carries
+# only the unstick lane, so the pass budget and the unit ceiling both outlast one full attempt.
+Environment=FLEET_FILTER_DISPATCH_TIMEOUT=10800
+Environment=FLEET_FILTER_DISPATCH_BUDGET=10800
+TimeoutStartSec=14400
+ExecStart=/usr/local/sbin/fleet-filter-dispatch run --lane unstick
+
+[Install]
+WantedBy=multi-user.target

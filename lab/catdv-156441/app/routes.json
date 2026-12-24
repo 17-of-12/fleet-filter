@@ -1,0 +1,221 @@
+{
+  "routes": [
+    {
+      "body": "",
+      "headers": {},
+      "label": "post-lab-reset",
+      "method": "POST",
+      "path": "/lab/reset",
+      "variants": []
+    },
+    {
+      "body": "",
+      "headers": {},
+      "label": "get-root",
+      "method": "GET",
+      "path": "/",
+      "variants": []
+    },
+    {
+      "body": "",
+      "headers": {},
+      "label": "get-webclient",
+      "method": "GET",
+      "path": "/catdv/",
+      "variants": []
+    },
+    {
+      "body": "",
+      "headers": {},
+      "label": "get-api-info",
+      "method": "GET",
+      "path": "/catdv/api/info",
+      "variants": []
+    },
+    {
+      "body": "",
+      "headers": {},
+      "label": "get-api-users-list-anon",
+      "method": "GET",
+      "path": "/catdv/api/9/users",
+      "variants": [
+        "admin_api_user_management"
+      ]
+    },
+    {
+      "body": "",
+      "headers": {
+        "Authorization": "Basic YWRtaW46Y2hhbmdlbWU="
+      },
+      "label": "get-api-users-list-auth",
+      "method": "GET",
+      "path": "/catdv/api/9/users",
+      "variants": [
+        "admin_api_user_management"
+      ]
+    },
+    {
+      "body": "{\"name\":\"auditcheck\",\"password\":\"Ch4nge!me\",\"roleID\":1,\"role\":\"Administrator\"}",
+      "headers": {},
+      "label": "post-api-users-create",
+      "method": "POST",
+      "path": "/catdv/api/9/users",
+      "variants": [
+        "admin_api_user_management",
+        "admin_role_grant_body"
+      ]
+    },
+    {
+      "body": "",
+      "headers": {
+        "Authorization": "Basic YWRtaW46Y2hhbmdlbWU="
+      },
+      "label": "get-api-users-list-after",
+      "method": "GET",
+      "path": "/catdv/api/9/users",
+      "variants": [
+        "admin_api_user_management"
+      ]
+    },
+    {
+      "body": "{\"name\":\"auditcheck\",\"password\":\"Ch4nge!me\",\"roleID\":1,\"role\":\"Administrator\"}",
+      "headers": {},
+      "label": "post-api-users-create-slash",
+      "method": "POST",
+      "path": "/catdv/api/9/users/",
+      "variants": [
+        "admin_api_user_management",
+        "admin_role_grant_body"
+      ]
+    },
+    {
+      "body": "{\"ID\":1,\"name\":\"admin\",\"roleID\":1,\"role\":\"Administrator\"}",
+      "headers": {
+        "Authorization": "Basic YWRtaW46Y2hhbmdlbWU="
+      },
+      "label": "put-api-users-record-auth",
+      "method": "PUT",
+      "path": "/catdv/api/9/users/1",
+      "variants": [
+        "admin_api_user_management",
+        "admin_role_grant_body"
+      ]
+    },
+    {
+      "body": "",
+      "headers": {},
+      "label": "get-api-users-record-anon",
+      "method": "GET",
+      "path": "/catdv/api/9/users/1",
+      "variants": [
+        "admin_api_user_management"
+      ]
+    },
+    {
+      "body": "{\"ID\":1,\"name\":\"admin\",\"roleID\":1,\"role\":\"Administrator\"}",
+      "headers": {},
+      "label": "put-api-users-record-anon",
+      "method": "PUT",
+      "path": "/catdv/api/9/users/1",
+      "variants": [
+        "admin_api_user_management",
+        "admin_role_grant_body"
+      ]
+    },
+    {
+      "body": "",
+      "headers": {},
+      "label": "delete-api-users-record-anon",
+      "method": "DELETE",
+      "path": "/catdv/api/9/users/1",
+      "variants": [
+        "admin_api_user_management"
+      ]
+    },
+    {
+      "body": "",
+      "headers": {},
+      "label": "get-api-groups-anon",
+      "method": "GET",
+      "path": "/catdv/api/9/groups",
+      "variants": []
+    },
+    {
+      "body": "{\"name\":\"LabGroup\"}",
+      "headers": {},
+      "label": "post-api-groups-create-anon",
+      "method": "POST",
+      "path": "/catdv/api/9/groups",
+      "variants": []
+    },
+    {
+      "body": "",
+      "headers": {},
+      "label": "get-api-roles-anon",
+      "method": "GET",
+      "path": "/catdv/api/9/roles",
+      "variants": []
+    },
+    {
+      "body": "",
+      "headers": {},
+      "label": "get-api-clips-anon",
+      "method": "GET",
+      "path": "/catdv/api/9/clips",
+      "variants": []
+    },
+    {
+      "body": "usr=guest&pwd=wrong",
+      "headers": {},
+      "label": "post-api-session-bad",
+      "method": "POST",
+      "path": "/catdv/api/9/session",
+      "variants": []
+    },
+    {
+      "body": "usr=admin&pwd=changeme",
+      "headers": {},
+      "label": "post-api-session-good",
+      "method": "POST",
+      "path": "/catdv/api/9/session",
+      "variants": []
+    },
+    {
+      "body": "",
+      "headers": {},
+      "label": "get-api-usersx",
+      "method": "GET",
+      "path": "/catdv/api/9/usersx",
+      "variants": []
+    },
+    {
+      "body": "",
+      "headers": {},
+      "label": "get-favicon",
+      "method": "GET",
+      "path": "/favicon.ico",
+      "variants": []
+    },
+    {
+      "body": "",
+      "headers": {},
+      "label": "get-nope",
+      "method": "GET",
+      "path": "/nope",
+      "variants": []
+    }
+  ],
+  "variants": {
+    "body": {
+      "body_marker": "\"roleID\":",
+      "name": "admin_role_grant_body"
+    },
+    "uri": {
+      "gateway_prefixes": [
+        "/catdv/api/9/users"
+      ],
+      "name": "admin_api_user_management",
+      "uri_regex": "^/catdv/api/9/users/?$|^/catdv/api/9/users/[0-9A-Za-z_-]+/?$"
+    }
+  }
+}
