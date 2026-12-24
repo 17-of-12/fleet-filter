@@ -120,6 +120,28 @@
 #   `--export-dir` is not this run's to delete (bin/publish-if-drift.sh:163 hands one directory to its
 #   dry run and its live publish), and a SIGKILLed run never reaches the trap at all, which is what
 #   bin/prune-scratch.py's 48-hour sweep exists for.
+# * ...and that removal now puts the run's own lock down first, and stops calling a filesystem's
+#   leftover name its own residue (friction item 219). What the entry recorded: `--pr` exited 1 although
+#   the export gate had passed and the branch had pushed - `rm -rf` on the clone's scratch left a
+#   `.nfsXXXX` behind and answered `Directory not empty`, so 201's rule turned a published release into a
+#   failed one and `bin/release-cve.sh` died on `set -e` at its `BRANCH=$(...)` before
+#   `bin/publish-open-pr.py` ever ran; the pull request had to be opened by hand. Two causes, one fix
+#   each. (a) The rm ran while the publish lock was still open on fd 8, and on a filesystem that renames
+#   an open unlink instead of removing it - `.nfs<inode>` on NFS, `.__smbXXXX` on SMB/CIFS, both measured
+#   on this host, where the NFS home unlinks an open file cleanly and the CIFS mounts at /mnt/array* do
+#   not - a run cannot remove a file it is holding. Where the state root lives inside the tree being
+#   removed, which is the layout the entry describes, the run is holding the very file it is trying to
+#   delete, so `cleanup` now closes fd 8 before it removes anything: the lock guards the clone's git state
+#   and the gate cache, both settled before the push, and `bin/worktree-lock.sh`'s sourced mode releases
+#   its own fd the same way for the same reason. (b) It called anything it could not remove "residue". An
+#   entry named like one of those stubs is not content - the bytes are already unlinked and the name goes
+#   when the last descriptor closes - so such a path is reported and survived, while a path with real
+#   files in it still costs the run its exit status, which is what the 201 case in
+#   tests/unit/test_publish_public_cleanup.py keeps pinning. The call, recorded because it is one: an
+#   exit status this run cannot fix is not a verdict, the same reasoning that lets a root-owned leftover
+#   through for 133. What would change it: a report of a scratch that is *only* stubs and still has to be
+#   acted on, in which case the fix is to surface it where a human reads it, not to relabel a push that
+#   happened as one that did not.
 #
 # Usage
 # -----
@@ -153,7 +175,7 @@
 # Exit status is 0 when the push succeeded or there was nothing to publish, 1 on any failure, and 75
 # when the gate could not run at all - the code bin/check.sh answers with for "not measured", and the one
 # this script used to read as a failing tree (197). The 1 now also covers the run's own scratch still
-# being on disk afterwards (friction item 201, `cleanup` above), and a 75 outranks it: a cleanup
+# being on disk afterwards (friction items 201 and 219, `cleanup` above), and a 75 outranks it: a cleanup
 # complaint must not relabel a deferred release as a failed one.
 
 set -euo pipefail
@@ -236,9 +258,56 @@ note() { echo "publish-public: $*" >&2; }
 # a string is a third thing that can drift from the two it holds.
 TEMP_EXPORT=""      # the export directory this run built; empty when the caller supplied one
 CLONE_SCRATCH=""    # $WORKTREE/tmp, once step 2 has shown the shipped tree carries no `tmp` of its own
+LOCK_OPENED=0       # 1 while the publish lock below holds fd 8 open; cleanup has to close it (219)
+
+# Is a leftover entry something the filesystem could not forget? A name like `.nfs<inode>` (NFS) or
+# `.__smbXXXX` (SMB/CIFS) is what those filesystems give a file that was already unlinked while somebody
+# still holds a descriptor on it: the bytes are gone, the entry outlives the unlink, and it disappears
+# when the last descriptor closes. Measured here - the NFS home removes an open file without a trace, and
+# the CIFS mount at /mnt/array2 answers `rm` on one with `Directory not empty` and leaves `.__smb002F`
+# (friction-219 saw the `.nfsXXXX` shape on the host it ran on; the two names are the same artefact).
+open_file_stub() {  # PATH -> 0 when the last component of PATH is such a name
+    case "${1##*/}" in
+        .nfs* | .__smb*) return 0 ;;
+    esac
+    return 1
+}
+
+# ...and is a directory nothing but that? A tree of real files answers 1, so a scratch the run really did
+# leave behind still costs it its exit status (201), and an unreadable directory does too - which is the
+# case `ScratchThatRefusesToComeOff` chmods its way to. The 500-entry cap is the same reasoning: a
+# directory that big holding nothing but stubs is a tree, not this run's one open file.
+stub_only() {  # PATH -> 0 when every entry left under PATH is an open-file stub
+    local path=$1 entry n=0
+    open_file_stub "$path" && return 0
+    [ -d "$path" ] && [ -r "$path" ] || return 1
+    for entry in "$path"/* "$path"/.[!.]*; do
+        [ -e "$entry" ] || continue          # an empty glob leaves the pattern itself behind
+        open_file_stub "$entry" || return 1
+        n=$((n + 1))
+        [ "$n" -ge 500 ] && return 1
+    done
+    [ "$n" -gt 0 ]
+}
+
+# Put the lock down before anything is removed (friction-219, half (a)): a run that removes a tree
+# containing a file it still has open cannot finish the job, and fd 8 is the descriptor this script owns
+# without ever having asked for one. Releasing it at the start of the last step costs nothing - the lock
+# serialises the clone's git state and the gate cache, both settled before the push - and it is what
+# `bin/worktree-lock.sh`'s sourced mode does before it removes its holder sidecar. The braces hold the
+# silence: a bare `exec 8>&- 2>/dev/null` would leave that redirection on every later command too.
+release_lock() {
+    [ "$LOCK_OPENED" = 1 ] || return 0
+    LOCK_OPENED=0
+    note "cleanup: released the publish lock (fd 8) before removing the scratch (219)"
+    { exec 8>&- ; } 2>/dev/null || true
+}
 
 # Remove the claimed paths, say what refused, and be the reason the run does not exit 0 when its own
-# scratch is still there. Called by the EXIT trap installed below, so every way out of this script -
+# scratch is still there. 219 adds two rules to it - close the lock fd first, and report a path that is
+# left as nothing but a filesystem's open-file stub without costing the run its status - and both are
+# pinned by tests/unit/test_publish_public_cleanup.py. Called by the EXIT trap installed below, so every
+# way out of this script -
 # `die`, the two documented `exit 0`s, and 197's `exit 75` - goes through it exactly once: bash does not
 # re-run an EXIT trap that was entered by an `exit` inside it, and the statuses 1 and 75 are pinned
 # contracts (tests/unit/test_publish_public_gate.py), so a cleanup complaint downgrades a 0 to a 1 and
@@ -246,16 +315,23 @@ CLONE_SCRATCH=""    # $WORKTREE/tmp, once step 2 has shown the shipped tree carr
 # failed, the way bin/prune-scratch.py treats the root-owned leftovers friction-133 filed: a failure no
 # later run can fix must not be the reason a release that pushed reads as one that did not.
 cleanup() {
-    local code=$? paths="" path output
+    local code=$? paths="" path output stubs
     [ -z "$TEMP_EXPORT" ] || paths="$TEMP_EXPORT"
     [ -z "$CLONE_SCRATCH" ] || paths="$paths"$'\n'"$CLONE_SCRATCH"
+    release_lock                                        # 219, before the rm that cannot finish over it
     local residue=""
     while IFS= read -r path; do
         [ -n "$path" ] || continue
         [ -e "$path" ] || continue
         output=$(rm -rf "$path" 2>&1) || true
         if [ -e "$path" ]; then
-            if [ -O "$path" ]; then
+            # 219: an entry whose only content is a filesystem's open-file stub *was* removed - the
+            # bytes are unlinked and the name waits on somebody else's descriptor - so it is reported
+            # without costing the run its status. A path holding real files still costs it a 1.
+            if [ -O "$path" ] && stub_only "$path"; then
+                stubs=$(ls -A "$path" 2>/dev/null | head -n 3 | tr '\n' ' ')   # trailing space separates
+                note "cleanup: $path is still there only as ${stubs:-an open-file stub}, a name the filesystem keeps for a file it already unlinked while a descriptor still holds it open; reported, not failed (219)"
+            elif [ -O "$path" ]; then
                 note "cleanup: $path is still there; rm -rf said: ${output:-it was not empty}"
                 residue=1
             else
@@ -333,12 +409,13 @@ while [ $# -gt 0 ]; do
         --allow-stale-base) BASE_POLICY=0; shift ;;
         --allow-ungated-replace) HEAD_GATE_POLICY=0; shift ;;
         # The range is the header block: lines 3 to the end of the comment (98, then 105, then 131, then
-        # 156, now 157), which moved when the message rule above was written, when the stacking rule joined the
+        # 156, then 157, now 179), which moved when the message rule above was written, when the stacking rule joined the
         # design list, again when that rule was credited to friction item 71, again for the gate note
         # friction item 154, again for the base rule friction item 171, again for the head-gate rule
-        # friction item 122, again for the gate-ceiling rule friction item 197, and again for the cleanup
-        # rule friction item 201. A fixed range is how --help silently drops the usage lines.
-        --help|-h) sed -n '3,157p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        # friction item 122, again for the gate-ceiling rule friction item 197, again for the cleanup
+        # rule friction item 201, and again for the lock-and-stub rule friction item 219. A fixed range
+        # is how --help silently drops the usage lines.
+        --help|-h) sed -n '3,179p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "unknown argument: $1" ;;
     esac
 done
@@ -386,6 +463,7 @@ cd "$WORKTREE"
 LOCK_DIR="${FLEET_FILTER_STATE:-/var/lib/fleet-filter}"
 mkdir -p "$LOCK_DIR" 2>/dev/null || true
 exec 8>"$LOCK_DIR/publish-public.lock" || die "cannot open the publish lock"
+LOCK_OPENED=1   # named here so `cleanup` above knows the fd is ours to close (friction-219)
 flock 8 || die "cannot take the publish lock"
 
 # A dry run leaves the worktree dirty by design (it syncs and prints status). The next run then cannot

@@ -94,6 +94,72 @@ class Recording(unittest.TestCase):
             FRICTION.add("worker", "   ", "tool", "", "", self.tmp)
 
 
+class TheActionableSet(unittest.TestCase):
+    """What the worker may take, decided by the ledger and not by the queue directory.
+
+    The queue directory says a file exists; the ledger says whether the item is still work. A worker
+    that reads the directory takes done items again, and one that treats an attempt as closure leaves
+    a failed attempt in the queue forever - the 2026-12-24 incident, where a gave-up park aged out
+    unseen because nothing ever re-read it.
+    """
+
+    def setUp(self):
+        """A scratch state directory."""
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def accepted(self, what):
+        """One accepted item, returned by its id."""
+        record = FRICTION.add("worker", what, "tool", "bin/x.py:1", "", self.tmp)
+        FRICTION.decide(record["id"], "accept", "worth fixing", self.tmp)
+        return record["id"]
+
+    def actionable(self):
+        """The ledger's own answer, read from the scratch state and nothing else."""
+        return FRICTION.actionable(FRICTION.read(os.path.join(self.tmp, "friction.jsonl")))
+
+    def test_an_attempted_item_stays_actionable(self):
+        """An attempt is work that did not close the item; taking it again is the retry, and the
+        attempt count on the queue file is what bounds it."""
+        item_id = self.accepted("a failed attempt did not fix this")
+        FRICTION.action(item_id, "attempt", "", self.tmp)
+        self.assertEqual([row["id"] for row in self.actionable()], [item_id])
+
+    def test_done_and_gave_up_items_leave_the_actionable_set(self):
+        """`done` says the work is finished; `gave-up` says the lane is finished with the item and
+        the queue gate's gave-up path is the only thing that moves it on."""
+        done_id = self.accepted("finished")
+        gave_up_id = self.accepted("could not be run")
+        FRICTION.action(done_id, "done", "abc1234", self.tmp)
+        FRICTION.action(gave_up_id, "gave-up", "", self.tmp)
+        self.assertEqual(self.actionable(), [])
+
+    def test_reopen_is_one_more_pass_with_a_count(self):
+        """The reopen clears the closure so the worker may take the item again, resets the decision
+        to accept, and counts itself - the queue gate reads that count to decide when to stop
+        re-queueing."""
+        item_id = self.accepted("parked after the attempt ceiling")
+        FRICTION.action(item_id, "gave-up", "", self.tmp)
+        reopened = FRICTION.reopen_item(item_id, "the failure still reproduces", self.tmp)
+        self.assertEqual((reopened["decision"], reopened["requeues"]), ("accept", 1))
+        self.assertNotIn("action", reopened)
+        self.assertTrue(reopened["reopened_at"])
+        self.assertEqual([row["id"] for row in self.actionable()], [item_id])
+
+    def test_reopen_counts_again_on_a_second_pass(self):
+        """The count is cumulative: a second reopen says the gate has re-queued this item twice."""
+        item_id = self.accepted("parked, re-queued, parked again")
+        FRICTION.reopen_item(item_id, "first requeue", self.tmp)
+        FRICTION.action(item_id, "gave-up", "", self.tmp)
+        reopened = FRICTION.reopen_item(item_id, "second requeue", self.tmp)
+        self.assertEqual(reopened["requeues"], 2)
+
+    def test_reopen_refuses_an_unknown_item(self):
+        """A reopen without a record would mint an item the queue gate has never seen."""
+        with self.assertRaises(SystemExit):
+            FRICTION.reopen_item(99, "no such item", self.tmp)
+
+
 class LedgerLock(unittest.TestCase):
     """friction-3: several lanes write this one file, and the fold is last-record-wins.
 

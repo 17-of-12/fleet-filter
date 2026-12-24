@@ -188,6 +188,18 @@ if [ "$MODE" = "merge" ]; then
 fi
 
 
+# One shared-checkout session at a time: bin/friction-worker.sh and bin/unstick.py take the same flock
+# while their sessions run, so a release review never edits the checkout underneath a repair session or
+# vice versa. The lock is asked of here, on the agent path only - after the deterministic machine and
+# merge branches, which write nothing the other sessions could race - and before the pi-preflight and
+# the review budget, because a busy lock is a skip that must cost neither. The fd stays open through
+# the session, the verdict check and the push: the claim this lane holds on the checkout lasts as long
+# as its session's writes can land.
+STATE="${FLEET_FILTER_STATE:-/var/lib/fleet-filter}"
+mkdir -p "$STATE"
+exec 8>"${STATE}/shared-session.lock"
+flock -n 8 || { note "a shared-checkout session is already running; skipping"; exit 0; }
+
 "${REPO}/bin/pi-preflight.sh" >/dev/null || die "the agent runtime is not ready"
 PI_HOME=${PI_HOME:-$HOME}
 PI_BIN=${PI_BIN:-$(command -v pi || echo "${PI_HOME}/.local/bin/pi")}
@@ -317,16 +329,20 @@ fi
 # session - the lock serializes writes to the checkout, not a three-hour review. The write this
 # session makes to the checkout is the fix commit, and STAGE 3 above commits it through
 # bin/worktree-lock.sh, which is where the lock belongs.
+# The children get the lane's locks closed (8: the shared-session lock taken above, 9: this lane's)
+# and, for the watchdog, its stdio redirected: an inherited lock fd keeps the lock held long after
+# this worker exits, and an orphaned watchdog holding the shared lock and the dispatch pipe stalled
+# every other lane on 2026-12-24 (friction-219).
 ( cd "$REPO" && stdbuf -oL -eL timeout "$TIMEOUT" "$PI_BIN" --print --approve --skill "$SKILL" \
     --append-system-prompt "$PROMPT" "Begin. Review it and finish the release, or fail it honestly." ) \
-    >"$LOG" 2>&1 &
+    >"$LOG" 2>&1 8>&- 9>&- &
 SESSION_PID=$!
 # One shared watchdog: it measures the age of the newest signal (log, commit, worktree file, pi
 # transcript) and stops the session at STALL_MINUTES. Its transcript lookup is scoped to this checkout's
 # session directory - the old glob `*fleet-filter*` was satisfied by any concurrent friction or CVE
 # session, so a stalled review never registered as stalled.
 PI_HOME="$PI_HOME" "$REPO/bin/stall-watch.sh" --pid "$SESSION_PID" --log "$LOG" --worktree "$REPO" \
-    --minutes "$STALL_MINUTES" --label pr-review &
+    --minutes "$STALL_MINUTES" --label pr-review </dev/null >/dev/null 2>&1 8>&- 9>&- &
 WATCHDOG_PID=$!
 wait "$SESSION_PID"; STATUS=$?
 kill "$WATCHDOG_PID" 2>/dev/null || true

@@ -72,6 +72,15 @@ if [ -n "$DIRTY" ]; then
     exit 0
 fi
 
+# One shared-checkout session at a time: bin/unstick.py takes the same flock while its session runs, so a
+# friction fix and a pipeline repair never edit the same checkout at once. Busy is a skip, not a failure.
+# The lock is taken HERE, before the item is selected, its attempt incremented or the budget spent: the
+# old point - at session launch - left an attempt recorded and a budget spent on every tick that then
+# found a repair session already in the checkout, and the queue aged while no work happened.
+mkdir -p "$STATE"
+exec 8>"${STATE}/shared-session.lock"
+flock -n 8 || { echo "friction-worker: a shared-checkout session is already running; skipping" >&2; exit 0; }
+
 # The first item that still needs work, not the first file on disk: closing an item writes the ledger
 # and leaves its queue file, so `ls | head -1` would hand the session an item that is already done.
 # `actionable` is the ledger's own answer to "what is left".
@@ -105,7 +114,7 @@ fi
 
 if [ "$ATTEMPTS" -gt "$MAX_ATTEMPTS" ]; then
     mkdir -p "$QUEUE/blocked"
-    printf '%s\n' "gave up after ${MAX_ATTEMPTS} attempt(s); the next decision pass sees it again" > "${ITEM%.json}.reason"
+    printf '%s\n' "gave up after ${MAX_ATTEMPTS} attempt(s); the audit pass re-judges the parked item on its own proof" > "${ITEM%.json}.reason"
     mv "$ITEM" "$QUEUE/blocked/" 2>/dev/null || true
     "$(repo_python)" "$REPO/bin/friction.py" action "$FRICTION_ID" --what gave-up >/dev/null 2>&1 || true
     echo "friction-worker: ${ID} hit its attempt ceiling; moved to the blocked queue" >&2
@@ -197,12 +206,6 @@ LOG="${FLEET_FILTER_LOG_DIR:-$REPO/tmp/worker-logs}/friction-${FRICTION_ID}-$(da
 mkdir -p "$(dirname "$LOG")"
 echo "friction-worker: ${ID} attempt ${ATTEMPTS}; log ${LOG}"
 
-# One shared-checkout session at a time: bin/unstick.py takes the same flock while its session runs, so a
-# friction fix and a pipeline repair never edit the same checkout at once. Busy is a skip, not a failure.
-mkdir -p "$STATE"
-exec 8>"${STATE}/shared-session.lock"
-flock -n 8 || { echo "friction-worker: a shared-checkout session is already running; skipping" >&2; exit 0; }
-
 STATUS=0
 # Resolve the session binary once, the way the CVE and review workers do: $PI_BIN, else `command -v pi`,
 # else the $PI_HOME install path. The first version of this only did `command -v pi`, so on the host that
@@ -214,10 +217,15 @@ PI_BIN=${PI_BIN:-$(command -v pi || echo "${PI_HOME}/.local/bin/pi")}
 # The friction lane was the one lane with no watchdog at all while its header claimed parity: a session
 # that stopped producing output held the lane until the wall-clock ceiling. The shared watcher gives it
 # the same rule as the other two, which is why the rule lives in one file.
-( cd "$REPO" && stdbuf -oL -eL timeout "$TIMEOUT" "$PI_BIN" -p "$PROMPT" ) >>"$LOG" 2>&1 &
+# Both children get the lane's locks closed (8: the shared-session lock, 9: this lane's) and, for the
+# watchdog, its stdio redirected: a pi session runs for hours and spawns its own children, and an
+# inherited lock fd keeps the lock held long after this worker exits - the orphaned watchdog that held
+# the shared lock and the dispatch pipe after its session died is what stalled every other lane on
+# 2026-12-24 (friction-219).
+( cd "$REPO" && stdbuf -oL -eL timeout "$TIMEOUT" "$PI_BIN" -p "$PROMPT" ) >>"$LOG" 2>&1 8>&- 9>&- &
 SESSION_PID=$!
 PI_HOME="$PI_HOME" "$REPO/bin/stall-watch.sh" --pid "$SESSION_PID" --log "$LOG" --worktree "$REPO" \
-    --minutes "$STALL_MINUTES" --label friction-worker &
+    --minutes "$STALL_MINUTES" --label friction-worker </dev/null >/dev/null 2>&1 8>&- 9>&- &
 WATCHDOG_PID=$!
 wait "$SESSION_PID" || STATUS=$?
 kill "$WATCHDOG_PID" 2>/dev/null || true

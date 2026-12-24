@@ -156,6 +156,7 @@ SCRATCH_PREFIXES = (
     ("commit-lint-merge", "tests/unit/test_commit_lint.py"),
     ("commit-lint-report", "tests/unit/test_commit_lint.py"),
     ("commit-lint-rules", "tests/unit/test_commit_lint.py"),
+    ("ff-doc-links", "tests/unit/test_check_doc_links.py:88"),
     ("ff-export", "tests/unit/test_export_policy.py"),
     ("ff-source", "tests/unit/test_export_policy.py"),
     ("ff-manifest", "tests/unit/test_export_policy.py"),

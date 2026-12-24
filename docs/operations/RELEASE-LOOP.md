@@ -507,12 +507,24 @@ suppressed for a continuous stretch, samples no more than 20 minutes apart, no o
 * a goal becomes eligible when violated for its grace period, attempts < 3 and the 30/60/120-minute
   backoff has expired; one session per pass (the lane's own lease), 6/day budget (kind `unstick`),
   7200s ceiling and the shared stall watchdog;
+* while the session runs the driver polls the process every 15 seconds and samples the goal verdicts
+  into the episodes every 15 minutes - the certified window reads the episodes continuously, so a
+  two-hour session is not a two-hour blind spot in them;
 * before spawning it copies the predicate closure (`goals.py` and the measurement helpers it loads)
   into `$FLEET_FILTER_STATE/unstick/<goal>-<attempt>/pin/bin/` and re-runs THE PINNED COPY
   afterwards - the session's report is never proof, and a session that edits the live predicate
   while pinned fails is recorded as `predicate-changed` (a failed attempt);
-* after three failed attempts the goal is recorded stuck and no further session is launched for it;
-  `goals.py reopen --goal NAME --because TEXT` resets attempts while keeping the history;
+* after three failed attempts the goal is recorded stuck and no further session is launched for it -
+  until the world moves. A stuck episode is re-opened by the lane itself, at most once per goal per
+  day, when its evidence line changed since the stick or the stick is a day old; the re-open is
+  recorded on the episode (the `reopened` record is the rate limit) and the attempt count starts
+  again. The friction queue gets the same idea on its own lane: a worker-parked item whose action is
+  `gave-up` is no longer terminal - the queue gate re-judges the parked item on its recorded proof
+  (done when the failure no longer reproduces, one re-queue when it still does, then retired
+  terminal), so parking is a waiting state, not a destination. A person still re-opens by hand with
+  `goals.py reopen --goal NAME --because TEXT`, which does the same reset with a human's reason;
+  the manual and the automatic re-opens share the episode's `reopened` record, so they rate-limit
+  each other honestly.
 * the friction worker and the unstick driver share `$FLEET_FILTER_STATE/shared-session.lock` so two
   checkout-editing sessions never overlap.
 

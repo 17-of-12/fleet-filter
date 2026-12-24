@@ -28,6 +28,11 @@ sys.path.insert(0, os.path.join(ROOT, "web"))
 SPEC = importlib.util.spec_from_file_location("pt_app", os.path.join(ROOT, "web", "app.py"))
 app = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(app)
+# The web/ path entry was only needed for app.py's sibling `import actions`; leaving it on
+# sys.path lets web/app.py (a plain module named `app`) shadow the lab lanes' namespace
+# packages called `app` for the rest of the suite (the pingam-133146 lane hit it as
+# "'app' is not a package" when the full suite ran).
+sys.path.remove(os.path.join(ROOT, "web"))
 
 PASS = 0
 FAIL = 0

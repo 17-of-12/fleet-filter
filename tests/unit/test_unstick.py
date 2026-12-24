@@ -290,5 +290,138 @@ class SnapshotHelpers(UnstickCase):
             self.assertIn("hello from fake pi", handle.read())
 
 
+class TheGoalHeartbeat(UnstickCase):
+    """The driver keeps the goal episodes fresh while its session runs.
+
+    The certified window reads the episodes continuously with a 20-minute sample gap, and a two-hour
+    repair session must not be a two-hour blind spot in them. The driver polls the process and samples
+    the goal verdicts on its own cadence; a sample that fails is a missed heartbeat, never a reason to
+    stop the repair it is watching.
+    """
+
+    def test_spawn_session_samples_goals_while_the_session_runs(self):
+        """A session longer than the sample interval gets its heartbeats, on the recorded cadence."""
+        log = os.path.join(self.tmp, "session.log")
+        marker = os.path.join(self.tmp, "samples")
+        pi = self.fake_pi("#!/bin/sh\nsleep 1.5\n")
+        original_poll, original_interval = (self.unstick.SESSION_POLL_SECONDS,
+                                            self.unstick.SAMPLE_INTERVAL_SECONDS)
+        self.unstick.SESSION_POLL_SECONDS = 0.05
+        self.unstick.SAMPLE_INTERVAL_SECONDS = 0.4
+        try:
+            code, _ = self.unstick.spawn_session(
+                "prompt", self.repo, self.state, log, 30, pi,
+                sample=lambda: open(marker, "a").write("x\n"))
+        finally:
+            self.unstick.SESSION_POLL_SECONDS = original_poll
+            self.unstick.SAMPLE_INTERVAL_SECONDS = original_interval
+        self.assertEqual(0, code)
+        self.assertGreaterEqual(len(open(marker).read().splitlines()), 2,
+                                "the session outlived two sample intervals and got no heartbeats")
+
+    def test_a_failing_sample_does_not_stop_the_session(self):
+        """The sample is the watcher's business, not the session's: it fails, the repair continues."""
+        log = os.path.join(self.tmp, "session.log")
+        pi = self.fake_pi("#!/bin/sh\nsleep 0.5\n")
+        original_poll, original_interval = (self.unstick.SESSION_POLL_SECONDS,
+                                            self.unstick.SAMPLE_INTERVAL_SECONDS)
+        self.unstick.SESSION_POLL_SECONDS = 0.05
+        self.unstick.SAMPLE_INTERVAL_SECONDS = 0.2
+        try:
+            with mock.patch("sys.stderr"):
+                code, _ = self.unstick.spawn_session(
+                    "prompt", self.repo, self.state, log, 30, pi,
+                    sample=lambda: (_ for _ in ()).throw(RuntimeError("the check could not run")))
+        finally:
+            self.unstick.SESSION_POLL_SECONDS = original_poll
+            self.unstick.SAMPLE_INTERVAL_SECONDS = original_interval
+        self.assertEqual(0, code)
+
+
+class AutoReopen(UnstickCase):
+    """A stuck episode is not dead work while the world has moved.
+
+    The lane's own ceiling is the right answer while the failure is the one it was stuck on. When the
+    evidence line changes or a day passes, the episode gets one more chance - at most one such reopen
+    per goal per day, and only on the run path, never on the report.
+    """
+
+    def seed_stuck(self, stuck_age_seconds, evidence=None):
+        """A queue-moving episode that failed its ceiling: stuck, with the wall it was stuck on."""
+        self.make_stale_queue_item()
+        self.seed_episode(age_seconds=8 * 3600, attempts=2)
+        episode = self.goals.load_episode(self.state, "queue-moving")
+        wall = evidence or episode.get("evidence") or "queued item has not moved"
+        episode["stuck_at"] = self.goals._iso(self.goals.time.time() - stuck_age_seconds)
+        episode["stuck_evidence"] = wall
+        self.goals.save_episode(self.state, "queue-moving", episode)
+        return episode
+
+    def results_with(self, evidence):
+        """A fresh check of the one goal under test."""
+        return {"queue-moving": self.goals._bad(evidence)}
+
+    def test_unchanged_evidence_does_not_reopen(self):
+        """The same wall a day-old session just hit is not a reason to spend the lane on it again."""
+        episode = self.seed_stuck(stuck_age_seconds=3600)
+        now = self.goals.time.time()
+        self.assertIsNone(self.unstick.auto_reopen_stuck(
+            self.goals, self.state, self.results_with(episode["evidence"]), now))
+        self.assertEqual(self.goals.load_episode(self.state, "queue-moving").get("attempts"), 2)
+
+    def test_moved_evidence_reopens_and_the_count_starts_again(self):
+        """A changed evidence line says the world moved: the stuck record clears, the attempt count
+        resets, and the reopen itself is recorded on the episode as the rate limit."""
+        self.seed_stuck(stuck_age_seconds=3600)
+        now = self.goals.time.time()
+        reopened = self.unstick.auto_reopen_stuck(
+            self.goals, self.state, self.results_with("queued item idle 21.0h"), now)
+        self.assertEqual("queue-moving", reopened)
+        after = self.goals.load_episode(self.state, "queue-moving")
+        self.assertEqual(after.get("attempts"), 0)
+        self.assertIsNone(after.get("stuck_at"))
+        self.assertIsNotNone(after.get("first_violated_at"), "the violation clock survives the reopen")
+        self.assertIn("the evidence changed", after["reopened"]["because"])
+
+    def test_the_same_evidence_reopens_after_a_day(self):
+        """The stick is a day old and the world the session diagnosed may no longer exist."""
+        episode = self.seed_stuck(stuck_age_seconds=25 * 3600)
+        now = self.goals.time.time()
+        reopened = self.unstick.auto_reopen_stuck(
+            self.goals, self.state, self.results_with(episode["evidence"]), now)
+        self.assertEqual("queue-moving", reopened)
+        after = self.goals.load_episode(self.state, "queue-moving")
+        self.assertIn("a day old", after["reopened"]["because"])
+
+    def test_a_goal_gets_one_auto_reopen_per_day(self):
+        """The reopen is rate-limited on the episode's own record, so a goal that keeps failing cannot
+        spend the lane forever through reopens alone."""
+        episode = self.seed_stuck(stuck_age_seconds=25 * 3600)
+        now = self.goals.time.time()
+        self.assertEqual("queue-moving", self.unstick.auto_reopen_stuck(
+            self.goals, self.state, self.results_with(episode["evidence"]), now))
+        # The second day has not arrived: a still-violated goal is not a candidate, and the rate
+        # limit refuses a second reopen in the same window.
+        self.goals.update_episodes(self.results_with("queued item idle 30.0h"), state=self.state, now=now)
+        episode = self.goals.load_episode(self.state, "queue-moving")
+        episode["stuck_at"] = self.goals._iso(now - 26 * 3600)
+        episode["attempts"] = 2
+        self.goals.save_episode(self.state, "queue-moving", episode)
+        self.assertIsNone(self.unstick.auto_reopen_stuck(
+            self.goals, self.state, self.results_with("queued item idle 30.0h"), now))
+
+    def test_the_report_path_does_not_reopen(self):
+        """--dry-run reports what the lane would do; it does not spend a goal's one requeue on a
+        diagnostic. The stuck episode survives the report with its ceiling intact."""
+        episode = self.seed_stuck(stuck_age_seconds=25 * 3600)
+        with mock.patch("sys.stdout"):
+            code = self.unstick.main(["--dry-run", "--repo", self.repo, "--state", self.state])
+        self.assertEqual(0, code)
+        after = self.goals.load_episode(self.state, "queue-moving")
+        self.assertEqual(after.get("stuck_at"), episode.get("stuck_at"))
+        self.assertEqual(after.get("attempts"), 2)
+        self.assertNotIn("reopened", after)
+
+
 if __name__ == "__main__":
     unittest.main()

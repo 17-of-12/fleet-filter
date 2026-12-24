@@ -21,6 +21,7 @@ Exit status: 0 nothing stalled or goal recovered; 1 session ran and the goal is 
 """
 
 import argparse
+import datetime
 import fcntl
 import hashlib
 import importlib.util
@@ -48,6 +49,12 @@ STALL_MINUTES = int(os.environ.get("FLEET_FILTER_UNSTICK_STALL_MINUTES", "30"))
 BUDGET_KIND = "unstick"
 BUDGET_CEILING = int(os.environ.get("FLEET_FILTER_UNSTICK_BUDGET", "6"))
 SHARED_LOCK = "shared-session.lock"
+# While a session runs, the driver is the only thing that can keep the goal episodes fresh: the goal
+# tick's own full check would race the session's edits to the checkout. The driver therefore polls the
+# process on this cadence and samples the goal verdicts into the episodes every SAMPLE_INTERVAL,
+# which is well inside the certified window's 20-minute sample gap.
+SESSION_POLL_SECONDS = 15
+SAMPLE_INTERVAL_SECONDS = 900
 
 # The paragraph every unattended lane prompt carries (owner directive 2026-12-23). A repair session
 # is the operator for this goal; there is no human behind it to consult or to bail it out.
@@ -267,8 +274,14 @@ def resolve_pi_binary():
     return fallback if os.access(fallback, os.X_OK) else ""
 
 
-def spawn_session(prompt, repo, state, log_path, timeout, pi_bin):
-    """Run one bounded pi session with the stall watchdog; return (exit code, stalled flag)."""
+def spawn_session(prompt, repo, state, log_path, timeout, pi_bin, sample=None):
+    """Run one bounded pi session with the stall watchdog; return (exit code, stalled flag).
+
+    `sample` is the goal-heartbeat callback, called every SAMPLE_INTERVAL_SECONDS while the session
+    runs: the certified window reads the goal episodes continuously, and a two-hour session must not
+    be a two-hour blind spot in them. The callback is guarded by its own try/except - a sample that
+    fails is a missed heartbeat, never a reason to stop the repair it is watching.
+    """
     os.makedirs(os.path.dirname(log_path), exist_ok=True)
     env = dict(os.environ)
     env["FLEET_FILTER_REPO"] = repo
@@ -276,14 +289,28 @@ def spawn_session(prompt, repo, state, log_path, timeout, pi_bin):
     argv = ["stdbuf", "-oL", "-eL", "timeout", str(timeout), pi_bin, "-p", prompt]
     watchdog = None
     with open(log_path, "ab") as log:
-        proc = subprocess.Popen(argv, cwd=repo, env=env, stdout=log, stderr=log)
+        # close_fds is True by default on POSIX; it is stated here because the 2026-12-24 incident
+        # (friction-219) was an inherited fd: the session and its watchdog must not hold this
+        # process's shared-session lock or the dispatcher's pipes after they exit.
+        proc = subprocess.Popen(argv, cwd=repo, env=env, stdout=log, stderr=log, close_fds=True)
         stall = os.path.join(repo, "bin", "stall-watch.sh")
         if os.path.exists(stall):
             watchdog = subprocess.Popen(
                 ["bash", stall, "--pid", str(proc.pid), "--log", log_path, "--worktree", repo,
                  "--minutes", str(STALL_MINUTES), "--label", "unstick"],
-                cwd=repo, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        code = proc.wait()
+                cwd=repo, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                close_fds=True)
+        last_sample = time.time()
+        while proc.poll() is None:
+            if sample is not None and time.time() - last_sample >= SAMPLE_INTERVAL_SECONDS:
+                last_sample = time.time()
+                try:
+                    sample()
+                except Exception as error:
+                    print("unstick: the goal sample failed; the session continues: %s" % error,
+                          file=sys.stderr)
+            time.sleep(SESSION_POLL_SECONDS)
+        code = proc.returncode
         if watchdog is not None:
             watchdog.terminate()
             try:
@@ -381,6 +408,9 @@ def finish_episode(goals, state, goal, attempt, outcome, now, first_violated_at=
     episode["next_attempt_at"] = _iso(now + goals.BACKOFF_BASE_SECONDS * (2 ** (attempt - 1)))
     if attempt >= goals.MAX_ATTEMPTS:
         episode["stuck_at"] = _iso(now)
+        # The evidence the episode was stuck on, so the auto-reopen can tell "the wall moved" from
+        # "the same wall": a reopen on unchanged evidence just spends the lane on the same failure.
+        episode["stuck_evidence"] = episode.get("evidence", "")
     if first_violated_at:
         episode["first_violated_at"] = first_violated_at
     elif not episode.get("first_violated_at"):
@@ -389,13 +419,26 @@ def finish_episode(goals, state, goal, attempt, outcome, now, first_violated_at=
     goals.save_episode(state, goal, episode)
 
 
-def select_goal(goals, state, repo, now, only=None):
-    """Refresh the goal verdicts and return the one goal to repair now, or None."""
+def select_goal(goals, state, repo, now, only=None, apply=True):
+    """Refresh the goal verdicts and return the one goal to repair now, or None.
+
+    When nothing is eligible and there is no --goal override, a stuck episode may be reopened first:
+    the lane's own ceiling is the right answer while the failure is the one it was stuck on, but a
+    changed evidence line or a day's age says the world moved, and the episode gets one more chance -
+    at most one such reopen per goal per day, and never in a pass that already found a candidate.
+    `apply` is False on the reporting path (--dry-run): it reports what the lane would do without
+    spending a goal's one requeue on a diagnostic.
+    """
     results = goals.check_all(repo=repo, state=state, now=now)
     goals.update_episodes(results, state=state, now=now)
     candidates = goals.stalled(state, now=now, goal=only)
     if candidates:
         return candidates[0], results
+    if not only and apply:
+        if auto_reopen_stuck(goals, state, results, now):
+            candidates = goals.stalled(state, now=now)
+            if candidates:
+                return candidates[0], results
     if only and results.get(only) and results[only].state == goals.VIOLATED:
         episode = goals.load_episode(state, only)
         return ({
@@ -407,6 +450,68 @@ def select_goal(goals, state, repo, now, only=None):
             "evidence": results[only].evidence,
         }, results)
     return None, results
+
+
+# A stuck goal is not repairable by this lane while the evidence is the same: the same session shape
+# will hit the same wall. It is repairable again when the evidence changes, or when a day has passed
+# since the stick and the world the session diagnosed may no longer exist. One auto-reopen per goal
+# per day, so a goal that keeps failing cannot spend the lane forever through reopens alone.
+REOPEN_RATE_SECONDS = 24 * 3600
+REOPEN_STUCK_AGE_SECONDS = 24 * 3600
+
+
+def _iso_epoch(text):
+    """Seconds for the UTC stamp this driver writes, or None when it cannot be read back."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    try:
+        parsed = datetime.datetime.strptime(text.strip(), "%Y-%m-%dT%H:%M:%SZ")
+        return parsed.replace(tzinfo=datetime.timezone.utc).timestamp()
+    except ValueError:
+        return None
+
+
+def _stuck_episodes(goals, state):
+    """The goal episodes that carry a stuck record, oldest stuck first."""
+    stuck = []
+    for spec in goals.GOALS:
+        episode = goals.load_episode(state, spec["name"])
+        if episode.get("stuck_at"):
+            stuck.append(episode)
+    stuck.sort(key=lambda episode: episode.get("stuck_at") or "")
+    return stuck
+
+
+def auto_reopen_stuck(goals, state, results, now):
+    """Reopen at most one stuck goal when new evidence or a day says the wall may have moved.
+
+    Returns the reopened goal name, or None. The rate limit reads back the episode's own `reopened`
+    record (written by goals.reopen), so the decision and its limit live beside the episode they
+    belong to; the re-run of goals.stalled() in the caller is what turns the reopen into a launch, and
+    only a goal that is violated for its grace becomes a candidate again.
+    """
+    for episode in _stuck_episodes(goals, state):
+        name = episode.get("goal")
+        reopened = episode.get("reopened")
+        reopened_at = _iso_epoch(reopened.get("at") if isinstance(reopened, dict) else None)
+        if reopened_at is not None and now - reopened_at < REOPEN_RATE_SECONDS:
+            continue
+        verdict = results.get(name)
+        evidence_moved = (verdict is not None and verdict.state == goals.VIOLATED
+                          and verdict.evidence != episode.get("stuck_evidence", ""))
+        stuck_at = _iso_epoch(episode.get("stuck_at"))
+        aged = stuck_at is not None and now - stuck_at >= REOPEN_STUCK_AGE_SECONDS
+        if not (evidence_moved or aged):
+            continue
+        if evidence_moved:
+            why = ("stuck episode re-opened: the evidence changed (%s); the attempt count starts "
+                   "again" % verdict.evidence[:160])
+        else:
+            why = ("stuck episode re-opened: the stick is a day old and the world may have moved; "
+                   "the attempt count starts again")
+        goals.reopen(state, name, why)
+        return name
+    return None
 
 
 def main(argv=None):
@@ -430,7 +535,8 @@ def main(argv=None):
         print("unstick: unknown goal %r" % args.goal, file=sys.stderr)
         return 2
     try:
-        choice, _results = select_goal(goals, state, repo, now, only=args.goal)
+        choice, _results = select_goal(goals, state, repo, now, only=args.goal,
+                                       apply=not args.dry_run)
     except Exception as error:
         print("unstick: the goal check could not run: %s" % error, file=sys.stderr)
         return 2
@@ -483,7 +589,11 @@ def main(argv=None):
             os.environ.get("FLEET_FILTER_LOG_DIR") or os.path.join(repo, "tmp", "worker-logs"),
             "unstick-%s-%s.log" % (goal, time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(now))))
         before = tree_snapshot(repo)
-        code, stalled = spawn_session(prompt, repo, state, log_path, args.timeout, pi_bin)
+        # The goal heartbeat: while the session runs, the episodes keep their certified-window
+        # cadence through the driver instead of learning about the goal only when the session ends.
+        code, stalled = spawn_session(prompt, repo, state, log_path, args.timeout, pi_bin,
+                                      sample=lambda: goals.update_episodes(
+                                          goals.check_all(repo=repo, state=state), state=state))
         pinned_state, pinned_evidence = run_predicate(os.path.join(pin_dir, "goals.py"), goal, repo, state)
         live_state = pinned_state
         if pinned_state != goals.SATISFIED:

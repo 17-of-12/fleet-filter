@@ -19,18 +19,27 @@ was a file (a transient `systemd-run` unit with `StandardOutput=append:FILE`), s
 was reported as a failure. The `--unit` branch is now reachable from a test because the script asks for
 its `systemctl` and its `journalctl` through variables the same way it asks for `sudo`, so a stub can
 answer for a unit without a systemd one.
+
+friction-212 added the suite's own contract test, `test_the_harness_is_the_same_under_nohup_as_here`.
+Three tests in this file - always the same three - failed every run `bin/check.sh` had been launched
+with `nohup`, and the cause was the harness rather than the script or the load friction-198 blamed:
+the responder is a shell, and a shell cannot trap a signal it inherited ignored, so it never answered
+a SIGHUP the script had really sent. See `child_sighup_default` for the fix and that test for the pin.
 """
 
 import os
 import pathlib
 import shutil
+import signal
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 RELOAD = REPO / "bin" / "gateway-reload.sh"
+TEST_MODULE = pathlib.Path(__file__).resolve()
 
 # The three lines a gateway can print, from gateway/src/main.rs. The script has to recognise all
 # three: `ok:` after a real reload, `unchanged` when the policy did not change, and `rejected` when
@@ -84,6 +93,8 @@ def spawn_responder(tmp, *prefix, **kwargs):
     * the answer is a file *and* an exit, so a test proves the signal arrived rather than that some
       `kill` command exited zero - the failure class this project calls "a command that exits 0
       having done nothing";
+    * the child is exec'd with SIGHUP restored to its default (`child_sighup_default`), because a
+      bash that inherited the signal ignored cannot trap it at all (friction-212);
     """
     pidfile, marker = tmp / "gateway.pid", tmp / "hup"
     answer = kwargs.pop("answer", None)
@@ -95,10 +106,47 @@ def spawn_responder(tmp, *prefix, **kwargs):
     handle = open(stdout_path, "w") if stdout_path else None
     proc = subprocess.Popen([*prefix, "bash", "-c", script],
                             stdout=handle if handle is not None else subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL)
+                            stderr=subprocess.DEVNULL,
+                            preexec_fn=child_sighup_default)
     if handle is not None:
         handle.close()          # the child holds its own descriptor; the parent's copy is not needed
     return proc, int(wait_for_file(pidfile))
+
+
+CHILD_IGNORING_SIGHUP = '''
+import importlib.util, pathlib, signal, sys
+
+signal.signal(signal.SIGHUP, signal.SIG_IGN)   # the state `nohup` leaves a command in
+spec = importlib.util.spec_from_file_location("gateway_reload_under_nohup", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+sys.modules["gateway_reload_under_nohup"] = module
+spec.loader.exec_module(module)
+proc, pid = module.spawn_responder(pathlib.Path(sys.argv[2]))
+proc.send_signal(signal.SIGHUP)
+sys.stdout.write(module.wait_for_file(pathlib.Path(sys.argv[2], "hup"), 5))
+proc.wait(timeout=5)
+'''
+
+
+def child_sighup_default():
+    """preexec_fn: give a freshly forked child a default SIGHUP instead of the one this process holds.
+
+    friction-212. `nohup` execs its command with SIGHUP set to SIG_IGN, and bash documents that the
+    signals a non-interactive shell inherits ignored "cannot be trapped or reset" - so the
+    responder's `trap ... HUP` is accepted and does nothing, the SIGHUP the script sends is
+    discarded, and `hup` is never written. Measured on 2026-12-24:
+    `bash -c "trap \\"\\" HUP && exec .venv/bin/python tests/unit/test_gateway_reload.py"` fails the
+    three tests that wait for a responder's answer, the same file in a normal shell passes 9/9, and
+    `GATEWAY_RELOAD_WAIT=45` changes nothing because the handler is unreachable rather than slow -
+    friction-198 had already raised this ceiling twice for the same class of failure.
+
+    A real gateway does not have this problem, which is why the script may rely on catching SIGHUP:
+    an ignored disposition is inherited across `exec`, but only *shells* refuse to install a handler
+    over one, so a binary started under `nohup` still traps it. This restores in the child the
+    disposition that binary would have had, so the suite measures bin/gateway-reload.sh rather than
+    the way the suite itself happened to be launched.
+    """
+    signal.signal(signal.SIGHUP, signal.SIG_DFL)
 
 
 STUB_SYSTEMCTL = """#!/usr/bin/env bash
@@ -186,6 +234,28 @@ class GatewayReloadTest(unittest.TestCase):
         timeout = str(int(WAIT_SECONDS)) if timeout is None else timeout
         return self.run_script(["--pid", str(self.tmp / "gateway.pid"), "--log", str(log),
                                 "--timeout", timeout], env=env)
+
+    def test_the_harness_is_the_same_under_nohup_as_here(self):
+        """friction-212: a responder that cannot catch SIGHUP tests the launcher, not the script.
+
+        Every other test here asks "did the responder answer the signal", and that question is only
+        meaningful if the responder is able to answer one. The suite used to pass 9/9 in a terminal
+        and fail the same three tests whenever `bin/check.sh` - and with it `bin/release-cve.sh` -
+        had been started with `nohup`, because `nohup` leaves SIGHUP ignored and bash will not trap
+        an inherited-ignored signal in a non-interactive shell. This test reproduces the launcher
+        instead of inheriting it: a Python that sets SIGHUP to SIG_IGN for itself, the way `nohup`
+        does, imports this file and calls the same `spawn_responder`, and the run has to produce a
+        responder that marks `hup` and exits. Without `child_sighup_default` that child dies with
+        `AssertionError: /tmp/tmpXXXX/hup was never created`; its waits are capped at 5s through
+        `GATEWAY_RELOAD_WAIT` instead of the suite's 30s, so a regression here costs seconds and not
+        a whole gate run.
+        """
+        env = dict(os.environ, GATEWAY_RELOAD_WAIT="5")
+        done = subprocess.run([sys.executable, "-c", CHILD_IGNORING_SIGHUP,
+                               str(TEST_MODULE), str(self.tmp)],
+                              capture_output=True, text=True, timeout=60, env=env)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stdout.strip(), "signalled", done.stderr)
 
     def test_a_process_owned_by_another_user_is_still_signalled(self):
         """friction-162: the pid file names a root process and the caller is not root.

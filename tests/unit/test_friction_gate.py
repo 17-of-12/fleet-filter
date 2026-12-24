@@ -332,51 +332,187 @@ class AParkMissingItsDeferIsRestored(unittest.TestCase):
         self.assertTrue(os.path.exists(path + ".rejected"))
 
 
-class AWorkedItemIsNotReDecidedByTheRestore(unittest.TestCase):
-    """The accept-restore is for a gate that forgot its defer, not for a worker that gave up.
-
-    `bin/friction-worker.sh` parks an item it cannot finish by moving the queue file into `blocked/`
-    and recording `gave-up`, and `friction.py`'s `revise()` merges that onto the gate's earlier
-    accept, so the folded row reads `decision: accept` with `action: gave-up`. That row looked like a
-    missing defer, so the restore branch rewrote it to `defer` - or rejected it as low-evidence once
-    the file aged - which is the gate overruling a call the worker had already made (#134 review).
-    """
+class AStaleDoneParkIsClosed(unittest.TestCase):
+    """A park whose ledger already says done is retired out of blocked/, never re-judged or aged."""
 
     def setUp(self):
-        """Scratch state root holding an item that was filed, accepted, worked and given up on."""
+        """Scratch state, queue and a ledger row whose action the test sets."""
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp, True)
         os.environ["FLEET_FILTER_STATE"] = self.tmp
         self.addCleanup(os.environ.pop, "FLEET_FILTER_STATE", None)
-        self.gate = load("friction_gate_worked")
+        self.gate = load("friction_gate_stale_done")
         self.module = self.gate.ledger()
         self.queue = os.path.join(self.tmp, "friction-queue")
         os.makedirs(os.path.join(self.queue, "blocked"))
-        self.module.add("worker", "one sighting only", "tool", "bin/y.sh:1", "", self.tmp)
+
+    def park_done(self):
+        """One deferred item whose ledger action is done and whose blocked file lingers."""
+        self.module.add("worker", "already fixed", "tool", "bin/y.sh:1", "", self.tmp)
+        self.module.decide(1, "defer", "seen once", self.tmp)
+        self.module.action(1, "done", state=self.tmp)
+        path = os.path.join(self.queue, "blocked", "friction-1.json")
+        with open(path, "w") as handle:
+            json.dump({"friction_id": 1, "id": "friction-1"}, handle)
+        with open(os.path.join(self.queue, "blocked", "friction-1.reason"), "w") as handle:
+            handle.write("low-evidence\n")
+        return path
+
+    def test_a_blocked_done_park_is_closed_without_spending_repro(self):
+        """The stale done park is renamed beside its reason; no proof is re-run and no row added."""
+        path = self.park_done()
+        before = len(self.module.read())
+        with mock.patch.object(self.gate, "repro_still_fails") as repro:
+            rows = self.gate.audit_queue(self.module, self.queue, Counter(), True)
+        self.assertEqual([(row["id"], row["action"]) for row in rows], [(1, "closed")])
+        self.assertFalse(repro.called)
+        self.assertTrue(os.path.exists(path + ".done"))
+        self.assertTrue(os.path.exists(path[:-5] + ".reason.done"))
+        self.assertFalse(os.path.exists(path))
+        self.assertEqual(len(self.module.read()), before, "closing a stale park adds no ledger row")
+        folded = self.module.fold(self.module.read())[1]
+        self.assertEqual((folded["decision"], folded.get("action")), ("defer", "done"))
+
+    def test_a_root_leftover_for_a_done_item_is_closed(self):
+        """The root queue's leftover file for a done ledger item is renamed .done too."""
+        self.module.add("worker", "already fixed", "tool", "bin/y.sh:1", "", self.tmp)
+        self.module.decide(1, "accept", "names a verifiable failure", self.tmp)
+        self.module.action(1, "done", state=self.tmp)
+        path = os.path.join(self.queue, "friction-1.json")
+        with open(path, "w") as handle:
+            json.dump({"friction_id": 1, "id": "friction-1"}, handle)
+        rows = self.gate.audit_queue(self.module, self.queue, Counter(), True)
+        self.assertEqual([(row["id"], row["action"]) for row in rows], [(1, "closed")])
+        self.assertTrue(os.path.exists(path + ".done"))
+        self.assertFalse(os.path.exists(path))
+
+
+class AParkedGaveUpIsRejudged(unittest.TestCase):
+    """A worker's `gave-up` park is re-judged on its recorded proof; it is not dead work.
+
+    `bin/friction-worker.sh` parks an item it cannot finish by moving the queue file into `blocked/`
+    and recording `gave-up`: the session ceiling was spent, not the evidence judged. The old code left
+    that park until the defer ageing reached it PARK_DAYS later (if it ever did), and the digest's
+    "oldest parked" counted days it would never reach. The park is now re-judged on its own proof on a
+    budget of its own: the failure no longer reproduces and it is done; it still reproduces and the one
+    requeue is unspent and it goes back to the queue root with a fresh attempt count; the requeue is
+    spent or the proof cannot be judged and it is retired terminal. Nothing is deleted: the terminal
+    place is where the item is read from. The accept-restore above must still not fire on these rows:
+    a worked park is not a missing defer, so the gate never re-decides it to `defer`.
+    """
+
+    def setUp(self):
+        """Scratch state root, queue, and a proof whose outcome the test can move."""
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        os.environ["FLEET_FILTER_STATE"] = self.tmp
+        self.addCleanup(os.environ.pop, "FLEET_FILTER_STATE", None)
+        self.gate = load("friction_gate_gaveup")
+        self.module = self.gate.ledger()
+        self.queue = os.path.join(self.tmp, "friction-queue")
+        os.makedirs(os.path.join(self.queue, "blocked"))
+        # The proof is a script that fails while its flag exists: filing it records a failing exit,
+        # and the test then moves the world by removing or keeping the flag before the audit runs.
+        self.flag = os.path.join(self.tmp, "broken.flag")
+        open(self.flag, "w").close()
+        self.script = os.path.join(self.tmp, "repro.sh")
+        with open(self.script, "w") as handle:
+            handle.write("#!/bin/sh\n[ ! -e %r ] && exit 0\nexit 1\n" % self.flag)
+        os.chmod(self.script, 0o755)
+
+    def park_gave_up(self, with_proof=True):
+        """One filed, accepted item parked by the worker with `gave-up`, the way the worker does it."""
+        self.module.add("worker", "one sighting only", "tool", "bin/y.sh:1", "", self.tmp,
+                        repro=("sh %s" % self.script) if with_proof else None)
         self.module.decide(1, "accept", "names a verifiable failure", self.tmp)
         self.module.action(1, "gave-up", state=self.tmp)
-        self.path = os.path.join(self.queue, "blocked", "friction-1.json")
-        with open(self.path, "w") as handle:
+        with open(os.path.join(self.queue, "blocked", "friction-1.json"), "w") as handle:
             json.dump({"id": "friction-1", "friction_id": 1, "what": "one sighting only"}, handle)
+        # The reason lives beside the blocked file as <name>.reason the way the gate and the worker
+        # both write it (the .json is dropped, not kept).
+        with open(os.path.join(self.queue, "blocked", "friction-1.reason"), "w") as handle:
+            handle.write("gave up after 3 attempt(s)\n")
+        return os.path.join(self.queue, "blocked", "friction-1.json")
 
-    def test_a_fresh_worked_park_produces_no_row_and_keeps_the_gave_up(self):
-        """A parked item with an action on it is left alone, not folded into a fresh defer."""
+    def test_a_park_that_no_longer_reproduces_is_done(self):
+        """The evidence the item was accepted on is the evidence that closes it, on any path."""
+        path = self.park_gave_up()
+        os.remove(self.flag)
         rows = self.gate.audit_queue(self.module, self.queue, Counter(), True)
-        self.assertEqual(rows, [], "the gate re-decided an item the worker had already closed")
-        self.assertEqual(self.module.fold(self.module.read())[1]["decision"], "accept")
-        self.assertEqual(self.module.status(1, self.module.read()), "gave-up")
-        self.assertTrue(os.path.exists(self.path), "the parked file must not move")
-        self.assertFalse(os.path.exists(self.path + ".rejected"))
+        self.assertEqual([(row["id"], row["action"]) for row in rows], [(1, "done")])
+        self.assertTrue(os.path.exists(path + ".done"))
+        self.assertEqual(self.module.status(1, self.module.read()), "done")
+        self.assertNotEqual(self.module.fold(self.module.read())[1].get("decision"), "defer",
+                            "a worked park must not be folded back into the gate's defer")
 
-    def test_an_aged_worked_park_is_not_rejected_for_the_workers_exhaustion(self):
-        """The age rule belongs to gate parks; a worker's exhausted item is not low-evidence."""
-        old = time.time() - (self.gate.PARK_DAYS + 1) * 86400
-        os.utime(self.path, (old, old))
+    def test_a_park_that_still_reproduces_is_requeued_once(self):
+        """The requeue puts the item back where the worker can take it, with the attempt count reset:
+        the old count is the ceiling it already hit, and carrying it into the next pass would park the
+        item again before the session had a chance."""
+        self.park_gave_up()
         rows = self.gate.audit_queue(self.module, self.queue, Counter(), True)
-        self.assertEqual(rows, [])
-        self.assertTrue(os.path.exists(self.path))
-        self.assertFalse(os.path.exists(self.path + ".rejected"))
-        self.assertEqual(self.module.status(1, self.module.read()), "gave-up")
+        self.assertEqual([(row["id"], row["action"]) for row in rows], [(1, "requeued")])
+        self.assertTrue(os.path.exists(os.path.join(self.queue, "friction-1.json")))
+        with open(os.path.join(self.queue, "friction-1.attempts")) as handle:
+            self.assertEqual(handle.read().strip(), "0")
+        folded = self.module.fold(self.module.read())[1]
+        self.assertEqual((folded["decision"], folded.get("action"), folded["requeues"]),
+                         ("accept", None, 1))
+        self.assertTrue(folded["reopened_at"])
+
+    def test_a_requeued_park_that_still_reproduces_is_retired(self):
+        """The one requeue is the lane's second chance; after it, the park is terminal and the ledger
+        says why, so the next dispatch and the digest both read the same answer."""
+        self.park_gave_up()
+        self.gate.audit_queue(self.module, self.queue, Counter(), True)
+        # The second park: the re-queued item hit its ceiling again.
+        self.module.action(1, "gave-up", state=self.tmp)
+        with open(os.path.join(self.queue, "blocked", "friction-1.json"), "w") as handle:
+            json.dump({"id": "friction-1", "friction_id": 1, "what": "one sighting only"}, handle)
+        rows = self.gate.audit_queue(self.module, self.queue, Counter(), True)
+        self.assertEqual([(row["id"], row["action"]) for row in rows], [(1, "retired")])
+        path = os.path.join(self.queue, "blocked", "friction-1.json")
+        self.assertTrue(os.path.exists(path + ".gave-up"))
+        with open(path[:-5] + ".reason") as handle:
+            self.assertIn("audit:", handle.read())
+        folded = self.module.fold(self.module.read())[1]
+        self.assertEqual(folded["decision"], "reject")
+
+    def test_a_park_without_proof_is_retired_not_left_alone(self):
+        """No recorded proof is a proof that cannot be re-judged: the park goes terminal with the
+        reason recorded, rather than sitting where the defer ageing would reach it only if it ever
+        got that far. A new report with fresh evidence is the way back in."""
+        path = self.park_gave_up(with_proof=False)
+        rows = self.gate.audit_queue(self.module, self.queue, Counter(), True)
+        self.assertEqual([(row["id"], row["action"]) for row in rows], [(1, "retired")])
+        self.assertTrue(os.path.exists(path + ".gave-up"))
+        self.assertIn("could not be re-judged", rows[0]["why"])
+        self.assertEqual(self.module.fold(self.module.read())[1]["decision"], "reject")
+
+    def test_the_gave_up_budget_is_not_the_root_queues(self):
+        """Three unevidenced root items spend the root queue's repro allowance for the pass; the
+        gave-up park is still judged, on its own allowance, in the same pass."""
+        self.park_gave_up()
+        # Three lanes, because one lane may file at most three reports in two hours and this test
+        # needs three unevidenced items to spend the root queue's whole repro allowance.
+        for number, lane in ((2, "reviewer"), (3, "cve"), (4, "dispatch")):
+            self.module.add(lane, "one sighting only, again", "tool", "bin/z%d.sh:1" % number,
+                            "", self.tmp, repro="sh %s" % self.script)
+            self.module.decide(number, "accept", "names a verifiable failure", self.tmp)
+            with open(os.path.join(self.queue, "friction-%d.json" % number), "w") as handle:
+                json.dump({"id": "friction-%d" % number, "friction_id": number,
+                           "what": "one sighting only, again"}, handle)
+        rows = self.gate.audit_queue(self.module, self.queue, Counter(), True)
+        self.assertIn((1, "requeued"), [(row["id"], row["action"]) for row in rows])
+
+    def test_the_dry_run_judges_nothing(self):
+        """A dry run reports what the pass would do and moves no file, no ledger row and no count."""
+        path = self.park_gave_up()
+        before = self.module.read()
+        rows = self.gate.audit_queue(self.module, self.queue, Counter(), False)
+        self.assertEqual([(row["id"], row["action"]) for row in rows], [(1, "requeued")])
+        self.assertTrue(os.path.exists(path), "a dry run must not move the parked file")
+        self.assertEqual(before, self.module.read(), "a dry run must not write the ledger")
 
 
 if __name__ == "__main__":

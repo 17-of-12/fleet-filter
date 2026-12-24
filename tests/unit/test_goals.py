@@ -10,6 +10,8 @@ import importlib.util
 import json
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import types
 import unittest
@@ -104,6 +106,30 @@ class FakeOpsWatch(object):
         return "failed" if target in self.failed else ""
 
 
+class FakeFriction(object):
+    """A folded friction ledger over a list of records the test supplies."""
+
+    def __init__(self):
+        """Start with an empty ledger and no read error."""
+        self.records = []
+        self.error = None
+
+    def read(self, path=None):
+        """Return the records, or raise the configured error."""
+        if self.error:
+            raise self.error
+        return list(self.records)
+
+    def fold(self, records):
+        """Last record per id wins, the same fold bin/friction.py uses."""
+        folded = {}
+        for record in records:
+            item = dict(folded.get(record.get("id"), {}))
+            item.update(record)
+            folded[record.get("id")] = item
+        return folded
+
+
 class FakeJournal(object):
     """A journal whose dispatch stream is the list the test set."""
 
@@ -149,12 +175,15 @@ class GoalCase(unittest.TestCase):
         self.ow = FakeOpsWatch()
         self.journal = FakeJournal()
         self.leases = FakeLeases(self.state)
+        self.friction = FakeFriction()
         self.goals._HELPERS.update({
             "ops-watch": self.ow,
             "journal": self.journal,
             "leases": self.leases,
             "loop-units": FakeLoopUnits(),
             "lane-registry": FakeRegistry(),
+            "friction": self.friction,
+            "friction-gate": types.SimpleNamespace(PARK_DAYS=14),
         })
         self.now = 1800000000.0
 
@@ -311,6 +340,63 @@ class PullRequestsAndQueues(GoalCase):
         self.assertIn("friction-50", verdict.evidence)
 
 
+class FrictionParkPolicy(GoalCase):
+    """A gate low-evidence defer park is a stated 14-day wait, not dead work; a done park is stale."""
+
+    def blocked(self, item_id, mtime):
+        """Write a blocked queue file and set its mtime."""
+        blocked = os.path.join(self.state, "friction-queue", "blocked")
+        os.makedirs(blocked, exist_ok=True)
+        path = os.path.join(blocked, "friction-%d.json" % item_id)
+        with open(path, "w") as handle:
+            json.dump({"friction_id": item_id, "id": "friction-%d" % item_id}, handle)
+        os.utime(path, (mtime, mtime))
+        return path
+
+    def defer(self, item_id, decided_at):
+        """A folded ledger defer record for a gate park."""
+        self.friction.records = [{"id": item_id, "decision": "defer",
+                                  "decided_at": self.goals._iso(decided_at)}]
+
+    def test_a_fresh_low_evidence_park_is_a_policy_wait(self):
+        """A defer park inside PARK_DAYS satisfies the goal and names its age and expiry."""
+        self.defer(50, self.now - 2 * 86400)
+        self.blocked(50, self.now - 25 * 3600)
+        verdict = self.run_check("friction-moving")
+        self.assertEqual("satisfied", verdict.state)
+        self.assertIn("friction-50", verdict.evidence)
+        self.assertIn("14d policy", verdict.evidence)
+
+    def test_a_park_past_its_expiry_is_a_violation(self):
+        """Past PARK_DAYS plus the audit grace the gate is not disposing it."""
+        self.defer(50, self.now - 14 * 86400 - 3 * 3600)
+        self.blocked(50, self.now - 14 * 86400 - 3 * 3600)
+        verdict = self.run_check("friction-moving")
+        self.assertEqual("violated", verdict.state)
+        self.assertIn("past the 14d expiry", verdict.evidence)
+
+    def test_a_done_park_still_in_blocked_is_a_violation(self):
+        """A ledger done item whose blocked file lingers must be retired by the audit."""
+        self.friction.records = [{"id": 50, "decision": "defer", "action": "done",
+                                  "decided_at": self.goals._iso(self.now - 3 * 86400)}]
+        self.blocked(50, self.now - 3 * 86400)
+        verdict = self.run_check("friction-moving")
+        self.assertEqual("violated", verdict.state)
+        self.assertIn("closed in the ledger but still parked", verdict.evidence)
+
+    def test_a_vanished_defer_park_is_a_violation(self):
+        """A defer record with no blocked file was deleted without a disposition."""
+        self.defer(50, self.now - 3600)
+        verdict = self.run_check("friction-moving")
+        self.assertEqual("violated", verdict.state)
+        self.assertIn("vanished without a disposition", verdict.evidence)
+
+    def test_an_unreadable_ledger_is_unknown(self):
+        """The SystemExit contract of friction.read becomes unknown, never a crash."""
+        self.friction.error = SystemExit(2)
+        self.assertEqual("unknown", self.run_check("friction-moving").state)
+
+
 class RuntimeAndGateway(GoalCase):
     """Goals 6 and 7: installed runtime and the gateway binary are what the source says."""
 
@@ -430,6 +516,115 @@ class GateAndPush(GoalCase):
         self.assertEqual("suppressed", self.run_check("private-pushed").state)
 
 
+    def test_gate_green_is_suppressed_while_an_unstick_session_is_running(self):
+        """A live repair session holds the checkout lock, and a gate it cannot see is not a verdict."""
+        self.goals._worktree_key = lambda repo: ("e" * 40, "clean")
+
+        def no_gate(repo):
+            """The gate must not run while the unstick session holds the checkout."""
+            raise AssertionError("the gate ran behind a live unstick session")
+
+        self.goals.run_gate = no_gate
+        self.hold_lease("lane:unstick", reason="unstick session running")
+        verdict = self.run_check("gate-green")
+        self.assertEqual("suppressed", verdict.state)
+        self.assertIn("unstick", verdict.evidence)
+
+    def test_a_tree_that_moves_during_the_gate_is_not_measured(self):
+        """A commit that lands while the gate runs invalidates its answer, and nothing is cached."""
+        calls = {"n": 0}
+
+        def moving(repo):
+            """The pre-gate key the first time, and the moved key every time after."""
+            calls["n"] += 1
+            return ("f" * 40, "before" if calls["n"] == 1 else "after")
+
+        self.goals._worktree_key = moving
+        self.goals.run_gate = lambda repo: (0, "result: all checks passed")
+        verdict = self.run_check("gate-green")
+        self.assertEqual("unknown", verdict.state)
+        self.assertIn("the tree moved", verdict.evidence)
+        self.assertFalse(os.path.exists(os.path.join(self.state, "goals", "gate.cache.json")))
+
+    def test_record_gate_records_a_measured_answer_for_the_current_tree(self):
+        """The handoff from the drift lane writes a cache entry the next check consumes without running."""
+        self.goals._worktree_key = lambda repo: ("0" * 40, "handoff")
+
+        def no_gate(repo):
+            """A recorded answer exists, so the gate must not run a second time."""
+            raise AssertionError("the gate ran although its answer was recorded")
+
+        self.goals.run_gate = no_gate
+        self.goals._write_gate_cache(self.state, "0" * 40, "handoff", 1,
+                                     "python: test_x.py FAIL", self.now)
+        verdict = self.goals.check_gate_green(self.repo, self.state, self.now)
+        self.assertEqual("violated", verdict.state)
+        self.assertIn("test_x.py FAIL", verdict.evidence)
+        self.goals._write_gate_cache(self.state, "0" * 40, "handoff", 0,
+                                     "result: all checks passed", self.now)
+        verdict = self.goals.check_gate_green(self.repo, self.state, self.now)
+        self.assertEqual("satisfied", verdict.state)
+        self.assertIn("00000000", verdict.evidence)
+
+    def _git_repo_with_one_commit(self):
+        """Make the scratch repo a git checkout with one commit, so HEAD is readable."""
+        subprocess.run(["git", "init", "-q", self.repo], check=True)
+        with open(os.path.join(self.repo, "file.txt"), "w") as handle:
+            handle.write("one\n")
+        subprocess.run(["git", "-C", self.repo, "add", "file.txt"], check=True)
+        subprocess.run(["git", "-C", self.repo, "-c", "user.email=t@example.com",
+                        "-c", "user.name=t", "commit", "-qm", "init"], check=True)
+        return subprocess.run(["git", "-C", self.repo, "rev-parse", "HEAD"],
+                              capture_output=True, text=True, check=True).stdout.strip()
+
+    def test_record_gate_cli_writes_a_cache_the_next_check_consumes(self):
+        """The command form the drift lane calls: a git tree, a measured exit, and a readable cache."""
+        head = self._git_repo_with_one_commit()
+        env = dict(os.environ, FLEET_FILTER_STATE=self.state, FLEET_FILTER_REPO=self.repo)
+        done = subprocess.run([sys.executable, GOALS_PATH, "record-gate", "--exit", "0",
+                               "--tail", "check.sh --all passed"],
+                              capture_output=True, text=True, env=env)
+        self.assertEqual(0, done.returncode, done.stderr)
+        cache_path = os.path.join(self.state, "goals", "gate.cache.json")
+        with open(cache_path) as handle:
+            record = json.load(handle)
+        self.assertEqual(head, record["head"])
+        self.assertEqual(0, record["exit"])
+        # The test's clock is not the host clock: align the sample's timestamp before asking the
+        # check to consume it, which is what the next tick's check does in production.
+        record["at"] = self.now
+        with open(cache_path, "w") as handle:
+            json.dump(record, handle)
+        self.goals._worktree_key = lambda repo: (head, record["dirty"])
+
+        def no_gate(repo):
+            """The recorded answer is consumed, so the gate does not run a second time."""
+            raise AssertionError("the gate ran although the drift lane recorded its answer")
+
+        self.goals.run_gate = no_gate
+        verdict = self.goals.check_gate_green(self.repo, self.state, self.now)
+        self.assertEqual("satisfied", verdict.state)
+        self.assertIn("check.sh --all passed", verdict.evidence)
+
+    def test_record_gate_cli_refuses_an_unmeasured_exit(self):
+        """Exit 75 is contention, not a verdict, and the CLI refuses it with the deferred-run code."""
+        self._git_repo_with_one_commit()
+        env = dict(os.environ, FLEET_FILTER_STATE=self.state, FLEET_FILTER_REPO=self.repo)
+        done = subprocess.run([sys.executable, GOALS_PATH, "record-gate", "--exit", "75",
+                               "--tail", "rust: cargo lock"],
+                              capture_output=True, text=True, env=env)
+        self.assertEqual(75, done.returncode, done.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.state, "goals", "gate.cache.json")))
+
+    def test_record_gate_cli_exits_two_when_head_is_unreadable(self):
+        """A tree whose HEAD cannot be read has no answer to record, and the CLI says so."""
+        env = dict(os.environ, FLEET_FILTER_STATE=self.state, FLEET_FILTER_REPO=self.repo)
+        done = subprocess.run([sys.executable, GOALS_PATH, "record-gate", "--exit", "0",
+                               "--tail", "check.sh --all passed"],
+                              capture_output=True, text=True, env=env)
+        self.assertEqual(2, done.returncode, done.stderr)
+
+
 class EpisodesAndStalling(GoalCase):
     """The violation clock, the retry gate, reopen and the aggregate history certify reads."""
 
@@ -482,6 +677,111 @@ class EpisodesAndStalling(GoalCase):
         self.assertEqual(0, episode["attempts"])
         self.assertIsNone(episode["stuck_at"])
         self.assertEqual(self.goals._iso(self.now), episode["first_violated_at"])
+
+
+    def test_suppressed_preserves_the_violation_clock_and_attempts(self):
+        """A suppression is an excuse, not a resolution: clock, attempts and next retry survive it."""
+        self.goals.update_episodes({"queue-moving": self.goals._bad("item stuck")},
+                                   state=self.state, now=self.now)
+        episode = self.goals.load_episode(self.state, "queue-moving")
+        episode["attempts"] = 2
+        episode["next_attempt_at"] = self.goals._iso(self.now + 9000)
+        self.goals.save_episode(self.state, "queue-moving", episode)
+        self.goals.update_episodes({"queue-moving": self.goals._suppressed("dispatch holds it")},
+                                   state=self.state, now=self.now + 600)
+        episode = self.goals.load_episode(self.state, "queue-moving")
+        self.assertEqual("suppressed", episode["last_verdict"])
+        self.assertEqual(self.goals._iso(self.now), episode["first_violated_at"])
+        self.assertEqual(2, episode["attempts"])
+        self.assertEqual(self.goals._iso(self.now + 9000), episode["next_attempt_at"])
+        self.assertEqual(self.goals._iso(self.now + 600), episode["suppressed_since"])
+        self.goals.update_episodes({"queue-moving": self.goals._suppressed("still held")},
+                                   state=self.state, now=self.now + 1200)
+        episode = self.goals.load_episode(self.state, "queue-moving")
+        self.assertEqual(self.goals._iso(self.now + 600), episode["suppressed_since"])
+
+    def test_suppression_without_a_prior_violation_keeps_no_clock(self):
+        """An excuse with no violation behind it starts no clock and sets only its own start."""
+        self.goals.update_episodes({"queue-moving": self.goals._suppressed("dispatch holds it")},
+                                   state=self.state, now=self.now)
+        episode = self.goals.load_episode(self.state, "queue-moving")
+        self.assertIsNone(episode["first_violated_at"])
+        self.assertEqual("suppressed", episode["last_verdict"])
+        self.assertEqual(self.goals._iso(self.now), episode["suppressed_since"])
+
+    def test_satisfied_or_unknown_clears_the_suppression_record(self):
+        """The suppression's start is its own field: any non-suppressed verdict takes it away."""
+        self.goals.update_episodes({"queue-moving": self.goals._suppressed("dispatch holds it")},
+                                   state=self.state, now=self.now)
+        self.goals.update_episodes({"queue-moving": self.goals._unknown("cannot look")},
+                                   state=self.state, now=self.now + 600)
+        episode = self.goals.load_episode(self.state, "queue-moving")
+        self.assertIsNone(episode["suppressed_since"])
+        self.goals.update_episodes({"queue-moving": self.goals._suppressed("held again")},
+                                   state=self.state, now=self.now + 1200)
+        episode = self.goals.load_episode(self.state, "queue-moving")
+        self.assertEqual(self.goals._iso(self.now + 1200), episode["suppressed_since"])
+        self.goals.update_episodes({"queue-moving": self.goals._ok("fine")},
+                                   state=self.state, now=self.now + 1800)
+        episode = self.goals.load_episode(self.state, "queue-moving")
+        self.assertIsNone(episode["suppressed_since"])
+        self.assertIsNone(episode["first_violated_at"])
+        self.assertEqual(0, episode["attempts"])
+
+    def test_continuous_suppression_past_the_ceiling_is_judged_again(self):
+        """Six hours of continuous suppression is no longer an excuse: the episode is violated."""
+        self.goals.update_episodes({"queue-moving": self.goals._bad("item stuck")},
+                                   state=self.state, now=self.now - 30 * 3600)
+        all_good = {name: self.goals._ok("fine") for name in self.goals.GOAL_NAMES}
+        all_good["queue-moving"] = self.goals._suppressed("dispatch holds it")
+        self.goals.update_episodes(all_good, state=self.state, now=self.now - 7 * 3600)
+        episode = self.goals.load_episode(self.state, "queue-moving")
+        self.assertEqual("suppressed", episode["last_verdict"])
+        self.assertEqual(self.goals._iso(self.now - 7 * 3600), episode["suppressed_since"])
+        self.assertEqual(self.goals._iso(self.now - 30 * 3600), episode["first_violated_at"])
+        self.goals.update_episodes(all_good, state=self.state, now=self.now)
+        episode = self.goals.load_episode(self.state, "queue-moving")
+        self.assertEqual("violated", episode["last_verdict"])
+        self.assertEqual(self.goals._iso(self.now - 30 * 3600), episode["first_violated_at"])
+        self.assertIn("unjudged for 7.0h", episode["evidence"])
+        self.assertIn("dispatch holds it", episode["evidence"])
+        history_path = os.path.join(self.state, "goals", "queue-moving.history.jsonl")
+        with open(history_path) as handle:
+            history = [json.loads(line) for line in handle]
+        self.assertEqual("violated", history[-1]["verdict"])
+        self.assertIn("unjudged", history[-1]["evidence"])
+        checks_path = os.path.join(self.state, "goals", "checks.jsonl")
+        with open(checks_path) as handle:
+            checks = [json.loads(line) for line in handle]
+        self.assertEqual("suppressed", checks[-2]["verdicts"]["queue-moving"])
+        self.assertEqual("violated", checks[-1]["verdicts"]["queue-moving"])
+        # The same 24h stretch with the final sample converted is not certified; unconverted it is.
+        start = self.now - 24 * 3600
+        with open(checks_path, "w") as handle:
+            for i in range(0, 69):
+                handle.write(json.dumps(
+                    {"at": self.goals._iso(start + i * 900),
+                     "verdicts": {n: "satisfied" for n in self.goals.GOAL_NAMES}}) + "\n")
+            for i in range(0, 28):
+                verdicts = {n: "satisfied" for n in self.goals.GOAL_NAMES}
+                verdicts["queue-moving"] = "suppressed"
+                handle.write(json.dumps(
+                    {"at": self.goals._iso(self.now - 7 * 3600 + i * 900),
+                     "verdicts": verdicts}) + "\n")
+            final = {"at": self.goals._iso(self.now),
+                     "verdicts": {n: "satisfied" for n in self.goals.GOAL_NAMES}}
+            final["verdicts"]["queue-moving"] = "violated"
+            handle.write(json.dumps(final) + "\n")
+        ok, sentence = self.goals.certify(self.state, hours=24.0, now=self.now + 300)
+        self.assertFalse(ok, sentence)
+        with open(checks_path) as handle:
+            rows = [json.loads(line) for line in handle]
+        rows[-1]["verdicts"]["queue-moving"] = "suppressed"
+        with open(checks_path, "w") as handle:
+            for row in rows:
+                handle.write(json.dumps(row) + "\n")
+        ok, sentence = self.goals.certify(self.state, hours=24.0, now=self.now + 300)
+        self.assertTrue(ok, sentence)
 
 
 class Certify(GoalCase):

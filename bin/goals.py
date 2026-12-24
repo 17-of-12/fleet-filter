@@ -23,6 +23,7 @@ Usage:
     goals.py check [--goal NAME] [--json] [--repo DIR] [--state DIR]
     goals.py stalled [--json]
     goals.py reopen --goal NAME --because TEXT
+    goals.py record-gate --exit {0,1} --tail TEXT
     goals.py certify [--hours 24] [--json]
     goals.py history --goal NAME
 
@@ -56,8 +57,15 @@ PR_FRESH_SECONDS = 3600
 QUEUE_STALE_SECONDS = 6 * 3600
 # A parked friction item is a violation once it has sat this long without a budget reset moving it.
 FRICTION_PARKED_SECONDS = 24 * 3600
+# The friction gate parks a low-evidence report for PARK_DAYS (default 14 days) waiting for a second
+# sighting, then expires it; two hourly audit passes of grace before the goal calls it overdue.
+FRICTION_AUDIT_GRACE_SECONDS = 2 * 3600
 # A goal that stays unknown this long is itself a blind spot worth printing.
 BLIND_SECONDS = 2 * 3600
+# A suppression is an excuse to defer a verdict, not an erasure of one: past this much continuous
+# suppression the episode is judged violated again and the violation clock is kept, so a goal cannot
+# sit unjudged behind a held lock for as long as the lock is held.
+SUPPRESS_MAX_SECONDS = 6 * 3600
 GATE_CACHE_MAX_AGE = 6 * 3600
 GATE_TIMEOUT_SECONDS = 2400
 
@@ -365,8 +373,17 @@ def check_queue_moving(repo, state, now):
     return _ok("workqueue is empty")
 
 
+def _friction_folded(state):
+    """The folded friction ledger, or None when it cannot be read (catch SystemExit too)."""
+    try:
+        module = _helper("friction")
+        return module.fold(module.read(os.path.join(state, "friction.jsonl")))
+    except (Exception, SystemExit):
+        return None
+
+
 def check_friction_moving(repo, state, now):
-    """Goal 5: friction items keep moving; a parked item older than a day is a violation."""
+    """Goal 5: every parked friction item is in a shape some deterministic code path will move."""
     held = _held_leases(state)
     if "lane:friction" in held:
         return _suppressed("friction is running: %s" % held["lane:friction"])
@@ -376,25 +393,71 @@ def check_friction_moving(repo, state, now):
     if ceiling is not None and spent >= ceiling:
         return _suppressed("friction budget is spent today (%d/%d)" % (spent, ceiling))
     queue = os.environ.get("FLEET_FILTER_FRICTION_QUEUE") or os.path.join(state, "friction-queue")
+    folded = _friction_folded(state)
+    if folded is None:
+        return _unknown("the friction ledger could not be read")
+    try:
+        park_days = int(_helper("friction-gate").PARK_DAYS)
+    except Exception:
+        park_days = 14
+    park_seconds = park_days * 86400
     blocked_dir = os.path.join(queue, "blocked")
     try:
         names = sorted(os.listdir(blocked_dir))
     except OSError:
         names = []
-    old = []
+    stale, old, overdue, waiting, vanished = [], [], [], [], []
+    seen = set()
     for name in names:
         if not name.endswith(".json"):
             continue
+        path = os.path.join(blocked_dir, name)
         try:
-            age = now - os.stat(os.path.join(blocked_dir, name)).st_mtime
+            with open(path) as handle:
+                work = json.load(handle)
+        except (OSError, ValueError):
+            work = {}
+        item_id = work.get("friction_id") if isinstance(work, dict) else None
+        record = folded.get(item_id) if item_id is not None else None
+        try:
+            mtime = os.stat(path).st_mtime
         except OSError:
             continue
-        if age > FRICTION_PARKED_SECONDS:
-            old.append("%s parked %.0fh" % (name[:-5], age / 3600.0))
+        if isinstance(record, dict) and record.get("action") == "done":
+            stale.append(name[:-5])
+            continue
+        if (isinstance(record, dict) and (record.get("decision") or "") == "defer"
+                and not record.get("action")):
+            seen.add(item_id)
+            at = _parse_iso(record.get("decided_at"))
+            age = now - (at if at is not None else mtime)
+            if age > park_seconds + FRICTION_AUDIT_GRACE_SECONDS:
+                overdue.append("%s parked %.1fd past the %dd expiry" % (
+                    name[:-5], age / 86400.0, park_days))
+            else:
+                waiting.append("%s %.1fd/%dd" % (name[:-5], age / 86400.0, park_days))
+            continue
+        if now - mtime > FRICTION_PARKED_SECONDS:
+            old.append("%s parked %.0fh" % (name[:-5], (now - mtime) / 3600.0))
+    for item_id, record in folded.items():
+        if (isinstance(record, dict) and (record.get("decision") or "") == "defer"
+                and not record.get("action") and item_id not in seen):
+            vanished.append("friction-%s" % item_id)
+    parts = []
+    if stale:
+        parts.append("closed in the ledger but still parked: " + ", ".join(sorted(stale)))
     if old:
-        return _bad("friction item(s) parked longer than a day: %s" % ", ".join(old))
-    return _ok("no friction item parked longer than a day")
-
+        parts.append("friction item(s) parked longer than a day: " + ", ".join(old))
+    if overdue:
+        parts.append("low-evidence park(s) past the %dd expiry, audit not disposing: %s"
+                     % (park_days, ", ".join(overdue)))
+    if vanished:
+        parts.append("parked item(s) vanished without a disposition: " + ", ".join(sorted(vanished)))
+    if parts:
+        return _bad("; ".join(parts))
+    return _ok("no friction item stalled; %d low-evidence park(s) awaiting a second sighting under "
+               "the %dd policy%s" % (len(waiting), park_days,
+                                     (": " + ", ".join(waiting)) if waiting else ""))
 
 def check_runtime_installed(repo, state, now):
     """Goal 6: installed scripts match the repo, managed timers are active and no unit is failed."""
@@ -487,6 +550,26 @@ def run_gate(repo):
     return done.returncode, (lines[-1] if lines else "")
 
 
+def _write_gate_cache(state, head, dirty, code, tail, now):
+    """Atomically record a measured gate answer for one (HEAD, dirty) tree, for the next check.
+
+    Only exit 0 or 1 may be written: 75 (a busy lock) or a timeout says nothing about the tree, and
+    caching that for six hours froze the goal at unknown while the lock was long gone. The write is
+    to a temporary file that is renamed over the cache, so a reader never sees a half file.
+    """
+    if code not in (0, 1):
+        return
+    cache_path = os.path.join(state, "goals", "gate.cache.json")
+    try:
+        os.makedirs(os.path.dirname(cache_path), exist_ok=True)
+        tmp = cache_path + ".tmp.%d" % os.getpid()
+        with open(tmp, "w") as handle:
+            json.dump({"head": head, "dirty": dirty, "at": now, "exit": code, "tail": tail}, handle)
+        os.replace(tmp, cache_path)
+    except OSError:
+        pass
+
+
 def check_gate_green(repo, state, now):
     """Goal 8: check.sh --all passes on the current tree, cached by (HEAD, dirty) so it runs once."""
     head, dirty = _worktree_key(repo)
@@ -509,18 +592,16 @@ def check_gate_green(repo, state, now):
     held = _held_leases(state)
     if "checkout" in held:
         return _suppressed("another pass holds the checkout: %s" % held["checkout"])
+    if "lane:unstick" in held:
+        return _suppressed("an unstick session is running: %s" % held["lane:unstick"])
     code, tail = run_gate(repo)
-    # Only a measured gate answer is cached: exit 75 (a busy lock) or a timeout says nothing about
-    # the tree, and caching it for six hours froze the goal at unknown while the lock was long gone.
-    if code in (0, 1):
-        try:
-            os.makedirs(os.path.dirname(cache_path), exist_ok=True)
-            tmp = cache_path + ".tmp.%d" % os.getpid()
-            with open(tmp, "w") as handle:
-                json.dump({"head": head, "dirty": dirty, "at": now, "exit": code, "tail": tail}, handle)
-            os.replace(tmp, cache_path)
-        except OSError:
-            pass
+    # The gate takes minutes: a writer that committed while it ran moved the tree it judged, so the
+    # answer is about a tree that no longer exists. Re-ask the tree before believing the run, and do
+    # not cache an answer that belongs to neither the tree checked nor the one judged.
+    moved_head, moved_dirty = _worktree_key(repo)
+    if (moved_head, moved_dirty) != (head, dirty):
+        return _unknown("the tree moved during the gate; not measured")
+    _write_gate_cache(state, head, dirty, code, tail, now)
     if code == 0:
         return _ok("check.sh --all passed on %s" % head[:8])
     if code == 1:
@@ -564,7 +645,7 @@ GOALS = (
     {"name": "gateway-current", "title": "the installed gateway matches the current source",
      "grace": 3600, "check": check_gateway_current},
     {"name": "gate-green", "title": "check.sh --all is green on the current tree",
-     "grace": 2 * 3600, "check": check_gate_green},
+     "grace": 3600, "check": check_gate_green},
     {"name": "private-pushed", "title": "origin/main has every private commit",
      "grace": 3600, "check": check_private_pushed},
 )
@@ -635,6 +716,30 @@ def _append_line(path, record):
         os.fsync(handle.fileno())
 
 
+def _suppression_verdict(episode, verdict, now):
+    """A SUPPRESSED verdict with an old violation clock is re-judged instead of excused.
+
+    Suppression keeps the violation clock, the attempts and the stuck record, but it must not last
+    for ever: when one suppression has been in place longer than SUPPRESS_MAX_SECONDS against an
+    active violation, the goal has been unjudged for six hours with a known failure on the table, and
+    the episode records a VIOLATED verdict that names the suppression and the kept clock. The
+    returned verdict is the one the episode, the history line and the aggregate sample record.
+    """
+    if verdict.state != SUPPRESSED:
+        return verdict
+    since = episode.get("suppressed_since")
+    if not since or episode.get("last_verdict") != SUPPRESSED:
+        since = _iso(now)
+        episode["suppressed_since"] = since
+    started = _parse_iso(episode.get("first_violated_at"))
+    since_epoch = _parse_iso(since)
+    if started is None or since_epoch is None or now - since_epoch <= SUPPRESS_MAX_SECONDS:
+        return verdict
+    hours = (now - since_epoch) / 3600.0
+    return _bad("unjudged for %.1fh while suppressed (%s); violation clock kept"
+                % (hours, verdict.evidence))
+
+
 def update_episodes(results, state=None, now=None):
     """Persist the episodes and history for one check pass and return {name: episode}."""
     state = state_dir(state)
@@ -645,21 +750,30 @@ def update_episodes(results, state=None, now=None):
         episode = load_episode(state, name)
         episode["goal"] = name
         episode["last_checked_at"] = _iso(now)
+        verdict = _suppression_verdict(episode, verdict, now)
         episode["last_verdict"] = verdict.state
         episode["evidence"] = verdict.evidence
-        if verdict.state in (SATISFIED, SUPPRESSED):
+        if verdict.state == SATISFIED:
             episode["first_violated_at"] = None
             episode["attempts"] = 0
             episode["last_attempt_at"] = None
             episode["next_attempt_at"] = None
             episode["stuck_at"] = None
+            episode["suppressed_since"] = None
+        elif verdict.state == SUPPRESSED:
+            # Same as unknown for the episode: the violation clock, attempts, next retry and the
+            # stuck record survive the excuse; only the suppression's own start is recorded.
+            episode.setdefault("first_violated_at", None)
+            episode["attempts"] = int(episode.get("attempts") or 0)
         elif verdict.state == VIOLATED:
             if not episode.get("first_violated_at"):
                 episode["first_violated_at"] = _iso(now)
             episode["attempts"] = int(episode.get("attempts") or 0)
-        elif verdict.state == UNKNOWN:
+            episode["suppressed_since"] = None
+        else:
             episode.setdefault("first_violated_at", None)
             episode["attempts"] = int(episode.get("attempts") or 0)
+            episode["suppressed_since"] = None
         save_episode(state, name, episode)
         _append_line(os.path.join(_goals_dir(state), name + ".history.jsonl"),
                      {"at": _iso(now), "verdict": verdict.state, "evidence": verdict.evidence})
@@ -811,6 +925,10 @@ def main(argv=None):
     reopen_parser = sub.add_parser("reopen", help="reset a stuck goal's retry budget")
     reopen_parser.add_argument("--goal", required=True)
     reopen_parser.add_argument("--because", required=True)
+    record_parser = sub.add_parser(
+        "record-gate", help="record a measured gate answer from a run made outside this check")
+    record_parser.add_argument("--exit", dest="exit_code", type=int, required=True)
+    record_parser.add_argument("--tail", required=True)
     certify_parser = sub.add_parser("certify", help="check for a clean stretch of goal samples")
     certify_parser.add_argument("--hours", type=float, default=24.0)
     certify_parser.add_argument("--json", action="store_true")
@@ -848,6 +966,23 @@ def main(argv=None):
     if args.command == "reopen":
         reopen(state, args.goal, args.because)
         print("goals: reopened %s" % args.goal)
+        return 0
+    if args.command == "record-gate":
+        # The drift lane runs the gate itself while holding the worktree lock; this records its
+        # measured answer so the next gate-green check reuses it instead of re-running the gate on
+        # the same tree. Only a measured exit is accepted, and the tree the answer belongs to is the
+        # one the cache key names - a tree whose HEAD cannot be read has no answer to record.
+        head, dirty = _worktree_key(repo)
+        if head is None:
+            print("goals: cannot read the checkout's HEAD; the gate answer has no tree to name",
+                  file=sys.stderr)
+            return 2
+        if args.exit_code not in (0, 1):
+            print("goals: record-gate takes a measured gate exit (0 or 1), not %d" % args.exit_code,
+                  file=sys.stderr)
+            return 75
+        _write_gate_cache(state, head, dirty, args.exit_code, args.tail, time.time())
+        print("goals: gate answer recorded for %s" % head[:8])
         return 0
     if args.command == "certify":
         ok, sentence = certify(state=state, hours=args.hours)

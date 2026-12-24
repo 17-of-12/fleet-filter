@@ -33,6 +33,10 @@ What is pinned here
   because the script has never taken it, and `session.json` says which probe list its rows came from -
   friction-155, a lane whose first recording attempt died in argparse and whose retry, with the probes
   argument dropped, recorded the built-in matrix and looked full (the `ArgumentNames` class).
+* unset state paths come from the policy being recorded against: `--spool`/`--map` are read out of
+  `[spool] dir`/`[quarantine] map` and the gateway log is the policy's sibling - `var/lab-gw/*`
+  defaults recorded a deployed `var/deploy` session against a spool that was not there and still
+  exited 0 (the `StatePaths` class, friction-215).
 
 Runs under Python 3.6+ with no third-party modules; the module is loaded by path because its file name
 carries a hyphen.
@@ -502,6 +506,125 @@ class ArgumentNames(unittest.TestCase):
             main_body = handle.read().split("def main(argv=None):", 1)[1].split("\ndef ", 1)[0]
         self.assertIn('print("probes: %s" % info["probes_source"])', main_body,
                       "the console has to print the field, not recompose it")
+
+
+class StatePaths(unittest.TestCase):
+    """Which spool, map and gateway log a session reads, when the caller only named a policy.
+
+    Friction-215, from CVE-2026-156441. The recorder hardcoded `var/lab-gw/*` defaults for
+    `--spool`, `--map` and `--gateway-log`, but the deploy procedure renders to
+    `var/deploy/policy.toml` with `[spool] dir var/deploy/spool`, so the first recording of
+    cve-2026-156441-gw-20261224T041402Z printed `claims recorded: 0 (spool now holds 0)` with an
+    empty gateway.log while `var/deploy/spool` held the session's 8 claims - and exited 0 either
+    way. Only the rerun with the paths spelled out recorded the truth. The policy file is the one
+    artifact that names the live spool and map, so `resolve_state()` reads them from it.
+    """
+
+    def policy(self, spool_line, map_line, extra=""):
+        """A rendered-style policy in a throwaway dir, plus the spool dir it names if it is real."""
+        workdir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, workdir, True)
+        with open(os.path.join(workdir, "policy.toml"), "w") as handle:
+            handle.write('[policy]\nversion = "edge-tls-gateway.example.edu"\n\n'
+                         '[listener]\nbind = "0.0.0.0:443"\n\n'
+                         '[quarantine]\n%s\nmap_ttl = 300\n\n'
+                         '[spool]\n%s\nmin_interval = 300\n%s\n' % (map_line, spool_line, extra))
+        return os.path.join(workdir, "policy.toml")
+
+    def test_unset_state_paths_come_from_the_policy_being_recorded(self):
+        """The defect itself: --policy names a deployment, and the state must follow that file."""
+        policy = self.policy('dir = "/srv/deploy/spool"', 'map = "/srv/deploy/quarantine.map"')
+        workdir = os.path.dirname(policy)
+
+        args = LAB.resolve_state(LAB.build_parser().parse_args(["--name", "x", "--policy", policy]))
+
+        self.assertEqual(args.spool, "/srv/deploy/spool")
+        self.assertEqual(args.map, "/srv/deploy/quarantine.map")
+        self.assertEqual(args.gateway_log, os.path.join(workdir, "gateway.log"),
+                         "the gateway log is the policy's sibling, the layout var/lab-gw and "
+                         "var/deploy both use")
+
+    def test_explicit_flags_still_win_over_the_policy(self):
+        """Derivation fills gaps, it does not override: the rerun's spelled-out flags must survive."""
+        policy = self.policy('dir = "/srv/deploy/spool"', 'map = "/srv/deploy/quarantine.map"')
+
+        args = LAB.resolve_state(LAB.build_parser().parse_args(
+            ["--name", "x", "--policy", policy, "--spool", "/elsewhere/spool",
+             "--map", "/elsewhere/.map", "--gateway-log", "/elsewhere/gateway.log"]))
+
+        self.assertEqual((args.spool, args.map, args.gateway_log),
+                         ("/elsewhere/spool", "/elsewhere/.map", "/elsewhere/gateway.log"))
+
+    def test_a_relative_policy_value_resolves_against_the_repo_root(self):
+        """The renderer writes `dir = "var/deploy/spool"` relative to the repo root; so do we.
+
+        cwd would break the moment the script is invoked by absolute path from outside the repo -
+        the call recorded in the friction-215 fix, and the reason the old defaults were absolute.
+        """
+        policy = self.policy('dir = "var/deploy/spool"', 'map = "var/deploy/quarantine.map"')
+
+        args = LAB.resolve_state(LAB.build_parser().parse_args(["--name", "x", "--policy", policy]))
+
+        self.assertEqual(args.spool, os.path.join(LAB.REPO_ROOT, "var/deploy/spool"))
+        self.assertEqual(args.map, os.path.join(LAB.REPO_ROOT, "var/deploy/quarantine.map"))
+
+    def test_a_policy_we_cannot_read_keeps_the_old_var_lab_gw_triplet(self):
+        """No policy, no information: the pre-fix defaults, unchanged, and still no crash."""
+        missing = os.path.join(tempfile.mkdtemp(), "absent.toml")
+
+        args = LAB.resolve_state(LAB.build_parser().parse_args(["--name", "x", "--policy", missing]))
+
+        self.assertEqual(args.spool, os.path.join(LAB.REPO_ROOT, "var", "lab-gw", "spool"))
+        self.assertEqual(args.map, os.path.join(LAB.REPO_ROOT, "var", "lab-gw", "tarpit-ips.map"))
+        self.assertEqual(args.gateway_log, os.path.join(LAB.REPO_ROOT, "var", "lab-gw", "gateway.log"))
+
+    def test_table_matters_when_reading_the_policy(self):
+        """`[listener] bind` must not answer for `[quarantine] map`; the flat read is table-aware."""
+        workdir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, workdir, True)
+        policy = os.path.join(workdir, "policy.toml")
+        with open(policy, "w") as handle:
+            handle.write('[quarantine]\nmap = "%s/real.map"\n\n[deception]\nmap = "wrong"\n\n'
+                         '[spool]\ndir = "%s/spool"\n' % (workdir, workdir))
+
+        values = LAB.policy_strings(policy)
+
+        self.assertEqual(values[("quarantine", "map")], os.path.join(workdir, "real.map"))
+        self.assertEqual(values[("deception", "map")], "wrong")
+
+    def test_main_resolves_state_before_it_records_or_replays(self):
+        """Both halves read args.spool/args.map, so the resolver runs before the replay fork."""
+        with open(os.path.join(ROOT, "bin", "lab-session.py")) as handle:
+            main_body = handle.read().split("def main(argv=None):", 1)[1].split("\ndef ", 1)[0]
+
+        self.assertIn("resolve_state(args)", main_body)
+        self.assertLess(main_body.index("resolve_state(args)"), main_body.index("if args.replay:"),
+                        "the resolver must run before the replay branch, or a replay gets the unset defaults")
+
+    def test_the_claims_a_session_records_follow_the_policy_spool(self):
+        """The end-to-end half of friction-215: 8 claims in the policy's spool, 8 claims recorded.
+
+        Under the old defaults this recorded the (empty) var/lab-gw spool for a session whose real
+        spool was var/deploy/spool; the count is now taken from the directory the policy names.
+        """
+        workdir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, workdir, True)
+        live = write_spool(os.path.join(workdir, "spool"),
+                           ["17980856%d-127.0.0.4%d-prefix__x.json" % (n, n) for n in range(8)],
+                           stray=False)
+        policy = os.path.join(workdir, "policy.toml")
+        with open(policy, "w") as handle:
+            handle.write('[quarantine]\nmap = "%s/quarantine.map"\n\n[spool]\ndir = "%s"\n'
+                         % (workdir, live))
+        session = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, session, True)
+        args = LAB.resolve_state(LAB.build_parser().parse_args(["--name", "x", "--policy", policy,
+                                                                "--no-victim-log"]))
+
+        snapshot = LAB.snapshot_spool(session, args.spool)
+        counts = LAB.session_counts([], snapshot, [])
+
+        self.assertEqual(counts["claims_recorded"], 8)
 
 
 if __name__ == "__main__":

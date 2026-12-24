@@ -374,6 +374,12 @@ def friction_queue():
     else:
         lines.append("- expired on the last run: %d (at %s)" % (
             marker["count"], (marker.get("at") or "?")[:16]))
+        retired = marker.get("retired")
+        if isinstance(retired, int) and not isinstance(retired, bool) and retired:
+            # The retirement line is what an operator reads before the queue is re-checked: a gave-up
+            # park that has gone terminal is not the same as an expired one, and conflating them makes
+            # the park look younger than it is.
+            lines.append("- retired on the last run: %d gave-up park(s), terminal" % retired)
     for name in blocked[:5]:
         reason_path = os.path.join(queue, "blocked", name[:-5] + ".reason")
         try:

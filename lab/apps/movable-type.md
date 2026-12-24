@@ -174,12 +174,23 @@ signatures) — follow §3a.
 
 ## Review loop (PR #199)
 
-- Verdict cycle: the first adversarial review returned FAIL on six record findings (store hash
-  claim, enforcement comment, no test pinning the enforcement model, corpus wall count, the
-  "A/B has no such row" sentence, the "discards it" log wording); all six were verified against
-  the files before fixing, `correction 2` recorded, the entry regenerated (block now
-  `7c2a00af9fbb447e82a830c4740eb0c35bd714464a6c4257cffae4fefbf5aa81`), and the corpus/victims
-  wording fixed. The reviewer's standing suggestion - one reordered probe
+- Verdict cycle: three rounds to pass. Round 1 (head `bbc9ef95`) FAILed on six record findings
+  (store hash claim, enforcement comment, no test pinning the enforcement model, corpus wall
+  count, the "A/B has no such row" sentence, the "discards it" log wording); all six were
+  verified against the files before fixing, `correction 2` recorded, the entry regenerated
+  (block now `7c2a00af9fbb447e82a830c4740eb0c35bd714464a6c4257cffae4fefbf5aa81`), and the
+  corpus/victims wording fixed. Round 2 (head `88d390a5`) FAILed again on three survivors of the
+  same class - the corpus count the fix itself wrote (fourteen, falsified by the wall the same
+  commit added), a `match_gateway` mention left at :61 outside the rewritten text, and a
+  never-re-derived "seven walls" in the provenance - each verified, fixed in `4d9198d7` and
+  recorded as `correction 3`. Round 3 (head `82202d0b`) PASSED with no findings; the reviewer
+  re-derived the whole hash chain byte-exact and found no surviving stale count or name. The PR
+  was merged and the lane recorded published.
+- The lesson the rounds beat into this file: a doc sentence that quotes a hash, a count, or a
+  function name must be re-derived from the shipped tree at every commit, not carried over - the
+  fix commit that corrected the wall count was itself falsified by the wall it added (correction
+  3).
+- The reviewer's standing suggestion - one reordered probe
   (`/mt/mt-data-api.cgi?blog_id=1&__mode=list&type=entry`) that discriminates prefix-matching from
   regex-matching - is not measured here: the fix corrected the claim instead of re-measuring, and
   a future run that re-arms the victim pair should add it.
