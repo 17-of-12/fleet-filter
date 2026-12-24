@@ -25,7 +25,7 @@ describes the runtime (`bin/release-cve.sh:236`, "a shell process cannot spawn a
 of asking for one, so comments are skipped and prompt prose is not.
 """
 
-import os
+import importlib.util
 import pathlib
 import re
 import unittest
@@ -33,6 +33,18 @@ import unittest
 REPO = pathlib.Path(__file__).resolve().parents[2]
 SKILL = REPO / "skills" / "exploit-signature-pipeline.md"
 REVIEW_WORKER = REPO / "bin" / "pr-review-worker.sh"
+
+
+def registry_module():
+    """bin/lane-registry.py, loaded by path: bin/ is not a package and every file name carries a hyphen."""
+    spec = importlib.util.spec_from_file_location(
+        "lane_registry_review_agent_names", REPO / "bin" / "lane-registry.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+LANE_REGISTRY = registry_module()
 
 # A backticked or parenthesised token. A plain word in prose is not a name, so "Spawn a second
 # subagent" yields no candidate while "Spawn a `fleet-filter-reviewer` subagent" yields one.
@@ -114,18 +126,15 @@ def names_in(block):
 def roster_names():
     """The agents this host's runtime exposes, or None when the host names no roster at all.
 
-    Discovery is `bin/pi-preflight.sh`'s: `PI_AGENTS` overrides, otherwise the definitions directory is
-    the roster. A tree with no reachable roster - a partial export, a host with no pi home - returns
-    None and the caller skips the half only the runtime can answer, the way
-    `tests/unit/test_lane_registry.py:206` skips its agent check.
+    This used to be a second copy of the rule, written for friction-203 because the copy in
+    `tests/unit/test_lane_registry.py:206` read `PI_AGENTS_DIR` and nothing else and skipped on this host
+    (friction-211, and the cost that report recorded: "the new test had to reimplement the roster
+    discovery instead of reusing that check"). It is now the same call the registry test makes -
+    `bin/lane-registry.py`'s `agent_roster`, the one Python expression of `bin/pi-preflight.sh`'s rule -
+    so the two checks cannot answer differently about what this host exposes. A tree with no reachable
+    roster still returns None, and `NamedAgentsExist` skips the half only the runtime can answer.
     """
-    override = os.environ.get("PI_AGENTS")
-    if override:
-        return set(override.split())
-    directory = os.environ.get("PI_AGENTS_DIR") or os.path.join(os.path.expanduser("~"), ".pi", "agent", "agents")
-    if not os.path.isdir(directory):
-        return None
-    return {name[:-3] for name in os.listdir(directory) if name.endswith(".md")}
+    return LANE_REGISTRY.agent_roster()[1]
 
 
 class SpawnedAgentsAreNamed(unittest.TestCase):

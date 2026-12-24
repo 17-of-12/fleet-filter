@@ -1,0 +1,68 @@
+# CVE-2026-144980 - Movable Type's Data API (mt-data-api.cgi) returned records an unauthenticated
+# caller had no right to view: drafts and entries in registration-only or view-disabled blogs, plus
+# the existence of objects behind those rules. Six Apart tickets MTC-31924 / MTC-32016, fixed in
+# Movable Type 9.3.3 (also 9.0.13, 8.8.9, Premium 2.21); JVN#87281170, CVSS:3.0 7.5
+# (AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N), in CISA KEV, vendor says attacks observed.
+#
+# Movable Type ships no container image and 9.3.2 is not downloadable without a licence, so this
+# vhost is synthetic: app/mtdataapi.py, the same file gen_store_entry.py generates the store entry
+# and the arm files from. That is the reason the build assertions below matter more here than in
+# lab/node-143945 (where the base image *is* the vulnerable product): with a synthetic victim, the
+# only thing separating "the lane measured the CVE" from "the lane rendered a page" is the build
+# proving that the arm answers the declared requests the way the arm file says it does.
+#
+# One arg chooses the arm; everything else about the arm - version, headers, every response body -
+# is in app/arms/<arm>.json, which gen_store_entry.py renders from the app itself.
+ARG BASE_IMAGE=docker.io/library/python:3.12-alpine
+FROM ${BASE_IMAGE}
+
+ARG ARM=vuln
+LABEL org.opencontainers.image.title="ff-mt-144980-${ARM}" \
+      org.opencontainers.image.description="Movable Type Data API ${ARM} arm for CVE-2026-144980" \
+      ff.victim="ff-mt-144980-${ARM}" \
+      ff.product="movable-type" \
+      ff.cve="CVE-2026-144980" \
+      ff.arm="${ARM}"
+
+COPY app /opt/app
+
+# Two checks, baked in, both run for the arm being built and neither reachable by editing one file:
+#
+#   1. `--self-test` recomputes every declared response from the route table and diffs it against
+#      app/arms/<arm>.json. The arm file is what gen_store_entry.py rendered and what the ledger
+#      quotes, so an image built from an app/ that drifted away from its arm files fails here - the
+#      failure mode lab/apps/pingam.md records (app/ edited, the arm not regenerated, discovered at
+#      session time) and the reason the generator, not the Containerfile, owns the answer table.
+#   2. `--execute` additionally starts the vhost on an ephemeral port and fetches every declared
+#      request over a real socket. That is what catches the class of bug a pure function check
+#      cannot see: a handler that drops the query string, a HEAD that sends a body anyway, a status
+#      line built from the wrong field. The reason the same line lives in the image and not only in
+#      provision.sh is that provision.sh can be run with a stale stage directory; this cannot.
+#
+# The two `--arm` args are also the reason the arm's identity gets checked twice, from two
+# directions. The app's own flag for the arm (mtdataapi.ARM_FLAGS[arm]["view_permission_check"], the
+# single boolean that makes 9.3.2 leak and 9.3.3 not) is compared with the field the arm file
+# publishes. Ask for `--arm vuln` and ship the patched table and the build stops here with the reason
+# on the console, instead of producing a victim pair where both arms answer 404 and the "fix" ends up
+# unproven - the exact shape of the null result lab/apps/node.md and the 63030 ruling call out.
+RUN set -eu; \
+    python3 /opt/app/mtdataapi.py --arm "${ARM}" --self-test | tee /opt/app/build-selftest.txt; \
+    python3 /opt/app/mtdataapi.py --arm "${ARM}" --execute | tee -a /opt/app/build-selftest.txt; \
+    from_app=$(PYTHONPATH=/opt/app python3 -c "import mtdataapi,sys; \
+               print(mtdataapi.ARM_FLAGS[sys.argv[1]]['view_permission_check'])" "${ARM}"); \
+    from_arm=$(python3 -c "import json,sys; \
+               print(json.load(open('/opt/app/arms/' + sys.argv[1] + '.json'))['view_permission_check'])" \
+               "${ARM}"); \
+    echo "arm ${ARM}: view_permission_check app=${from_app} arm_file=${from_arm}" \
+      | tee -a /opt/app/build-selftest.txt; \
+    [ "$from_app" = "$from_arm" ] || { \
+      echo "arm ${ARM}: app says ${from_app}, app/arms/${ARM}.json says ${from_arm}" >&2; exit 1; }
+
+EXPOSE 8080
+# ARG values exist only during the build; an exec-form CMD is not a shell, so `${ARM}` in it would
+# expand to nothing at runtime (`mtdataapi.py: error: argument --arm: expected one argument`, which is
+# what the first vuln container died with). The build arg is therefore copied into an ENV - the one
+# mechanism that does carry a build arg into the running container - and the CMD reads that.
+ENV MT_ARM=${ARM}
+ENV MT_BIND=0.0.0.0
+CMD ["sh", "-c", "exec python3 /opt/app/mtdataapi.py --arm \"$MT_ARM\" --bind \"$MT_BIND\" --serve 8080"]

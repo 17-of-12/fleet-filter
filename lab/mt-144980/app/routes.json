@@ -1,0 +1,682 @@
+{
+  "cve": "CVE-2026-144980",
+  "generated_by": "lab/mt-144980/gen_store_entry.py",
+  "note": "Every request the victim answers, from the same table app/mtdataapi.py serves and gen_store_entry.py renders into the store, so the entry and the victim cannot drift. Each row carries its request body as both `body` and `request_body` - one value from one constructor, because a harness reading the wrong key sent an empty body and exited 0 (friction-179).",
+  "routes": [
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list blogs",
+      "request": "/mt/mt-data-api.cgi/v2/blogs",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list entries?blog_id=1",
+      "request": "/mt/mt-data-api.cgi/v2/entries?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list entries?blog_id=2",
+      "request": "/mt/mt-data-api.cgi/v2/entries?blog_id=2",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list entries?blog_id=3",
+      "request": "/mt/mt-data-api.cgi/v2/entries?blog_id=3",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list pages?blog_id=1",
+      "request": "/mt/mt-data-api.cgi/v2/pages?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list assets?blog_id=1",
+      "request": "/mt/mt-data-api.cgi/v2/assets?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list categories?blog_id=1",
+      "request": "/mt/mt-data-api.cgi/v2/categories?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list authors",
+      "request": "/mt/mt-data-api.cgi/v2/authors",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/41",
+      "request": "/mt/mt-data-api.cgi/v2/entries/41",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/42",
+      "request": "/mt/mt-data-api.cgi/v2/entries/42",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/44",
+      "request": "/mt/mt-data-api.cgi/v2/entries/44",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/9999",
+      "request": "/mt/mt-data-api.cgi/v2/entries/9999",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail blogs/1",
+      "request": "/mt/mt-data-api.cgi/v2/blogs/1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail blogs/2",
+      "request": "/mt/mt-data-api.cgi/v2/blogs/2",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list blogs",
+      "request": "/mt-bin/mt-data-api.cgi/v2/blogs",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list entries?blog_id=1",
+      "request": "/mt-bin/mt-data-api.cgi/v2/entries?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list entries?blog_id=2",
+      "request": "/mt-bin/mt-data-api.cgi/v2/entries?blog_id=2",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list entries?blog_id=3",
+      "request": "/mt-bin/mt-data-api.cgi/v2/entries?blog_id=3",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list pages?blog_id=1",
+      "request": "/mt-bin/mt-data-api.cgi/v2/pages?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list assets?blog_id=1",
+      "request": "/mt-bin/mt-data-api.cgi/v2/assets?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list categories?blog_id=1",
+      "request": "/mt-bin/mt-data-api.cgi/v2/categories?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list authors",
+      "request": "/mt-bin/mt-data-api.cgi/v2/authors",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/41",
+      "request": "/mt-bin/mt-data-api.cgi/v2/entries/41",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/42",
+      "request": "/mt-bin/mt-data-api.cgi/v2/entries/42",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/44",
+      "request": "/mt-bin/mt-data-api.cgi/v2/entries/44",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/9999",
+      "request": "/mt-bin/mt-data-api.cgi/v2/entries/9999",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail blogs/1",
+      "request": "/mt-bin/mt-data-api.cgi/v2/blogs/1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail blogs/2",
+      "request": "/mt-bin/mt-data-api.cgi/v2/blogs/2",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list blogs",
+      "request": "/mt-data-api.cgi/v2/blogs",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list entries?blog_id=1",
+      "request": "/mt-data-api.cgi/v2/entries?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list entries?blog_id=2",
+      "request": "/mt-data-api.cgi/v2/entries?blog_id=2",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list entries?blog_id=3",
+      "request": "/mt-data-api.cgi/v2/entries?blog_id=3",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list pages?blog_id=1",
+      "request": "/mt-data-api.cgi/v2/pages?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list assets?blog_id=1",
+      "request": "/mt-data-api.cgi/v2/assets?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list categories?blog_id=1",
+      "request": "/mt-data-api.cgi/v2/categories?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list authors",
+      "request": "/mt-data-api.cgi/v2/authors",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/41",
+      "request": "/mt-data-api.cgi/v2/entries/41",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/42",
+      "request": "/mt-data-api.cgi/v2/entries/42",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/44",
+      "request": "/mt-data-api.cgi/v2/entries/44",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/9999",
+      "request": "/mt-data-api.cgi/v2/entries/9999",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail blogs/1",
+      "request": "/mt-data-api.cgi/v2/blogs/1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail blogs/2",
+      "request": "/mt-data-api.cgi/v2/blogs/2",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "HEAD",
+      "note": "the same v2 list route asked with HEAD (no response body)",
+      "request": "/mt/mt-data-api.cgi/v2/entries?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=entry",
+      "request": "/mt/mt-data-api.cgi?__mode=list&blog_id=1&type=entry",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=2&type=entry",
+      "request": "/mt/mt-data-api.cgi?__mode=list&blog_id=2&type=entry",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=page",
+      "request": "/mt/mt-data-api.cgi?__mode=list&blog_id=1&type=page",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=asset",
+      "request": "/mt/mt-data-api.cgi?__mode=list&blog_id=1&type=asset",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=category",
+      "request": "/mt/mt-data-api.cgi?__mode=list&blog_id=1&type=category",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=get&blog_id=1&entry_id=41",
+      "request": "/mt/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=41",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=get&blog_id=1&entry_id=42",
+      "request": "/mt/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=42",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=entry",
+      "request": "/mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=entry",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=2&type=entry",
+      "request": "/mt-bin/mt-data-api.cgi?__mode=list&blog_id=2&type=entry",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=page",
+      "request": "/mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=page",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=asset",
+      "request": "/mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=asset",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=category",
+      "request": "/mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=category",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=get&blog_id=1&entry_id=41",
+      "request": "/mt-bin/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=41",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=get&blog_id=1&entry_id=42",
+      "request": "/mt-bin/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=42",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=entry",
+      "request": "/mt-data-api.cgi?__mode=list&blog_id=1&type=entry",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=2&type=entry",
+      "request": "/mt-data-api.cgi?__mode=list&blog_id=2&type=entry",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=page",
+      "request": "/mt-data-api.cgi?__mode=list&blog_id=1&type=page",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=asset",
+      "request": "/mt-data-api.cgi?__mode=list&blog_id=1&type=asset",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=category",
+      "request": "/mt-data-api.cgi?__mode=list&blog_id=1&type=category",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=get&blog_id=1&entry_id=41",
+      "request": "/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=41",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=get&blog_id=1&entry_id=42",
+      "request": "/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=42",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "body": null,
+      "group": "control",
+      "method": "GET",
+      "note": "the MT admin UI: an anonymous GET is redirected to the login form",
+      "request": "/mt/mt.cgi",
+      "request_body": null,
+      "variant": "mt_admin_surface"
+    },
+    {
+      "body": null,
+      "group": "control",
+      "method": "GET",
+      "note": "the login form itself",
+      "request": "/mt/mt-login.cgi?__mode=login_form",
+      "request_body": null,
+      "variant": "mt_admin_surface"
+    },
+    {
+      "body": null,
+      "group": "control",
+      "method": "GET",
+      "note": "the static index the same vhost serves beside the CGI",
+      "request": "/index.html",
+      "request_body": null,
+      "variant": "mt_admin_surface"
+    },
+    {
+      "body": null,
+      "group": "control",
+      "method": "GET",
+      "note": "MT's search CGI: finds only published entries on both arms - the baseline the Data API's behaviour is measured against",
+      "request": "/mt/mt-search.cgi?blog_id=1&search=generator",
+      "request_body": null,
+      "variant": "mt_admin_surface"
+    },
+    {
+      "body": null,
+      "group": "control",
+      "method": "GET",
+      "note": "the RSS feed CGI (a different CGI, not the Data API)",
+      "request": "/mt/mt-feed.cgi?blog_id=1",
+      "request_body": null,
+      "variant": "mt_admin_surface"
+    },
+    {
+      "body": null,
+      "group": "control",
+      "method": "GET",
+      "note": "the TrackBack CGI (also not the Data API)",
+      "request": "/mt/mt-tb.cgi?__mode=list&entry_id=41",
+      "request_body": null,
+      "variant": "mt_admin_surface"
+    },
+    {
+      "body": null,
+      "group": "control",
+      "method": "GET",
+      "note": "absent: the vhost has no icon, so this is a real origin 404",
+      "request": "/favicon.ico",
+      "request_body": null,
+      "variant": "mt_admin_surface"
+    },
+    {
+      "body": null,
+      "group": "control",
+      "method": "GET",
+      "note": "absent",
+      "request": "/robots.txt",
+      "request_body": null,
+      "variant": "mt_admin_surface"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "note": "mt.cgi in the same directory: a different CGI, not claimed here",
+      "request": "/mt/mt.cgi?__mode=login",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "note": "the v2 spelling: owned by the sibling variant, not this one",
+      "request": "/mt/mt-data-api.cgi/v2/entries?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "note": "the admin UI: not part of the Data API",
+      "request": "/mt/mt.cgi",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    }
+  ]
+}

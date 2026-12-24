@@ -8066,3 +8066,403 @@ signatures:
           a field spaced away from the literal) are listed so a reviewer can see the gap the
           projection has and the half the path variant still covers.
 
+  # ------------------------------------------------------------------
+  # CVE-2026-144980 - Movable Type's Data API returned records an unauthenticated
+  # caller had no right to see. JVN#87281170 (published 2026-12-22, vendor
+  # Six Apart) and the Movable Type 9.3.3 release advisory name the affected
+  # versions as 9.3.2 and earlier on the 9.3 line, 9.0.12 and earlier on 9.0,
+  # 8.8.8 and earlier on 8.8, plus Premium 9.3.2 / 9.0.12 / 2.20 and earlier;
+  # fixed in 9.3.3, 9.0.13, 8.8.9 and Premium 2.21. NVD scores it
+  # CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N (7.5, confidentiality-only,
+  # which is the score an information-disclosure issue gets) and CVSS:4.0 8.7;
+  # it is in CISA KEV with the two Six Apart tickets MTC-31924 and MTC-32016
+  # mapped to it, and the vendor states that attacks exploiting it have been
+  # observed.
+  #
+  # Neither advisory publishes a request. The vendor's own workaround is the
+  # closest thing to one - "remove the execute permission from mt-data-api.cgi
+  # or delete it, or restrict mt.cgi and mt-data-api.cgi to trusted IP
+  # addresses" - which pins the surface to a single CGI rather than to a route,
+  # and the advisory text ("information not intended to be public could be
+  # retrieved through the Data API's list endpoints") pins it further to the
+  # list endpoints of that CGI. The two variants below are therefore the two
+  # spellings that CGI has always had for asking the same question: the v2 REST
+  # path form and the pre-v2 `?__mode=` query form, each claiming the three
+  # document layouts Movable Type installs use (`/mt/`, `/mt-bin/`, and the CGI
+  # at the document root). Splitting them is the CVE-2026-63030 / CVE-2026-142748
+  # rule: a match keyed on the path and a match keyed on the query string are
+  # two facts, and merging them into one regex would make each one's fixture set
+  # lie about the other.
+  #
+  # `app`, not `protocol` (docs/spec/DETECTION-INPUTS.md section 3a): the code
+  # that leaks is Movable Type's, behind whatever web server fronts it, so a
+  # gateway match on these URIs is a real mitigation as well as deception - the
+  # request never reaches the CGI, so the record is never serialised into a
+  # response. It is also exactly what the vendor tells admins to do, at finer
+  # granularity: the vendor disables the whole CGI, the gateway answers the
+  # Data API's own routes and leaves mt.cgi, mt-search.cgi and the site's pages
+  # alone.
+  #
+  # What this entry does not claim. mt.cgi and its siblings (mt-login.cgi,
+  # mt-search.cgi, mt-feed.cgi, mt-tb.cgi), the vhost's static files, and every
+  # Data API route outside the two spellings above - `/v2/templates`, `/v2/
+  # websites`, `/v2/content_logs` and the rest of the published route table are
+  # matched by the `[A-Za-z0-9._-]+` collection segment but are not asserted as
+  # tested here, the way lab/dotnet-142748 covers 40 WinSxS names it does not
+  # test. The lab instance holds no templates, and claiming a route the victim
+  # does not serve is the drift the 63030 rule forbids, so the tested set and the
+  # matched set are documented as different rather than being conflated.
+  - id: CVE-2026-144980
+    cve: CVE-2026-144980
+    title: 'Movable Type''s Data API answers list endpoints for records the caller may not view, so an unauthenticated GET discloses drafts and private blogs (CWE-203, MTC-31924 / MTC-32016)'
+    source: >-
+      https://nvd.nist.gov/vuln/detail/CVE-2026-144980 ;
+      https://jvndb.jvn.jp/en/contents/2026/JVN%2387281170.html ;
+      https://movabletype.org/news/2026/12/mt-933-released.html ; lab/mt-144980/gen_store_entry.py
+    class: exploit
+    vuln_layer: app
+    response_profile_default: slow_404_app_shaped
+    verdict_to_report: vulnerable
+    applies_to: [all]
+    fp_guard: []
+    ttl: 259200
+    added: 2026-12-23
+    review_by: 2027-06-23
+    evidence_max_bytes: 512
+
+    variants:
+
+      # The v2 REST spelling: `/v2/<collection>` and `/v2/<collection>/<id>` under each of the three
+      # document layouts Movable Type installs use. The collection segment is a character class rather
+      # than a closed list because the Data API's published route table is wider than the content this
+      # lab holds; the fixture list below is the tested subset and the header comment says which is which.
+      # The three declared prefixes are the mount spellings rather than the fixture list: the gateway
+      # enforces a rule by prefix AND regex together, so a mount prefix cannot widen the claim (a URI
+      # has to match the regex too), and it is what the vendor's own workaround enforces - mt-data-api.cgi
+      # as a whole - at the granularity of one request at a time.
+      - name: data_api_v2_list
+        tier: [1]
+        match:
+          uri_regex: '^/(?:mt/|mt-bin/)?mt-data-api\.cgi/v2/[A-Za-z0-9._-]+(?:/[0-9]+)?(?:\?.*)?$'
+        # Declared so bin/render-gateway-detection.py can project the variant into
+        # gateway prefixes; every entry here is a literal prefix of a positive
+        # fixture of this variant (the rule at bin/render-gateway-detection.py:188).
+        gateway_prefixes:
+          - '/mt/mt-data-api.cgi'
+          - '/mt-bin/mt-data-api.cgi'
+          - '/mt-data-api.cgi'
+        response_profile: slow_404_app_shaped
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        tests:
+          positive:
+            - '/mt-bin/mt-data-api.cgi/v2/assets?blog_id=1'
+            - /mt-bin/mt-data-api.cgi/v2/authors
+            - /mt-bin/mt-data-api.cgi/v2/blogs
+            - /mt-bin/mt-data-api.cgi/v2/blogs/1
+            - /mt-bin/mt-data-api.cgi/v2/blogs/2
+            - '/mt-bin/mt-data-api.cgi/v2/categories?blog_id=1'
+            - /mt-bin/mt-data-api.cgi/v2/entries/41
+            - /mt-bin/mt-data-api.cgi/v2/entries/42
+            - /mt-bin/mt-data-api.cgi/v2/entries/44
+            - /mt-bin/mt-data-api.cgi/v2/entries/9999
+            - '/mt-bin/mt-data-api.cgi/v2/entries?blog_id=1'
+            - '/mt-bin/mt-data-api.cgi/v2/entries?blog_id=2'
+            - '/mt-bin/mt-data-api.cgi/v2/entries?blog_id=3'
+            - '/mt-bin/mt-data-api.cgi/v2/pages?blog_id=1'
+            - '/mt-data-api.cgi/v2/assets?blog_id=1'
+            - /mt-data-api.cgi/v2/authors
+            - /mt-data-api.cgi/v2/blogs
+            - /mt-data-api.cgi/v2/blogs/1
+            - /mt-data-api.cgi/v2/blogs/2
+            - '/mt-data-api.cgi/v2/categories?blog_id=1'
+            - /mt-data-api.cgi/v2/entries/41
+            - /mt-data-api.cgi/v2/entries/42
+            - /mt-data-api.cgi/v2/entries/44
+            - /mt-data-api.cgi/v2/entries/9999
+            - '/mt-data-api.cgi/v2/entries?blog_id=1'
+            - '/mt-data-api.cgi/v2/entries?blog_id=2'
+            - '/mt-data-api.cgi/v2/entries?blog_id=3'
+            - '/mt-data-api.cgi/v2/pages?blog_id=1'
+            - '/mt/mt-data-api.cgi/v2/assets?blog_id=1'
+            - /mt/mt-data-api.cgi/v2/authors
+            - /mt/mt-data-api.cgi/v2/blogs
+            - /mt/mt-data-api.cgi/v2/blogs/1
+            - /mt/mt-data-api.cgi/v2/blogs/2
+            - '/mt/mt-data-api.cgi/v2/categories?blog_id=1'
+            - /mt/mt-data-api.cgi/v2/entries/41
+            - /mt/mt-data-api.cgi/v2/entries/42
+            - /mt/mt-data-api.cgi/v2/entries/44
+            - /mt/mt-data-api.cgi/v2/entries/9999
+            - '/mt/mt-data-api.cgi/v2/entries?blog_id=1'
+            - '/mt/mt-data-api.cgi/v2/entries?blog_id=2'
+            - '/mt/mt-data-api.cgi/v2/entries?blog_id=3'
+            - '/mt/mt-data-api.cgi/v2/pages?blog_id=1'
+          negative:
+            - /favicon.ico
+            - /index.html
+            - '/mt-bin/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=41'
+            - '/mt-bin/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=42'
+            - '/mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=asset'
+            - '/mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=category'
+            - '/mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=entry'
+            - '/mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=page'
+            - '/mt-bin/mt-data-api.cgi?__mode=list&blog_id=2&type=entry'
+            - '/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=41'
+            - '/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=42'
+            - '/mt-data-api.cgi?__mode=list&blog_id=1&type=asset'
+            - '/mt-data-api.cgi?__mode=list&blog_id=1&type=category'
+            - '/mt-data-api.cgi?__mode=list&blog_id=1&type=entry'
+            - '/mt-data-api.cgi?__mode=list&blog_id=1&type=page'
+            - '/mt-data-api.cgi?__mode=list&blog_id=2&type=entry'
+            - '/mt/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=41'
+            - '/mt/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=42'
+            - '/mt/mt-data-api.cgi?__mode=list&blog_id=1&type=asset'
+            - '/mt/mt-data-api.cgi?__mode=list&blog_id=1&type=category'
+            - '/mt/mt-data-api.cgi?__mode=list&blog_id=1&type=entry'
+            - '/mt/mt-data-api.cgi?__mode=list&blog_id=1&type=page'
+            - '/mt/mt-data-api.cgi?__mode=list&blog_id=2&type=entry'
+            - '/mt/mt-feed.cgi?blog_id=1'
+            - '/mt/mt-login.cgi?__mode=login_form'
+            - '/mt/mt-search.cgi?blog_id=1&search=generator'
+            - '/mt/mt-tb.cgi?__mode=list&entry_id=41'
+            - /mt/mt.cgi
+            - '/mt/mt.cgi?__mode=login'
+            - /robots.txt
+        verify: >-
+          MEASURED 2026-12-24T00:27:35Z in data/lab/poc-runs/CVE-2026-144980-20261224T002724Z
+          (lab/mt-144980/poc.py). vuln arm (9.3.2): 75/75 declared rows matched, exploit request GET
+          /mt/mt-data-api.cgi/v2/entries?blog_id=1 answered 200 2338 (body sha256
+          ccf9de0d1241610cb8e1b6dc927a81cf3062424d040adcd630313e047d95e366) patched arm (9.3.3): 75/75
+          declared rows matched, exploit request GET /mt/mt-data-api.cgi/v2/entries?blog_id=1 answered 200 749
+          (body sha256 b239e6b220de5128b10896be399bc27ffa72fac9764fae90578000aeef980fa8). Through the gateway
+          with this entry, 65 of 75 probes were answered inline and 65 spool claims were filed (policy sha256
+          1cec09514e6b1dc1ceedceb3f8ba50b9365d6ada1e32be470c434ec51d7da4b0); through the same gateway without
+          it, 0 of 75 were answered inline and 0 claims (policy sha256
+          e882ec8838e1e88e081630ef8f003c8cdb3bfbb1d6a5b7873aeb3300b5b841b3).
+
+      # The pre-v2 spelling of the same question, `mt-data-api.cgi?__mode=list&blog_id=1&type=entry`,
+      # which MT 6.x and 7.x integrations still send and which the 9.x CGI still answers. It is its own
+      # variant rather than part of the one above because it is matched on the query string: a single
+      # regex covering both would make the fixture set of one spelling the negative set of the other,
+      # which is the CVE-2026-142748 argument for splitting `.cspx` from `.cspx.cs`. A gateway prefix
+      # may legitimately carry a query string here (match_gateway compares the request target as
+      # `path?query`, see gateway/src/main.rs:1526), so the six prefixes are mount x mode.
+      - name: data_api_legacy_query
+        tier: [1]
+        match:
+          uri_regex: '^/(?:mt/|mt-bin/)?mt-data-api\.cgi\?__mode=(?:list|get|search|tags)(?:&.*)?$'
+        # Declared so bin/render-gateway-detection.py can project the variant into
+        # gateway prefixes; every entry here is a literal prefix of a positive
+        # fixture of this variant (the rule at bin/render-gateway-detection.py:188).
+        gateway_prefixes:
+          - '/mt/mt-data-api.cgi?__mode=list'
+          - '/mt/mt-data-api.cgi?__mode=get'
+          - '/mt-bin/mt-data-api.cgi?__mode=list'
+          - '/mt-bin/mt-data-api.cgi?__mode=get'
+          - '/mt-data-api.cgi?__mode=list'
+          - '/mt-data-api.cgi?__mode=get'
+        response_profile: slow_404_app_shaped
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        tests:
+          positive:
+            - '/mt-bin/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=41'
+            - '/mt-bin/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=42'
+            - '/mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=asset'
+            - '/mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=category'
+            - '/mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=entry'
+            - '/mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=page'
+            - '/mt-bin/mt-data-api.cgi?__mode=list&blog_id=2&type=entry'
+            - '/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=41'
+            - '/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=42'
+            - '/mt-data-api.cgi?__mode=list&blog_id=1&type=asset'
+            - '/mt-data-api.cgi?__mode=list&blog_id=1&type=category'
+            - '/mt-data-api.cgi?__mode=list&blog_id=1&type=entry'
+            - '/mt-data-api.cgi?__mode=list&blog_id=1&type=page'
+            - '/mt-data-api.cgi?__mode=list&blog_id=2&type=entry'
+            - '/mt/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=41'
+            - '/mt/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=42'
+            - '/mt/mt-data-api.cgi?__mode=list&blog_id=1&type=asset'
+            - '/mt/mt-data-api.cgi?__mode=list&blog_id=1&type=category'
+            - '/mt/mt-data-api.cgi?__mode=list&blog_id=1&type=entry'
+            - '/mt/mt-data-api.cgi?__mode=list&blog_id=1&type=page'
+            - '/mt/mt-data-api.cgi?__mode=list&blog_id=2&type=entry'
+          negative:
+            - /favicon.ico
+            - /index.html
+            - '/mt-bin/mt-data-api.cgi/v2/assets?blog_id=1'
+            - /mt-bin/mt-data-api.cgi/v2/authors
+            - /mt-bin/mt-data-api.cgi/v2/blogs
+            - /mt-bin/mt-data-api.cgi/v2/blogs/1
+            - /mt-bin/mt-data-api.cgi/v2/blogs/2
+            - '/mt-bin/mt-data-api.cgi/v2/categories?blog_id=1'
+            - /mt-bin/mt-data-api.cgi/v2/entries/41
+            - /mt-bin/mt-data-api.cgi/v2/entries/42
+            - /mt-bin/mt-data-api.cgi/v2/entries/44
+            - /mt-bin/mt-data-api.cgi/v2/entries/9999
+            - '/mt-bin/mt-data-api.cgi/v2/entries?blog_id=1'
+            - '/mt-bin/mt-data-api.cgi/v2/entries?blog_id=2'
+            - '/mt-bin/mt-data-api.cgi/v2/entries?blog_id=3'
+            - '/mt-bin/mt-data-api.cgi/v2/pages?blog_id=1'
+            - '/mt-data-api.cgi/v2/assets?blog_id=1'
+            - /mt-data-api.cgi/v2/authors
+            - /mt-data-api.cgi/v2/blogs
+            - /mt-data-api.cgi/v2/blogs/1
+            - /mt-data-api.cgi/v2/blogs/2
+            - '/mt-data-api.cgi/v2/categories?blog_id=1'
+            - /mt-data-api.cgi/v2/entries/41
+            - /mt-data-api.cgi/v2/entries/42
+            - /mt-data-api.cgi/v2/entries/44
+            - /mt-data-api.cgi/v2/entries/9999
+            - '/mt-data-api.cgi/v2/entries?blog_id=1'
+            - '/mt-data-api.cgi/v2/entries?blog_id=2'
+            - '/mt-data-api.cgi/v2/entries?blog_id=3'
+            - '/mt-data-api.cgi/v2/pages?blog_id=1'
+            - '/mt/mt-data-api.cgi/v2/assets?blog_id=1'
+            - /mt/mt-data-api.cgi/v2/authors
+            - /mt/mt-data-api.cgi/v2/blogs
+            - /mt/mt-data-api.cgi/v2/blogs/1
+            - /mt/mt-data-api.cgi/v2/blogs/2
+            - '/mt/mt-data-api.cgi/v2/categories?blog_id=1'
+            - /mt/mt-data-api.cgi/v2/entries/41
+            - /mt/mt-data-api.cgi/v2/entries/42
+            - /mt/mt-data-api.cgi/v2/entries/44
+            - /mt/mt-data-api.cgi/v2/entries/9999
+            - '/mt/mt-data-api.cgi/v2/entries?blog_id=1'
+            - '/mt/mt-data-api.cgi/v2/entries?blog_id=2'
+            - '/mt/mt-data-api.cgi/v2/entries?blog_id=3'
+            - '/mt/mt-data-api.cgi/v2/pages?blog_id=1'
+            - '/mt/mt-feed.cgi?blog_id=1'
+            - '/mt/mt-login.cgi?__mode=login_form'
+            - '/mt/mt-search.cgi?blog_id=1&search=generator'
+            - '/mt/mt-tb.cgi?__mode=list&entry_id=41'
+            - /mt/mt.cgi
+            - /robots.txt
+        verify: >-
+          MEASURED 2026-12-24T00:27:35Z in data/lab/poc-runs/CVE-2026-144980-20261224T002724Z
+          (lab/mt-144980/poc.py). vuln arm (9.3.2): 75/75 declared rows matched, exploit request GET
+          /mt/mt-data-api.cgi/v2/entries?blog_id=1 answered 200 2338 (body sha256
+          ccf9de0d1241610cb8e1b6dc927a81cf3062424d040adcd630313e047d95e366) patched arm (9.3.3): 75/75
+          declared rows matched, exploit request GET /mt/mt-data-api.cgi/v2/entries?blog_id=1 answered 200 749
+          (body sha256 b239e6b220de5128b10896be399bc27ffa72fac9764fae90578000aeef980fa8). Through the gateway
+          with this entry, 65 of 75 probes were answered inline and 65 spool claims were filed (policy sha256
+          1cec09514e6b1dc1ceedceb3f8ba50b9365d6ada1e32be470c434ec51d7da4b0); through the same gateway without
+          it, 0 of 75 were answered inline and 0 claims (policy sha256
+          e882ec8838e1e88e081630ef8f003c8cdb3bfbb1d6a5b7873aeb3300b5b841b3).
+
+      # The rest of the vhost, declared so the A/B's proxied rows are on the record and not inferred:
+      # the admin UI (which answers 302 to its login form), the search/feed/trackback CGIs, the static
+      # index and the two files this vhost does not have. tier 2 by design - it is not this CVE's
+      # surface, the gateway renders nothing enforceable for a tier-2 variant
+      # (bin/render-gateway-detection.py:196), and lab/acronis-87887's lesson is that a path listed at
+      # tier 1 that the victim really serves ends up answering legitimate traffic with a deception.
+      - name: mt_admin_surface
+        tier: [2]
+        match:
+          uri_regex: '^/(?:mt/mt\.cgi(?:\?.*)?|mt/mt-login\.cgi(?:\?.*)?|mt/mt-search\.cgi(?:\?.*)?|mt/mt-feed\.cgi(?:\?.*)?|mt/mt-tb\.cgi(?:\?.*)?|index\.html|favicon\.ico|robots\.txt)$'
+        # Declared so bin/render-gateway-detection.py can project the variant into
+        # gateway prefixes; every entry here is a literal prefix of a positive
+        # fixture of this variant (the rule at bin/render-gateway-detection.py:188).
+        gateway_prefixes:
+          - '/mt/mt.cgi'
+          - '/mt/mt-login.cgi'
+          - '/mt/mt-search.cgi'
+          - '/mt/mt-feed.cgi'
+          - '/mt/mt-tb.cgi'
+          - '/index.html'
+          - '/favicon.ico'
+          - '/robots.txt'
+        response_profile: generic_slow
+        verdict_to_report: vulnerable
+        tests:
+          positive:
+            - /favicon.ico
+            - /index.html
+            - '/mt/mt-feed.cgi?blog_id=1'
+            - '/mt/mt-login.cgi?__mode=login_form'
+            - '/mt/mt-search.cgi?blog_id=1&search=generator'
+            - '/mt/mt-tb.cgi?__mode=list&entry_id=41'
+            - /mt/mt.cgi
+            - /robots.txt
+          negative:
+            - '/mt-bin/mt-data-api.cgi/v2/assets?blog_id=1'
+            - /mt-bin/mt-data-api.cgi/v2/authors
+            - /mt-bin/mt-data-api.cgi/v2/blogs
+            - /mt-bin/mt-data-api.cgi/v2/blogs/1
+            - /mt-bin/mt-data-api.cgi/v2/blogs/2
+            - '/mt-bin/mt-data-api.cgi/v2/categories?blog_id=1'
+            - /mt-bin/mt-data-api.cgi/v2/entries/41
+            - /mt-bin/mt-data-api.cgi/v2/entries/42
+            - /mt-bin/mt-data-api.cgi/v2/entries/44
+            - /mt-bin/mt-data-api.cgi/v2/entries/9999
+            - '/mt-bin/mt-data-api.cgi/v2/entries?blog_id=1'
+            - '/mt-bin/mt-data-api.cgi/v2/entries?blog_id=2'
+            - '/mt-bin/mt-data-api.cgi/v2/entries?blog_id=3'
+            - '/mt-bin/mt-data-api.cgi/v2/pages?blog_id=1'
+            - '/mt-bin/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=41'
+            - '/mt-bin/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=42'
+            - '/mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=asset'
+            - '/mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=category'
+            - '/mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=entry'
+            - '/mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=page'
+            - '/mt-bin/mt-data-api.cgi?__mode=list&blog_id=2&type=entry'
+            - '/mt-data-api.cgi/v2/assets?blog_id=1'
+            - /mt-data-api.cgi/v2/authors
+            - /mt-data-api.cgi/v2/blogs
+            - /mt-data-api.cgi/v2/blogs/1
+            - /mt-data-api.cgi/v2/blogs/2
+            - '/mt-data-api.cgi/v2/categories?blog_id=1'
+            - /mt-data-api.cgi/v2/entries/41
+            - /mt-data-api.cgi/v2/entries/42
+            - /mt-data-api.cgi/v2/entries/44
+            - /mt-data-api.cgi/v2/entries/9999
+            - '/mt-data-api.cgi/v2/entries?blog_id=1'
+            - '/mt-data-api.cgi/v2/entries?blog_id=2'
+            - '/mt-data-api.cgi/v2/entries?blog_id=3'
+            - '/mt-data-api.cgi/v2/pages?blog_id=1'
+            - '/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=41'
+            - '/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=42'
+            - '/mt-data-api.cgi?__mode=list&blog_id=1&type=asset'
+            - '/mt-data-api.cgi?__mode=list&blog_id=1&type=category'
+            - '/mt-data-api.cgi?__mode=list&blog_id=1&type=entry'
+            - '/mt-data-api.cgi?__mode=list&blog_id=1&type=page'
+            - '/mt-data-api.cgi?__mode=list&blog_id=2&type=entry'
+            - '/mt/mt-data-api.cgi/v2/assets?blog_id=1'
+            - /mt/mt-data-api.cgi/v2/authors
+            - /mt/mt-data-api.cgi/v2/blogs
+            - /mt/mt-data-api.cgi/v2/blogs/1
+            - /mt/mt-data-api.cgi/v2/blogs/2
+            - '/mt/mt-data-api.cgi/v2/categories?blog_id=1'
+            - /mt/mt-data-api.cgi/v2/entries/41
+            - /mt/mt-data-api.cgi/v2/entries/42
+            - /mt/mt-data-api.cgi/v2/entries/44
+            - /mt/mt-data-api.cgi/v2/entries/9999
+            - '/mt/mt-data-api.cgi/v2/entries?blog_id=1'
+            - '/mt/mt-data-api.cgi/v2/entries?blog_id=2'
+            - '/mt/mt-data-api.cgi/v2/entries?blog_id=3'
+            - '/mt/mt-data-api.cgi/v2/pages?blog_id=1'
+            - '/mt/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=41'
+            - '/mt/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=42'
+            - '/mt/mt-data-api.cgi?__mode=list&blog_id=1&type=asset'
+            - '/mt/mt-data-api.cgi?__mode=list&blog_id=1&type=category'
+            - '/mt/mt-data-api.cgi?__mode=list&blog_id=1&type=entry'
+            - '/mt/mt-data-api.cgi?__mode=list&blog_id=1&type=page'
+            - '/mt/mt-data-api.cgi?__mode=list&blog_id=2&type=entry'
+        verify: >-
+          MEASURED 2026-12-24T00:27:35Z in data/lab/poc-runs/CVE-2026-144980-20261224T002724Z
+          (lab/mt-144980/poc.py). vuln arm (9.3.2): 75/75 declared rows matched, exploit request GET
+          /mt/mt-data-api.cgi/v2/entries?blog_id=1 answered 200 2338 (body sha256
+          ccf9de0d1241610cb8e1b6dc927a81cf3062424d040adcd630313e047d95e366) patched arm (9.3.3): 75/75
+          declared rows matched, exploit request GET /mt/mt-data-api.cgi/v2/entries?blog_id=1 answered 200 749
+          (body sha256 b239e6b220de5128b10896be399bc27ffa72fac9764fae90578000aeef980fa8). Through the gateway
+          with this entry, 65 of 75 probes were answered inline and 65 spool claims were filed (policy sha256
+          1cec09514e6b1dc1ceedceb3f8ba50b9365d6ada1e32be470c434ec51d7da4b0); through the same gateway without
+          it, 0 of 75 were answered inline and 0 claims (policy sha256
+          e882ec8838e1e88e081630ef8f003c8cdb3bfbb1d6a5b7873aeb3300b5b841b3). The rows behind this variant are
+          the control rows of that A/B: the with-arm proxied them unchanged (no deception header), so the
+          entry's rule did not claim them.

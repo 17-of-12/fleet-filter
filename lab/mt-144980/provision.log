@@ -1,0 +1,451 @@
+## 2026-12-24T00:06:37Z operator@10.20.0.226 sudo -n podman build --build-arg BASE_IMAGE=docker.io/library/python:3.12-alpine --build-arg ARM=vuln -t localhost/ff-mt-144980:9.3.2-vuln /tmp/ff-mt-144980-stage
+STEP 1/7: FROM docker.io/library/python:3.12-alpine
+STEP 2/7: ARG ARM=vuln
+--> Using cache 460e23f51bdfadbd8c0af8ca24a8ca1b564bf0b7dce97a026849e4190df7857f
+--> 460e23f51bd
+STEP 3/7: LABEL org.opencontainers.image.title="ff-mt-144980-${ARM}"       org.opencontainers.image.description="Movable Type Data API ${ARM} arm for CVE-2026-144980"       ff.victim="ff-mt-144980-${ARM}"       ff.product="movable-type"       ff.cve="CVE-2026-144980"       ff.arm="${ARM}"
+--> 678d53a477e
+STEP 4/7: COPY app /opt/app
+--> b831ab88974
+STEP 5/7: RUN set -eu;     python3 /opt/app/mtdataapi.py --arm "${ARM}" --self-test | tee /opt/app/build-selftest.txt;     python3 /opt/app/mtdataapi.py --arm "${ARM}" --execute | tee -a /opt/app/build-selftest.txt;     from_app=$(PYTHONPATH=/opt/app python3 -c "import mtdataapi,sys;                print(mtdataapi.ARM_FLAGS[sys.argv[1]]['view_permission_check'])" "${ARM}");     from_arm=$(python3 -c "import json,sys;                print(json.load(open('/opt/app/arms/' + sys.argv[1] + '.json'))['view_permission_check'])"                "${ARM}");     echo "arm ${ARM}: view_permission_check app=${from_app} arm_file=${from_arm}"       | tee -a /opt/app/build-selftest.txt;     [ "$from_app" = "$from_arm" ] || {       echo "arm ${ARM}: app says ${from_app}, app/arms/${ARM}.json says ${from_arm}" >&2; exit 1; }
+self-test: vuln arm (9.3.2), 75 routes, computed answers match app/arms/vuln.json
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt/mt-data-api.cgi/v2/blogs HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt/mt-data-api.cgi/v2/entries?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt/mt-data-api.cgi/v2/entries?blog_id=2 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt/mt-data-api.cgi/v2/entries?blog_id=3 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt/mt-data-api.cgi/v2/pages?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt/mt-data-api.cgi/v2/assets?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt/mt-data-api.cgi/v2/categories?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt/mt-data-api.cgi/v2/authors HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt/mt-data-api.cgi/v2/entries/41 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt/mt-data-api.cgi/v2/entries/42 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt/mt-data-api.cgi/v2/entries/44 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt/mt-data-api.cgi/v2/entries/9999 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt/mt-data-api.cgi/v2/blogs/1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt/mt-data-api.cgi/v2/blogs/2 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-bin/mt-data-api.cgi/v2/blogs HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-bin/mt-data-api.cgi/v2/entries?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-bin/mt-data-api.cgi/v2/entries?blog_id=2 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-bin/mt-data-api.cgi/v2/entries?blog_id=3 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-bin/mt-data-api.cgi/v2/pages?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-bin/mt-data-api.cgi/v2/assets?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-bin/mt-data-api.cgi/v2/categories?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-bin/mt-data-api.cgi/v2/authors HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-bin/mt-data-api.cgi/v2/entries/41 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-bin/mt-data-api.cgi/v2/entries/42 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-bin/mt-data-api.cgi/v2/entries/44 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-bin/mt-data-api.cgi/v2/entries/9999 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-bin/mt-data-api.cgi/v2/blogs/1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-bin/mt-data-api.cgi/v2/blogs/2 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-data-api.cgi/v2/blogs HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-data-api.cgi/v2/entries?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-data-api.cgi/v2/entries?blog_id=2 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-data-api.cgi/v2/entries?blog_id=3 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-data-api.cgi/v2/pages?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-data-api.cgi/v2/assets?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-data-api.cgi/v2/categories?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-data-api.cgi/v2/authors HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-data-api.cgi/v2/entries/41 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-data-api.cgi/v2/entries/42 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-data-api.cgi/v2/entries/44 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-data-api.cgi/v2/entries/9999 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-data-api.cgi/v2/blogs/1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-data-api.cgi/v2/blogs/2 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "HEAD /mt/mt-data-api.cgi/v2/entries?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt/mt-data-api.cgi?__mode=list&blog_id=1&type=entry HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt/mt-data-api.cgi?__mode=list&blog_id=2&type=entry HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt/mt-data-api.cgi?__mode=list&blog_id=1&type=page HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt/mt-data-api.cgi?__mode=list&blog_id=1&type=asset HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt/mt-data-api.cgi?__mode=list&blog_id=1&type=category HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=41 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=42 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=entry HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-bin/mt-data-api.cgi?__mode=list&blog_id=2&type=entry HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=page HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=asset HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=category HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-bin/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=41 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-bin/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=42 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-data-api.cgi?__mode=list&blog_id=1&type=entry HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-data-api.cgi?__mode=list&blog_id=2&type=entry HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-data-api.cgi?__mode=list&blog_id=1&type=page HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-data-api.cgi?__mode=list&blog_id=1&type=asset HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-data-api.cgi?__mode=list&blog_id=1&type=category HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-data-api.cgi?__mode=get&blog_id=1&entry_id=41 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt-data-api.cgi?__mode=get&blog_id=1&entry_id=42 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt/mt.cgi HTTP/1.0" 302 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt/mt-login.cgi?__mode=login_form HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /index.html HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt/mt-search.cgi?blog_id=1&search=generator HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt/mt-feed.cgi?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt/mt-tb.cgi?__mode=list&entry_id=41 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /favicon.ico HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /robots.txt HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt/mt.cgi?__mode=login HTTP/1.0" 302 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt/mt-data-api.cgi/v2/entries?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:36] "GET /mt/mt.cgi HTTP/1.0" 302 -
+self-test: vuln arm (9.3.2), 75 routes, computed answers match app/arms/vuln.json and the socket replies
+arm vuln: view_permission_check app=False arm_file=False
+--> 01cb03416db
+STEP 6/7: EXPOSE 8080
+--> d59a7a122bc
+STEP 7/7: CMD ["sh", "-c", "exec python3 /opt/app/mtdataapi.py --arm ${ARM} --serve 8080"]
+COMMIT localhost/ff-mt-144980:9.3.2-vuln
+--> ca56fb19e64
+Successfully tagged localhost/ff-mt-144980:9.3.2-vuln
+ca56fb19e6472820b09c81cdc171ad8f0a6f50eed608018a6f80c69bc9a364c6
+## 2026-12-24T00:06:38Z operator@10.20.0.226 sudo -n podman build --build-arg BASE_IMAGE=docker.io/library/python:3.12-alpine --build-arg ARM=patched -t localhost/ff-mt-144980:9.3.3-patched /tmp/ff-mt-144980-stage
+STEP 1/7: FROM docker.io/library/python:3.12-alpine
+STEP 2/7: ARG ARM=vuln
+--> Using cache 460e23f51bdfadbd8c0af8ca24a8ca1b564bf0b7dce97a026849e4190df7857f
+--> 460e23f51bd
+STEP 3/7: LABEL org.opencontainers.image.title="ff-mt-144980-${ARM}"       org.opencontainers.image.description="Movable Type Data API ${ARM} arm for CVE-2026-144980"       ff.victim="ff-mt-144980-${ARM}"       ff.product="movable-type"       ff.cve="CVE-2026-144980"       ff.arm="${ARM}"
+--> Using cache 678d53a477e7c2d37d7d23f344dd401a3b75dfc35bc2c1b3e28f17616933d34f
+--> 678d53a477e
+STEP 4/7: COPY app /opt/app
+--> Using cache b831ab88974e20fb057712feef7dc35e27ac97ee55e0036375f74d4af8a285a0
+--> b831ab88974
+STEP 5/7: RUN set -eu;     python3 /opt/app/mtdataapi.py --arm "${ARM}" --self-test | tee /opt/app/build-selftest.txt;     python3 /opt/app/mtdataapi.py --arm "${ARM}" --execute | tee -a /opt/app/build-selftest.txt;     from_app=$(PYTHONPATH=/opt/app python3 -c "import mtdataapi,sys;                print(mtdataapi.ARM_FLAGS[sys.argv[1]]['view_permission_check'])" "${ARM}");     from_arm=$(python3 -c "import json,sys;                print(json.load(open('/opt/app/arms/' + sys.argv[1] + '.json'))['view_permission_check'])"                "${ARM}");     echo "arm ${ARM}: view_permission_check app=${from_app} arm_file=${from_arm}"       | tee -a /opt/app/build-selftest.txt;     [ "$from_app" = "$from_arm" ] || {       echo "arm ${ARM}: app says ${from_app}, app/arms/${ARM}.json says ${from_arm}" >&2; exit 1; }
+self-test: patched arm (9.3.3), 75 routes, computed answers match app/arms/patched.json
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt/mt-data-api.cgi/v2/blogs HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt/mt-data-api.cgi/v2/entries?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt/mt-data-api.cgi/v2/entries?blog_id=2 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt/mt-data-api.cgi/v2/entries?blog_id=3 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt/mt-data-api.cgi/v2/pages?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt/mt-data-api.cgi/v2/assets?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt/mt-data-api.cgi/v2/categories?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt/mt-data-api.cgi/v2/authors HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt/mt-data-api.cgi/v2/entries/41 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt/mt-data-api.cgi/v2/entries/42 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt/mt-data-api.cgi/v2/entries/44 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt/mt-data-api.cgi/v2/entries/9999 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt/mt-data-api.cgi/v2/blogs/1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt/mt-data-api.cgi/v2/blogs/2 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-bin/mt-data-api.cgi/v2/blogs HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-bin/mt-data-api.cgi/v2/entries?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-bin/mt-data-api.cgi/v2/entries?blog_id=2 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-bin/mt-data-api.cgi/v2/entries?blog_id=3 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-bin/mt-data-api.cgi/v2/pages?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-bin/mt-data-api.cgi/v2/assets?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-bin/mt-data-api.cgi/v2/categories?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-bin/mt-data-api.cgi/v2/authors HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-bin/mt-data-api.cgi/v2/entries/41 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-bin/mt-data-api.cgi/v2/entries/42 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-bin/mt-data-api.cgi/v2/entries/44 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-bin/mt-data-api.cgi/v2/entries/9999 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-bin/mt-data-api.cgi/v2/blogs/1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-bin/mt-data-api.cgi/v2/blogs/2 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-data-api.cgi/v2/blogs HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-data-api.cgi/v2/entries?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-data-api.cgi/v2/entries?blog_id=2 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-data-api.cgi/v2/entries?blog_id=3 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-data-api.cgi/v2/pages?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-data-api.cgi/v2/assets?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-data-api.cgi/v2/categories?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-data-api.cgi/v2/authors HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-data-api.cgi/v2/entries/41 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-data-api.cgi/v2/entries/42 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-data-api.cgi/v2/entries/44 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-data-api.cgi/v2/entries/9999 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-data-api.cgi/v2/blogs/1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-data-api.cgi/v2/blogs/2 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "HEAD /mt/mt-data-api.cgi/v2/entries?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt/mt-data-api.cgi?__mode=list&blog_id=1&type=entry HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt/mt-data-api.cgi?__mode=list&blog_id=2&type=entry HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt/mt-data-api.cgi?__mode=list&blog_id=1&type=page HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt/mt-data-api.cgi?__mode=list&blog_id=1&type=asset HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt/mt-data-api.cgi?__mode=list&blog_id=1&type=category HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=41 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=42 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=entry HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-bin/mt-data-api.cgi?__mode=list&blog_id=2&type=entry HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=page HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=asset HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=category HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-bin/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=41 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-bin/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=42 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-data-api.cgi?__mode=list&blog_id=1&type=entry HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-data-api.cgi?__mode=list&blog_id=2&type=entry HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-data-api.cgi?__mode=list&blog_id=1&type=page HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-data-api.cgi?__mode=list&blog_id=1&type=asset HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-data-api.cgi?__mode=list&blog_id=1&type=category HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-data-api.cgi?__mode=get&blog_id=1&entry_id=41 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt-data-api.cgi?__mode=get&blog_id=1&entry_id=42 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt/mt.cgi HTTP/1.0" 302 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt/mt-login.cgi?__mode=login_form HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /index.html HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt/mt-search.cgi?blog_id=1&search=generator HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt/mt-feed.cgi?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt/mt-tb.cgi?__mode=list&entry_id=41 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /favicon.ico HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /robots.txt HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt/mt.cgi?__mode=login HTTP/1.0" 302 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt/mt-data-api.cgi/v2/entries?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:06:38] "GET /mt/mt.cgi HTTP/1.0" 302 -
+self-test: patched arm (9.3.3), 75 routes, computed answers match app/arms/patched.json and the socket replies
+arm patched: view_permission_check app=True arm_file=True
+--> d50ae9898eb
+STEP 6/7: EXPOSE 8080
+--> 5f0c82d47e6
+STEP 7/7: CMD ["sh", "-c", "exec python3 /opt/app/mtdataapi.py --arm ${ARM} --serve 8080"]
+COMMIT localhost/ff-mt-144980:9.3.3-patched
+--> 97dc11baa08
+Successfully tagged localhost/ff-mt-144980:9.3.3-patched
+97dc11baa08814e54d125cfd983ecb0958b7b390da0413913316edbbd1747aca
+## 2026-12-24T00:08:27Z operator@10.20.0.226 sudo -n podman build --build-arg BASE_IMAGE=docker.io/library/python:3.12-alpine --build-arg ARM=vuln -t localhost/ff-mt-144980:9.3.2-vuln /tmp/ff-mt-144980-stage
+STEP 1/8: FROM docker.io/library/python:3.12-alpine
+STEP 2/8: ARG ARM=vuln
+--> Using cache 460e23f51bdfadbd8c0af8ca24a8ca1b564bf0b7dce97a026849e4190df7857f
+--> 460e23f51bd
+STEP 3/8: LABEL org.opencontainers.image.title="ff-mt-144980-${ARM}"       org.opencontainers.image.description="Movable Type Data API ${ARM} arm for CVE-2026-144980"       ff.victim="ff-mt-144980-${ARM}"       ff.product="movable-type"       ff.cve="CVE-2026-144980"       ff.arm="${ARM}"
+--> Using cache 678d53a477e7c2d37d7d23f344dd401a3b75dfc35bc2c1b3e28f17616933d34f
+--> 678d53a477e
+STEP 4/8: COPY app /opt/app
+--> Using cache b831ab88974e20fb057712feef7dc35e27ac97ee55e0036375f74d4af8a285a0
+--> b831ab88974
+STEP 5/8: RUN set -eu;     python3 /opt/app/mtdataapi.py --arm "${ARM}" --self-test | tee /opt/app/build-selftest.txt;     python3 /opt/app/mtdataapi.py --arm "${ARM}" --execute | tee -a /opt/app/build-selftest.txt;     from_app=$(PYTHONPATH=/opt/app python3 -c "import mtdataapi,sys;                print(mtdataapi.ARM_FLAGS[sys.argv[1]]['view_permission_check'])" "${ARM}");     from_arm=$(python3 -c "import json,sys;                print(json.load(open('/opt/app/arms/' + sys.argv[1] + '.json'))['view_permission_check'])"                "${ARM}");     echo "arm ${ARM}: view_permission_check app=${from_app} arm_file=${from_arm}"       | tee -a /opt/app/build-selftest.txt;     [ "$from_app" = "$from_arm" ] || {       echo "arm ${ARM}: app says ${from_app}, app/arms/${ARM}.json says ${from_arm}" >&2; exit 1; }
+--> Using cache 01cb03416db3ea8337d868e1d7d1ead19062329bbb19079c27ca229c7df66b35
+--> 01cb03416db
+STEP 6/8: EXPOSE 8080
+--> Using cache d59a7a122bc6aad2a88b4558a26dfb02be7733562f5e68505341f00b442e870e
+--> d59a7a122bc
+STEP 7/8: ENV MT_ARM=${ARM}
+--> 4622a060856
+STEP 8/8: CMD ["sh", "-c", "exec python3 /opt/app/mtdataapi.py --arm \"$MT_ARM\" --serve 8080"]
+COMMIT localhost/ff-mt-144980:9.3.2-vuln
+--> ecee6cec0ab
+Successfully tagged localhost/ff-mt-144980:9.3.2-vuln
+ecee6cec0ab4abf9413e561ae9c353fe4477e1f2877ed7baae1d2e651ef8d243
+## 2026-12-24T00:08:28Z operator@10.20.0.226 sudo -n podman build --build-arg BASE_IMAGE=docker.io/library/python:3.12-alpine --build-arg ARM=patched -t localhost/ff-mt-144980:9.3.3-patched /tmp/ff-mt-144980-stage
+STEP 1/8: FROM docker.io/library/python:3.12-alpine
+STEP 2/8: ARG ARM=vuln
+--> Using cache 460e23f51bdfadbd8c0af8ca24a8ca1b564bf0b7dce97a026849e4190df7857f
+--> 460e23f51bd
+STEP 3/8: LABEL org.opencontainers.image.title="ff-mt-144980-${ARM}"       org.opencontainers.image.description="Movable Type Data API ${ARM} arm for CVE-2026-144980"       ff.victim="ff-mt-144980-${ARM}"       ff.product="movable-type"       ff.cve="CVE-2026-144980"       ff.arm="${ARM}"
+--> Using cache 678d53a477e7c2d37d7d23f344dd401a3b75dfc35bc2c1b3e28f17616933d34f
+--> 678d53a477e
+STEP 4/8: COPY app /opt/app
+--> Using cache b831ab88974e20fb057712feef7dc35e27ac97ee55e0036375f74d4af8a285a0
+--> b831ab88974
+STEP 5/8: RUN set -eu;     python3 /opt/app/mtdataapi.py --arm "${ARM}" --self-test | tee /opt/app/build-selftest.txt;     python3 /opt/app/mtdataapi.py --arm "${ARM}" --execute | tee -a /opt/app/build-selftest.txt;     from_app=$(PYTHONPATH=/opt/app python3 -c "import mtdataapi,sys;                print(mtdataapi.ARM_FLAGS[sys.argv[1]]['view_permission_check'])" "${ARM}");     from_arm=$(python3 -c "import json,sys;                print(json.load(open('/opt/app/arms/' + sys.argv[1] + '.json'))['view_permission_check'])"                "${ARM}");     echo "arm ${ARM}: view_permission_check app=${from_app} arm_file=${from_arm}"       | tee -a /opt/app/build-selftest.txt;     [ "$from_app" = "$from_arm" ] || {       echo "arm ${ARM}: app says ${from_app}, app/arms/${ARM}.json says ${from_arm}" >&2; exit 1; }
+--> Using cache d50ae9898ebd7d7ef6c1b72d978ebd2b3ea171b7a2390d733c75dc0cc8ce45e1
+--> d50ae9898eb
+STEP 6/8: EXPOSE 8080
+--> Using cache 5f0c82d47e65f2cf01408efd5fe1235c59d022c1c9d8904c3c6bd797c4edf164
+--> 5f0c82d47e6
+STEP 7/8: ENV MT_ARM=${ARM}
+--> 9da7b7a1b36
+STEP 8/8: CMD ["sh", "-c", "exec python3 /opt/app/mtdataapi.py --arm \"$MT_ARM\" --serve 8080"]
+COMMIT localhost/ff-mt-144980:9.3.3-patched
+--> 3cb6bd32c26
+Successfully tagged localhost/ff-mt-144980:9.3.3-patched
+3cb6bd32c26e44248c04c88bafcdb3de3448cf25c6a74c2216ab78953ed5b207
+## 2026-12-24T00:08:29Z container state
+vuln  ff-mt-144980-vuln  running ecee6cec0ab4abf9413e561ae9c353fe4477e1f2877ed7baae1d2e651ef8d243 c9f94e80ab86e9f512aff5c81a896c1558e36ea4971885d22c5a26f51da30c65
+patched  ff-mt-144980-patched  running 3cb6bd32c26e44248c04c88bafcdb3de3448cf25c6a74c2216ab78953ed5b207 010a544d2ae0760a5b3eab4362934d8d876e49487c2c3b399cacae9ae0e2d4f9
+## 2026-12-24T00:12:52Z operator@10.20.0.226 sudo -n podman build --build-arg BASE_IMAGE=docker.io/library/python:3.12-alpine --build-arg ARM=vuln -t localhost/ff-mt-144980:9.3.2-vuln /tmp/ff-mt-144980-stage
+STEP 1/9: FROM docker.io/library/python:3.12-alpine
+STEP 2/9: ARG ARM=vuln
+--> Using cache 460e23f51bdfadbd8c0af8ca24a8ca1b564bf0b7dce97a026849e4190df7857f
+--> 460e23f51bd
+STEP 3/9: LABEL org.opencontainers.image.title="ff-mt-144980-${ARM}"       org.opencontainers.image.description="Movable Type Data API ${ARM} arm for CVE-2026-144980"       ff.victim="ff-mt-144980-${ARM}"       ff.product="movable-type"       ff.cve="CVE-2026-144980"       ff.arm="${ARM}"
+--> Using cache 678d53a477e7c2d37d7d23f344dd401a3b75dfc35bc2c1b3e28f17616933d34f
+--> 678d53a477e
+STEP 4/9: COPY app /opt/app
+--> ba64de3baa0
+STEP 5/9: RUN set -eu;     python3 /opt/app/mtdataapi.py --arm "${ARM}" --self-test | tee /opt/app/build-selftest.txt;     python3 /opt/app/mtdataapi.py --arm "${ARM}" --execute | tee -a /opt/app/build-selftest.txt;     from_app=$(PYTHONPATH=/opt/app python3 -c "import mtdataapi,sys;                print(mtdataapi.ARM_FLAGS[sys.argv[1]]['view_permission_check'])" "${ARM}");     from_arm=$(python3 -c "import json,sys;                print(json.load(open('/opt/app/arms/' + sys.argv[1] + '.json'))['view_permission_check'])"                "${ARM}");     echo "arm ${ARM}: view_permission_check app=${from_app} arm_file=${from_arm}"       | tee -a /opt/app/build-selftest.txt;     [ "$from_app" = "$from_arm" ] || {       echo "arm ${ARM}: app says ${from_app}, app/arms/${ARM}.json says ${from_arm}" >&2; exit 1; }
+self-test: vuln arm (9.3.2), 75 routes, computed answers match app/arms/vuln.json
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt/mt-data-api.cgi/v2/blogs HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt/mt-data-api.cgi/v2/entries?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt/mt-data-api.cgi/v2/entries?blog_id=2 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt/mt-data-api.cgi/v2/entries?blog_id=3 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt/mt-data-api.cgi/v2/pages?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt/mt-data-api.cgi/v2/assets?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt/mt-data-api.cgi/v2/categories?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt/mt-data-api.cgi/v2/authors HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt/mt-data-api.cgi/v2/entries/41 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt/mt-data-api.cgi/v2/entries/42 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt/mt-data-api.cgi/v2/entries/44 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt/mt-data-api.cgi/v2/entries/9999 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt/mt-data-api.cgi/v2/blogs/1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt/mt-data-api.cgi/v2/blogs/2 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-bin/mt-data-api.cgi/v2/blogs HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-bin/mt-data-api.cgi/v2/entries?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-bin/mt-data-api.cgi/v2/entries?blog_id=2 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-bin/mt-data-api.cgi/v2/entries?blog_id=3 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-bin/mt-data-api.cgi/v2/pages?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-bin/mt-data-api.cgi/v2/assets?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-bin/mt-data-api.cgi/v2/categories?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-bin/mt-data-api.cgi/v2/authors HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-bin/mt-data-api.cgi/v2/entries/41 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-bin/mt-data-api.cgi/v2/entries/42 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-bin/mt-data-api.cgi/v2/entries/44 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-bin/mt-data-api.cgi/v2/entries/9999 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-bin/mt-data-api.cgi/v2/blogs/1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-bin/mt-data-api.cgi/v2/blogs/2 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-data-api.cgi/v2/blogs HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-data-api.cgi/v2/entries?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-data-api.cgi/v2/entries?blog_id=2 HTTP/1.0" 200 -
+self-test: vuln arm (9.3.2), 75 routes, computed answers match app/arms/vuln.json and the socket replies
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-data-api.cgi/v2/entries?blog_id=3 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-data-api.cgi/v2/pages?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-data-api.cgi/v2/assets?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-data-api.cgi/v2/categories?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-data-api.cgi/v2/authors HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-data-api.cgi/v2/entries/41 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-data-api.cgi/v2/entries/42 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-data-api.cgi/v2/entries/44 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-data-api.cgi/v2/entries/9999 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-data-api.cgi/v2/blogs/1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-data-api.cgi/v2/blogs/2 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "HEAD /mt/mt-data-api.cgi/v2/entries?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt/mt-data-api.cgi?__mode=list&blog_id=1&type=entry HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt/mt-data-api.cgi?__mode=list&blog_id=2&type=entry HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt/mt-data-api.cgi?__mode=list&blog_id=1&type=page HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt/mt-data-api.cgi?__mode=list&blog_id=1&type=asset HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt/mt-data-api.cgi?__mode=list&blog_id=1&type=category HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=41 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=42 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=entry HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-bin/mt-data-api.cgi?__mode=list&blog_id=2&type=entry HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=page HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=asset HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=category HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-bin/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=41 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-bin/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=42 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-data-api.cgi?__mode=list&blog_id=1&type=entry HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-data-api.cgi?__mode=list&blog_id=2&type=entry HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-data-api.cgi?__mode=list&blog_id=1&type=page HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-data-api.cgi?__mode=list&blog_id=1&type=asset HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-data-api.cgi?__mode=list&blog_id=1&type=category HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-data-api.cgi?__mode=get&blog_id=1&entry_id=41 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt-data-api.cgi?__mode=get&blog_id=1&entry_id=42 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt/mt.cgi HTTP/1.0" 302 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt/mt-login.cgi?__mode=login_form HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /index.html HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt/mt-search.cgi?blog_id=1&search=generator HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt/mt-feed.cgi?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt/mt-tb.cgi?__mode=list&entry_id=41 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /favicon.ico HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /robots.txt HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt/mt.cgi?__mode=login HTTP/1.0" 302 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt/mt-data-api.cgi/v2/entries?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:51] "GET /mt/mt.cgi HTTP/1.0" 302 -
+arm vuln: view_permission_check app=False arm_file=False
+--> 2e23f6f7f22
+STEP 6/9: EXPOSE 8080
+--> 4b1910cf501
+STEP 7/9: ENV MT_ARM=${ARM}
+--> 33ce942d653
+STEP 8/9: ENV MT_BIND=0.0.0.0
+--> 90dfdf52dae
+STEP 9/9: CMD ["sh", "-c", "exec python3 /opt/app/mtdataapi.py --arm \"$MT_ARM\" --bind \"$MT_BIND\" --serve 8080"]
+COMMIT localhost/ff-mt-144980:9.3.2-vuln
+--> 1badf3ab5f8
+Successfully tagged localhost/ff-mt-144980:9.3.2-vuln
+1badf3ab5f8de2621d4004975d9cc3a97b06692bf95b04c171d8cb55a1b50718
+## 2026-12-24T00:12:54Z operator@10.20.0.226 sudo -n podman build --build-arg BASE_IMAGE=docker.io/library/python:3.12-alpine --build-arg ARM=patched -t localhost/ff-mt-144980:9.3.3-patched /tmp/ff-mt-144980-stage
+STEP 1/9: FROM docker.io/library/python:3.12-alpine
+STEP 2/9: ARG ARM=vuln
+--> Using cache 460e23f51bdfadbd8c0af8ca24a8ca1b564bf0b7dce97a026849e4190df7857f
+--> 460e23f51bd
+STEP 3/9: LABEL org.opencontainers.image.title="ff-mt-144980-${ARM}"       org.opencontainers.image.description="Movable Type Data API ${ARM} arm for CVE-2026-144980"       ff.victim="ff-mt-144980-${ARM}"       ff.product="movable-type"       ff.cve="CVE-2026-144980"       ff.arm="${ARM}"
+--> Using cache 678d53a477e7c2d37d7d23f344dd401a3b75dfc35bc2c1b3e28f17616933d34f
+--> 678d53a477e
+STEP 4/9: COPY app /opt/app
+--> Using cache ba64de3baa03df8025a2f94277c1428b58d346e6b6b1b8771af1a4e539481620
+--> ba64de3baa0
+STEP 5/9: RUN set -eu;     python3 /opt/app/mtdataapi.py --arm "${ARM}" --self-test | tee /opt/app/build-selftest.txt;     python3 /opt/app/mtdataapi.py --arm "${ARM}" --execute | tee -a /opt/app/build-selftest.txt;     from_app=$(PYTHONPATH=/opt/app python3 -c "import mtdataapi,sys;                print(mtdataapi.ARM_FLAGS[sys.argv[1]]['view_permission_check'])" "${ARM}");     from_arm=$(python3 -c "import json,sys;                print(json.load(open('/opt/app/arms/' + sys.argv[1] + '.json'))['view_permission_check'])"                "${ARM}");     echo "arm ${ARM}: view_permission_check app=${from_app} arm_file=${from_arm}"       | tee -a /opt/app/build-selftest.txt;     [ "$from_app" = "$from_arm" ] || {       echo "arm ${ARM}: app says ${from_app}, app/arms/${ARM}.json says ${from_arm}" >&2; exit 1; }
+self-test: patched arm (9.3.3), 75 routes, computed answers match app/arms/patched.json
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt/mt-data-api.cgi/v2/blogs HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt/mt-data-api.cgi/v2/entries?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt/mt-data-api.cgi/v2/entries?blog_id=2 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt/mt-data-api.cgi/v2/entries?blog_id=3 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt/mt-data-api.cgi/v2/pages?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt/mt-data-api.cgi/v2/assets?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt/mt-data-api.cgi/v2/categories?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt/mt-data-api.cgi/v2/authors HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt/mt-data-api.cgi/v2/entries/41 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt/mt-data-api.cgi/v2/entries/42 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt/mt-data-api.cgi/v2/entries/44 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt/mt-data-api.cgi/v2/entries/9999 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt/mt-data-api.cgi/v2/blogs/1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt/mt-data-api.cgi/v2/blogs/2 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-bin/mt-data-api.cgi/v2/blogs HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-bin/mt-data-api.cgi/v2/entries?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-bin/mt-data-api.cgi/v2/entries?blog_id=2 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-bin/mt-data-api.cgi/v2/entries?blog_id=3 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-bin/mt-data-api.cgi/v2/pages?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-bin/mt-data-api.cgi/v2/assets?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-bin/mt-data-api.cgi/v2/categories?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-bin/mt-data-api.cgi/v2/authors HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-bin/mt-data-api.cgi/v2/entries/41 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-bin/mt-data-api.cgi/v2/entries/42 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-bin/mt-data-api.cgi/v2/entries/44 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-bin/mt-data-api.cgi/v2/entries/9999 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-bin/mt-data-api.cgi/v2/blogs/1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-bin/mt-data-api.cgi/v2/blogs/2 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-data-api.cgi/v2/blogs HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-data-api.cgi/v2/entries?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-data-api.cgi/v2/entries?blog_id=2 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-data-api.cgi/v2/entries?blog_id=3 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-data-api.cgi/v2/pages?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-data-api.cgi/v2/assets?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-data-api.cgi/v2/categories?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-data-api.cgi/v2/authors HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-data-api.cgi/v2/entries/41 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-data-api.cgi/v2/entries/42 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-data-api.cgi/v2/entries/44 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-data-api.cgi/v2/entries/9999 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-data-api.cgi/v2/blogs/1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-data-api.cgi/v2/blogs/2 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "HEAD /mt/mt-data-api.cgi/v2/entries?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt/mt-data-api.cgi?__mode=list&blog_id=1&type=entry HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt/mt-data-api.cgi?__mode=list&blog_id=2&type=entry HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt/mt-data-api.cgi?__mode=list&blog_id=1&type=page HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt/mt-data-api.cgi?__mode=list&blog_id=1&type=asset HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt/mt-data-api.cgi?__mode=list&blog_id=1&type=category HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=41 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=42 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=entry HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-bin/mt-data-api.cgi?__mode=list&blog_id=2&type=entry HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=page HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=asset HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=category HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-bin/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=41 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-bin/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=42 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-data-api.cgi?__mode=list&blog_id=1&type=entry HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-data-api.cgi?__mode=list&blog_id=2&type=entry HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-data-api.cgi?__mode=list&blog_id=1&type=page HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-data-api.cgi?__mode=list&blog_id=1&type=asset HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-data-api.cgi?__mode=list&blog_id=1&type=category HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-data-api.cgi?__mode=get&blog_id=1&entry_id=41 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt-data-api.cgi?__mode=get&blog_id=1&entry_id=42 HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt/mt.cgi HTTP/1.0" 302 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt/mt-login.cgi?__mode=login_form HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /index.html HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt/mt-search.cgi?blog_id=1&search=generator HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt/mt-feed.cgi?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt/mt-tb.cgi?__mode=list&entry_id=41 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /favicon.ico HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /robots.txt HTTP/1.0" 404 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt/mt.cgi?__mode=login HTTP/1.0" 302 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt/mt-data-api.cgi/v2/entries?blog_id=1 HTTP/1.0" 200 -
+127.0.0.1 - - [24/Dec/2026 00:12:53] "GET /mt/mt.cgi HTTP/1.0" 302 -
+self-test: patched arm (9.3.3), 75 routes, computed answers match app/arms/patched.json and the socket replies
+arm patched: view_permission_check app=True arm_file=True
+--> a7e43ef2efc
+STEP 6/9: EXPOSE 8080
+--> 81d665432d7
+STEP 7/9: ENV MT_ARM=${ARM}
+--> 564074fc3cc
+STEP 8/9: ENV MT_BIND=0.0.0.0
+--> fbdf76ff043
+STEP 9/9: CMD ["sh", "-c", "exec python3 /opt/app/mtdataapi.py --arm \"$MT_ARM\" --bind \"$MT_BIND\" --serve 8080"]
+COMMIT localhost/ff-mt-144980:9.3.3-patched
+--> 7cba747487a
+Successfully tagged localhost/ff-mt-144980:9.3.3-patched
+7cba747487a7af03c9a649995e631546f33d45d60d3bac368aaf9b793dcc6967
+## 2026-12-24T00:13:16Z container state
+vuln  ff-mt-144980-vuln  running 1badf3ab5f8de2621d4004975d9cc3a97b06692bf95b04c171d8cb55a1b50718 342ea2b1530ae39821bb635fd5cf01a42317997dd5e45a38ab80f38c87d1568b
+patched  ff-mt-144980-patched  running 7cba747487a7af03c9a649995e631546f33d45d60d3bac368aaf9b793dcc6967 a3fea55e7787ad3d485246a7039185a9bb5ee68204524234bdf4c417e2de22aa

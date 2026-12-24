@@ -1,0 +1,677 @@
+[
+ {
+  "group": "baseline",
+  "method": "GET",
+  "path": "/favicon.ico",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.2",
+  "note": "mt_admin_surface: absent: the vhost has no icon, so this is a real origin 404"
+ },
+ {
+  "group": "baseline",
+  "method": "GET",
+  "path": "/index.html",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.3",
+  "note": "mt_admin_surface: the static index the same vhost serves beside the CGI"
+ },
+ {
+  "group": "baseline",
+  "method": "GET",
+  "path": "/mt/mt-feed.cgi?blog_id=1",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.4",
+  "note": "mt_admin_surface: the RSS feed CGI (a different CGI, not the Data API)"
+ },
+ {
+  "group": "baseline",
+  "method": "GET",
+  "path": "/mt/mt-login.cgi?__mode=login_form",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.5",
+  "note": "mt_admin_surface: the login form itself"
+ },
+ {
+  "group": "baseline",
+  "method": "GET",
+  "path": "/mt/mt-search.cgi?blog_id=1&search=generator",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.6",
+  "note": "mt_admin_surface: MT's search CGI: finds only published entries on both arms - the baseline the Data API's behaviour is measured against"
+ },
+ {
+  "group": "baseline",
+  "method": "GET",
+  "path": "/mt/mt-tb.cgi?__mode=list&entry_id=41",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.7",
+  "note": "mt_admin_surface: the TrackBack CGI (also not the Data API)"
+ },
+ {
+  "group": "baseline",
+  "method": "GET",
+  "path": "/mt/mt.cgi",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.8",
+  "note": "mt_admin_surface: the MT admin UI: an anonymous GET is redirected to the login form"
+ },
+ {
+  "group": "baseline",
+  "method": "GET",
+  "path": "/robots.txt",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.9",
+  "note": "mt_admin_surface: absent"
+ },
+ {
+  "group": "baseline",
+  "method": "GET",
+  "path": "/mt/mt-data-api.cgi/v2/entries?blog_id=1",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.10",
+  "note": "data_api_legacy_query: the v2 spelling: owned by the sibling variant, not this one"
+ },
+ {
+  "group": "baseline",
+  "method": "GET",
+  "path": "/mt/mt.cgi",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.11",
+  "note": "data_api_legacy_query: the admin UI: not part of the Data API"
+ },
+ {
+  "group": "baseline",
+  "method": "GET",
+  "path": "/mt/mt.cgi?__mode=login",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.12",
+  "note": "data_api_v2_list: mt.cgi in the same directory: a different CGI, not claimed here"
+ },
+ {
+  "group": "data_api_legacy_query",
+  "method": "GET",
+  "path": "/mt-bin/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=41",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.13",
+  "note": "data_api_legacy_query: legacy __mode=get&blog_id=1&entry_id=41"
+ },
+ {
+  "group": "data_api_legacy_query",
+  "method": "GET",
+  "path": "/mt-bin/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=42",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.14",
+  "note": "data_api_legacy_query: legacy __mode=get&blog_id=1&entry_id=42"
+ },
+ {
+  "group": "data_api_legacy_query",
+  "method": "GET",
+  "path": "/mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=asset",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.15",
+  "note": "data_api_legacy_query: legacy __mode=list&blog_id=1&type=asset"
+ },
+ {
+  "group": "data_api_legacy_query",
+  "method": "GET",
+  "path": "/mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=category",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.16",
+  "note": "data_api_legacy_query: legacy __mode=list&blog_id=1&type=category"
+ },
+ {
+  "group": "data_api_legacy_query",
+  "method": "GET",
+  "path": "/mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=entry",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.17",
+  "note": "data_api_legacy_query: legacy __mode=list&blog_id=1&type=entry"
+ },
+ {
+  "group": "data_api_legacy_query",
+  "method": "GET",
+  "path": "/mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=page",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.18",
+  "note": "data_api_legacy_query: legacy __mode=list&blog_id=1&type=page"
+ },
+ {
+  "group": "data_api_legacy_query",
+  "method": "GET",
+  "path": "/mt-bin/mt-data-api.cgi?__mode=list&blog_id=2&type=entry",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.19",
+  "note": "data_api_legacy_query: legacy __mode=list&blog_id=2&type=entry"
+ },
+ {
+  "group": "data_api_legacy_query",
+  "method": "GET",
+  "path": "/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=41",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.20",
+  "note": "data_api_legacy_query: legacy __mode=get&blog_id=1&entry_id=41"
+ },
+ {
+  "group": "data_api_legacy_query",
+  "method": "GET",
+  "path": "/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=42",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.21",
+  "note": "data_api_legacy_query: legacy __mode=get&blog_id=1&entry_id=42"
+ },
+ {
+  "group": "data_api_legacy_query",
+  "method": "GET",
+  "path": "/mt-data-api.cgi?__mode=list&blog_id=1&type=asset",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.22",
+  "note": "data_api_legacy_query: legacy __mode=list&blog_id=1&type=asset"
+ },
+ {
+  "group": "data_api_legacy_query",
+  "method": "GET",
+  "path": "/mt-data-api.cgi?__mode=list&blog_id=1&type=category",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.23",
+  "note": "data_api_legacy_query: legacy __mode=list&blog_id=1&type=category"
+ },
+ {
+  "group": "data_api_legacy_query",
+  "method": "GET",
+  "path": "/mt-data-api.cgi?__mode=list&blog_id=1&type=entry",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.24",
+  "note": "data_api_legacy_query: legacy __mode=list&blog_id=1&type=entry"
+ },
+ {
+  "group": "data_api_legacy_query",
+  "method": "GET",
+  "path": "/mt-data-api.cgi?__mode=list&blog_id=1&type=page",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.25",
+  "note": "data_api_legacy_query: legacy __mode=list&blog_id=1&type=page"
+ },
+ {
+  "group": "data_api_legacy_query",
+  "method": "GET",
+  "path": "/mt-data-api.cgi?__mode=list&blog_id=2&type=entry",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.26",
+  "note": "data_api_legacy_query: legacy __mode=list&blog_id=2&type=entry"
+ },
+ {
+  "group": "data_api_legacy_query",
+  "method": "GET",
+  "path": "/mt/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=41",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.27",
+  "note": "data_api_legacy_query: legacy __mode=get&blog_id=1&entry_id=41"
+ },
+ {
+  "group": "data_api_legacy_query",
+  "method": "GET",
+  "path": "/mt/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=42",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.28",
+  "note": "data_api_legacy_query: legacy __mode=get&blog_id=1&entry_id=42"
+ },
+ {
+  "group": "data_api_legacy_query",
+  "method": "GET",
+  "path": "/mt/mt-data-api.cgi?__mode=list&blog_id=1&type=asset",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.29",
+  "note": "data_api_legacy_query: legacy __mode=list&blog_id=1&type=asset"
+ },
+ {
+  "group": "data_api_legacy_query",
+  "method": "GET",
+  "path": "/mt/mt-data-api.cgi?__mode=list&blog_id=1&type=category",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.30",
+  "note": "data_api_legacy_query: legacy __mode=list&blog_id=1&type=category"
+ },
+ {
+  "group": "data_api_legacy_query",
+  "method": "GET",
+  "path": "/mt/mt-data-api.cgi?__mode=list&blog_id=1&type=entry",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.31",
+  "note": "data_api_legacy_query: legacy __mode=list&blog_id=1&type=entry"
+ },
+ {
+  "group": "data_api_legacy_query",
+  "method": "GET",
+  "path": "/mt/mt-data-api.cgi?__mode=list&blog_id=1&type=page",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.32",
+  "note": "data_api_legacy_query: legacy __mode=list&blog_id=1&type=page"
+ },
+ {
+  "group": "data_api_legacy_query",
+  "method": "GET",
+  "path": "/mt/mt-data-api.cgi?__mode=list&blog_id=2&type=entry",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.33",
+  "note": "data_api_legacy_query: legacy __mode=list&blog_id=2&type=entry"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt-bin/mt-data-api.cgi/v2/assets?blog_id=1",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.34",
+  "note": "data_api_v2_list: v2 list assets?blog_id=1"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt-bin/mt-data-api.cgi/v2/authors",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.35",
+  "note": "data_api_v2_list: v2 list authors"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt-bin/mt-data-api.cgi/v2/blogs",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.36",
+  "note": "data_api_v2_list: v2 list blogs"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt-bin/mt-data-api.cgi/v2/blogs/1",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.37",
+  "note": "data_api_v2_list: v2 detail blogs/1"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt-bin/mt-data-api.cgi/v2/blogs/2",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.38",
+  "note": "data_api_v2_list: v2 detail blogs/2"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt-bin/mt-data-api.cgi/v2/categories?blog_id=1",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.39",
+  "note": "data_api_v2_list: v2 list categories?blog_id=1"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt-bin/mt-data-api.cgi/v2/entries/41",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.40",
+  "note": "data_api_v2_list: v2 detail entries/41"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt-bin/mt-data-api.cgi/v2/entries/42",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.41",
+  "note": "data_api_v2_list: v2 detail entries/42"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt-bin/mt-data-api.cgi/v2/entries/44",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.42",
+  "note": "data_api_v2_list: v2 detail entries/44"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt-bin/mt-data-api.cgi/v2/entries/9999",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.43",
+  "note": "data_api_v2_list: v2 detail entries/9999"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt-bin/mt-data-api.cgi/v2/entries?blog_id=1",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.44",
+  "note": "data_api_v2_list: v2 list entries?blog_id=1"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt-bin/mt-data-api.cgi/v2/entries?blog_id=2",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.45",
+  "note": "data_api_v2_list: v2 list entries?blog_id=2"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt-bin/mt-data-api.cgi/v2/entries?blog_id=3",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.46",
+  "note": "data_api_v2_list: v2 list entries?blog_id=3"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt-bin/mt-data-api.cgi/v2/pages?blog_id=1",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.47",
+  "note": "data_api_v2_list: v2 list pages?blog_id=1"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt-data-api.cgi/v2/assets?blog_id=1",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.48",
+  "note": "data_api_v2_list: v2 list assets?blog_id=1"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt-data-api.cgi/v2/authors",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.49",
+  "note": "data_api_v2_list: v2 list authors"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt-data-api.cgi/v2/blogs",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.50",
+  "note": "data_api_v2_list: v2 list blogs"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt-data-api.cgi/v2/blogs/1",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.51",
+  "note": "data_api_v2_list: v2 detail blogs/1"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt-data-api.cgi/v2/blogs/2",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.52",
+  "note": "data_api_v2_list: v2 detail blogs/2"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt-data-api.cgi/v2/categories?blog_id=1",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.53",
+  "note": "data_api_v2_list: v2 list categories?blog_id=1"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt-data-api.cgi/v2/entries/41",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.54",
+  "note": "data_api_v2_list: v2 detail entries/41"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt-data-api.cgi/v2/entries/42",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.55",
+  "note": "data_api_v2_list: v2 detail entries/42"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt-data-api.cgi/v2/entries/44",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.56",
+  "note": "data_api_v2_list: v2 detail entries/44"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt-data-api.cgi/v2/entries/9999",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.57",
+  "note": "data_api_v2_list: v2 detail entries/9999"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt-data-api.cgi/v2/entries?blog_id=1",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.58",
+  "note": "data_api_v2_list: v2 list entries?blog_id=1"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt-data-api.cgi/v2/entries?blog_id=2",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.59",
+  "note": "data_api_v2_list: v2 list entries?blog_id=2"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt-data-api.cgi/v2/entries?blog_id=3",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.60",
+  "note": "data_api_v2_list: v2 list entries?blog_id=3"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt-data-api.cgi/v2/pages?blog_id=1",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.61",
+  "note": "data_api_v2_list: v2 list pages?blog_id=1"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt/mt-data-api.cgi/v2/assets?blog_id=1",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.62",
+  "note": "data_api_v2_list: v2 list assets?blog_id=1"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt/mt-data-api.cgi/v2/authors",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.63",
+  "note": "data_api_v2_list: v2 list authors"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt/mt-data-api.cgi/v2/blogs",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.64",
+  "note": "data_api_v2_list: v2 list blogs"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt/mt-data-api.cgi/v2/blogs/1",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.65",
+  "note": "data_api_v2_list: v2 detail blogs/1"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt/mt-data-api.cgi/v2/blogs/2",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.66",
+  "note": "data_api_v2_list: v2 detail blogs/2"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt/mt-data-api.cgi/v2/categories?blog_id=1",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.67",
+  "note": "data_api_v2_list: v2 list categories?blog_id=1"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt/mt-data-api.cgi/v2/entries/41",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.68",
+  "note": "data_api_v2_list: v2 detail entries/41"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt/mt-data-api.cgi/v2/entries/42",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.69",
+  "note": "data_api_v2_list: v2 detail entries/42"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt/mt-data-api.cgi/v2/entries/44",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.70",
+  "note": "data_api_v2_list: v2 detail entries/44"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt/mt-data-api.cgi/v2/entries/9999",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.71",
+  "note": "data_api_v2_list: v2 detail entries/9999"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt/mt-data-api.cgi/v2/entries?blog_id=1",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.72",
+  "note": "data_api_v2_list: v2 list entries?blog_id=1"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "HEAD",
+  "path": "/mt/mt-data-api.cgi/v2/entries?blog_id=1",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.73",
+  "note": "data_api_v2_list: the same v2 list route asked with HEAD (no response body)"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt/mt-data-api.cgi/v2/entries?blog_id=2",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.74",
+  "note": "data_api_v2_list: v2 list entries?blog_id=2"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt/mt-data-api.cgi/v2/entries?blog_id=3",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.75",
+  "note": "data_api_v2_list: v2 list entries?blog_id=3"
+ },
+ {
+  "group": "data_api_v2_list",
+  "method": "GET",
+  "path": "/mt/mt-data-api.cgi/v2/pages?blog_id=1",
+  "ua": "curl/8.18.0",
+  "data": "",
+  "source": "127.0.1.76",
+  "note": "data_api_v2_list: v2 list pages?blog_id=1"
+ }
+]

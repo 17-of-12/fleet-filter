@@ -1,855 +1,875 @@
 {
-  "schema": 1,
-  "updated": "2026-12-24",
-  "hosts": [
+ "schema": 1,
+ "updated": "2026-12-24",
+ "hosts": [
+  {
+   "name": "ff-apache01",
+   "ip": "10.20.0.225",
+   "role": "victim",
+   "expected": [
     {
-      "name": "ff-apache01",
-      "ip": "10.20.0.225",
-      "role": "victim",
-      "expected": [
-        {
-          "container": "ff-httpd-2.4.66",
-          "image": "localhost/ff-httpd:2.4.66",
-          "version": "2.4.66",
-          "cve": "CVE-2026-23918",
-          "ports": [
-            8080,
-            8443
-          ]
-        },
-        {
-          "container": "ff-geoserver-129243",
-          "image": "docker.io/kartoza/geoserver:2.28.5",
-          "version": "2.28.5",
-          "cve": "CVE-2026-129243",
-          "ports": [
-            8116
-          ],
-          "note": "Added 2026-12-01. The same pair also exists on ff-apache02 (see the entry below); this one is the pair CVE-2026-129243's session and A/B were recorded on, created with -m 2g and an explicit heap because an uncapped kartoza container sizes its JVM from the host's whole RAM (lab/geoserver-129243/provision.sh)."
-        },
-        {
-          "container": "ff-geoserver-129243-patched",
-          "image": "docker.io/kartoza/geoserver:2.28.6",
-          "version": "2.28.6",
-          "cve": "CVE-2026-129243",
-          "ports": [
-            8117
-          ],
-          "note": "the fixed twin, one minor patch apart from the entry above"
-        }
-      ]
+     "container": "ff-httpd-2.4.66",
+     "image": "localhost/ff-httpd:2.4.66",
+     "version": "2.4.66",
+     "cve": "CVE-2026-23918",
+     "ports": [
+      8080,
+      8443
+     ]
     },
     {
-      "name": "ff-apache02",
-      "ip": "10.20.0.226",
-      "role": "victim",
-      "expected": [
-        {
-          "container": "ff-httpd-2.4.62",
-          "image": "localhost/ff-httpd:2.4.62",
-          "version": "2.4.62",
-          "cve": "CVE-2026-119618",
-          "ports": [
-            8080,
-            8443
-          ]
-        },
-        {
-          "container": "ff-httpd-2.4.49",
-          "image": "localhost/ff-httpd:2.4.49",
-          "version": "2.4.49",
-          "cve": "CVE-2021-41773",
-          "ports": [
-            8081,
-            8444
-          ]
-        },
-        {
-          "container": "ff-wp",
-          "image": "docker.io/library/wordpress:6.8.2",
-          "version": "6.8.2",
-          "cve": "CVE-2026-63030",
-          "ports": [
-            8090
-          ],
-          "note": "WordPress behind MariaDB (ff-wp-db), reachable on 8090. Added 2026-11-24 so the four WP2Shell variants have a victim that runs the application the CVE is in; without it those variants were enforced against nothing."
-        },
-        {
-          "container": "ff-wp-db",
-          "image": "docker.io/library/mariadb:11.4",
-          "version": "11.4",
-          "cve": null,
-          "ports": []
-        },
-        {
-          "container": "ff-php",
-          "image": "docker.io/library/php:8.4.26-apache",
-          "version": "8.4.26",
-          "cve": "CVE-2026-109618",
-          "ports": [
-            8091
-          ],
-          "note": "mod_php victim for PHP2Shell. session.upload_progress.cleanup=Off and an LFI sink (/vuln.php) were added deliberately: chain A needs both, and the defaults made it return an empty body. Recorded in data/lab/poc-runs/."
-        },
-        {
-          "container": "ff-wp-694",
-          "image": "docker.io/library/wordpress:6.9.4",
-          "version": "6.9.4",
-          "cve": "CVE-2026-63030",
-          "ports": [
-            8094
-          ]
-        },
-        {
-          "container": "ff-fpm",
-          "image": "docker.io/library/php:8.4.26-fpm",
-          "version": "8.4.26",
-          "cve": "CVE-2026-129289",
-          "ports": [
-            9000
-          ]
-        },
-        {
-          "container": "ff-fpm-150387-vuln",
-          "image": "localhost/ff-fpm-150387:8.4.26-vuln",
-          "version": "8.4.26",
-          "cve": "CVE-2026-150387",
-          "ports": [
-            9000
-          ],
-          "note": "the vulnerable pool of lab/fpm-150387: php:8.4.26-fpm, on ff-fpmnet (the lane's Containerfile is one file with ARG PHP_VERSION/ARM, so the two arms differ by the base image tag and nothing else). 8.4.26 is inside the advisory's 8.4.* < 8.4.29 range; the page this image ships is the file the CVE is in - sha256 e198a42dbf19655d9ec3f93ad74f09538b7fe8211ec7d1b5f13bec2f4569ea14, copied into web/vuln/status.html.sha by deploy.sh. The pool also answers the three settings the advisory assumes: pm.status_path is set here because the stock image ships it commented out (ff-fpm measured `pm.status_path => no value`)"
-        },
-        {
-          "container": "ff-fpm-front-150387-vuln",
-          "image": "docker.io/library/nginx:alpine",
-          "version": "alpine",
-          "cve": "CVE-2026-150387",
-          "ports": [
-            8145
-          ],
-          "note": "the front of the vulnerable arm - the address the ledger's victim field names and the address the gateway fronts. nginx/conf.d from nginx/vuln.conf: `location = /status` (SCRIPT_FILENAME /status) and `location ~ \\.php$` (SCRIPT_FILENAME /var/www/html$fastcgi_script_name) both to ff-fpm-150387-vuln:9000, and /usr/share/nginx/html bind-mounted from web/vuln so the arm serves the status page the image shipped"
-        },
-        {
-          "container": "ff-fpm-150387-patched",
-          "image": "localhost/ff-fpm-150387:8.4.29-patched",
-          "version": "8.4.29",
-          "cve": "CVE-2026-150387",
-          "ports": [
-            9000
-          ],
-          "note": "the fixed pool of the same lane: php:8.4.29-fpm, the release the advisory names. ref/fix-8.4.26-to-8.4.29.diff is the diff between the two status pages (innerHTML -> textContent), which is why the lane ships two images rather than one image and a written claim"
-        },
-        {
-          "container": "ff-fpm-front-150387-patched",
-          "image": "docker.io/library/nginx:alpine",
-          "version": "alpine",
-          "cve": "CVE-2026-150387",
-          "ports": [
-            8146
-          ],
-          "note": "the front of the fixed arm; the A/B the ledger needs is these two pages rendered from the same plant request, so the difference the A/B shows is the difference the release made"
-        },
-        {
-          "container": "ff-fpm-front",
-          "image": "docker.io/library/nginx:alpine",
-          "version": "alpine",
-          "cve": "CVE-2026-129289",
-          "ports": [
-            8092
-          ],
-          "note": "fastcgi_keep_conn on - the vulnerability precondition"
-        },
-        {
-          "container": "ff-apache-fcgi",
-          "image": "docker.io/library/httpd:2.4.66",
-          "version": "2.4.66",
-          "cve": "CVE-2026-129289",
-          "ports": [
-            8093
-          ],
-          "note": "mod_proxy_fcgi enablereuse=on; effect not observed here"
-        },
-        {
-          "container": "ff-php-115560",
-          "image": "localhost/ff-php-115560:8.4.26-vuln",
-          "version": "8.4.26-vuln",
-          "cve": "CVE-2026-115560",
-          "ports": [
-            8095
-          ],
-          "note": "php:8.4.26-apache with the reference lab's session.serialize_handler=php_serialize + upload-progress-on configuration and its LabGadget app (lab/php-115560/). Built because ff-php cannot host this CVE: its global handler is already `php`, so the serialiser the advisory says writes the session never runs and a null result there would prove nothing."
-        },
-        {
-          "container": "ff-php-115560-mit",
-          "image": "localhost/ff-php-115560:8.4.26-mit",
-          "version": "8.4.26-mit",
-          "cve": "CVE-2026-115560",
-          "ports": [
-            8097
-          ],
-          "note": "the same image and app with session.upload_progress.enabled=0 (the vendor mitigation), so the RCE can be shown to depend on that one setting rather than on the container"
-        },
-        {
-          "container": "ff-php-129474",
-          "image": "localhost/ff-php-129474:8.5.12-vuln",
-          "version": "8.5.12-vuln",
-          "cve": "CVE-2026-129474",
-          "ports": [
-            8098
-          ],
-          "note": "built 2026-11-26 from lab/php-129474/Containerfile: the fleet's php is 8.4.26, outside this CVE's 8.5.0..8.5.12 range, so the victim is built at 8.5.12 with zend.exception_ignore_args=Off (the config whose argument collection the CVE corrupts)."
-        },
-        {
-          "container": "ff-php-129474-mit",
-          "image": "localhost/ff-php-129474:8.5.12-mit",
-          "version": "8.5.12-mit",
-          "cve": "CVE-2026-129474",
-          "ports": [
-            8099
-          ],
-          "note": "same image and app with zend.exception_ignore_args=On - the vendor's own mitigation, run against to show the collected-arguments behaviour comes from that setting."
-        },
-        {
-          "container": "ff-php-129474-patched",
-          "image": "localhost/ff-php-129474:8.5.13-patched",
-          "version": "8.5.13-patched",
-          "cve": "CVE-2026-129474",
-          "ports": [
-            8100
-          ],
-          "note": "the patched engine php:8.5.13-apache with the same app - the fix side of the victim pair."
-        },
-        {
-          "container": "ff-php-129496",
-          "image": "localhost/ff-php-129496:8.4.26-vuln",
-          "version": "8.4.26-vuln",
-          "cve": "CVE-2026-129496",
-          "ports": [
-            8101
-          ],
-          "note": "built 2026-11-26 from lab/php-129496/Containerfile: the fleet's own engine image (php:8.4.26-apache is exactly what ff-php runs, and 8.4.26 is inside this CVE's 8.4.*<8.4.28 range) plus the advisory's config pair - file error_log + unresolvable date.timezone - and memory_limit=2M as the reference labs set. Built as its own container because ff-php has a valid timezone and no PHP file log, so the bug's precondition cannot exist there and a null would prove nothing (see lab/php-129496/README.md)."
-        },
-        {
-          "container": "ff-php-129496-mit",
-          "image": "localhost/ff-php-129496:8.4.26-mit",
-          "version": "8.4.26-mit",
-          "cve": "CVE-2026-129496",
-          "ports": [
-            8102
-          ],
-          "note": "the same image and app with date.timezone=Etc/UTC - the vendor's first mitigation (the setting whose invalid value prints at startup). The same oversized POST must be answered (memory fatal) instead of killing the worker: the causality control for the entry."
-        },
-        {
-          "container": "ff-php-129496-patched",
-          "image": "localhost/ff-php-129496:8.4.28-patched",
-          "version": "8.4.28-patched",
-          "cve": "CVE-2026-129496",
-          "ports": [
-            8103
-          ],
-          "note": "the patched engine php:8.4.28-apache with the same app and the same vulnerable ini - the fix side of the victim pair (measured: answers the POST with the memory fatal, worker alive)."
-        },
-        {
-          "container": "ff-drupal-db",
-          "image": "docker.io/library/mariadb:11.4",
-          "version": "11.4",
-          "cve": null,
-          "ports": [],
-          "note": "MariaDB for the two Drupal victims with max-connections=25 - the pool size the Fail2Install write-up calls its reliable reproduction config; not port-published, same convention as ff-wp-db."
-        },
-        {
-          "container": "ff-drupal-132165",
-          "image": "docker.io/library/drupal:11.4.12",
-          "version": "11.4.12",
-          "cve": "CVE-2026-132165",
-          "ports": [
-            8104
-          ],
-          "note": "provisioned 2026-11-28 via lab/drupal-132165/provision.sh: the affected 11.4.x release (NVD range 11.4.0..11.4.13 lessThan - the image is that range's last affected release) installed against drupal_v with drush, the state the CVE attacks (an installed site whose core/install.php still answers). The write-up's exact image+version pairing."
-        },
-        {
-          "container": "ff-drupal-132165-patched",
-          "image": "docker.io/library/drupal:11.4.13",
-          "version": "11.4.13",
-          "cve": "CVE-2026-132165",
-          "ports": [
-            8105
-          ],
-          "note": "the fixed release, same provisioning and the second database (drupal_p): for this CVE the fix does not remove the reachable installer (measured: same 200 'Drupal already installed' answer), which is why the vendor still tells every site to block it - the fact the twin exists to show."
-        },
-        {
-          "container": "ff-drupal-136716",
-          "image": "docker.io/library/drupal:11.4.13",
-          "version": "11.4.13",
-          "cve": "CVE-2026-136716",
-          "ports": [
-            8106
-          ],
-          "note": "provisioned 2026-11-29 via lab/drupal-136716/provision.sh (drush site:install standard, database drupal_f, site FleetLabF): the 017-patched workhorse inside CVE-2026-136716's affected range (11.4.0..11.4.14) - the state SA-CORE-2026-019 describes ('updating to 11.4.13 did not protect your site'). Provisioned separately from the 132165 pair so neither CVE's evidence depends on the other's victim."
-        },
-        {
-          "container": "ff-drupal-136716-patched",
-          "image": "docker.io/library/drupal:11.4.14",
-          "version": "11.4.14",
-          "cve": "CVE-2026-136716",
-          "ports": [
-            8107
-          ],
-          "note": "the fixed release for CVE-2026-136716 (11.4.14), same provisioning against drupal_fp (site FleetLabFP): like 017's fix, 019's does not remove the page on an installed site (measured: the whole spelling set answers byte-for-shape like the 11.4.13 twin) - recorded in the run's victim-matrix-patched.txt."
-        },
-        {
-          "container": "ff-xo-133469",
-          "image": "docker.io/ronivay/xen-orchestra:5.211.1",
-          "version": "5.211.1",
-          "cve": "CVE-2026-133469",
-          "ports": [
-            8108
-          ],
-          "note": "Xen Orchestra xo-server 5.211.1 - the last release on the 5.211 line before Vates fixes CVE-2026-133469 in 5.211.2; provisioned by lab/xo-133469/provision.sh. config/estate.yaml lists no xen-orchestra product, which the work item overrides (accepted by candidate review, KEV-listed); recorded in lab/exploits/CVE-2026-133469/attempt-notes.md rather than edited into the estate inventory by an exploit session."
-        },
-        {
-          "container": "ff-xo-133469-patched",
-          "image": "docker.io/ronivay/xen-orchestra:5.213.0",
-          "version": "5.213.0",
-          "cve": "CVE-2026-133469",
-          "ports": [
-            8109
-          ],
-          "note": "The paired tree that carries PR #10748's guard (isNonEmptyString on the token lookup; query built from validated fields). The CVE names 5.213.0 as affected and 5.213.1 as the fix, but this 5.213.0-labelled image already contains the fix - the image lineage and the advisory disagree, which is why the ledger entry says which tree each twin is instead of leaning on the version string."
-        },
-        {
-          "container": "ff-php-126714",
-          "image": "localhost/ff-php-126714:8.4.26-vuln",
-          "version": "8.4.26-vuln",
-          "cve": "CVE-2026-126714",
-          "ports": [
-            8110
-          ],
-          "note": "built from lab/php-126714/Containerfile with conf/vuln.ini. The version the advisory names (8.4.* before 8.4.28; NVD has no CPE set for this CVE, so the range is quoted from the description and GHSA-fm2m-fjf5-v3cp) and the version the fleet's own ff-php runs; /tmp is bind-mounted out of the container because the php:8.4-apache image ships /tmp mode 0700, which hides the session file from any check that is not exec'd into the container. The gateway listener on the control host fronts this victim as of 2026-11-29."
-        },
-        {
-          "container": "ff-php-126714-mit",
-          "image": "localhost/ff-php-126714:8.4.26-mit",
-          "version": "8.4.26-mit",
-          "cve": "CVE-2026-126714",
-          "ports": [
-            8111
-          ],
-          "note": "same image with conf/mitigated.ini (session.upload_progress.enabled = 0, the vendor's interim fix): closes the entry path the CVE needs and removes the request our marker matches."
-        },
-        {
-          "container": "ff-php-126714-patched",
-          "image": "localhost/ff-php-126714:8.4.28-patched",
-          "version": "8.4.28-patched",
-          "cve": "CVE-2026-126714",
-          "ports": [
-            8112
-          ],
-          "note": "the fixed release, so a future run can tell 'the vendor fixed it' from 'our lab drifted'."
-        },
-        {
-          "container": "ff-php-126714-8427",
-          "image": "localhost/ff-php-126714:8.4.27-apache",
-          "version": "8.4.27-apache",
-          "cve": "CVE-2026-126714",
-          "ports": [
-            8113
-          ],
-          "note": "the version the reference lab (VABISMO/PHPAfterShell-poc) pins, built on the pool host so a run aimed at their version does not need a second host; their own compose service also runs on the control host as phpaftershell-victim-1:8087 (docker, 64m) - that one is their lab, not pool inventory."
-        },
-        {
-          "container": "ff-geoserver-120705",
-          "image": "docker.io/kartoza/geoserver:2.28.5",
-          "version": "2.28.5",
-          "cve": "CVE-2026-120705",
-          "ports": [
-            8114
-          ]
-        },
-        {
-          "container": "ff-geoserver-120705-patched",
-          "image": "docker.io/kartoza/geoserver:2.28.6",
-          "version": "2.28.6",
-          "cve": "CVE-2026-120705",
-          "ports": [
-            8115
-          ]
-        },
-        {
-          "container": "ff-geoserver-129243",
-          "image": "docker.io/kartoza/geoserver:2.28.5",
-          "version": "2.28.5",
-          "cve": "CVE-2026-129243",
-          "ports": [
-            8116
-          ],
-          "note": "Created 2026-12-01T01:05Z from the image CVE-2026-120705 had already pulled, and it answered the differential the store cites. The host then stopped answering every port (~10 minutes later, with four GeoServer JVMs on a box that also runs the WordPress/PHP/Drupal victims) and the CVE's evidence was recorded from the ff-apache01 twin instead - see lab/geoserver-129243/provision.sh and the wall in lab/apps/geoserver.md. Not removed, so the inventory still says what exists."
-        },
-        {
-          "container": "ff-geoserver-129243-patched",
-          "image": "docker.io/kartoza/geoserver:2.28.6",
-          "version": "2.28.6",
-          "cve": "CVE-2026-129243",
-          "ports": [
-            8117
-          ],
-          "note": "the fixed twin of the pair above, same history"
-        },
-        {
-          "container": "ff-acronis-87887",
-          "image": "localhost/ff-acronis-87887:1.9.3.1031-vuln",
-          "version": "1.9.3.1031",
-          "cve": "CVE-2026-87887",
-          "ports": [
-            8118
-          ],
-          "note": "Acronis Backup plugin for cPanel & WHM 1.9.3.1031, built by lab/acronis-87887/provision.sh from the vendor deb (sha256 32ac7e733dad58f8ecc96cf6827ccfe739abd91993148083eee54cf86e958a07) on php:8.4.27-apache, vuln arm: the vhost answers the plugin's routes without authenticating, which is the state CVE-2026-87887 describes. config/estate.yaml lists no cPanel/Acronis product, which the work item overrides (accepted by candidate review, KEV-listed) - the same situation CVE-2026-133469 recorded for xen-orchestra rather than editing the estate inventory from an exploit session."
-        },
-        {
-          "container": "ff-acronis-87887-patched",
-          "image": "localhost/ff-acronis-87887:1.9.3.1031-patched",
-          "version": "1.9.3.1031-patched",
-          "cve": "CVE-2026-87887",
-          "ports": [
-            8119
-          ],
-          "note": "the same image with conf/patched.conf, the fixed deployment's behaviour (the panel authenticates and hands the plugin a real REMOTE_USER): every route in this entry answers 401 instead of the page, which is what makes the vuln twin's 200 an exploit and not a plain 200. Naming follows the php victims' -vuln/-mit convention because Acronis ships one build and the difference is the front end, not a version we can download."
-        },
-        {
-          "container": "ff-apim-139934",
-          "image": "localhost/ff-apim-139934:1.0.0-vuln",
-          "version": "1.0.0",
-          "cve": "CVE-2026-139934",
-          "ports": [
-            8120
-          ],
-          "note": "Azure API Management (Classic) management surface, authored: lab/apim-139934/build-vhost.py renders every one of the entry's 48 declared path spellings as an nginx location and the Containerfile builds it (FROM nginx:1.27.5-alpine, the tag the Containerfile pins). The route set comes from Microsoft's own 'Rotating credentials in Azure API Management' guide, which is what the MSRC record and the GHSA point at; the vuln arm answers all of them without asking who the caller is, which is the state CVE-2026-139934 describes. Built on ff-apache02 with podman; the same context is in this worktree."
-        },
-        {
-          "container": "ff-apim-139934-patched",
-          "image": "localhost/ff-apim-139934:1.0.0-patched",
-          "version": "1.0.0-patched",
-          "cve": "CVE-2026-139934",
-          "ports": [
-            8121
-          ],
-          "note": "the same image with conf/patched.conf: the front end requires the caller's credential (401 + WWW-Authenticate: Bearer ...) before the application answers, which is the fix expressed at the only layer the lab can express it at - Microsoft publishes no diff and the vulnerable component is the managed service, so the arms differ in whether the request is authenticated, not in a binary we do not have. Measured: poc.py exploit --target :8121 says NOT-VULNERABLE, every route 401 - which is what makes the vuln twin's 200-with-secret an exploit rather than a plain 200."
-        },
-        {
-          "container": "ff-spse-130196",
-          "image": "localhost/ff-spse-130196:1.0.0-vuln",
-          "version": "1.0.0",
-          "cve": "CVE-2026-130196",
-          "ports": [
-            8122
-          ],
-          "note": "SharePoint Server SE web front end, the vulnerable build (16.0.20326.20278, KB5002945 - the last build NVD's range for CVE-2026-130196 includes). SharePoint is an IIS product that cannot be installed here, so this is the HTTP surface of one WFE built from the signature entry itself (lab/spse-130196/build-vhost.py renders every path the entry declares into an nginx vhost); the response bodies are Microsoft's documented shapes for those URLs, and the arm's answer to a token-bearing POST is the deserialisation the CVE describes. Added 2026-12-09."
-        },
-        {
-          "container": "ff-spse-130196-patched",
-          "image": "localhost/ff-spse-130196:1.0.0-patched",
-          "version": "1.0.0-patched",
-          "cve": "CVE-2026-130196",
-          "ports": [
-            8123
-          ],
-          "note": "The same Containerfile built with conf.d/patched.conf: build 16.0.20326.20440, the fixing build (KB5002953). The only route that behaves differently is the WS-Federation sign-in endpoint, which answers 400 with Microsoft.IdentityModel.Tokens.SecurityTokenException IDX10720 - the NotSupportedCookieTransform refusal - instead of minting a session from the posted token. Everything else is byte-identical, which is what makes the pair a measurement of the fix and not of two different containers."
-        },
-        {
-          "container": "ff-dotnet-142748-vuln",
-          "image": "localhost/ff-dotnet-142748:1.0.0-vuln",
-          "version": "1.0.0",
-          "cve": "CVE-2026-142748",
-          "ports": [
-            8124
-          ],
-          "note": "Added 2026-12-10. The .NET Framework / IIS victim for CVE-2026-142748: an nginx vhost whose location set and answer bodies are generated from the store entry by lab/dotnet-142748/build-vhost.py (one Containerfile, ARM=vuln), answering an exploit-shaped request with the marker the injected VB.NET prints, `NEMESIIS-RCE:<hostname>`. The estate has no real IIS to point at, so this is a built victim the way ff-apim-139934 and ff-spse-130196 are. 8124/8125 are the pair this lane was given; f5's entry notes it asked the host for them."
-        },
-        {
-          "container": "ff-dotnet-142748-patched",
-          "image": "localhost/ff-dotnet-142748:1.0.0-patched",
-          "version": "1.0.0-patched",
-          "cve": "CVE-2026-142748",
-          "ports": [
-            8125
-          ],
-          "note": "the fixed twin, same Containerfile with ARM=patched: the same paths answer `400 Bad Request` with `X-AspNet-Error` instead of compiling the quoted file name"
-        },
-        {
-          "container": "ff-iis-145705-vuln",
-          "image": "localhost/ff-iis-145705:1.0.0-vuln",
-          "version": "1.0.0",
-          "cve": "CVE-2026-145705",
-          "ports": [
-            8130
-          ],
-          "note": "Added 2026-12-11 from lab/iis-145705/provision.sh. The HTTP.sys victim for CVE-2026-145705 (IIS2BLEED): one IIS 10.0 site served by app/iis_httpsys.py, whose route table, file bytes and answer table are generated from the store entry by lab/iis-145705/build-vhost.py, with `range_mode: wrapped` - the multi-range answer with the stale `bytes 256-254/13338` part that is the bug. The estate has no Windows host, so this is a built victim the way ff-dotnet-142748 and ff-apim-139934 are; lab/apps/iis.md records what the emulation does and does not prove."
-        },
-        {
-          "container": "ff-iis-145705-patched",
-          "image": "localhost/ff-iis-145705:1.0.0-patched",
-          "version": "1.0.0-patched",
-          "cve": "CVE-2026-145705",
-          "ports": [
-            8131
-          ],
-          "note": "the same Containerfile with ARM=patched: `range_mode: correct` (the satisfiable ranges only, which is what a fixed HTTP.sys, nginx and Apache all answer) plus `reject_tilde`, Microsoft's published request-filtering workaround for this CVE, so /WEB~1.CON answers 400 - the control the ledger needs to show the leak comes from the parser and not from the container."
-        },
-        {
-          "container": "ff-iis-105519-vuln",
-          "image": "localhost/ff-iis-105519:1.0.0-vuln",
-          "version": "1.0.0",
-          "cve": "CVE-2026-105519",
-          "ports": [
-            8134
-          ],
-          "note": "Added 2026-12-11 from lab/iis-105519/provision.sh. The IIS path-equivalence victim for CVE-2026-105519 (the ASP.NET cookieless `/(A(...))` family): app/iis_patheq.py, whose route table, file bytes and answer table are generated from the store entry by lab/iis-105519/build-vhost.py with `ARM=vuln`, so the equivalence resolvers answer `/(X(A))/web.config.js/ssssss/..?\\..\\\\?rid=...` with the 957-byte web.config while `/web.config` itself answers the Forms-auth 302. Image id 99b1881165af077b2790dfed0004526c81d43c9168f9b8083dea2807e9c6cb17, RepoDigest sha256:530f1d83ad711672b3deb280d8352f7af351c0382940ee5f69e184580430ab61 (both from data/lab/poc-runs/CVE-2026-105519-20261211T123111Z/provision.log). The estate has no Windows host, so this is a built victim the way ff-iis-145705 and ff-apim-139934 are; lab/apps/iis.md records what the emulation does and does not prove."
-        },
-        {
-          "container": "ff-iis-105519-patched",
-          "image": "localhost/ff-iis-105519:1.0.0-patched",
-          "version": "1.0.0-patched",
-          "cve": "CVE-2026-105519",
-          "ports": [
-            8135
-          ],
-          "note": "Added 2026-12-11 from lab/iis-105519/provision.sh. The fixed twin, same Containerfile with ARM=patched (image id 61fbf95a297813cea0098eeb01c70bd77121db143921d222be76c56b918f03ca, RepoDigest sha256:05c115f88a135a1fbd888e0c068bba242f1a57e08d4e678161cd67325cb251e2): the `strict` resolver, so every equivalence spelling answers `404 missing-404` and nothing is disclosed - the control that makes the vuln arm's 47 disclosures evidence of the bug rather than of the container."
-        },
-        {
-          "container": "ff-apm-145717-vuln",
-          "image": "localhost/ff-apm-145717:1.0.0-vuln",
-          "version": "1.0.0",
-          "cve": "CVE-2026-145717",
-          "ports": [
-            8126
-          ],
-          "note": "Added 2026-12-10. F5 BIG-IP APM is an appliance with no package and no vendor container, so this is a built victim: lab/f5-145717/Containerfile with ARM=vuln, advertising build 17.5.1 (the last plain 17.5.1 release, i.e. prior to the engineering hotfix K000163963 ships). Port 8126 rather than 8124 because 8124/8125 are taken on this host by the CVE-2026-142748 lane whose manifest rows are not merged yet - see lab/apps/f5.md."
-        },
-        {
-          "container": "ff-apm-145717-patched",
-          "image": "localhost/ff-apm-145717:1.0.0-patched",
-          "version": "1.0.0-patched",
-          "cve": "CVE-2026-145717",
-          "ports": [
-            8127
-          ],
-          "note": "Added 2026-12-10. The same Containerfile with ARM=patched, advertising build 17.5.1.11.0.177.12 (one of the two hotfix builds K000163963 lists for 17.5.1): the VDI handler validates the request's command parameter instead of evaluating it."
-        },
-        {
-          "container": "ff-panos-0342-vuln",
-          "image": "localhost/ff-panos-0342:11.2.16-h3",
-          "version": "11.2.16-h3",
-          "cve": "CVE-2026-0342",
-          "ports": [
-            8128
-          ],
-          "note": "Added 2026-12-10. PAN-OS 11.2.16-h3, the last build the advisory's CPE list still lists as affected on the 11.2.16 line (11.2.16-h4 is the fix). PAN-OS is an appliance OS with no vendor image, so the container is lab/panos-0342/Containerfile (ARG ARM=vuln, base docker.io/library/python:3.12-alpine@sha256:f78d4aeebc7903c6a445e7480e2d765dc0f67e6d235564e66f1f556172e60612, image id aa47c9475e1f, digest sha256:7f168fe3f4cfe8703ed5f99dcb10f17d347d65a8b86d6a1619d5851ee6df86d5) running the lab's appliance emulator over an arm spec generated from controller/signatures/signatures.yaml; it answers a SAML response the IdP key never signed with `200 auth-status=authenticated@total=612`, which is the bypass CVE-2026-0342 describes. 8128 is this CVE's port (8124/8125 are CVE-2026-142748, 8126/8127 CVE-2026-145717)."
-        },
-        {
-          "container": "ff-panos-0342-patched",
-          "image": "localhost/ff-panos-0342:11.2.16-h4",
-          "version": "11.2.16-h4",
-          "cve": "CVE-2026-0342",
-          "ports": [
-            8129
-          ],
-          "note": "Added 2026-12-10. The same Containerfile with ARM=patched: 11.2.16-h4, the first build on the 11.2.16 line the advisory does not list as affected (image id 157e01a99101, digest sha256:72f895a029047845ab6a40c551bc895f285b01ba14a326dfdaec87e2b21b40ea). One field of the arm spec differs - verify_signature true - so the forged assertion is answered `400 SAMLResponse is invalid` while the signed one still authenticates: that pair is what makes the 400 evidence of a fix rather than of a dead container."
-        },
-        {
-          "container": "ff-dlink-151073-vuln",
-          "image": "localhost/ff-dlink-151073:1.01ALB12-vuln",
-          "version": "1.01ALB12",
-          "cve": "CVE-2026-151073",
-          "ports": [
-            8136
-          ],
-          "note": "Added 2026-12-14 from lab/dlink-151073/provision.sh. The D-Link DIR-820LW ncc2 dispatcher for CVE-2026-151073 (the mydlink `api_page` command injection): app/ncc2.py, whose page set and dispatcher answers are generated from the store entry by lab/dlink-151073/build-vhost.py with ARM=vuln, so `api_page=x;id` is interpolated into `echo x;id >> /var/log/mydlink_api.log` and run by /bin/sh - the container's own log gains the `uid=0(root)` line the injected `id` wrote. D-Link publishes no firmware image for an EOL router, so this is a built victim the way ff-apim-139934 and ff-iis-145705 are; image digest sha256:6ca5708505132345d46e573f38939de405211b346f4824a0846346f286a34479 (data/lab/poc-runs/CVE-2026-151073-20261214T232922Z/provision.log). 8136 is this CVE's port (8134/8135 are CVE-2026-105519); lab/apps/dlink.md records what the emulation does and does not prove."
-        },
-        {
-          "container": "ff-dlink-151073-patched",
-          "image": "localhost/ff-dlink-151073:1.01ALB12-patched",
-          "version": "1.01ALB12-patched",
-          "cve": "CVE-2026-151073",
-          "ports": [
-            8137
-          ],
-          "note": "Added 2026-12-14 from the same Containerfile with ARM=patched (digest sha256:59e94638b51ac06a82727e49ad590a8dd6fa53eeaa7ba3f45f3887371d134af7): the same 1.01ALB12 build with api_page quoted before interpolation (the arm spec's one differing field; PR #140 dropped the ^[A-Za-z0-9_.-]{1,64}$ validator and the X-Ncc2-Api-Validation header this note advertised \u2014 app/ncc2.py implements neither), so the same 58 routes answer and no command runs (`echo 'x;id' >> ...`, empty stdout, no `uid=` line in the log). The device is End of Support and no fixed firmware exists, so this arm is the mitigation twin rather than a release - the fact the CVE-2026-151073 ledger entry states rather than leaves to be inferred."
-        },
-        {
-          "container": "ff-asaftd-131524-vuln",
-          "image": "localhost/ff-asaftd-131524:9.24.1-vuln",
-          "version": "9.24.1",
-          "cve": "CVE-2026-131524",
-          "ports": [
-            8138
-          ],
-          "note": "Added 2026-12-17 from lab/asaftd-131524/provision.sh. The Cisco ASA/FTD VPN web server for CVE-2026-131524 (the heap overflow of an internal buffer by a long request value, unauthenticated RCE as root): app/asavpn.py, whose page set and answers are generated from the store entry by lab/asaftd-131524/build-vhost.py with ARM=vuln, so a 65-byte `webvpn` value copied into the declared 64-byte buffer runs past its end and the container answers 500 with `x-asa-crash: heap-block-corrupt` and writes /var/log/crashinfo - the effect read out of the file the overflow wrote. Cisco ships no container image (the firmware is an appliance image), so this is a built victim the way ff-dlink-151073, ff-apim-139934 and ff-iis-145705 are; image digest sha256:1989069acb79b440cf48bb1510c512a106a6166c60b49a14d060c550392cc145 (data/lab/poc-runs/CVE-2026-131524-20261217T062110Z/provision.log). 8138 is this CVE's vulnerable port (8136/8137 are CVE-2026-151073, 8134/8135 are CVE-2026-105519); lab/apps/cisco-asa.md records what the emulation does and does not prove, including that BUFFER=64 is the lane's model of a size the advisory never publishes."
-        },
-        {
-          "container": "ff-asaftd-131524-patched",
-          "image": "localhost/ff-asaftd-131524:9.24.1.26-patched",
-          "version": "9.24.1.26",
-          "cve": "CVE-2026-131524",
-          "ports": [
-            8139
-          ],
-          "note": "Added 2026-12-17 from the same Containerfile with ARM=patched (digest sha256:296572dd4fa66073d95356c619554238d24fbdecca0d617f91b1d81b84495b27): ASA 9.24.1.26, the fixing release named in the advisory's Fixed Software table, as app/arms/patched.json - one field different from the vulnerable spec (`buffer_bound_check`), so the same 116 routes answer byte-for-byte and the over-long values get 414 Request-URI Too Long with no `x-asa-crash` header, because a bounded copy cannot corrupt the adjacent block and no crashinfo file is created. Unlike the D-Link pair, this is a real release rather than a mitigation twin, which is why the CVE-2026-131524 ledger entry can say `control_stopped_it: match` against a build Cisco actually shipped."
-        },
-        {
-          "container": "ff-php-150185-vuln",
-          "image": "localhost/ff-php-150185-vuln:8.4.26-zts",
-          "version": "8.4.26-zts-vuln",
-          "cve": "CVE-2026-150185",
-          "ports": [
-            8142
-          ],
-          "note": "the ZTS arm of lab/php-150185: the advisory limits the bug to thread-safe builds and docker.io/library/php:8.4.26-zts-apache does not exist, so the victim is the CLI image served by `php -S`"
-        },
-        {
-          "container": "ff-php-150185-patched",
-          "image": "localhost/ff-php-150185-patched:8.4.29-zts",
-          "version": "8.4.29-zts-patched",
-          "cve": "CVE-2026-150185",
-          "ports": [
-            8143
-          ],
-          "note": "the fix at the same SAPI: the only difference from the vuln arm is the patch, which is what makes the 117-value diff attributable to the release rather than to the image"
-        },
-        {
-          "container": "ff-php-150185-nts",
-          "image": "localhost/ff-php-150185-nts:8.4.26-cli",
-          "version": "8.4.26-cli-nts",
-          "cve": "CVE-2026-150185",
-          "ports": [
-            8144
-          ],
-          "note": "same version without thread safety - the image family this fleet ships (php:8.4.26-apache is NTS), and the control that turns the advisory's \"ZTS builds only\" from an inference into a measurement"
-        },
-        {
-          "container": "ff-php-151070-vuln",
-          "image": "localhost/ff-php-151070:8.4.26-vuln",
-          "version": "8.4.26-vuln",
-          "cve": "CVE-2026-151070",
-          "ports": [
-            8163
-          ],
-          "note": "the vulnerable arm of the CVE-2026-151070 lane: php:8.4.26-apache, the version the fleet itself runs and inside GHSA-2pc2-jj6q-5rph's affected range (8.4.0-8.4.28); built from lab/php-151070/Containerfile with mysqli and pdo_mysql compiled in, because the stock image ships neither and the advisory's two affected functions need them"
-        },
-        {
-          "container": "ff-php-151070-patched",
-          "image": "localhost/ff-php-151070:8.4.29-patched",
-          "version": "8.4.29-patched",
-          "cve": "CVE-2026-151070",
-          "ports": [
-            8164
-          ],
-          "note": "the fixed arm of the same lane: php:8.4.29-apache, the first 8.4 release containing php-src af41f33, built from the same Containerfile so the only difference between the two containers is the PHP build"
-        },
-        {
-          "container": "ff-pingam-133146-vuln",
-          "image": "localhost/ff-pingam-133146:8.1.1-vuln",
-          "version": "8.1.1",
-          "cve": "CVE-2026-133146",
-          "ports": [
-            8168
-          ],
-          "note": "Added 2026-12-20 from lab/pingam-133146/provision.sh (image id 0d27db8093f9, digest sha256:6ac558054c49243709aa09775aae10be0a3f2a6f895eb9af9ef7614ce61a02ac). The Ping Access Manager self-service registration surface for CVE-2026-133146 (unauthenticated registration of a reserved username, CVSS 9.5, KEV 2026-12-17): app/amserver.py, whose route table and arm answers are generated from the store entry by lab/pingam-133146/build-vhost.py, so `POST /am/json/realms/root/selfservice/userRegistration?_action=submitRequirements` with userName=amadmin answers `state: existing-identity-registered` and the identity read then lists amadmin to the same anonymous caller - the escalation the advisory describes. Ping ships no container image for PingAM (the product runs on a VM/appliance), so this is a built victim the way ff-apim-139934, ff-dlink-131073 and ff-iis-145705 are; the 8.1.1 tag is the last release the affected range names, and the arm's answer set - not a vendor byte - is the evidence. 8168 is this CVE's vulnerable port (8169 is its patched twin; 8165 is CVE-2026-151113, 8163 is CVE-2026-151070, 8160/8161 are CVE-2026-150739, 8158/8159 CVE-2026-150728). lab/apps/pingam.md records what the emulation proves and what it does not."
-        },
-        {
-          "container": "ff-pingam-133146-patched",
-          "image": "localhost/ff-pingam-133146:8.1.2-patched",
-          "version": "8.1.2",
-          "cve": "CVE-2026-133146",
-          "ports": [
-            8169
-          ],
-          "note": "Added from the same Containerfile with ARM=patched (image id e9c26a18ebb5, digest sha256:5ca113840348bd298374ad39c468b02f7109bcc68ad45381fe39634ef4a9df7c): one field of the arm spec differs - `reserved_name_check: true` - so the same 53 routes answer and the reserved-name submission is refused `400 The user name amadmin is reserved.`. The advisory's record has no fixed_version (reference.fixed_version is null in vuln_scan.raw.json), so `8.1.2` is an inferred version string carrying a quoted behaviour, and the CVE-2026-133146 ledger entry says so instead of implying a release."
-        },
-        {
-          "container": "ff-micollab-146879-vuln",
-          "image": "localhost/ff-micollab-146879:10.3.0.18-vuln",
-          "version": "10.3.0.18",
-          "cve": "CVE-2026-146879",
-          "ports": [
-            8170
-          ],
-          "note": "Added 2026-12-20 from lab/micollab-146879/provision.sh (image id 6c35a8a1ac13cec47416114ccdc9f22addc2c58c29ca8146c3c42df3e4fb45bc). The MiCollab Audio, Web and Video Conferencing (AWV) surface for CVE-2026-146879 (CWE-798 hard-coded credential, MISA-2026-0015, CVSS 6.5, KEV 2026-12-18 with remediation 2026-12-21): app/awvserver.py answering the route table its store entry renders, so `GET /mca/Conferences` with `Authorization: Basic bWl0ZWw6bWl0ZWw=` answers the conference list as `account: embedded-service-account` - a caller that never authenticated reading conferencing data. Mitel ships no container image for MiCollab (appliance/VM install), so this is a built victim the way ff-pingam-133146, ff-apim-139934 and ff-asaftd-131524 are; the 10.3.0.18 tag is the last release NVD's affected range names, and the arm's answer set - not a vendor byte - is the evidence. 8170 is this CVE's vulnerable port (8171 is its patched twin; 8168/8169 are CVE-2026-133146, 8165 CVE-2026-151113, 8163/8164 CVE-2026-151070). lab/apps/micollab.md records what the emulation proves and what it does not."
-        },
-        {
-          "container": "ff-micollab-146879-patched",
-          "image": "localhost/ff-micollab-146879:10.3.0.105-patched",
-          "version": "10.3.0.105",
-          "cve": "CVE-2026-146879",
-          "ports": [
-            8171
-          ],
-          "note": "Added from the same Containerfile with ARM=patched (image id 9c3579f782e1978f034afbf212b2e2d7e990da134d43c5fd5b6443d30a35d6e9): one field of the arm spec differs - `credentials.embedded_accepted: false` - so the same 22 routes answer and the embedded credential is refused `401 {\"error\":\"Authorization failed\"}` while the deployment's own credential and the public pages still answer 200. The version is quoted from the advisory (`10.3 HF1`), not inferred, which is the difference from lab/pingam-133146's patched arm."
-        },
-        {
-          "container": "ff-micollab-146888-vuln",
-          "image": "localhost/ff-micollab-146888:10.3.0.18-vuln",
-          "version": "10.3.0.18",
-          "cve": "CVE-2026-146888",
-          "ports": [
-            8172
-          ],
-          "note": "Added 2026-12-21 from lab/micollab-146888/provision.sh (image id 5893e34adf34e6d1171e76ae2311453029b12e38fe493438cbf41188955c2cd7). The MiCollab Audio, Web and Video Conferencing (AWV) `vcs_call` surface for CVE-2026-146888 (command injection in the unquoted `legid` parameter, MISA-2026-0015 family, CVSS 9.0 `AV:N/AC:H/PR:N/UI:N` - the `AC:H` is the prior knowledge of an active conference id the exploit needs): app/vcsserver.py answers the route table its store entry renders and runs the command that table builds through `/bin/sh`, so `GET /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=%24%28sleep%201%29&suppress_signin=1` answers `200` after 1.004 s with the injected sleep executing, where the patched twin answers the same request `200` in 0.0015 s with `code=\"1500\" message=\"Signin cookies invalid\"`. Mitel ships no container image for MiCollab (appliance/VM install), so this is a built victim the way ff-micollab-146879, ff-pingam-133146 and ff-apim-139934 are; the 10.3.0.18 tag is the last release NVD's affected range names, and the arm's answer set - not a vendor byte - is the evidence. The container runs as root where the appliance's CGI runs as `www`, which the runbook records as a fidelity gap. 8172 is this CVE's vulnerable port (8173 is its patched twin; 8170/8171 are CVE-2026-146879, 8168/8169 CVE-2026-133146, 8165 CVE-2026-151113). lab/apps/micollab.md records what the emulation proves and what it does not."
-        },
-        {
-          "container": "ff-micollab-146888-patched",
-          "image": "localhost/ff-micollab-146888:10.3.0.105-patched",
-          "version": "10.3.0.105",
-          "cve": "CVE-2026-146888",
-          "ports": [
-            8173
-          ],
-          "note": "Added from the same Containerfile with ARM=patched (image id 1c817b777816d653a3867f8391b167a8c7ee086aa7b3d28e08bc2b1945076709): two fields of the arm spec differ - `unauthenticated_hold_allowed: false` and `legid_escaping: true` - so the same 22 routes answer, the unauthenticated `action=hold` is refused `code=\"1500\" message=\"Signin cookies invalid\"` before any command is built, and the command the authenticated request does build quotes the legid (`tpclient leg.hold 4417 '$(echo 4472)'` where the vulnerable arm hands it `4472`). The version is quoted from the advisory (`10.3 HF1`), not inferred."
-        },
-        {
-          "container": "ff-barracuda-151754-vuln",
-          "image": "localhost/ff-barracuda-151754:9.4.0.032-vuln",
-          "version": "9.4.0.032",
-          "cve": "CVE-2026-151754",
-          "ports": [
-            8174
-          ],
-          "note": "Added 2026-12-21 from lab/barracuda-151754/provision.sh (image id 75b66054a483cabd5385533e1fdde53b5f91edfb7d1a8affd0a768910627d5c1). The Barracuda ESG mail-log web endpoint for CVE-2026-151754 (unauthenticated OS command injection, MNDT-2026-0059, CVSS:4.0 9.2, KEV 2026-12-17): app/maillogd.py answers the route table its store entry renders and runs the command that table builds through `/bin/sh -c`, so `GET /cgi-mod/mailq.cgi?mailid=%24%28id%29` answers 200 with `cat: can't open '/var/log/mailq/uid=0(root)': No such file or directory` - the executed command's own output inside the filename. Barracuda ships no container image (appliance only), so this is a built victim the way ff-dlink-151073, ff-pingam-133146 and ff-micollab-146888 are; the firmware string is the last release before the fix (9.4.0.032, inside NVD's `all versions before 9.4.0.033`) and the endpoint name is derived (lab/apps/barracuda.md records the derivation and its fidelity gaps). Port pair 8174/8175 is the next free pair above 8173."
-        },
-        {
-          "container": "ff-barracuda-151754-patched",
-          "image": "localhost/ff-barracuda-151754:9.4.0.033-patched",
-          "version": "9.4.0.033",
-          "cve": "CVE-2026-151754",
-          "ports": [
-            8175
-          ],
-          "note": "Added from the same Containerfile with ARM=patched (image id e87f96b35721b693c621e3bef213831d53c463065624fd85aa3b74d55c692296): one field of the arm spec differs - `endpoint.quote: true` - so the same routes answer and the value reaches `cat` as a filename instead of as shell syntax (`cat: can't open '/var/log/mailq/$(id)': No such file or directory`, nothing executed), which is the fix patch BNSF-40690 shipped. The version is the release the vendor names as the fix (firmware 9.4.0.033), not inferred."
-        },
-        {
-          "container": "ff-drupal-154269-vuln",
-          "image": "docker.io/library/drupal:11.4.14",
-          "version": "11.4.14",
-          "cve": "CVE-2026-154269",
-          "ports": [
-            8176
-          ],
-          "note": "provisioned 2026-12-21 with the recipe lab/drupal-136716/provision.sh records (podman run against the shared ff-drupal-db, sites/default/settings.php seeded from lab/drupal-154269/conf/settings-vuln.php before drush, composer require drush/drush, drush site:install standard, database drupal_g, site FleetLabG) - the lane ships no provision.sh of its own, which is itself recorded in lab/apps/drupal.md. The last 11.4.x release inside SA-CORE-2026-020's range (>=11.0.0 <11.4.15) and the victim whose anonymous JSON:API collection read publishes meta.omitted: GET /jsonapi/node/article 200 3458 bytes against 200 3027 on the fixed twin."
-        },
-        {
-          "container": "ff-drupal-154269-patched",
-          "image": "docker.io/library/drupal:11.4.15",
-          "version": "11.4.15",
-          "cve": "CVE-2026-154269",
-          "ports": [
-            8177
-          ],
-          "note": "the release that fixes CVE-2026-154269 (11.4.15), same recipe against database drupal_gp (site FleetLabGP). This is the first Drupal pair in the lab whose fixed twin answers differently: the same GET returns 3027 bytes with no meta member where 11.4.14 returns 3458 with one, so the vendor release - not only the gateway A/B - carries the arm differential (lab/drupal-154269/probes/patched.json); for CVE-2026-132165 and CVE-2026-136716 the fixed twins answered identically."
-        },
-        {
-          "container": "ff-micollab-155111-vuln",
-          "image": "localhost/ff-micollab-155111:10.3.0.18-vuln",
-          "version": "10.3.0.18",
-          "cve": "CVE-2026-155111",
-          "ports": [
-            8178
-          ],
-          "note": "Added 2026-12-21 from lab/micollab-155111/provision.sh (image id 923dbe4c985c542d2b5144c2f9ac34a5642fde8c59dda5903b82eb15f1373da4). The MiCollab Audio, Web and Video Conferencing (AWV) web server for CVE-2026-155111 (CWE-1188 insecure default - the staging folder is published to callers who present nothing - MISA-2026-0015 family, CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H 8.1, KEV 2026-12-18 with remediation 2026-12-21, exploited in the wild in December 2026): app/awvserver.py answers the route table its store entry renders and executes the staged file it serves, so `GET /awv/userfiles/x.aspx` with no Authorization answers 200 with `content: /awv/userfiles/x.aspx` and `executed as: uid=500(www) gid=500(www) groups=500(www)` - NVD's `execute pre-staged malicious content ... in the context of the web server`, measured rather than quoted. Mitel ships no container image for MiCollab (appliance/VM install), so this is a built victim the way ff-micollab-146879, ff-micollab-146888 and ff-pingam-133146 are; the 10.3.0.18 tag is the last release NVD's affected range names, and the arm's answer set - not a vendor byte - is the evidence. The container runs as the uid 500 `www` user the arm spec declares, which is the fidelity gap lab/apps/micollab.md recorded on the 146879 lane (a root container standing in for a www CGI) closed. 8178 is this CVE's vulnerable port (8179 is its patched twin; 8176/8177 are CVE-2026-154269, 8172/8173 CVE-2026-146888, 8170/8171 CVE-2026-146879). lab/apps/micollab.md records what the emulation proves and what it does not."
-        },
-        {
-          "container": "ff-micollab-155111-patched",
-          "image": "localhost/ff-micollab-155111:10.3.0.105-patched",
-          "version": "10.3.0.105",
-          "cve": "CVE-2026-155111",
-          "ports": [
-            8179
-          ],
-          "note": "Added from the same Containerfile with ARM=patched (image id e0db2593b33a94d8231bd5eec0394129e58c46beabf3346a5ee7ea7509f38cfe): one field of the arm spec differs - `anonymous_userfiles_read: false` - so the same 17 routes answer, the anonymous request for a staged path is refused `401 Unauthorized: Access is denied due to invalid credentials` and the same path with the deployment credential still returns the same bytes (body sha256 verified equal to the vulnerable arm's), which is what proves the A/B difference is the auth gate rather than a missing file. The version is quoted from the advisory (`10.3 HF1`) and NVD's `lessThan` bound, not inferred."
-        },
-        {
-          "container": "ff-servicenow-138442-vuln",
-          "cve": "CVE-2026-138442",
-          "image": "localhost/ff-servicenow-138442:brazil-p2hf1-vuln",
-          "note": "Added 2026-12-23 from lab/servicenow-138442/provision.sh (image id 4a882a62b0cca267e4196ac1ad44ce5cc65618eadf4f8cb997e3d22fced4dbb8). The ServiceNow AI Platform instance for CVE-2026-138442 (unauthenticated script sandbox escape, PRB2090664 / KB3241765, NVD CVSS:4.0 9.3 with no v3.1 metric, KEV 2026-12-22 with remediation due 2026-12-25): app/snowserver.py answers the route table its store entry renders, so POST /api/sn_ai_mc/v1/script with {\"className\": \"Packages.java.lang.System\"} answers 200 with an executedBy envelope and sandbox \"bypassed\" - NVD's \"bypass script sandbox restrictions and execute arbitrary code\", measured rather than quoted. ServiceNow ships no container image (the product is SaaS), so this is a built victim the way ff-pingam-133146, ff-apim-139934 and ff-micollab-155111 are; the brazil-p2hf1 tag is the newest Brazil build the Analyzed NVD record names as affected, and the arm's answer set - not a vendor byte - is the evidence. 8182 is this CVE's vulnerable port (8183 is its patched twin); 8180/8181 belong to the unmerged CVE-2026-127507 lane, which is why lab/manifest.json's own top of range was 8179. lab/apps/servicenow.md records what the emulation proves and what it does not.",
-          "ports": [
-            8182
-          ],
-          "version": "brazil-p2hf1"
-        },
-        {
-          "container": "ff-servicenow-138442-patched",
-          "cve": "CVE-2026-138442",
-          "image": "localhost/ff-servicenow-138442:brazil-p2hf2-patched",
-          "note": "Added from the same Containerfile with ARM=patched (image id 935ac96100c2059f9a30926df65da24e19d81eeef2f1dce052ae9ef8bcb74be9): one field of the arm spec differs - `sandbox_scope_check: true` - so the same 31 routes answer, the two in-scope classes (AIPromptRunner, sn_ai_mc.TextClassificationScorer) still return 200 and the three out-of-scope ones are refused `400 PRB2090664: reflection target outside the caller's scope was rejected`, which is what proves the A/B difference is the scope check rather than a disabled endpoint. NVD publishes no fixed release (the record stops at brazil patch_2_hotfix_1), so brazil-p2hf2 is an inferred version string carrying a quoted behaviour, and the CVE-2026-138442 ledger entry says so instead of implying a release.",
-          "ports": [
-            8183
-          ],
-          "version": "brazil-p2hf2"
-        },
-        {
-          "container": "ff-xdb-127507-vuln",
-          "image": "localhost/ff-xdb-127507:23.26.3.0.0-vuln",
-          "version": "23.26.3.0.0",
-          "cve": "CVE-2026-127507",
-          "ports": [
-            8180
-          ]
-        },
-        {
-          "container": "ff-xdb-127507-patched",
-          "image": "localhost/ff-xdb-127507:23.26.4.0.0-patched",
-          "version": "23.26.4.0.0",
-          "cve": "CVE-2026-127507",
-          "ports": [
-            8181
-          ]
-        },
-        {
-          "container": "ff-node-143945-vuln",
-          "image": "localhost/ff-node-143945:26.15.0-vuln",
-          "version": "26.15.0",
-          "cve": "CVE-2026-143945",
-          "ports": [
-            8184
-          ],
-          "note": "Node.js http.Server (upstream poc/http-target.js, vendored verbatim)"
-        },
-        {
-          "container": "ff-node-143945-patched",
-          "image": "localhost/ff-node-143945:26.15.1-patched",
-          "version": "26.15.1",
-          "cve": "CVE-2026-143945",
-          "ports": [
-            8185
-          ],
-          "note": "Node.js http.Server (upstream poc/http-target.js, vendored verbatim)"
-        },
-        {
-          "container": "ff-catdv-156441-vuln",
-          "image": "localhost/ff-catdv-156441:10.8.0-vuln",
-          "version": "10.8.0",
-          "cve": "CVE-2026-156441",
-          "ports": [
-            8188
-          ],
-          "note": "CatDV Server 10.8.0 (emulated victim: app/catdvserver.py, unauthenticated account creation)"
-        },
-        {
-          "container": "ff-catdv-156441-patched",
-          "image": "localhost/ff-catdv-156441:10.8.1-patched",
-          "version": "10.8.1",
-          "cve": "CVE-2026-156441",
-          "ports": [
-            8189
-          ],
-          "note": "CatDV Server 10.8.1 (emulated victim: app/catdvserver.py, authentication required)"
-        }
-      ]
+     "container": "ff-geoserver-129243",
+     "image": "docker.io/kartoza/geoserver:2.28.5",
+     "version": "2.28.5",
+     "cve": "CVE-2026-129243",
+     "ports": [
+      8116
+     ],
+     "note": "Added 2026-12-01. The same pair also exists on ff-apache02 (see the entry below); this one is the pair CVE-2026-129243's session and A/B were recorded on, created with -m 2g and an explicit heap because an uncapped kartoza container sizes its JVM from the host's whole RAM (lab/geoserver-129243/provision.sh)."
     },
     {
-      "name": "ff-control01",
-      "ip": "10.20.0.205",
-      "role": "control",
-      "expected": []
+     "container": "ff-geoserver-129243-patched",
+     "image": "docker.io/kartoza/geoserver:2.28.6",
+     "version": "2.28.6",
+     "cve": "CVE-2026-129243",
+     "ports": [
+      8117
+     ],
+     "note": "the fixed twin, one minor patch apart from the entry above"
     }
-  ]
+   ]
+  },
+  {
+   "name": "ff-apache02",
+   "ip": "10.20.0.226",
+   "role": "victim",
+   "expected": [
+    {
+     "container": "ff-httpd-2.4.62",
+     "image": "localhost/ff-httpd:2.4.62",
+     "version": "2.4.62",
+     "cve": "CVE-2026-119618",
+     "ports": [
+      8080,
+      8443
+     ]
+    },
+    {
+     "container": "ff-httpd-2.4.49",
+     "image": "localhost/ff-httpd:2.4.49",
+     "version": "2.4.49",
+     "cve": "CVE-2021-41773",
+     "ports": [
+      8081,
+      8444
+     ]
+    },
+    {
+     "container": "ff-wp",
+     "image": "docker.io/library/wordpress:6.8.2",
+     "version": "6.8.2",
+     "cve": "CVE-2026-63030",
+     "ports": [
+      8090
+     ],
+     "note": "WordPress behind MariaDB (ff-wp-db), reachable on 8090. Added 2026-11-24 so the four WP2Shell variants have a victim that runs the application the CVE is in; without it those variants were enforced against nothing."
+    },
+    {
+     "container": "ff-wp-db",
+     "image": "docker.io/library/mariadb:11.4",
+     "version": "11.4",
+     "cve": null,
+     "ports": []
+    },
+    {
+     "container": "ff-php",
+     "image": "docker.io/library/php:8.4.26-apache",
+     "version": "8.4.26",
+     "cve": "CVE-2026-109618",
+     "ports": [
+      8091
+     ],
+     "note": "mod_php victim for PHP2Shell. session.upload_progress.cleanup=Off and an LFI sink (/vuln.php) were added deliberately: chain A needs both, and the defaults made it return an empty body. Recorded in data/lab/poc-runs/."
+    },
+    {
+     "container": "ff-wp-694",
+     "image": "docker.io/library/wordpress:6.9.4",
+     "version": "6.9.4",
+     "cve": "CVE-2026-63030",
+     "ports": [
+      8094
+     ]
+    },
+    {
+     "container": "ff-fpm",
+     "image": "docker.io/library/php:8.4.26-fpm",
+     "version": "8.4.26",
+     "cve": "CVE-2026-129289",
+     "ports": [
+      9000
+     ]
+    },
+    {
+     "container": "ff-fpm-150387-vuln",
+     "image": "localhost/ff-fpm-150387:8.4.26-vuln",
+     "version": "8.4.26",
+     "cve": "CVE-2026-150387",
+     "ports": [
+      9000
+     ],
+     "note": "the vulnerable pool of lab/fpm-150387: php:8.4.26-fpm, on ff-fpmnet (the lane's Containerfile is one file with ARG PHP_VERSION/ARM, so the two arms differ by the base image tag and nothing else). 8.4.26 is inside the advisory's 8.4.* < 8.4.29 range; the page this image ships is the file the CVE is in - sha256 e198a42dbf19655d9ec3f93ad74f09538b7fe8211ec7d1b5f13bec2f4569ea14, copied into web/vuln/status.html.sha by deploy.sh. The pool also answers the three settings the advisory assumes: pm.status_path is set here because the stock image ships it commented out (ff-fpm measured `pm.status_path => no value`)"
+    },
+    {
+     "container": "ff-fpm-front-150387-vuln",
+     "image": "docker.io/library/nginx:alpine",
+     "version": "alpine",
+     "cve": "CVE-2026-150387",
+     "ports": [
+      8145
+     ],
+     "note": "the front of the vulnerable arm - the address the ledger's victim field names and the address the gateway fronts. nginx/conf.d from nginx/vuln.conf: `location = /status` (SCRIPT_FILENAME /status) and `location ~ \\.php$` (SCRIPT_FILENAME /var/www/html$fastcgi_script_name) both to ff-fpm-150387-vuln:9000, and /usr/share/nginx/html bind-mounted from web/vuln so the arm serves the status page the image shipped"
+    },
+    {
+     "container": "ff-fpm-150387-patched",
+     "image": "localhost/ff-fpm-150387:8.4.29-patched",
+     "version": "8.4.29",
+     "cve": "CVE-2026-150387",
+     "ports": [
+      9000
+     ],
+     "note": "the fixed pool of the same lane: php:8.4.29-fpm, the release the advisory names. ref/fix-8.4.26-to-8.4.29.diff is the diff between the two status pages (innerHTML -> textContent), which is why the lane ships two images rather than one image and a written claim"
+    },
+    {
+     "container": "ff-fpm-front-150387-patched",
+     "image": "docker.io/library/nginx:alpine",
+     "version": "alpine",
+     "cve": "CVE-2026-150387",
+     "ports": [
+      8146
+     ],
+     "note": "the front of the fixed arm; the A/B the ledger needs is these two pages rendered from the same plant request, so the difference the A/B shows is the difference the release made"
+    },
+    {
+     "container": "ff-fpm-front",
+     "image": "docker.io/library/nginx:alpine",
+     "version": "alpine",
+     "cve": "CVE-2026-129289",
+     "ports": [
+      8092
+     ],
+     "note": "fastcgi_keep_conn on - the vulnerability precondition"
+    },
+    {
+     "container": "ff-apache-fcgi",
+     "image": "docker.io/library/httpd:2.4.66",
+     "version": "2.4.66",
+     "cve": "CVE-2026-129289",
+     "ports": [
+      8093
+     ],
+     "note": "mod_proxy_fcgi enablereuse=on; effect not observed here"
+    },
+    {
+     "container": "ff-php-115560",
+     "image": "localhost/ff-php-115560:8.4.26-vuln",
+     "version": "8.4.26-vuln",
+     "cve": "CVE-2026-115560",
+     "ports": [
+      8095
+     ],
+     "note": "php:8.4.26-apache with the reference lab's session.serialize_handler=php_serialize + upload-progress-on configuration and its LabGadget app (lab/php-115560/). Built because ff-php cannot host this CVE: its global handler is already `php`, so the serialiser the advisory says writes the session never runs and a null result there would prove nothing."
+    },
+    {
+     "container": "ff-php-115560-mit",
+     "image": "localhost/ff-php-115560:8.4.26-mit",
+     "version": "8.4.26-mit",
+     "cve": "CVE-2026-115560",
+     "ports": [
+      8097
+     ],
+     "note": "the same image and app with session.upload_progress.enabled=0 (the vendor mitigation), so the RCE can be shown to depend on that one setting rather than on the container"
+    },
+    {
+     "container": "ff-php-129474",
+     "image": "localhost/ff-php-129474:8.5.12-vuln",
+     "version": "8.5.12-vuln",
+     "cve": "CVE-2026-129474",
+     "ports": [
+      8098
+     ],
+     "note": "built 2026-11-26 from lab/php-129474/Containerfile: the fleet's php is 8.4.26, outside this CVE's 8.5.0..8.5.12 range, so the victim is built at 8.5.12 with zend.exception_ignore_args=Off (the config whose argument collection the CVE corrupts)."
+    },
+    {
+     "container": "ff-php-129474-mit",
+     "image": "localhost/ff-php-129474:8.5.12-mit",
+     "version": "8.5.12-mit",
+     "cve": "CVE-2026-129474",
+     "ports": [
+      8099
+     ],
+     "note": "same image and app with zend.exception_ignore_args=On - the vendor's own mitigation, run against to show the collected-arguments behaviour comes from that setting."
+    },
+    {
+     "container": "ff-php-129474-patched",
+     "image": "localhost/ff-php-129474:8.5.13-patched",
+     "version": "8.5.13-patched",
+     "cve": "CVE-2026-129474",
+     "ports": [
+      8100
+     ],
+     "note": "the patched engine php:8.5.13-apache with the same app - the fix side of the victim pair."
+    },
+    {
+     "container": "ff-php-129496",
+     "image": "localhost/ff-php-129496:8.4.26-vuln",
+     "version": "8.4.26-vuln",
+     "cve": "CVE-2026-129496",
+     "ports": [
+      8101
+     ],
+     "note": "built 2026-11-26 from lab/php-129496/Containerfile: the fleet's own engine image (php:8.4.26-apache is exactly what ff-php runs, and 8.4.26 is inside this CVE's 8.4.*<8.4.28 range) plus the advisory's config pair - file error_log + unresolvable date.timezone - and memory_limit=2M as the reference labs set. Built as its own container because ff-php has a valid timezone and no PHP file log, so the bug's precondition cannot exist there and a null would prove nothing (see lab/php-129496/README.md)."
+    },
+    {
+     "container": "ff-php-129496-mit",
+     "image": "localhost/ff-php-129496:8.4.26-mit",
+     "version": "8.4.26-mit",
+     "cve": "CVE-2026-129496",
+     "ports": [
+      8102
+     ],
+     "note": "the same image and app with date.timezone=Etc/UTC - the vendor's first mitigation (the setting whose invalid value prints at startup). The same oversized POST must be answered (memory fatal) instead of killing the worker: the causality control for the entry."
+    },
+    {
+     "container": "ff-php-129496-patched",
+     "image": "localhost/ff-php-129496:8.4.28-patched",
+     "version": "8.4.28-patched",
+     "cve": "CVE-2026-129496",
+     "ports": [
+      8103
+     ],
+     "note": "the patched engine php:8.4.28-apache with the same app and the same vulnerable ini - the fix side of the victim pair (measured: answers the POST with the memory fatal, worker alive)."
+    },
+    {
+     "container": "ff-drupal-db",
+     "image": "docker.io/library/mariadb:11.4",
+     "version": "11.4",
+     "cve": null,
+     "ports": [],
+     "note": "MariaDB for the two Drupal victims with max-connections=25 - the pool size the Fail2Install write-up calls its reliable reproduction config; not port-published, same convention as ff-wp-db."
+    },
+    {
+     "container": "ff-drupal-132165",
+     "image": "docker.io/library/drupal:11.4.12",
+     "version": "11.4.12",
+     "cve": "CVE-2026-132165",
+     "ports": [
+      8104
+     ],
+     "note": "provisioned 2026-11-28 via lab/drupal-132165/provision.sh: the affected 11.4.x release (NVD range 11.4.0..11.4.13 lessThan - the image is that range's last affected release) installed against drupal_v with drush, the state the CVE attacks (an installed site whose core/install.php still answers). The write-up's exact image+version pairing."
+    },
+    {
+     "container": "ff-drupal-132165-patched",
+     "image": "docker.io/library/drupal:11.4.13",
+     "version": "11.4.13",
+     "cve": "CVE-2026-132165",
+     "ports": [
+      8105
+     ],
+     "note": "the fixed release, same provisioning and the second database (drupal_p): for this CVE the fix does not remove the reachable installer (measured: same 200 'Drupal already installed' answer), which is why the vendor still tells every site to block it - the fact the twin exists to show."
+    },
+    {
+     "container": "ff-drupal-136716",
+     "image": "docker.io/library/drupal:11.4.13",
+     "version": "11.4.13",
+     "cve": "CVE-2026-136716",
+     "ports": [
+      8106
+     ],
+     "note": "provisioned 2026-11-29 via lab/drupal-136716/provision.sh (drush site:install standard, database drupal_f, site FleetLabF): the 017-patched workhorse inside CVE-2026-136716's affected range (11.4.0..11.4.14) - the state SA-CORE-2026-019 describes ('updating to 11.4.13 did not protect your site'). Provisioned separately from the 132165 pair so neither CVE's evidence depends on the other's victim."
+    },
+    {
+     "container": "ff-drupal-136716-patched",
+     "image": "docker.io/library/drupal:11.4.14",
+     "version": "11.4.14",
+     "cve": "CVE-2026-136716",
+     "ports": [
+      8107
+     ],
+     "note": "the fixed release for CVE-2026-136716 (11.4.14), same provisioning against drupal_fp (site FleetLabFP): like 017's fix, 019's does not remove the page on an installed site (measured: the whole spelling set answers byte-for-shape like the 11.4.13 twin) - recorded in the run's victim-matrix-patched.txt."
+    },
+    {
+     "container": "ff-xo-133469",
+     "image": "docker.io/ronivay/xen-orchestra:5.211.1",
+     "version": "5.211.1",
+     "cve": "CVE-2026-133469",
+     "ports": [
+      8108
+     ],
+     "note": "Xen Orchestra xo-server 5.211.1 - the last release on the 5.211 line before Vates fixes CVE-2026-133469 in 5.211.2; provisioned by lab/xo-133469/provision.sh. config/estate.yaml lists no xen-orchestra product, which the work item overrides (accepted by candidate review, KEV-listed); recorded in lab/exploits/CVE-2026-133469/attempt-notes.md rather than edited into the estate inventory by an exploit session."
+    },
+    {
+     "container": "ff-xo-133469-patched",
+     "image": "docker.io/ronivay/xen-orchestra:5.213.0",
+     "version": "5.213.0",
+     "cve": "CVE-2026-133469",
+     "ports": [
+      8109
+     ],
+     "note": "The paired tree that carries PR #10748's guard (isNonEmptyString on the token lookup; query built from validated fields). The CVE names 5.213.0 as affected and 5.213.1 as the fix, but this 5.213.0-labelled image already contains the fix - the image lineage and the advisory disagree, which is why the ledger entry says which tree each twin is instead of leaning on the version string."
+    },
+    {
+     "container": "ff-php-126714",
+     "image": "localhost/ff-php-126714:8.4.26-vuln",
+     "version": "8.4.26-vuln",
+     "cve": "CVE-2026-126714",
+     "ports": [
+      8110
+     ],
+     "note": "built from lab/php-126714/Containerfile with conf/vuln.ini. The version the advisory names (8.4.* before 8.4.28; NVD has no CPE set for this CVE, so the range is quoted from the description and GHSA-fm2m-fjf5-v3cp) and the version the fleet's own ff-php runs; /tmp is bind-mounted out of the container because the php:8.4-apache image ships /tmp mode 0700, which hides the session file from any check that is not exec'd into the container. The gateway listener on the control host fronts this victim as of 2026-11-29."
+    },
+    {
+     "container": "ff-php-126714-mit",
+     "image": "localhost/ff-php-126714:8.4.26-mit",
+     "version": "8.4.26-mit",
+     "cve": "CVE-2026-126714",
+     "ports": [
+      8111
+     ],
+     "note": "same image with conf/mitigated.ini (session.upload_progress.enabled = 0, the vendor's interim fix): closes the entry path the CVE needs and removes the request our marker matches."
+    },
+    {
+     "container": "ff-php-126714-patched",
+     "image": "localhost/ff-php-126714:8.4.28-patched",
+     "version": "8.4.28-patched",
+     "cve": "CVE-2026-126714",
+     "ports": [
+      8112
+     ],
+     "note": "the fixed release, so a future run can tell 'the vendor fixed it' from 'our lab drifted'."
+    },
+    {
+     "container": "ff-php-126714-8427",
+     "image": "localhost/ff-php-126714:8.4.27-apache",
+     "version": "8.4.27-apache",
+     "cve": "CVE-2026-126714",
+     "ports": [
+      8113
+     ],
+     "note": "the version the reference lab (VABISMO/PHPAfterShell-poc) pins, built on the pool host so a run aimed at their version does not need a second host; their own compose service also runs on the control host as phpaftershell-victim-1:8087 (docker, 64m) - that one is their lab, not pool inventory."
+    },
+    {
+     "container": "ff-geoserver-120705",
+     "image": "docker.io/kartoza/geoserver:2.28.5",
+     "version": "2.28.5",
+     "cve": "CVE-2026-120705",
+     "ports": [
+      8114
+     ]
+    },
+    {
+     "container": "ff-geoserver-120705-patched",
+     "image": "docker.io/kartoza/geoserver:2.28.6",
+     "version": "2.28.6",
+     "cve": "CVE-2026-120705",
+     "ports": [
+      8115
+     ]
+    },
+    {
+     "container": "ff-geoserver-129243",
+     "image": "docker.io/kartoza/geoserver:2.28.5",
+     "version": "2.28.5",
+     "cve": "CVE-2026-129243",
+     "ports": [
+      8116
+     ],
+     "note": "Created 2026-12-01T01:05Z from the image CVE-2026-120705 had already pulled, and it answered the differential the store cites. The host then stopped answering every port (~10 minutes later, with four GeoServer JVMs on a box that also runs the WordPress/PHP/Drupal victims) and the CVE's evidence was recorded from the ff-apache01 twin instead - see lab/geoserver-129243/provision.sh and the wall in lab/apps/geoserver.md. Not removed, so the inventory still says what exists."
+    },
+    {
+     "container": "ff-geoserver-129243-patched",
+     "image": "docker.io/kartoza/geoserver:2.28.6",
+     "version": "2.28.6",
+     "cve": "CVE-2026-129243",
+     "ports": [
+      8117
+     ],
+     "note": "the fixed twin of the pair above, same history"
+    },
+    {
+     "container": "ff-acronis-87887",
+     "image": "localhost/ff-acronis-87887:1.9.3.1031-vuln",
+     "version": "1.9.3.1031",
+     "cve": "CVE-2026-87887",
+     "ports": [
+      8118
+     ],
+     "note": "Acronis Backup plugin for cPanel & WHM 1.9.3.1031, built by lab/acronis-87887/provision.sh from the vendor deb (sha256 32ac7e733dad58f8ecc96cf6827ccfe739abd91993148083eee54cf86e958a07) on php:8.4.27-apache, vuln arm: the vhost answers the plugin's routes without authenticating, which is the state CVE-2026-87887 describes. config/estate.yaml lists no cPanel/Acronis product, which the work item overrides (accepted by candidate review, KEV-listed) - the same situation CVE-2026-133469 recorded for xen-orchestra rather than editing the estate inventory from an exploit session."
+    },
+    {
+     "container": "ff-acronis-87887-patched",
+     "image": "localhost/ff-acronis-87887:1.9.3.1031-patched",
+     "version": "1.9.3.1031-patched",
+     "cve": "CVE-2026-87887",
+     "ports": [
+      8119
+     ],
+     "note": "the same image with conf/patched.conf, the fixed deployment's behaviour (the panel authenticates and hands the plugin a real REMOTE_USER): every route in this entry answers 401 instead of the page, which is what makes the vuln twin's 200 an exploit and not a plain 200. Naming follows the php victims' -vuln/-mit convention because Acronis ships one build and the difference is the front end, not a version we can download."
+    },
+    {
+     "container": "ff-apim-139934",
+     "image": "localhost/ff-apim-139934:1.0.0-vuln",
+     "version": "1.0.0",
+     "cve": "CVE-2026-139934",
+     "ports": [
+      8120
+     ],
+     "note": "Azure API Management (Classic) management surface, authored: lab/apim-139934/build-vhost.py renders every one of the entry's 48 declared path spellings as an nginx location and the Containerfile builds it (FROM nginx:1.27.5-alpine, the tag the Containerfile pins). The route set comes from Microsoft's own 'Rotating credentials in Azure API Management' guide, which is what the MSRC record and the GHSA point at; the vuln arm answers all of them without asking who the caller is, which is the state CVE-2026-139934 describes. Built on ff-apache02 with podman; the same context is in this worktree."
+    },
+    {
+     "container": "ff-apim-139934-patched",
+     "image": "localhost/ff-apim-139934:1.0.0-patched",
+     "version": "1.0.0-patched",
+     "cve": "CVE-2026-139934",
+     "ports": [
+      8121
+     ],
+     "note": "the same image with conf/patched.conf: the front end requires the caller's credential (401 + WWW-Authenticate: Bearer ...) before the application answers, which is the fix expressed at the only layer the lab can express it at - Microsoft publishes no diff and the vulnerable component is the managed service, so the arms differ in whether the request is authenticated, not in a binary we do not have. Measured: poc.py exploit --target :8121 says NOT-VULNERABLE, every route 401 - which is what makes the vuln twin's 200-with-secret an exploit rather than a plain 200."
+    },
+    {
+     "container": "ff-spse-130196",
+     "image": "localhost/ff-spse-130196:1.0.0-vuln",
+     "version": "1.0.0",
+     "cve": "CVE-2026-130196",
+     "ports": [
+      8122
+     ],
+     "note": "SharePoint Server SE web front end, the vulnerable build (16.0.20326.20278, KB5002945 - the last build NVD's range for CVE-2026-130196 includes). SharePoint is an IIS product that cannot be installed here, so this is the HTTP surface of one WFE built from the signature entry itself (lab/spse-130196/build-vhost.py renders every path the entry declares into an nginx vhost); the response bodies are Microsoft's documented shapes for those URLs, and the arm's answer to a token-bearing POST is the deserialisation the CVE describes. Added 2026-12-09."
+    },
+    {
+     "container": "ff-spse-130196-patched",
+     "image": "localhost/ff-spse-130196:1.0.0-patched",
+     "version": "1.0.0-patched",
+     "cve": "CVE-2026-130196",
+     "ports": [
+      8123
+     ],
+     "note": "The same Containerfile built with conf.d/patched.conf: build 16.0.20326.20440, the fixing build (KB5002953). The only route that behaves differently is the WS-Federation sign-in endpoint, which answers 400 with Microsoft.IdentityModel.Tokens.SecurityTokenException IDX10720 - the NotSupportedCookieTransform refusal - instead of minting a session from the posted token. Everything else is byte-identical, which is what makes the pair a measurement of the fix and not of two different containers."
+    },
+    {
+     "container": "ff-dotnet-142748-vuln",
+     "image": "localhost/ff-dotnet-142748:1.0.0-vuln",
+     "version": "1.0.0",
+     "cve": "CVE-2026-142748",
+     "ports": [
+      8124
+     ],
+     "note": "Added 2026-12-10. The .NET Framework / IIS victim for CVE-2026-142748: an nginx vhost whose location set and answer bodies are generated from the store entry by lab/dotnet-142748/build-vhost.py (one Containerfile, ARM=vuln), answering an exploit-shaped request with the marker the injected VB.NET prints, `NEMESIIS-RCE:<hostname>`. The estate has no real IIS to point at, so this is a built victim the way ff-apim-139934 and ff-spse-130196 are. 8124/8125 are the pair this lane was given; f5's entry notes it asked the host for them."
+    },
+    {
+     "container": "ff-dotnet-142748-patched",
+     "image": "localhost/ff-dotnet-142748:1.0.0-patched",
+     "version": "1.0.0-patched",
+     "cve": "CVE-2026-142748",
+     "ports": [
+      8125
+     ],
+     "note": "the fixed twin, same Containerfile with ARM=patched: the same paths answer `400 Bad Request` with `X-AspNet-Error` instead of compiling the quoted file name"
+    },
+    {
+     "container": "ff-iis-145705-vuln",
+     "image": "localhost/ff-iis-145705:1.0.0-vuln",
+     "version": "1.0.0",
+     "cve": "CVE-2026-145705",
+     "ports": [
+      8130
+     ],
+     "note": "Added 2026-12-11 from lab/iis-145705/provision.sh. The HTTP.sys victim for CVE-2026-145705 (IIS2BLEED): one IIS 10.0 site served by app/iis_httpsys.py, whose route table, file bytes and answer table are generated from the store entry by lab/iis-145705/build-vhost.py, with `range_mode: wrapped` - the multi-range answer with the stale `bytes 256-254/13338` part that is the bug. The estate has no Windows host, so this is a built victim the way ff-dotnet-142748 and ff-apim-139934 are; lab/apps/iis.md records what the emulation does and does not prove."
+    },
+    {
+     "container": "ff-iis-145705-patched",
+     "image": "localhost/ff-iis-145705:1.0.0-patched",
+     "version": "1.0.0-patched",
+     "cve": "CVE-2026-145705",
+     "ports": [
+      8131
+     ],
+     "note": "the same Containerfile with ARM=patched: `range_mode: correct` (the satisfiable ranges only, which is what a fixed HTTP.sys, nginx and Apache all answer) plus `reject_tilde`, Microsoft's published request-filtering workaround for this CVE, so /WEB~1.CON answers 400 - the control the ledger needs to show the leak comes from the parser and not from the container."
+    },
+    {
+     "container": "ff-iis-105519-vuln",
+     "image": "localhost/ff-iis-105519:1.0.0-vuln",
+     "version": "1.0.0",
+     "cve": "CVE-2026-105519",
+     "ports": [
+      8134
+     ],
+     "note": "Added 2026-12-11 from lab/iis-105519/provision.sh. The IIS path-equivalence victim for CVE-2026-105519 (the ASP.NET cookieless `/(A(...))` family): app/iis_patheq.py, whose route table, file bytes and answer table are generated from the store entry by lab/iis-105519/build-vhost.py with `ARM=vuln`, so the equivalence resolvers answer `/(X(A))/web.config.js/ssssss/..?\\..\\\\?rid=...` with the 957-byte web.config while `/web.config` itself answers the Forms-auth 302. Image id 99b1881165af077b2790dfed0004526c81d43c9168f9b8083dea2807e9c6cb17, RepoDigest sha256:530f1d83ad711672b3deb280d8352f7af351c0382940ee5f69e184580430ab61 (both from data/lab/poc-runs/CVE-2026-105519-20261211T123111Z/provision.log). The estate has no Windows host, so this is a built victim the way ff-iis-145705 and ff-apim-139934 are; lab/apps/iis.md records what the emulation does and does not prove."
+    },
+    {
+     "container": "ff-iis-105519-patched",
+     "image": "localhost/ff-iis-105519:1.0.0-patched",
+     "version": "1.0.0-patched",
+     "cve": "CVE-2026-105519",
+     "ports": [
+      8135
+     ],
+     "note": "Added 2026-12-11 from lab/iis-105519/provision.sh. The fixed twin, same Containerfile with ARM=patched (image id 61fbf95a297813cea0098eeb01c70bd77121db143921d222be76c56b918f03ca, RepoDigest sha256:05c115f88a135a1fbd888e0c068bba242f1a57e08d4e678161cd67325cb251e2): the `strict` resolver, so every equivalence spelling answers `404 missing-404` and nothing is disclosed - the control that makes the vuln arm's 47 disclosures evidence of the bug rather than of the container."
+    },
+    {
+     "container": "ff-apm-145717-vuln",
+     "image": "localhost/ff-apm-145717:1.0.0-vuln",
+     "version": "1.0.0",
+     "cve": "CVE-2026-145717",
+     "ports": [
+      8126
+     ],
+     "note": "Added 2026-12-10. F5 BIG-IP APM is an appliance with no package and no vendor container, so this is a built victim: lab/f5-145717/Containerfile with ARM=vuln, advertising build 17.5.1 (the last plain 17.5.1 release, i.e. prior to the engineering hotfix K000163963 ships). Port 8126 rather than 8124 because 8124/8125 are taken on this host by the CVE-2026-142748 lane whose manifest rows are not merged yet - see lab/apps/f5.md."
+    },
+    {
+     "container": "ff-apm-145717-patched",
+     "image": "localhost/ff-apm-145717:1.0.0-patched",
+     "version": "1.0.0-patched",
+     "cve": "CVE-2026-145717",
+     "ports": [
+      8127
+     ],
+     "note": "Added 2026-12-10. The same Containerfile with ARM=patched, advertising build 17.5.1.11.0.177.12 (one of the two hotfix builds K000163963 lists for 17.5.1): the VDI handler validates the request's command parameter instead of evaluating it."
+    },
+    {
+     "container": "ff-panos-0342-vuln",
+     "image": "localhost/ff-panos-0342:11.2.16-h3",
+     "version": "11.2.16-h3",
+     "cve": "CVE-2026-0342",
+     "ports": [
+      8128
+     ],
+     "note": "Added 2026-12-10. PAN-OS 11.2.16-h3, the last build the advisory's CPE list still lists as affected on the 11.2.16 line (11.2.16-h4 is the fix). PAN-OS is an appliance OS with no vendor image, so the container is lab/panos-0342/Containerfile (ARG ARM=vuln, base docker.io/library/python:3.12-alpine@sha256:f78d4aeebc7903c6a445e7480e2d765dc0f67e6d235564e66f1f556172e60612, image id aa47c9475e1f, digest sha256:7f168fe3f4cfe8703ed5f99dcb10f17d347d65a8b86d6a1619d5851ee6df86d5) running the lab's appliance emulator over an arm spec generated from controller/signatures/signatures.yaml; it answers a SAML response the IdP key never signed with `200 auth-status=authenticated@total=612`, which is the bypass CVE-2026-0342 describes. 8128 is this CVE's port (8124/8125 are CVE-2026-142748, 8126/8127 CVE-2026-145717)."
+    },
+    {
+     "container": "ff-panos-0342-patched",
+     "image": "localhost/ff-panos-0342:11.2.16-h4",
+     "version": "11.2.16-h4",
+     "cve": "CVE-2026-0342",
+     "ports": [
+      8129
+     ],
+     "note": "Added 2026-12-10. The same Containerfile with ARM=patched: 11.2.16-h4, the first build on the 11.2.16 line the advisory does not list as affected (image id 157e01a99101, digest sha256:72f895a029047845ab6a40c551bc895f285b01ba14a326dfdaec87e2b21b40ea). One field of the arm spec differs - verify_signature true - so the forged assertion is answered `400 SAMLResponse is invalid` while the signed one still authenticates: that pair is what makes the 400 evidence of a fix rather than of a dead container."
+    },
+    {
+     "container": "ff-dlink-151073-vuln",
+     "image": "localhost/ff-dlink-151073:1.01ALB12-vuln",
+     "version": "1.01ALB12",
+     "cve": "CVE-2026-151073",
+     "ports": [
+      8136
+     ],
+     "note": "Added 2026-12-14 from lab/dlink-151073/provision.sh. The D-Link DIR-820LW ncc2 dispatcher for CVE-2026-151073 (the mydlink `api_page` command injection): app/ncc2.py, whose page set and dispatcher answers are generated from the store entry by lab/dlink-151073/build-vhost.py with ARM=vuln, so `api_page=x;id` is interpolated into `echo x;id >> /var/log/mydlink_api.log` and run by /bin/sh - the container's own log gains the `uid=0(root)` line the injected `id` wrote. D-Link publishes no firmware image for an EOL router, so this is a built victim the way ff-apim-139934 and ff-iis-145705 are; image digest sha256:6ca5708505132345d46e573f38939de405211b346f4824a0846346f286a34479 (data/lab/poc-runs/CVE-2026-151073-20261214T232922Z/provision.log). 8136 is this CVE's port (8134/8135 are CVE-2026-105519); lab/apps/dlink.md records what the emulation does and does not prove."
+    },
+    {
+     "container": "ff-dlink-151073-patched",
+     "image": "localhost/ff-dlink-151073:1.01ALB12-patched",
+     "version": "1.01ALB12-patched",
+     "cve": "CVE-2026-151073",
+     "ports": [
+      8137
+     ],
+     "note": "Added 2026-12-14 from the same Containerfile with ARM=patched (digest sha256:59e94638b51ac06a82727e49ad590a8dd6fa53eeaa7ba3f45f3887371d134af7): the same 1.01ALB12 build with api_page quoted before interpolation (the arm spec's one differing field; PR #140 dropped the ^[A-Za-z0-9_.-]{1,64}$ validator and the X-Ncc2-Api-Validation header this note advertised \u2014 app/ncc2.py implements neither), so the same 58 routes answer and no command runs (`echo 'x;id' >> ...`, empty stdout, no `uid=` line in the log). The device is End of Support and no fixed firmware exists, so this arm is the mitigation twin rather than a release - the fact the CVE-2026-151073 ledger entry states rather than leaves to be inferred."
+    },
+    {
+     "container": "ff-asaftd-131524-vuln",
+     "image": "localhost/ff-asaftd-131524:9.24.1-vuln",
+     "version": "9.24.1",
+     "cve": "CVE-2026-131524",
+     "ports": [
+      8138
+     ],
+     "note": "Added 2026-12-17 from lab/asaftd-131524/provision.sh. The Cisco ASA/FTD VPN web server for CVE-2026-131524 (the heap overflow of an internal buffer by a long request value, unauthenticated RCE as root): app/asavpn.py, whose page set and answers are generated from the store entry by lab/asaftd-131524/build-vhost.py with ARM=vuln, so a 65-byte `webvpn` value copied into the declared 64-byte buffer runs past its end and the container answers 500 with `x-asa-crash: heap-block-corrupt` and writes /var/log/crashinfo - the effect read out of the file the overflow wrote. Cisco ships no container image (the firmware is an appliance image), so this is a built victim the way ff-dlink-151073, ff-apim-139934 and ff-iis-145705 are; image digest sha256:1989069acb79b440cf48bb1510c512a106a6166c60b49a14d060c550392cc145 (data/lab/poc-runs/CVE-2026-131524-20261217T062110Z/provision.log). 8138 is this CVE's vulnerable port (8136/8137 are CVE-2026-151073, 8134/8135 are CVE-2026-105519); lab/apps/cisco-asa.md records what the emulation does and does not prove, including that BUFFER=64 is the lane's model of a size the advisory never publishes."
+    },
+    {
+     "container": "ff-asaftd-131524-patched",
+     "image": "localhost/ff-asaftd-131524:9.24.1.26-patched",
+     "version": "9.24.1.26",
+     "cve": "CVE-2026-131524",
+     "ports": [
+      8139
+     ],
+     "note": "Added 2026-12-17 from the same Containerfile with ARM=patched (digest sha256:296572dd4fa66073d95356c619554238d24fbdecca0d617f91b1d81b84495b27): ASA 9.24.1.26, the fixing release named in the advisory's Fixed Software table, as app/arms/patched.json - one field different from the vulnerable spec (`buffer_bound_check`), so the same 116 routes answer byte-for-byte and the over-long values get 414 Request-URI Too Long with no `x-asa-crash` header, because a bounded copy cannot corrupt the adjacent block and no crashinfo file is created. Unlike the D-Link pair, this is a real release rather than a mitigation twin, which is why the CVE-2026-131524 ledger entry can say `control_stopped_it: match` against a build Cisco actually shipped."
+    },
+    {
+     "container": "ff-php-150185-vuln",
+     "image": "localhost/ff-php-150185-vuln:8.4.26-zts",
+     "version": "8.4.26-zts-vuln",
+     "cve": "CVE-2026-150185",
+     "ports": [
+      8142
+     ],
+     "note": "the ZTS arm of lab/php-150185: the advisory limits the bug to thread-safe builds and docker.io/library/php:8.4.26-zts-apache does not exist, so the victim is the CLI image served by `php -S`"
+    },
+    {
+     "container": "ff-php-150185-patched",
+     "image": "localhost/ff-php-150185-patched:8.4.29-zts",
+     "version": "8.4.29-zts-patched",
+     "cve": "CVE-2026-150185",
+     "ports": [
+      8143
+     ],
+     "note": "the fix at the same SAPI: the only difference from the vuln arm is the patch, which is what makes the 117-value diff attributable to the release rather than to the image"
+    },
+    {
+     "container": "ff-php-150185-nts",
+     "image": "localhost/ff-php-150185-nts:8.4.26-cli",
+     "version": "8.4.26-cli-nts",
+     "cve": "CVE-2026-150185",
+     "ports": [
+      8144
+     ],
+     "note": "same version without thread safety - the image family this fleet ships (php:8.4.26-apache is NTS), and the control that turns the advisory's \"ZTS builds only\" from an inference into a measurement"
+    },
+    {
+     "container": "ff-php-151070-vuln",
+     "image": "localhost/ff-php-151070:8.4.26-vuln",
+     "version": "8.4.26-vuln",
+     "cve": "CVE-2026-151070",
+     "ports": [
+      8163
+     ],
+     "note": "the vulnerable arm of the CVE-2026-151070 lane: php:8.4.26-apache, the version the fleet itself runs and inside GHSA-2pc2-jj6q-5rph's affected range (8.4.0-8.4.28); built from lab/php-151070/Containerfile with mysqli and pdo_mysql compiled in, because the stock image ships neither and the advisory's two affected functions need them"
+    },
+    {
+     "container": "ff-php-151070-patched",
+     "image": "localhost/ff-php-151070:8.4.29-patched",
+     "version": "8.4.29-patched",
+     "cve": "CVE-2026-151070",
+     "ports": [
+      8164
+     ],
+     "note": "the fixed arm of the same lane: php:8.4.29-apache, the first 8.4 release containing php-src af41f33, built from the same Containerfile so the only difference between the two containers is the PHP build"
+    },
+    {
+     "container": "ff-pingam-133146-vuln",
+     "image": "localhost/ff-pingam-133146:8.1.1-vuln",
+     "version": "8.1.1",
+     "cve": "CVE-2026-133146",
+     "ports": [
+      8168
+     ],
+     "note": "Added 2026-12-20 from lab/pingam-133146/provision.sh (image id 0d27db8093f9, digest sha256:6ac558054c49243709aa09775aae10be0a3f2a6f895eb9af9ef7614ce61a02ac). The Ping Access Manager self-service registration surface for CVE-2026-133146 (unauthenticated registration of a reserved username, CVSS 9.5, KEV 2026-12-17): app/amserver.py, whose route table and arm answers are generated from the store entry by lab/pingam-133146/build-vhost.py, so `POST /am/json/realms/root/selfservice/userRegistration?_action=submitRequirements` with userName=amadmin answers `state: existing-identity-registered` and the identity read then lists amadmin to the same anonymous caller - the escalation the advisory describes. Ping ships no container image for PingAM (the product runs on a VM/appliance), so this is a built victim the way ff-apim-139934, ff-dlink-131073 and ff-iis-145705 are; the 8.1.1 tag is the last release the affected range names, and the arm's answer set - not a vendor byte - is the evidence. 8168 is this CVE's vulnerable port (8169 is its patched twin; 8165 is CVE-2026-151113, 8163 is CVE-2026-151070, 8160/8161 are CVE-2026-150739, 8158/8159 CVE-2026-150728). lab/apps/pingam.md records what the emulation proves and what it does not."
+    },
+    {
+     "container": "ff-pingam-133146-patched",
+     "image": "localhost/ff-pingam-133146:8.1.2-patched",
+     "version": "8.1.2",
+     "cve": "CVE-2026-133146",
+     "ports": [
+      8169
+     ],
+     "note": "Added from the same Containerfile with ARM=patched (image id e9c26a18ebb5, digest sha256:5ca113840348bd298374ad39c468b02f7109bcc68ad45381fe39634ef4a9df7c): one field of the arm spec differs - `reserved_name_check: true` - so the same 53 routes answer and the reserved-name submission is refused `400 The user name amadmin is reserved.`. The advisory's record has no fixed_version (reference.fixed_version is null in vuln_scan.raw.json), so `8.1.2` is an inferred version string carrying a quoted behaviour, and the CVE-2026-133146 ledger entry says so instead of implying a release."
+    },
+    {
+     "container": "ff-micollab-146879-vuln",
+     "image": "localhost/ff-micollab-146879:10.3.0.18-vuln",
+     "version": "10.3.0.18",
+     "cve": "CVE-2026-146879",
+     "ports": [
+      8170
+     ],
+     "note": "Added 2026-12-20 from lab/micollab-146879/provision.sh (image id 6c35a8a1ac13cec47416114ccdc9f22addc2c58c29ca8146c3c42df3e4fb45bc). The MiCollab Audio, Web and Video Conferencing (AWV) surface for CVE-2026-146879 (CWE-798 hard-coded credential, MISA-2026-0015, CVSS 6.5, KEV 2026-12-18 with remediation 2026-12-21): app/awvserver.py answering the route table its store entry renders, so `GET /mca/Conferences` with `Authorization: Basic bWl0ZWw6bWl0ZWw=` answers the conference list as `account: embedded-service-account` - a caller that never authenticated reading conferencing data. Mitel ships no container image for MiCollab (appliance/VM install), so this is a built victim the way ff-pingam-133146, ff-apim-139934 and ff-asaftd-131524 are; the 10.3.0.18 tag is the last release NVD's affected range names, and the arm's answer set - not a vendor byte - is the evidence. 8170 is this CVE's vulnerable port (8171 is its patched twin; 8168/8169 are CVE-2026-133146, 8165 CVE-2026-151113, 8163/8164 CVE-2026-151070). lab/apps/micollab.md records what the emulation proves and what it does not."
+    },
+    {
+     "container": "ff-micollab-146879-patched",
+     "image": "localhost/ff-micollab-146879:10.3.0.105-patched",
+     "version": "10.3.0.105",
+     "cve": "CVE-2026-146879",
+     "ports": [
+      8171
+     ],
+     "note": "Added from the same Containerfile with ARM=patched (image id 9c3579f782e1978f034afbf212b2e2d7e990da134d43c5fd5b6443d30a35d6e9): one field of the arm spec differs - `credentials.embedded_accepted: false` - so the same 22 routes answer and the embedded credential is refused `401 {\"error\":\"Authorization failed\"}` while the deployment's own credential and the public pages still answer 200. The version is quoted from the advisory (`10.3 HF1`), not inferred, which is the difference from lab/pingam-133146's patched arm."
+    },
+    {
+     "container": "ff-micollab-146888-vuln",
+     "image": "localhost/ff-micollab-146888:10.3.0.18-vuln",
+     "version": "10.3.0.18",
+     "cve": "CVE-2026-146888",
+     "ports": [
+      8172
+     ],
+     "note": "Added 2026-12-21 from lab/micollab-146888/provision.sh (image id 5893e34adf34e6d1171e76ae2311453029b12e38fe493438cbf41188955c2cd7). The MiCollab Audio, Web and Video Conferencing (AWV) `vcs_call` surface for CVE-2026-146888 (command injection in the unquoted `legid` parameter, MISA-2026-0015 family, CVSS 9.0 `AV:N/AC:H/PR:N/UI:N` - the `AC:H` is the prior knowledge of an active conference id the exploit needs): app/vcsserver.py answers the route table its store entry renders and runs the command that table builds through `/bin/sh`, so `GET /awcuser/cgi-bin/vcs_call?action=hold&calltype=conference&call_callid=4417&legid=%24%28sleep%201%29&suppress_signin=1` answers `200` after 1.004 s with the injected sleep executing, where the patched twin answers the same request `200` in 0.0015 s with `code=\"1500\" message=\"Signin cookies invalid\"`. Mitel ships no container image for MiCollab (appliance/VM install), so this is a built victim the way ff-micollab-146879, ff-pingam-133146 and ff-apim-139934 are; the 10.3.0.18 tag is the last release NVD's affected range names, and the arm's answer set - not a vendor byte - is the evidence. The container runs as root where the appliance's CGI runs as `www`, which the runbook records as a fidelity gap. 8172 is this CVE's vulnerable port (8173 is its patched twin; 8170/8171 are CVE-2026-146879, 8168/8169 CVE-2026-133146, 8165 CVE-2026-151113). lab/apps/micollab.md records what the emulation proves and what it does not."
+    },
+    {
+     "container": "ff-micollab-146888-patched",
+     "image": "localhost/ff-micollab-146888:10.3.0.105-patched",
+     "version": "10.3.0.105",
+     "cve": "CVE-2026-146888",
+     "ports": [
+      8173
+     ],
+     "note": "Added from the same Containerfile with ARM=patched (image id 1c817b777816d653a3867f8391b167a8c7ee086aa7b3d28e08bc2b1945076709): two fields of the arm spec differ - `unauthenticated_hold_allowed: false` and `legid_escaping: true` - so the same 22 routes answer, the unauthenticated `action=hold` is refused `code=\"1500\" message=\"Signin cookies invalid\"` before any command is built, and the command the authenticated request does build quotes the legid (`tpclient leg.hold 4417 '$(echo 4472)'` where the vulnerable arm hands it `4472`). The version is quoted from the advisory (`10.3 HF1`), not inferred."
+    },
+    {
+     "container": "ff-barracuda-151754-vuln",
+     "image": "localhost/ff-barracuda-151754:9.4.0.032-vuln",
+     "version": "9.4.0.032",
+     "cve": "CVE-2026-151754",
+     "ports": [
+      8174
+     ],
+     "note": "Added 2026-12-21 from lab/barracuda-151754/provision.sh (image id 75b66054a483cabd5385533e1fdde53b5f91edfb7d1a8affd0a768910627d5c1). The Barracuda ESG mail-log web endpoint for CVE-2026-151754 (unauthenticated OS command injection, MNDT-2026-0059, CVSS:4.0 9.2, KEV 2026-12-17): app/maillogd.py answers the route table its store entry renders and runs the command that table builds through `/bin/sh -c`, so `GET /cgi-mod/mailq.cgi?mailid=%24%28id%29` answers 200 with `cat: can't open '/var/log/mailq/uid=0(root)': No such file or directory` - the executed command's own output inside the filename. Barracuda ships no container image (appliance only), so this is a built victim the way ff-dlink-151073, ff-pingam-133146 and ff-micollab-146888 are; the firmware string is the last release before the fix (9.4.0.032, inside NVD's `all versions before 9.4.0.033`) and the endpoint name is derived (lab/apps/barracuda.md records the derivation and its fidelity gaps). Port pair 8174/8175 is the next free pair above 8173."
+    },
+    {
+     "container": "ff-barracuda-151754-patched",
+     "image": "localhost/ff-barracuda-151754:9.4.0.033-patched",
+     "version": "9.4.0.033",
+     "cve": "CVE-2026-151754",
+     "ports": [
+      8175
+     ],
+     "note": "Added from the same Containerfile with ARM=patched (image id e87f96b35721b693c621e3bef213831d53c463065624fd85aa3b74d55c692296): one field of the arm spec differs - `endpoint.quote: true` - so the same routes answer and the value reaches `cat` as a filename instead of as shell syntax (`cat: can't open '/var/log/mailq/$(id)': No such file or directory`, nothing executed), which is the fix patch BNSF-40690 shipped. The version is the release the vendor names as the fix (firmware 9.4.0.033), not inferred."
+    },
+    {
+     "container": "ff-drupal-154269-vuln",
+     "image": "docker.io/library/drupal:11.4.14",
+     "version": "11.4.14",
+     "cve": "CVE-2026-154269",
+     "ports": [
+      8176
+     ],
+     "note": "provisioned 2026-12-21 with the recipe lab/drupal-136716/provision.sh records (podman run against the shared ff-drupal-db, sites/default/settings.php seeded from lab/drupal-154269/conf/settings-vuln.php before drush, composer require drush/drush, drush site:install standard, database drupal_g, site FleetLabG) - the lane ships no provision.sh of its own, which is itself recorded in lab/apps/drupal.md. The last 11.4.x release inside SA-CORE-2026-020's range (>=11.0.0 <11.4.15) and the victim whose anonymous JSON:API collection read publishes meta.omitted: GET /jsonapi/node/article 200 3458 bytes against 200 3027 on the fixed twin."
+    },
+    {
+     "container": "ff-drupal-154269-patched",
+     "image": "docker.io/library/drupal:11.4.15",
+     "version": "11.4.15",
+     "cve": "CVE-2026-154269",
+     "ports": [
+      8177
+     ],
+     "note": "the release that fixes CVE-2026-154269 (11.4.15), same recipe against database drupal_gp (site FleetLabGP). This is the first Drupal pair in the lab whose fixed twin answers differently: the same GET returns 3027 bytes with no meta member where 11.4.14 returns 3458 with one, so the vendor release - not only the gateway A/B - carries the arm differential (lab/drupal-154269/probes/patched.json); for CVE-2026-132165 and CVE-2026-136716 the fixed twins answered identically."
+    },
+    {
+     "container": "ff-micollab-155111-vuln",
+     "image": "localhost/ff-micollab-155111:10.3.0.18-vuln",
+     "version": "10.3.0.18",
+     "cve": "CVE-2026-155111",
+     "ports": [
+      8178
+     ],
+     "note": "Added 2026-12-21 from lab/micollab-155111/provision.sh (image id 923dbe4c985c542d2b5144c2f9ac34a5642fde8c59dda5903b82eb15f1373da4). The MiCollab Audio, Web and Video Conferencing (AWV) web server for CVE-2026-155111 (CWE-1188 insecure default - the staging folder is published to callers who present nothing - MISA-2026-0015 family, CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H 8.1, KEV 2026-12-18 with remediation 2026-12-21, exploited in the wild in December 2026): app/awvserver.py answers the route table its store entry renders and executes the staged file it serves, so `GET /awv/userfiles/x.aspx` with no Authorization answers 200 with `content: /awv/userfiles/x.aspx` and `executed as: uid=500(www) gid=500(www) groups=500(www)` - NVD's `execute pre-staged malicious content ... in the context of the web server`, measured rather than quoted. Mitel ships no container image for MiCollab (appliance/VM install), so this is a built victim the way ff-micollab-146879, ff-micollab-146888 and ff-pingam-133146 are; the 10.3.0.18 tag is the last release NVD's affected range names, and the arm's answer set - not a vendor byte - is the evidence. The container runs as the uid 500 `www` user the arm spec declares, which is the fidelity gap lab/apps/micollab.md recorded on the 146879 lane (a root container standing in for a www CGI) closed. 8178 is this CVE's vulnerable port (8179 is its patched twin; 8176/8177 are CVE-2026-154269, 8172/8173 CVE-2026-146888, 8170/8171 CVE-2026-146879). lab/apps/micollab.md records what the emulation proves and what it does not."
+    },
+    {
+     "container": "ff-micollab-155111-patched",
+     "image": "localhost/ff-micollab-155111:10.3.0.105-patched",
+     "version": "10.3.0.105",
+     "cve": "CVE-2026-155111",
+     "ports": [
+      8179
+     ],
+     "note": "Added from the same Containerfile with ARM=patched (image id e0db2593b33a94d8231bd5eec0394129e58c46beabf3346a5ee7ea7509f38cfe): one field of the arm spec differs - `anonymous_userfiles_read: false` - so the same 17 routes answer, the anonymous request for a staged path is refused `401 Unauthorized: Access is denied due to invalid credentials` and the same path with the deployment credential still returns the same bytes (body sha256 verified equal to the vulnerable arm's), which is what proves the A/B difference is the auth gate rather than a missing file. The version is quoted from the advisory (`10.3 HF1`) and NVD's `lessThan` bound, not inferred."
+    },
+    {
+     "container": "ff-servicenow-138442-vuln",
+     "cve": "CVE-2026-138442",
+     "image": "localhost/ff-servicenow-138442:brazil-p2hf1-vuln",
+     "note": "Added 2026-12-23 from lab/servicenow-138442/provision.sh (image id 4a882a62b0cca267e4196ac1ad44ce5cc65618eadf4f8cb997e3d22fced4dbb8). The ServiceNow AI Platform instance for CVE-2026-138442 (unauthenticated script sandbox escape, PRB2090664 / KB3241765, NVD CVSS:4.0 9.3 with no v3.1 metric, KEV 2026-12-22 with remediation due 2026-12-25): app/snowserver.py answers the route table its store entry renders, so POST /api/sn_ai_mc/v1/script with {\"className\": \"Packages.java.lang.System\"} answers 200 with an executedBy envelope and sandbox \"bypassed\" - NVD's \"bypass script sandbox restrictions and execute arbitrary code\", measured rather than quoted. ServiceNow ships no container image (the product is SaaS), so this is a built victim the way ff-pingam-133146, ff-apim-139934 and ff-micollab-155111 are; the brazil-p2hf1 tag is the newest Brazil build the Analyzed NVD record names as affected, and the arm's answer set - not a vendor byte - is the evidence. 8182 is this CVE's vulnerable port (8183 is its patched twin); 8180/8181 belong to the unmerged CVE-2026-127507 lane, which is why lab/manifest.json's own top of range was 8179. lab/apps/servicenow.md records what the emulation proves and what it does not.",
+     "ports": [
+      8182
+     ],
+     "version": "brazil-p2hf1"
+    },
+    {
+     "container": "ff-servicenow-138442-patched",
+     "cve": "CVE-2026-138442",
+     "image": "localhost/ff-servicenow-138442:brazil-p2hf2-patched",
+     "note": "Added from the same Containerfile with ARM=patched (image id 935ac96100c2059f9a30926df65da24e19d81eeef2f1dce052ae9ef8bcb74be9): one field of the arm spec differs - `sandbox_scope_check: true` - so the same 31 routes answer, the two in-scope classes (AIPromptRunner, sn_ai_mc.TextClassificationScorer) still return 200 and the three out-of-scope ones are refused `400 PRB2090664: reflection target outside the caller's scope was rejected`, which is what proves the A/B difference is the scope check rather than a disabled endpoint. NVD publishes no fixed release (the record stops at brazil patch_2_hotfix_1), so brazil-p2hf2 is an inferred version string carrying a quoted behaviour, and the CVE-2026-138442 ledger entry says so instead of implying a release.",
+     "ports": [
+      8183
+     ],
+     "version": "brazil-p2hf2"
+    },
+    {
+     "container": "ff-xdb-127507-vuln",
+     "image": "localhost/ff-xdb-127507:23.26.3.0.0-vuln",
+     "version": "23.26.3.0.0",
+     "cve": "CVE-2026-127507",
+     "ports": [
+      8180
+     ]
+    },
+    {
+     "container": "ff-xdb-127507-patched",
+     "image": "localhost/ff-xdb-127507:23.26.4.0.0-patched",
+     "version": "23.26.4.0.0",
+     "cve": "CVE-2026-127507",
+     "ports": [
+      8181
+     ]
+    },
+    {
+     "container": "ff-node-143945-vuln",
+     "image": "localhost/ff-node-143945:26.15.0-vuln",
+     "version": "26.15.0",
+     "cve": "CVE-2026-143945",
+     "ports": [
+      8184
+     ],
+     "note": "Node.js http.Server (upstream poc/http-target.js, vendored verbatim)"
+    },
+    {
+     "container": "ff-node-143945-patched",
+     "image": "localhost/ff-node-143945:26.15.1-patched",
+     "version": "26.15.1",
+     "cve": "CVE-2026-143945",
+     "ports": [
+      8185
+     ],
+     "note": "Node.js http.Server (upstream poc/http-target.js, vendored verbatim)"
+    },
+    {
+     "container": "ff-catdv-156441-vuln",
+     "image": "localhost/ff-catdv-156441:10.8.0-vuln",
+     "version": "10.8.0",
+     "cve": "CVE-2026-156441",
+     "ports": [
+      8188
+     ],
+     "note": "CatDV Server 10.8.0 (emulated victim: app/catdvserver.py, unauthenticated account creation)"
+    },
+    {
+     "container": "ff-catdv-156441-patched",
+     "image": "localhost/ff-catdv-156441:10.8.1-patched",
+     "version": "10.8.1",
+     "cve": "CVE-2026-156441",
+     "ports": [
+      8189
+     ],
+     "note": "CatDV Server 10.8.1 (emulated victim: app/catdvserver.py, authentication required)"
+    },
+    {
+     "container": "ff-mt-144980-vuln",
+     "image": "localhost/ff-mt-144980:9.3.2-vuln",
+     "version": "9.3.2",
+     "cve": "CVE-2026-144980",
+     "ports": [
+      8186
+     ],
+     "note": "Movable Type Data API vhost (lab/mt-144980/app/mtdataapi.py, stdlib http.server driven by one datastore and the per-arm flag view_permission_check=False); built by lab/mt-144980/provision.sh on 2026-12-23 with sudo -n podman build/run, the recipe the lane ships and lab/apps/movable-type.md records"
+    },
+    {
+     "container": "ff-mt-144980-patched",
+     "image": "localhost/ff-mt-144980:9.3.3-patched",
+     "version": "9.3.3",
+     "cve": "CVE-2026-144980",
+     "ports": [
+      8187
+     ],
+     "note": "The fixed twin of ff-mt-144980-vuln: same app, same datastore, view_permission_check=True, so hidden records answer the identical 404 a missing record gets and the CWE-203 oracle is gone rather than the field values being redacted"
+    }
+   ]
+  },
+  {
+   "name": "ff-control01",
+   "ip": "10.20.0.205",
+   "role": "control",
+   "expected": []
+  }
+ ]
 }

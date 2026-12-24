@@ -266,7 +266,13 @@ def locate(text, entry_id):
     j = len(before_next) - 1                          # the next entry's `  - id:` line
     while j >= 0 and before_next[j].lstrip().startswith("#"):
         j -= 1
-    end = sum(len(line) + 1 for line in before_next[:j + 1])
+    # `before_next` starts at `start`, so the sum is the block's *length*; the
+    # caller slices with an absolute offset.  Using the length as the offset
+    # (what this did) makes every entry with a successor read as "(0 vs N
+    # bytes)" - the friction-105 class lab/node-143945 and lab/mt-144980 now
+    # state outright; main never ran into it because this entry was the store's
+    # last and took the `return start, len(text)` branch above.
+    end = start + sum(len(line) + 1 for line in before_next[:j + 1])
     return start, max(end, start)
 
 

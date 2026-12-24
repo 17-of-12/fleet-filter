@@ -204,13 +204,57 @@ class TheUnitsAndAgentsExist(unittest.TestCase):
                 self.assertTrue((REPO / "systemd" / unit).exists(), unit)
 
     def test_every_lane_has_an_agent_definition_when_a_roster_is_named(self):
-        """The agent file is the third file. A host with no PI_AGENTS_DIR has no roster to check."""
-        directory = os.environ.get("PI_AGENTS_DIR")
-        if not directory or not os.path.isdir(directory):
-            self.skipTest("no PI_AGENTS_DIR: this host names no pi agent roster")
-        for lane in REGISTRY.load().values():
-            self.assertTrue(os.path.exists(os.path.join(directory, lane["agent"] + ".md")),
-                            "%s has no agent definition" % lane["name"])
+        """The agent file is the third file, and the roster is the one `bin/pi-preflight.sh` resolves.
+
+        The version friction-211 closed asked for `PI_AGENTS_DIR` and nothing else - a variable no unit
+        and no env file on this host sets (systemd/fleet-filter-pr-review.service:16-20 sets `HOME`,
+        `PATH` and the two `FLEET_FILTER_*` values; `/etc/fleet-filter` holds no `.env` at all), so it
+        skipped on the one host that has a roster while the shell two directories away listed 45
+        definitions. An empty iteration is not an all-clear, so the skip now stands or falls on the
+        condition that means it - the host exposes no roster at all, decided by `REGISTRY.agent_roster`,
+        the single Python copy of the rule - and the assertion covers every lane that names an agent.
+        A lane that runs no agent answers `agent: null` instead of naming a definition nobody has.
+        """
+        where, agents = REGISTRY.agent_roster()
+        if agents is None:
+            self.skipTest("no pi agent roster: no PI_AGENTS, no PI_AGENTS_DIR and no ~/.pi/agent/agents")
+        named = [(lane["name"], lane["agent"]) for lane in REGISTRY.load().values() if lane["agent"]]
+        self.assertTrue(named, "%s exposes %d agent(s) and no lane names one, so the check is blind"
+                      % (where, len(agents)))
+        for name, agent in named:
+            self.assertIn(agent, agents, "%s names %s, which %s does not define" % (name, agent, where))
+
+    def test_the_roster_rule_is_the_one_bin_pi_preflight_sh_implements(self):
+        """The defect was two readings of one rule, so this compares the two texts instead of restating it.
+
+        `bin/pi-preflight.sh` and `bin/lane-registry.py` now hold the same rule in two languages, and
+        nothing but this test stops them drifting again: the shell's default is read out of the script,
+        expanded by bash against a fixture home, and has to be the directory the module resolves for the
+        same environment. The `PI_AGENTS` override is pinned the same way - by the script's own
+        `if [ -z "${PI_AGENTS:-}" ]` line and by the tuple the module returns for a pinned roster - so
+        removing either half fails here rather than silently shrinking the roster to nothing.
+        """
+        script = (BIN / "pi-preflight.sh").read_text()
+        assignments = re.findall(r"(?m)^PI_AGENTS_DIR=.*$", script)
+        self.assertEqual(1, len(assignments),
+                         "bin/pi-preflight.sh derives the roster directory in %d places, one is expected"
+                         % len(assignments))
+        self.assertIn('if [ -z "${PI_AGENTS:-}" ]; then', script,
+                      "bin/pi-preflight.sh no longer lets PI_AGENTS override the derived roster")
+        home = scratch_dir()
+        home_dir = pathlib.Path(home)
+        (home_dir / ".pi" / "agent" / "agents").mkdir(parents=True)
+        (home_dir / ".pi" / "agent" / "agents" / "alpha.md").write_text("")
+        # Run the script's own assignment line instead of restating it: bash expands it with HOME set to
+        # the fixture home, and the module has to resolve that same directory from that same environment.
+        expanded = subprocess.run(["bash", "-c", "%s\nprintf %%s \"$PI_AGENTS_DIR\"" % assignments[0]],
+                                  env={"HOME": home}, capture_output=True, text=True)
+        self.assertEqual(0, expanded.returncode, expanded.stderr)
+        self.assertEqual("%s/.pi/agent/agents" % home, expanded.stdout)
+        self.assertEqual(expanded.stdout, REGISTRY.agent_roster(environ={"HOME": home})[0])
+        self.assertEqual({"alpha"}, REGISTRY.agent_roster(environ={"HOME": home})[1])
+        self.assertEqual(("PI_AGENTS", {"alpha", "beta"}),
+                         REGISTRY.agent_roster(environ={"PI_AGENTS": "alpha beta", "HOME": home}))
 
     def test_a_lane_without_a_unit_or_agent_fails_the_check(self):
         """The gate the registry buys: add a lane, forget a file, and the contract fails."""

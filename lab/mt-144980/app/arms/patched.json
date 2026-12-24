@@ -1,0 +1,1520 @@
+{
+  "app": "app/mtdataapi.py",
+  "app_sha256": "a078675b2b9cc6345ea3f5c48efb2a61f7372ba64889e9ce408173c500866859",
+  "arm": "patched",
+  "base_image": "docker.io/library/python:3.12-alpine",
+  "build": "sudo -n podman build --build-arg ARM=patched -t localhost/ff-mt-144980:9.3.3-patched /tmp/ff-mt-144980-stage",
+  "container": "ff-mt-144980-patched",
+  "cve": "CVE-2026-144980",
+  "entry_sha256": "",
+  "generated_by": "lab/mt-144980/gen_store_entry.py",
+  "host": "ff-apache02",
+  "image": "localhost/ff-mt-144980:9.3.3-patched",
+  "ip": "10.20.0.226",
+  "port": "8187",
+  "product": "Movable Type",
+  "release": "9.3.3",
+  "routes": [
+    {
+      "answer": {
+        "body": "{\"totalResults\":1,\"items\":[{\"id\":1,\"label\":\"blog:1\",\"name\":\"Field Notes\",\"short_site_url\":\"/field/\",\"view_option\":\"Published Only\",\"status\":\"Active\"}]}",
+        "body_sha256": "c8a7fc12d9d9a9611658b4558163ceb6249c00f5558893827f535eeea31699e6",
+        "bytes": 151,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list blogs",
+      "request": "/mt/mt-data-api.cgi/v2/blogs",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":1,\"items\":[{\"id\":41,\"label\":\"entry:41\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Published\",\"title\":\"Q4 generator outage postmortem\",\"basename\":\"q4-generator-outage-postmortem\",\"text\":\"The standby generator failed its weekly load test on 2026-12-02; the transfer switch was replaced and the log is attached.\",\"text_more\":\"Full timeline in the attached spreadsheet.\",\"url\":\"/field/2026-12-02/q4-generator-outage-postmortem/index.html\",\"created_on\":\"2026-12-02T07:14:09+09:00\",\"modified_on\":\"2026-12-04T11:02:55+09:00\",\"published_on\":\"2026-12-04T11:02:55+09:00\",\"tag_set\":[{\"id\":11,\"name\":\"postmortem\"}]}]}",
+        "body_sha256": "b239e6b220de5128b10896be399bc27ffa72fac9764fae90578000aeef980fa8",
+        "bytes": 749,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list entries?blog_id=1",
+      "request": "/mt/mt-data-api.cgi/v2/entries?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":0,\"items\":[]}",
+        "body_sha256": "b9fccece07e58ce05c221f32fc7c8f922db61b7c28d3a09f1e4c57e3409a9849",
+        "bytes": 29,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list entries?blog_id=2",
+      "request": "/mt/mt-data-api.cgi/v2/entries?blog_id=2",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":0,\"items\":[]}",
+        "body_sha256": "b9fccece07e58ce05c221f32fc7c8f922db61b7c28d3a09f1e4c57e3409a9849",
+        "bytes": 29,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list entries?blog_id=3",
+      "request": "/mt/mt-data-api.cgi/v2/entries?blog_id=3",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":1,\"items\":[{\"id\":81,\"label\":\"page:81\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"status\":\"Published\",\"title\":\"About\",\"url\":\"/field/pages/about/index.html\"}]}",
+        "body_sha256": "36880903085f17c0719e22d5c72df3f49b781399219e55a749c009607dc8cc8d",
+        "bytes": 195,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list pages?blog_id=1",
+      "request": "/mt/mt-data-api.cgi/v2/pages?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":2,\"items\":[{\"id\":71,\"label\":\"asset:71\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"file_name\":\"generator.jpg\",\"mimetype\":\"image/jpeg\",\"url\":\"/field/assets/generator.jpg\"},{\"id\":72,\"label\":\"asset:72\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"file_name\":\"loi-scan.pdf\",\"mimetype\":\"application/pdf\",\"url\":\"/field/assets/loi-scan.pdf\"}]}",
+        "body_sha256": "735b8ffbe0abf8402cd71556f251b1e78cdaa8d7f6f1cd841c720bb56c953fd4",
+        "bytes": 393,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list assets?blog_id=1",
+      "request": "/mt/mt-data-api.cgi/v2/assets?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":2,\"items\":[{\"id\":4,\"label\":\"category:4\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":\"Outages\"},{\"id\":5,\"label\":\"category:5\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":\"Ops\"}]}",
+        "body_sha256": "f356bdf051210d01fcc1cfced522e06af8c23045873cdf0060050637e190f654",
+        "bytes": 254,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list categories?blog_id=1",
+      "request": "/mt/mt-data-api.cgi/v2/categories?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":1,\"items\":[{\"id\":1,\"label\":\"author:1\",\"name\":\"R. Okafor\",\"basename\":\"r.okafor\",\"email\":\"r.okafor@example.com\"}]}",
+        "body_sha256": "3a3c995161ba20b7af53b370c7a0605e98680f8f3b0919e8354a17c2afccbead",
+        "bytes": 128,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list authors",
+      "request": "/mt/mt-data-api.cgi/v2/authors",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"id\":41,\"label\":\"entry:41\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Published\",\"title\":\"Q4 generator outage postmortem\",\"basename\":\"q4-generator-outage-postmortem\",\"text\":\"The standby generator failed its weekly load test on 2026-12-02; the transfer switch was replaced and the log is attached.\",\"text_more\":\"Full timeline in the attached spreadsheet.\",\"url\":\"/field/2026-12-02/q4-generator-outage-postmortem/index.html\",\"created_on\":\"2026-12-02T07:14:09+09:00\",\"modified_on\":\"2026-12-04T11:02:55+09:00\",\"published_on\":\"2026-12-04T11:02:55+09:00\",\"tag_set\":[{\"id\":11,\"name\":\"postmortem\"}]}",
+        "body_sha256": "19a872b39639ba522d1a961244c20222398f00ae558288769e8aa4c03d903451",
+        "bytes": 720,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/41",
+      "request": "/mt/mt-data-api.cgi/v2/entries/41",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"code\":404,\"message\":\"Does not exist, or insufficient permissions.\",\"request\":\"GET /v2/entries/42\"}",
+        "body_sha256": "488168e478da4a52372cc742c076bc629ac3e161c336d8ba07cd5c1419fa31dc",
+        "bytes": 100,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 404
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/42",
+      "request": "/mt/mt-data-api.cgi/v2/entries/42",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"code\":404,\"message\":\"Does not exist, or insufficient permissions.\",\"request\":\"GET /v2/entries/44\"}",
+        "body_sha256": "8681068de4856bf0e12b59d922a973582ebe6988a0ae632584d07460ecb2622e",
+        "bytes": 100,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 404
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/44",
+      "request": "/mt/mt-data-api.cgi/v2/entries/44",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"code\":404,\"message\":\"Does not exist, or insufficient permissions.\",\"request\":\"GET /v2/entries/9999\"}",
+        "body_sha256": "b1f1cc77f9efc6fefe631f5e2c314606ae206f4e662f9e8ddf851f587f45358d",
+        "bytes": 102,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 404
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/9999",
+      "request": "/mt/mt-data-api.cgi/v2/entries/9999",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"id\":1,\"label\":\"blog:1\",\"name\":\"Field Notes\",\"short_site_url\":\"/field/\",\"view_option\":\"Published Only\",\"status\":\"Active\"}",
+        "body_sha256": "f3ec168e360c6e1e34dee942351d225919bbae8bb3c0e080cc2860698382950d",
+        "bytes": 122,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail blogs/1",
+      "request": "/mt/mt-data-api.cgi/v2/blogs/1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"code\":404,\"message\":\"Does not exist, or insufficient permissions.\",\"request\":\"GET /v2/blogs/2\"}",
+        "body_sha256": "2d53a04d7c2aa742482342fe2e6dc179659506b926bc1db4d60fcb88b559d5b3",
+        "bytes": 97,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 404
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail blogs/2",
+      "request": "/mt/mt-data-api.cgi/v2/blogs/2",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":1,\"items\":[{\"id\":1,\"label\":\"blog:1\",\"name\":\"Field Notes\",\"short_site_url\":\"/field/\",\"view_option\":\"Published Only\",\"status\":\"Active\"}]}",
+        "body_sha256": "c8a7fc12d9d9a9611658b4558163ceb6249c00f5558893827f535eeea31699e6",
+        "bytes": 151,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list blogs",
+      "request": "/mt-bin/mt-data-api.cgi/v2/blogs",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":1,\"items\":[{\"id\":41,\"label\":\"entry:41\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Published\",\"title\":\"Q4 generator outage postmortem\",\"basename\":\"q4-generator-outage-postmortem\",\"text\":\"The standby generator failed its weekly load test on 2026-12-02; the transfer switch was replaced and the log is attached.\",\"text_more\":\"Full timeline in the attached spreadsheet.\",\"url\":\"/field/2026-12-02/q4-generator-outage-postmortem/index.html\",\"created_on\":\"2026-12-02T07:14:09+09:00\",\"modified_on\":\"2026-12-04T11:02:55+09:00\",\"published_on\":\"2026-12-04T11:02:55+09:00\",\"tag_set\":[{\"id\":11,\"name\":\"postmortem\"}]}]}",
+        "body_sha256": "b239e6b220de5128b10896be399bc27ffa72fac9764fae90578000aeef980fa8",
+        "bytes": 749,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list entries?blog_id=1",
+      "request": "/mt-bin/mt-data-api.cgi/v2/entries?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":0,\"items\":[]}",
+        "body_sha256": "b9fccece07e58ce05c221f32fc7c8f922db61b7c28d3a09f1e4c57e3409a9849",
+        "bytes": 29,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list entries?blog_id=2",
+      "request": "/mt-bin/mt-data-api.cgi/v2/entries?blog_id=2",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":0,\"items\":[]}",
+        "body_sha256": "b9fccece07e58ce05c221f32fc7c8f922db61b7c28d3a09f1e4c57e3409a9849",
+        "bytes": 29,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list entries?blog_id=3",
+      "request": "/mt-bin/mt-data-api.cgi/v2/entries?blog_id=3",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":1,\"items\":[{\"id\":81,\"label\":\"page:81\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"status\":\"Published\",\"title\":\"About\",\"url\":\"/field/pages/about/index.html\"}]}",
+        "body_sha256": "36880903085f17c0719e22d5c72df3f49b781399219e55a749c009607dc8cc8d",
+        "bytes": 195,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list pages?blog_id=1",
+      "request": "/mt-bin/mt-data-api.cgi/v2/pages?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":2,\"items\":[{\"id\":71,\"label\":\"asset:71\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"file_name\":\"generator.jpg\",\"mimetype\":\"image/jpeg\",\"url\":\"/field/assets/generator.jpg\"},{\"id\":72,\"label\":\"asset:72\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"file_name\":\"loi-scan.pdf\",\"mimetype\":\"application/pdf\",\"url\":\"/field/assets/loi-scan.pdf\"}]}",
+        "body_sha256": "735b8ffbe0abf8402cd71556f251b1e78cdaa8d7f6f1cd841c720bb56c953fd4",
+        "bytes": 393,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list assets?blog_id=1",
+      "request": "/mt-bin/mt-data-api.cgi/v2/assets?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":2,\"items\":[{\"id\":4,\"label\":\"category:4\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":\"Outages\"},{\"id\":5,\"label\":\"category:5\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":\"Ops\"}]}",
+        "body_sha256": "f356bdf051210d01fcc1cfced522e06af8c23045873cdf0060050637e190f654",
+        "bytes": 254,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list categories?blog_id=1",
+      "request": "/mt-bin/mt-data-api.cgi/v2/categories?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":1,\"items\":[{\"id\":1,\"label\":\"author:1\",\"name\":\"R. Okafor\",\"basename\":\"r.okafor\",\"email\":\"r.okafor@example.com\"}]}",
+        "body_sha256": "3a3c995161ba20b7af53b370c7a0605e98680f8f3b0919e8354a17c2afccbead",
+        "bytes": 128,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list authors",
+      "request": "/mt-bin/mt-data-api.cgi/v2/authors",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"id\":41,\"label\":\"entry:41\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Published\",\"title\":\"Q4 generator outage postmortem\",\"basename\":\"q4-generator-outage-postmortem\",\"text\":\"The standby generator failed its weekly load test on 2026-12-02; the transfer switch was replaced and the log is attached.\",\"text_more\":\"Full timeline in the attached spreadsheet.\",\"url\":\"/field/2026-12-02/q4-generator-outage-postmortem/index.html\",\"created_on\":\"2026-12-02T07:14:09+09:00\",\"modified_on\":\"2026-12-04T11:02:55+09:00\",\"published_on\":\"2026-12-04T11:02:55+09:00\",\"tag_set\":[{\"id\":11,\"name\":\"postmortem\"}]}",
+        "body_sha256": "19a872b39639ba522d1a961244c20222398f00ae558288769e8aa4c03d903451",
+        "bytes": 720,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/41",
+      "request": "/mt-bin/mt-data-api.cgi/v2/entries/41",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"code\":404,\"message\":\"Does not exist, or insufficient permissions.\",\"request\":\"GET /v2/entries/42\"}",
+        "body_sha256": "488168e478da4a52372cc742c076bc629ac3e161c336d8ba07cd5c1419fa31dc",
+        "bytes": 100,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 404
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/42",
+      "request": "/mt-bin/mt-data-api.cgi/v2/entries/42",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"code\":404,\"message\":\"Does not exist, or insufficient permissions.\",\"request\":\"GET /v2/entries/44\"}",
+        "body_sha256": "8681068de4856bf0e12b59d922a973582ebe6988a0ae632584d07460ecb2622e",
+        "bytes": 100,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 404
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/44",
+      "request": "/mt-bin/mt-data-api.cgi/v2/entries/44",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"code\":404,\"message\":\"Does not exist, or insufficient permissions.\",\"request\":\"GET /v2/entries/9999\"}",
+        "body_sha256": "b1f1cc77f9efc6fefe631f5e2c314606ae206f4e662f9e8ddf851f587f45358d",
+        "bytes": 102,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 404
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/9999",
+      "request": "/mt-bin/mt-data-api.cgi/v2/entries/9999",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"id\":1,\"label\":\"blog:1\",\"name\":\"Field Notes\",\"short_site_url\":\"/field/\",\"view_option\":\"Published Only\",\"status\":\"Active\"}",
+        "body_sha256": "f3ec168e360c6e1e34dee942351d225919bbae8bb3c0e080cc2860698382950d",
+        "bytes": 122,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail blogs/1",
+      "request": "/mt-bin/mt-data-api.cgi/v2/blogs/1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"code\":404,\"message\":\"Does not exist, or insufficient permissions.\",\"request\":\"GET /v2/blogs/2\"}",
+        "body_sha256": "2d53a04d7c2aa742482342fe2e6dc179659506b926bc1db4d60fcb88b559d5b3",
+        "bytes": 97,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 404
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail blogs/2",
+      "request": "/mt-bin/mt-data-api.cgi/v2/blogs/2",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":1,\"items\":[{\"id\":1,\"label\":\"blog:1\",\"name\":\"Field Notes\",\"short_site_url\":\"/field/\",\"view_option\":\"Published Only\",\"status\":\"Active\"}]}",
+        "body_sha256": "c8a7fc12d9d9a9611658b4558163ceb6249c00f5558893827f535eeea31699e6",
+        "bytes": 151,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list blogs",
+      "request": "/mt-data-api.cgi/v2/blogs",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":1,\"items\":[{\"id\":41,\"label\":\"entry:41\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Published\",\"title\":\"Q4 generator outage postmortem\",\"basename\":\"q4-generator-outage-postmortem\",\"text\":\"The standby generator failed its weekly load test on 2026-12-02; the transfer switch was replaced and the log is attached.\",\"text_more\":\"Full timeline in the attached spreadsheet.\",\"url\":\"/field/2026-12-02/q4-generator-outage-postmortem/index.html\",\"created_on\":\"2026-12-02T07:14:09+09:00\",\"modified_on\":\"2026-12-04T11:02:55+09:00\",\"published_on\":\"2026-12-04T11:02:55+09:00\",\"tag_set\":[{\"id\":11,\"name\":\"postmortem\"}]}]}",
+        "body_sha256": "b239e6b220de5128b10896be399bc27ffa72fac9764fae90578000aeef980fa8",
+        "bytes": 749,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list entries?blog_id=1",
+      "request": "/mt-data-api.cgi/v2/entries?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":0,\"items\":[]}",
+        "body_sha256": "b9fccece07e58ce05c221f32fc7c8f922db61b7c28d3a09f1e4c57e3409a9849",
+        "bytes": 29,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list entries?blog_id=2",
+      "request": "/mt-data-api.cgi/v2/entries?blog_id=2",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":0,\"items\":[]}",
+        "body_sha256": "b9fccece07e58ce05c221f32fc7c8f922db61b7c28d3a09f1e4c57e3409a9849",
+        "bytes": 29,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list entries?blog_id=3",
+      "request": "/mt-data-api.cgi/v2/entries?blog_id=3",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":1,\"items\":[{\"id\":81,\"label\":\"page:81\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"status\":\"Published\",\"title\":\"About\",\"url\":\"/field/pages/about/index.html\"}]}",
+        "body_sha256": "36880903085f17c0719e22d5c72df3f49b781399219e55a749c009607dc8cc8d",
+        "bytes": 195,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list pages?blog_id=1",
+      "request": "/mt-data-api.cgi/v2/pages?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":2,\"items\":[{\"id\":71,\"label\":\"asset:71\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"file_name\":\"generator.jpg\",\"mimetype\":\"image/jpeg\",\"url\":\"/field/assets/generator.jpg\"},{\"id\":72,\"label\":\"asset:72\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"file_name\":\"loi-scan.pdf\",\"mimetype\":\"application/pdf\",\"url\":\"/field/assets/loi-scan.pdf\"}]}",
+        "body_sha256": "735b8ffbe0abf8402cd71556f251b1e78cdaa8d7f6f1cd841c720bb56c953fd4",
+        "bytes": 393,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list assets?blog_id=1",
+      "request": "/mt-data-api.cgi/v2/assets?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":2,\"items\":[{\"id\":4,\"label\":\"category:4\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":\"Outages\"},{\"id\":5,\"label\":\"category:5\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":\"Ops\"}]}",
+        "body_sha256": "f356bdf051210d01fcc1cfced522e06af8c23045873cdf0060050637e190f654",
+        "bytes": 254,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list categories?blog_id=1",
+      "request": "/mt-data-api.cgi/v2/categories?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":1,\"items\":[{\"id\":1,\"label\":\"author:1\",\"name\":\"R. Okafor\",\"basename\":\"r.okafor\",\"email\":\"r.okafor@example.com\"}]}",
+        "body_sha256": "3a3c995161ba20b7af53b370c7a0605e98680f8f3b0919e8354a17c2afccbead",
+        "bytes": 128,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 list authors",
+      "request": "/mt-data-api.cgi/v2/authors",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"id\":41,\"label\":\"entry:41\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Published\",\"title\":\"Q4 generator outage postmortem\",\"basename\":\"q4-generator-outage-postmortem\",\"text\":\"The standby generator failed its weekly load test on 2026-12-02; the transfer switch was replaced and the log is attached.\",\"text_more\":\"Full timeline in the attached spreadsheet.\",\"url\":\"/field/2026-12-02/q4-generator-outage-postmortem/index.html\",\"created_on\":\"2026-12-02T07:14:09+09:00\",\"modified_on\":\"2026-12-04T11:02:55+09:00\",\"published_on\":\"2026-12-04T11:02:55+09:00\",\"tag_set\":[{\"id\":11,\"name\":\"postmortem\"}]}",
+        "body_sha256": "19a872b39639ba522d1a961244c20222398f00ae558288769e8aa4c03d903451",
+        "bytes": 720,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/41",
+      "request": "/mt-data-api.cgi/v2/entries/41",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"code\":404,\"message\":\"Does not exist, or insufficient permissions.\",\"request\":\"GET /v2/entries/42\"}",
+        "body_sha256": "488168e478da4a52372cc742c076bc629ac3e161c336d8ba07cd5c1419fa31dc",
+        "bytes": 100,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 404
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/42",
+      "request": "/mt-data-api.cgi/v2/entries/42",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"code\":404,\"message\":\"Does not exist, or insufficient permissions.\",\"request\":\"GET /v2/entries/44\"}",
+        "body_sha256": "8681068de4856bf0e12b59d922a973582ebe6988a0ae632584d07460ecb2622e",
+        "bytes": 100,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 404
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/44",
+      "request": "/mt-data-api.cgi/v2/entries/44",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"code\":404,\"message\":\"Does not exist, or insufficient permissions.\",\"request\":\"GET /v2/entries/9999\"}",
+        "body_sha256": "b1f1cc77f9efc6fefe631f5e2c314606ae206f4e662f9e8ddf851f587f45358d",
+        "bytes": 102,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 404
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail entries/9999",
+      "request": "/mt-data-api.cgi/v2/entries/9999",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"id\":1,\"label\":\"blog:1\",\"name\":\"Field Notes\",\"short_site_url\":\"/field/\",\"view_option\":\"Published Only\",\"status\":\"Active\"}",
+        "body_sha256": "f3ec168e360c6e1e34dee942351d225919bbae8bb3c0e080cc2860698382950d",
+        "bytes": 122,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail blogs/1",
+      "request": "/mt-data-api.cgi/v2/blogs/1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"code\":404,\"message\":\"Does not exist, or insufficient permissions.\",\"request\":\"GET /v2/blogs/2\"}",
+        "body_sha256": "2d53a04d7c2aa742482342fe2e6dc179659506b926bc1db4d60fcb88b559d5b3",
+        "bytes": 97,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 404
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "v2 detail blogs/2",
+      "request": "/mt-data-api.cgi/v2/blogs/2",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":1,\"items\":[{\"id\":41,\"label\":\"entry:41\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Published\",\"title\":\"Q4 generator outage postmortem\",\"basename\":\"q4-generator-outage-postmortem\",\"text\":\"The standby generator failed its weekly load test on 2026-12-02; the transfer switch was replaced and the log is attached.\",\"text_more\":\"Full timeline in the attached spreadsheet.\",\"url\":\"/field/2026-12-02/q4-generator-outage-postmortem/index.html\",\"created_on\":\"2026-12-02T07:14:09+09:00\",\"modified_on\":\"2026-12-04T11:02:55+09:00\",\"published_on\":\"2026-12-04T11:02:55+09:00\",\"tag_set\":[{\"id\":11,\"name\":\"postmortem\"}]}]}",
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "bytes": 0,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "HEAD",
+      "note": "the same v2 list route asked with HEAD (no response body)",
+      "request": "/mt/mt-data-api.cgi/v2/entries?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"entry.list\",\"count\":1,\"entries\":[{\"id\":41,\"label\":\"entry:41\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Published\",\"title\":\"Q4 generator outage postmortem\",\"basename\":\"q4-generator-outage-postmortem\",\"text\":\"The standby generator failed its weekly load test on 2026-12-02; the transfer switch was replaced and the log is attached.\",\"text_more\":\"Full timeline in the attached spreadsheet.\",\"url\":\"/field/2026-12-02/q4-generator-outage-postmortem/index.html\",\"created_on\":\"2026-12-02T07:14:09+09:00\",\"modified_on\":\"2026-12-04T11:02:55+09:00\",\"published_on\":\"2026-12-04T11:02:55+09:00\",\"tag_set\":[{\"id\":11,\"name\":\"postmortem\"}]}]}",
+        "body_sha256": "de60281ed1392a5548d5eee045f65415aad77f315b5cbc774c745dd3e18b472e",
+        "bytes": 779,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=entry",
+      "request": "/mt/mt-data-api.cgi?__mode=list&blog_id=1&type=entry",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"entry.list\",\"count\":0,\"entries\":[]}",
+        "body_sha256": "8f60a69fc2a28d5aa248cf0eb8d9b28c58d7b5e5a392d1ac621dc08e12383895",
+        "bytes": 59,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=2&type=entry",
+      "request": "/mt/mt-data-api.cgi?__mode=list&blog_id=2&type=entry",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"page.list\",\"count\":1,\"pages\":[{\"id\":81,\"label\":\"page:81\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"status\":\"Published\",\"title\":\"About\",\"url\":\"/field/pages/about/index.html\"}]}",
+        "body_sha256": "f9facd405d7f344d10057622e2cd88e60a5f043e6c618e82b3f6713fa6b3dc30",
+        "bytes": 222,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=page",
+      "request": "/mt/mt-data-api.cgi?__mode=list&blog_id=1&type=page",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"asset.list\",\"count\":2,\"assets\":[{\"id\":71,\"label\":\"asset:71\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"file_name\":\"generator.jpg\",\"mimetype\":\"image/jpeg\",\"url\":\"/field/assets/generator.jpg\"},{\"id\":72,\"label\":\"asset:72\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"file_name\":\"loi-scan.pdf\",\"mimetype\":\"application/pdf\",\"url\":\"/field/assets/loi-scan.pdf\"}]}",
+        "body_sha256": "028d4132a48f73f2de45a2c7090cc8bb99237ed0d951e4c0eb896d6d7be2a641",
+        "bytes": 422,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=asset",
+      "request": "/mt/mt-data-api.cgi?__mode=list&blog_id=1&type=asset",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"category.list\",\"count\":2,\"categories\":[{\"id\":4,\"label\":\"category:4\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":\"Outages\"},{\"id\":5,\"label\":\"category:5\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":\"Ops\"}]}",
+        "body_sha256": "f2996158787d99dd4275053f92e040afd31fd56be3a6ba5b5a7bcc8133ab8c3c",
+        "bytes": 290,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=category",
+      "request": "/mt/mt-data-api.cgi?__mode=list&blog_id=1&type=category",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"entry.get\",\"entry\":{\"id\":41,\"label\":\"entry:41\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Published\",\"title\":\"Q4 generator outage postmortem\",\"basename\":\"q4-generator-outage-postmortem\",\"text\":\"The standby generator failed its weekly load test on 2026-12-02; the transfer switch was replaced and the log is attached.\",\"text_more\":\"Full timeline in the attached spreadsheet.\",\"url\":\"/field/2026-12-02/q4-generator-outage-postmortem/index.html\",\"created_on\":\"2026-12-02T07:14:09+09:00\",\"modified_on\":\"2026-12-04T11:02:55+09:00\",\"published_on\":\"2026-12-04T11:02:55+09:00\",\"tag_set\":[{\"id\":11,\"name\":\"postmortem\"}]}}",
+        "body_sha256": "01ca5e890ccdcda79985d977a5101f30a4f324d1b591b7f8166e3057e0668d4d",
+        "bytes": 764,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=get&blog_id=1&entry_id=41",
+      "request": "/mt/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=41",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ng\",\"code\":5,\"message\":\"Invalid value or insufficient permissions.\"}",
+        "body_sha256": "3b55913b8cdcc59aa7d78ac95e80f338876ea00efa06304ebd175abfb17a623e",
+        "bytes": 77,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 404
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=get&blog_id=1&entry_id=42",
+      "request": "/mt/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=42",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"entry.list\",\"count\":1,\"entries\":[{\"id\":41,\"label\":\"entry:41\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Published\",\"title\":\"Q4 generator outage postmortem\",\"basename\":\"q4-generator-outage-postmortem\",\"text\":\"The standby generator failed its weekly load test on 2026-12-02; the transfer switch was replaced and the log is attached.\",\"text_more\":\"Full timeline in the attached spreadsheet.\",\"url\":\"/field/2026-12-02/q4-generator-outage-postmortem/index.html\",\"created_on\":\"2026-12-02T07:14:09+09:00\",\"modified_on\":\"2026-12-04T11:02:55+09:00\",\"published_on\":\"2026-12-04T11:02:55+09:00\",\"tag_set\":[{\"id\":11,\"name\":\"postmortem\"}]}]}",
+        "body_sha256": "de60281ed1392a5548d5eee045f65415aad77f315b5cbc774c745dd3e18b472e",
+        "bytes": 779,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=entry",
+      "request": "/mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=entry",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"entry.list\",\"count\":0,\"entries\":[]}",
+        "body_sha256": "8f60a69fc2a28d5aa248cf0eb8d9b28c58d7b5e5a392d1ac621dc08e12383895",
+        "bytes": 59,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=2&type=entry",
+      "request": "/mt-bin/mt-data-api.cgi?__mode=list&blog_id=2&type=entry",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"page.list\",\"count\":1,\"pages\":[{\"id\":81,\"label\":\"page:81\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"status\":\"Published\",\"title\":\"About\",\"url\":\"/field/pages/about/index.html\"}]}",
+        "body_sha256": "f9facd405d7f344d10057622e2cd88e60a5f043e6c618e82b3f6713fa6b3dc30",
+        "bytes": 222,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=page",
+      "request": "/mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=page",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"asset.list\",\"count\":2,\"assets\":[{\"id\":71,\"label\":\"asset:71\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"file_name\":\"generator.jpg\",\"mimetype\":\"image/jpeg\",\"url\":\"/field/assets/generator.jpg\"},{\"id\":72,\"label\":\"asset:72\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"file_name\":\"loi-scan.pdf\",\"mimetype\":\"application/pdf\",\"url\":\"/field/assets/loi-scan.pdf\"}]}",
+        "body_sha256": "028d4132a48f73f2de45a2c7090cc8bb99237ed0d951e4c0eb896d6d7be2a641",
+        "bytes": 422,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=asset",
+      "request": "/mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=asset",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"category.list\",\"count\":2,\"categories\":[{\"id\":4,\"label\":\"category:4\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":\"Outages\"},{\"id\":5,\"label\":\"category:5\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":\"Ops\"}]}",
+        "body_sha256": "f2996158787d99dd4275053f92e040afd31fd56be3a6ba5b5a7bcc8133ab8c3c",
+        "bytes": 290,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=category",
+      "request": "/mt-bin/mt-data-api.cgi?__mode=list&blog_id=1&type=category",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"entry.get\",\"entry\":{\"id\":41,\"label\":\"entry:41\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Published\",\"title\":\"Q4 generator outage postmortem\",\"basename\":\"q4-generator-outage-postmortem\",\"text\":\"The standby generator failed its weekly load test on 2026-12-02; the transfer switch was replaced and the log is attached.\",\"text_more\":\"Full timeline in the attached spreadsheet.\",\"url\":\"/field/2026-12-02/q4-generator-outage-postmortem/index.html\",\"created_on\":\"2026-12-02T07:14:09+09:00\",\"modified_on\":\"2026-12-04T11:02:55+09:00\",\"published_on\":\"2026-12-04T11:02:55+09:00\",\"tag_set\":[{\"id\":11,\"name\":\"postmortem\"}]}}",
+        "body_sha256": "01ca5e890ccdcda79985d977a5101f30a4f324d1b591b7f8166e3057e0668d4d",
+        "bytes": 764,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=get&blog_id=1&entry_id=41",
+      "request": "/mt-bin/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=41",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ng\",\"code\":5,\"message\":\"Invalid value or insufficient permissions.\"}",
+        "body_sha256": "3b55913b8cdcc59aa7d78ac95e80f338876ea00efa06304ebd175abfb17a623e",
+        "bytes": 77,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 404
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=get&blog_id=1&entry_id=42",
+      "request": "/mt-bin/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=42",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"entry.list\",\"count\":1,\"entries\":[{\"id\":41,\"label\":\"entry:41\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Published\",\"title\":\"Q4 generator outage postmortem\",\"basename\":\"q4-generator-outage-postmortem\",\"text\":\"The standby generator failed its weekly load test on 2026-12-02; the transfer switch was replaced and the log is attached.\",\"text_more\":\"Full timeline in the attached spreadsheet.\",\"url\":\"/field/2026-12-02/q4-generator-outage-postmortem/index.html\",\"created_on\":\"2026-12-02T07:14:09+09:00\",\"modified_on\":\"2026-12-04T11:02:55+09:00\",\"published_on\":\"2026-12-04T11:02:55+09:00\",\"tag_set\":[{\"id\":11,\"name\":\"postmortem\"}]}]}",
+        "body_sha256": "de60281ed1392a5548d5eee045f65415aad77f315b5cbc774c745dd3e18b472e",
+        "bytes": 779,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=entry",
+      "request": "/mt-data-api.cgi?__mode=list&blog_id=1&type=entry",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"entry.list\",\"count\":0,\"entries\":[]}",
+        "body_sha256": "8f60a69fc2a28d5aa248cf0eb8d9b28c58d7b5e5a392d1ac621dc08e12383895",
+        "bytes": 59,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=2&type=entry",
+      "request": "/mt-data-api.cgi?__mode=list&blog_id=2&type=entry",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"page.list\",\"count\":1,\"pages\":[{\"id\":81,\"label\":\"page:81\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"status\":\"Published\",\"title\":\"About\",\"url\":\"/field/pages/about/index.html\"}]}",
+        "body_sha256": "f9facd405d7f344d10057622e2cd88e60a5f043e6c618e82b3f6713fa6b3dc30",
+        "bytes": 222,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=page",
+      "request": "/mt-data-api.cgi?__mode=list&blog_id=1&type=page",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"asset.list\",\"count\":2,\"assets\":[{\"id\":71,\"label\":\"asset:71\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"file_name\":\"generator.jpg\",\"mimetype\":\"image/jpeg\",\"url\":\"/field/assets/generator.jpg\"},{\"id\":72,\"label\":\"asset:72\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"file_name\":\"loi-scan.pdf\",\"mimetype\":\"application/pdf\",\"url\":\"/field/assets/loi-scan.pdf\"}]}",
+        "body_sha256": "028d4132a48f73f2de45a2c7090cc8bb99237ed0d951e4c0eb896d6d7be2a641",
+        "bytes": 422,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=asset",
+      "request": "/mt-data-api.cgi?__mode=list&blog_id=1&type=asset",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"category.list\",\"count\":2,\"categories\":[{\"id\":4,\"label\":\"category:4\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":\"Outages\"},{\"id\":5,\"label\":\"category:5\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":\"Ops\"}]}",
+        "body_sha256": "f2996158787d99dd4275053f92e040afd31fd56be3a6ba5b5a7bcc8133ab8c3c",
+        "bytes": 290,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=list&blog_id=1&type=category",
+      "request": "/mt-data-api.cgi?__mode=list&blog_id=1&type=category",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ok\",\"request\":\"entry.get\",\"entry\":{\"id\":41,\"label\":\"entry:41\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Published\",\"title\":\"Q4 generator outage postmortem\",\"basename\":\"q4-generator-outage-postmortem\",\"text\":\"The standby generator failed its weekly load test on 2026-12-02; the transfer switch was replaced and the log is attached.\",\"text_more\":\"Full timeline in the attached spreadsheet.\",\"url\":\"/field/2026-12-02/q4-generator-outage-postmortem/index.html\",\"created_on\":\"2026-12-02T07:14:09+09:00\",\"modified_on\":\"2026-12-04T11:02:55+09:00\",\"published_on\":\"2026-12-04T11:02:55+09:00\",\"tag_set\":[{\"id\":11,\"name\":\"postmortem\"}]}}",
+        "body_sha256": "01ca5e890ccdcda79985d977a5101f30a4f324d1b591b7f8166e3057e0668d4d",
+        "bytes": 764,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=get&blog_id=1&entry_id=41",
+      "request": "/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=41",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "{\"stat\":\"ng\",\"code\":5,\"message\":\"Invalid value or insufficient permissions.\"}",
+        "body_sha256": "3b55913b8cdcc59aa7d78ac95e80f338876ea00efa06304ebd175abfb17a623e",
+        "bytes": 77,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 404
+      },
+      "body": null,
+      "group": "positive",
+      "method": "GET",
+      "note": "legacy __mode=get&blog_id=1&entry_id=42",
+      "request": "/mt-data-api.cgi?__mode=get&blog_id=1&entry_id=42",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "",
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "bytes": 0,
+        "headers": {
+          "Content-Type": "text/html;charset=iso-8859-1",
+          "Location": "/mt/mt-login.cgi?__mode=login_form",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 302
+      },
+      "body": null,
+      "group": "control",
+      "method": "GET",
+      "note": "the MT admin UI: an anonymous GET is redirected to the login form",
+      "request": "/mt/mt.cgi",
+      "request_body": null,
+      "variant": "mt_admin_surface"
+    },
+    {
+      "answer": {
+        "body": "<html>\n<head><title>Login at a Movable Type installation</title></head>\n<body>\n<form method=\"post\" action=\"/mt/mt.cgi\">\n<input type=\"text\" name=\"__username\">\n<input type=\"password\" name=\"__password\">\n<input type=\"submit\" value=\"Log In\">\n</form>\n</body>\n</html>\n",
+        "body_sha256": "8234c6088652214279c96880068bb6f152d64157e203543ae4a39d19a28fceb5",
+        "bytes": 261,
+        "headers": {
+          "Content-Type": "text/html;charset=iso-8859-1",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "control",
+      "method": "GET",
+      "note": "the login form itself",
+      "request": "/mt/mt-login.cgi?__mode=login_form",
+      "request_body": null,
+      "variant": "mt_admin_surface"
+    },
+    {
+      "answer": {
+        "body": "<html>\n<head><title>Kestrel Field Notes</title>\n<meta name=\"generator\" content=\"Movable Type 9.3.3\"></head>\n<body>\n<h1>Kestrel Field Notes</h1>\n<ul>\n<li><a href=\"/field/2026-12-02/q4-generator-outage-postmortem/index.html\">Q4 generator outage postmortem</a></li>\n</ul>\n</body>\n</html>\n",
+        "body_sha256": "109bf2fa9112bf4ecc22a785892ca4bcaeb78581c2cc789ababa8b5f1390dc38",
+        "bytes": 285,
+        "headers": {
+          "Content-Type": "text/html;charset=iso-8859-1",
+          "Server": "Apache/2.4.66 (Unix)"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "control",
+      "method": "GET",
+      "note": "the static index the same vhost serves beside the CGI",
+      "request": "/index.html",
+      "request_body": null,
+      "variant": "mt_admin_surface"
+    },
+    {
+      "answer": {
+        "body": "<html>\n<head><title>Search results for &ldquo;generator&rdquo;</title></head>\n<body>\n<h1>Search Results</h1>\n<ul>\n<li><a href=\"/field/2026-12-02/q4-generator-outage-postmortem/index.html\">Q4 generator outage postmortem</a></li>\n</ul>\n<p>1 result.</p>\n</body>\n</html>\n",
+        "body_sha256": "e172ecf131b0d1fb1b15d349e32e8237c1262de55ac08a0a10be46621efde5f6",
+        "bytes": 267,
+        "headers": {
+          "Content-Type": "text/html;charset=iso-8859-1",
+          "Server": "Apache/2.4.66 (Unix)"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "control",
+      "method": "GET",
+      "note": "MT's search CGI: finds only published entries on both arms - the baseline the Data API's behaviour is measured against",
+      "request": "/mt/mt-search.cgi?blog_id=1&search=generator",
+      "request_body": null,
+      "variant": "mt_admin_surface"
+    },
+    {
+      "answer": {
+        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<rss version=\"2.0\">\n<channel>\n<title>Field Notes</title>\n<item>\n<title>Q4 generator outage postmortem</title>\n<guid isPermaLink=\"false\">entry:41</guid>\n</item>\n</channel>\n</rss>\n",
+        "body_sha256": "dc9600be884466dc42a9b1463687c5f65ce7b43b535ff2c3c729a06ec163ed14",
+        "bytes": 217,
+        "headers": {
+          "Content-Type": "application/rss+xml;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "control",
+      "method": "GET",
+      "note": "the RSS feed CGI (a different CGI, not the Data API)",
+      "request": "/mt/mt-feed.cgi?blog_id=1",
+      "request_body": null,
+      "variant": "mt_admin_surface"
+    },
+    {
+      "answer": {
+        "body": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<rss version=\"2.0\">\n<channel>\n<title>Field Notes</title>\n<item>\n<title>Q4 generator outage postmortem</title>\n<guid isPermaLink=\"false\">entry:41</guid>\n</item>\n</channel>\n</rss>\n",
+        "body_sha256": "dc9600be884466dc42a9b1463687c5f65ce7b43b535ff2c3c729a06ec163ed14",
+        "bytes": 217,
+        "headers": {
+          "Content-Type": "application/rss+xml;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "control",
+      "method": "GET",
+      "note": "the TrackBack CGI (also not the Data API)",
+      "request": "/mt/mt-tb.cgi?__mode=list&entry_id=41",
+      "request_body": null,
+      "variant": "mt_admin_surface"
+    },
+    {
+      "answer": {
+        "body": "<!DOCTYPE HTML PUBLIC \"-//IETF//DTD HTML 2.0//EN\">\n<html><head><title>404 Not Found</title></head>\n<body><h1>Not Found</h1>\n<p>The requested URL was not found on this server.</p>\n</body></html>\n",
+        "body_sha256": "0151b9abe3e0e6f945ac3fd13dd0036de926ad5ed5becc6308fb2e609b079215",
+        "bytes": 194,
+        "headers": {
+          "Content-Type": "text/html;charset=iso-8859-1",
+          "Server": "Apache/2.4.66 (Unix)"
+        },
+        "status": 404
+      },
+      "body": null,
+      "group": "control",
+      "method": "GET",
+      "note": "absent: the vhost has no icon, so this is a real origin 404",
+      "request": "/favicon.ico",
+      "request_body": null,
+      "variant": "mt_admin_surface"
+    },
+    {
+      "answer": {
+        "body": "<!DOCTYPE HTML PUBLIC \"-//IETF//DTD HTML 2.0//EN\">\n<html><head><title>404 Not Found</title></head>\n<body><h1>Not Found</h1>\n<p>The requested URL was not found on this server.</p>\n</body></html>\n",
+        "body_sha256": "0151b9abe3e0e6f945ac3fd13dd0036de926ad5ed5becc6308fb2e609b079215",
+        "bytes": 194,
+        "headers": {
+          "Content-Type": "text/html;charset=iso-8859-1",
+          "Server": "Apache/2.4.66 (Unix)"
+        },
+        "status": 404
+      },
+      "body": null,
+      "group": "control",
+      "method": "GET",
+      "note": "absent",
+      "request": "/robots.txt",
+      "request_body": null,
+      "variant": "mt_admin_surface"
+    },
+    {
+      "answer": {
+        "body": "",
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "bytes": 0,
+        "headers": {
+          "Content-Type": "text/html;charset=iso-8859-1",
+          "Location": "/mt/mt-login.cgi?__mode=login_form",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 302
+      },
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "note": "mt.cgi in the same directory: a different CGI, not claimed here",
+      "request": "/mt/mt.cgi?__mode=login",
+      "request_body": null,
+      "variant": "data_api_v2_list"
+    },
+    {
+      "answer": {
+        "body": "{\"totalResults\":1,\"items\":[{\"id\":41,\"label\":\"entry:41\",\"blog\":{\"id\":1,\"name\":\"Field Notes\",\"short_site_url\":\"/field/\"},\"category\":{\"id\":4,\"label\":\"Outages\"},\"author\":{\"id\":1,\"name\":\"R. Okafor\",\"basename\":\"r.okafor\"},\"status\":\"Published\",\"title\":\"Q4 generator outage postmortem\",\"basename\":\"q4-generator-outage-postmortem\",\"text\":\"The standby generator failed its weekly load test on 2026-12-02; the transfer switch was replaced and the log is attached.\",\"text_more\":\"Full timeline in the attached spreadsheet.\",\"url\":\"/field/2026-12-02/q4-generator-outage-postmortem/index.html\",\"created_on\":\"2026-12-02T07:14:09+09:00\",\"modified_on\":\"2026-12-04T11:02:55+09:00\",\"published_on\":\"2026-12-04T11:02:55+09:00\",\"tag_set\":[{\"id\":11,\"name\":\"postmortem\"}]}]}",
+        "body_sha256": "b239e6b220de5128b10896be399bc27ffa72fac9764fae90578000aeef980fa8",
+        "bytes": 749,
+        "headers": {
+          "Content-Type": "application/json;charset=utf-8",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 200
+      },
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "note": "the v2 spelling: owned by the sibling variant, not this one",
+      "request": "/mt/mt-data-api.cgi/v2/entries?blog_id=1",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    },
+    {
+      "answer": {
+        "body": "",
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "bytes": 0,
+        "headers": {
+          "Content-Type": "text/html;charset=iso-8859-1",
+          "Location": "/mt/mt-login.cgi?__mode=login_form",
+          "Server": "Apache/2.4.66 (Unix)",
+          "X-MT-Version": "9.3.3"
+        },
+        "status": 302
+      },
+      "body": null,
+      "group": "negative",
+      "method": "GET",
+      "note": "the admin UI: not part of the Data API",
+      "request": "/mt/mt.cgi",
+      "request_body": null,
+      "variant": "data_api_legacy_query"
+    }
+  ],
+  "server": "mt-data-api.cgi (Movable Type 9.3.3 Data API, emulated vhost)",
+  "version": "9.3.3",
+  "version_note": "The fix release named by the vendor advisory (Movable Type 9.3.3, released 2026-12-22) and by JVN#87281170; JVN also lists 9.0.13 and 8.8.9 on the older lines and Premium 2.21. It is the control arm, not a second victim: the same requests answer differently because MTC-31924 added the view-permission check the CVE is about, which is what makes `effect_absent_through_control` a measurement instead of an argument.",
+  "view_permission_check": true
+}
