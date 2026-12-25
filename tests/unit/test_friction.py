@@ -278,6 +278,26 @@ class CommandLine(unittest.TestCase):
             code = FRICTION.main(["--state", self.tmp] + list(argv))
         return code, buffer.getvalue()
 
+    def test_add_through_the_cli_stores_the_artifact_it_was_given(self):
+        """`add --artifact <file>` parsed the flag and passed it away; the API tests could not see it.
+
+        The class docstring's own rule - running the command is the only way to catch a flag main()
+        drops - and PR #206's head proved it: `main()` called `add(...)` without `artifact=args.artifact`,
+        so the stated file was discarded and the record fell back to the `--where` path.
+        """
+        source = os.path.join(self.tmp, "structure.txt")
+        with open(source, "w") as handle:
+            handle.write("die() {\n}\n")
+        code, printed = self.run_cli("add", "--lane", "review", "--kind", "tool",
+                                     "--what", "gate answers 403 without a User-Agent",
+                                     "--where", "bin/no-such-unit.sh:1",
+                                     "--artifact", source)
+        self.assertEqual(code, 0, printed)
+        code, shown = self.run_cli("show", "1")
+        self.assertEqual(code, 0, shown)
+        self.assertIn('"path": "%s"' % os.path.abspath(source), shown)
+        self.assertIn("die() {", shown)
+
     def test_the_close_command_the_runbook_shows_is_the_one_that_works(self):
         """`action <id> --what done --commit <sha>` is how every fix gets closed, so run it, don't import it."""
         FRICTION.add("worker", "gateway-reload.sh exits 0 when systemctl needs sudo", "tool",
