@@ -124,9 +124,9 @@
 #                   otherwise, and each section names which one it was cut from (friction item 48).
 #                   A shell file's section carries its header block as well as its functions
 #                   (friction item 227: PR #204 changed four header lines of bin/publish-public.sh and
-#                   the section showed sixteen `foo() {` rows and no header text - eleven is this
-#                   packet's own product count, not that section's, and bin/publish-public.sh has
-#                   sixteen functions in every tree - so both review stages
+#                   its section showed the function rows and no header text - the entry counts eleven,
+#                   the file as published measures sixteen, and no earlier packet survives to settle
+#                   which that section showed (friction item 228) - so both review stages
 #                   ran `git show` and `bash bin/publish-public.sh --help` to read what the diff had
 #                   just shown)
 #   published.txt   the head sha and the head branch, the local clone of the published tree and the
@@ -937,9 +937,9 @@ def shell_header_lines(text):
     a header edit changes something the script advertises and its suite pins.
 
     Friction item 227 is why the outline asks for it. PR #204 changed four header lines of
-    `bin/publish-public.sh` - sixteen functions, the count `bin/publish-public.sh` also carries in the
-    published tree, and the number the friction entry meant where it first said "eleven" - and its
-    section answered with `foo() {` rows and nothing else, so
+    `bin/publish-public.sh` - eleven function rows in the entry's record, sixteen in the file as
+    published, and no surviving packet to settle which that section showed (friction item 228) - and
+    its section answered with `foo() {` rows and nothing else, so
     stage 1 and stage 2 both ran `git show <head>:bin/publish-public.sh` and then the script's `--help`
     - the crawling friction item 2 and friction item 31 say the packet exists to replace, paid for a
     file the packet already held.
