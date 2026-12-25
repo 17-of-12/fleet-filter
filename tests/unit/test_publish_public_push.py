@@ -37,11 +37,17 @@ script's own directory, so step 3 can only find `bin/commit-lint.py` if the copy
 requirement is now written in the script's header, and `AScriptRunFromACopy` pins both halves of the
 fix: the section `--help` prints, and a refusal that names the missing helper instead of the message.
 
+A fifth entry is pinned here for the same reason it was filed here. **friction item 226: the header cited
+line numbers that had already moved.** PR #203's fix commit replaced the `bin/recut-pr.py` row's `(548)`
+with the name of the check it points at - and `AHeaderCitesChecksNotLineNumbers` is the gate that keeps it
+that way, so the next row cannot quietly put a number back without an item to justify it.
+
 The fixture is the sibling suites': the real script, a bare repository on disk as the public remote, and
 a `--export-dir` so step 1's exporter is not re-run (tests/unit/test_publish_public_gate.py,
 test_publish_public_stack.py, test_publish_public_cleanup.py).
 """
 
+import importlib.util
 import os
 import re
 import shutil
@@ -173,6 +179,80 @@ def run_function(name, body=None, prelude="", args=()):
     program = "%s\n%s\n%s \"$@\"" % (prelude, body or script_function(name), name)
     code, stdout, stderr = run_bash(program, args)
     return code, stdout + stderr
+
+
+# How the script's header cites a source. `(223)` and `friction-223` are citations of a friction item;
+# a bare 223, an `(exit 75)` and a `1200s` are not. Parentheses are the whole citation grammar in this
+# header, which is what lets `AHeaderCitesChecksNotLineNumbers` tell a friction item apart from a line
+# number - and why friction-226's row had to stop writing `the (548)` about a line of its own file.
+CITATION = re.compile(r"\((\d{1,4})\)|\bfriction[-\s]+(?:item\s+)?(\d{1,4})\b")
+
+
+def cited_numbers(text):
+    """Every number `text` cites as a reference, as a sorted list of ints.
+
+    The rule and the proof of the rule in one function, the way tests/unit/test_commit_lint.py keeps
+    `census()` callable for the same reason friction-37 gives: a contract written as prose and never
+    executed is how a broken check ships green.
+    """
+    return sorted({int(open_form or friction_form) for open_form, friction_form in CITATION.findall(text)})
+
+
+def friction_ledger_ids():
+    """The friction ids `bin/friction.py` knows about, or None when there is no ledger to ask.
+
+    A published checkout on CI has no state directory, and an absent ledger is an empty stream rather
+    than an error - so an empty answer means "nothing to check against" and the caller skips, the way
+    test_commit_lint.py's `resolves()` guard stays silent in a tree without the private shas instead of
+    passing because nothing was measured.
+    """
+    try:
+        spec = importlib.util.spec_from_file_location("friction_ledger",
+                                                      os.path.join(ROOT, "bin", "friction.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return {record["id"] for record in module.read() if "id" in record}
+    except (OSError, SystemExit):
+        return None
+
+
+def helper_rows(text):
+    """The helper paths the header's `Files it runs` section documents, in the order it lists them.
+
+    Works on the file and on `--help`'s output alike: one leading `#` and one space are removed before
+    matching, which is the same transform `--help` applies. Only the rows are returned - the section's
+    prose and the usage examples above it never match, because a row is a path in a column.
+    """
+    lines = [re.sub(r"^# ?", "", line).rstrip() for line in text.splitlines()]
+    try:
+        start = next(i for i, line in enumerate(lines) if line.startswith("Files it runs"))
+    except StopIteration:
+        raise AssertionError("the header no longer has a `Files it runs` section to read")
+    rows = []
+    for line in lines[start + 1:]:
+        if line.startswith("Environment the gate reads"):
+            break
+        row = re.match(r"^ {2,}(bin/[A-Za-z0-9._-]+\.(?:py|sh))(?=[\s,]|$)", line)
+        if row:
+            rows.append(row.group(1))
+    return rows
+
+
+def code_paths(script_text, from_variable=None):
+    """Every `bin/<file>` the script's code names, optionally only those taken from one variable.
+
+    Comment lines are excluded, because a comment naming a script is not a use of it: that distinction is
+    the whole difference between the header's list of helpers and the set a run can resolve. `from_variable`
+    narrows the answer to `${REPO_ROOT}/bin/...` or `${WORKTREE}/bin/...`, the two spellings the header
+    itself defines (friction-225: every helper is found from REPO_ROOT, except the gate, which runs from
+    the published clone).
+    """
+    code = "\n".join(line for line in script_text.splitlines() if not line.lstrip().startswith("#"))
+    if from_variable is None:
+        found = re.findall(r"\bbin/([A-Za-z0-9._-]+\.(?:py|sh))", code)
+    else:
+        found = re.findall(r"\$\{%s\}/bin/([A-Za-z0-9._-]+\.(?:py|sh))" % re.escape(from_variable), code)
+    return {"bin/%s" % name for name in found}
 
 
 class APublishRun(unittest.TestCase):
@@ -556,6 +636,94 @@ class APushThatFailsReportsWhatGitSaid(APublishRun):
         self.assertIn("publish-public: push: git push --quiet origin "
                       "release/test-failing-push-start:release/test-failing-push-start", out,
                       "the failed command was never named:\n%s" % out)
+
+
+class AHeaderCitesChecksNotLineNumbers(unittest.TestCase):
+    """friction-226: the header may cite a friction item or name a check, but never number a line.
+
+    What the entry recorded: PR #203's header row for `bin/recut-pr.py` pointed at the executable check
+    with `(548)`, and the same commit inserted 27 header lines above that check, so the file it shipped
+    held the check at 582 - the row was stale in the commit that wrote it. The commit's own comment
+    argues the case against hand-maintained numbers (`HELP_LAST_LINE`, "the only number in this file
+    that has to move when the header grows"), which is why 226 calls it the friction-12 pattern repeated
+    by the commit arguing against it. The row now names the check and quotes the old number as prose;
+    this class is the half that stops it coming back, because a doc fix with no test behind it is the
+    state 225 and 226 were both filed from - a rule that exists only in prose.
+
+    Scope, stated as a decision: this file, the one 226 names. The same drift lives in cross-file
+    citations - `bin/publish-review.py:112` and `bin/prune-scratch.py:139` still cite
+    `bin/publish-public.sh:54` and `:160` for lines that have both moved, and
+    `tests/unit/test_publish_public_gate.py:721` cites `:622` - but a `path:NNN` citation and a
+    `(NNN)` friction citation are different grammars, and widening to every file is a bigger call than
+    this entry asks for. Re-open it if a stale cross-file citation costs a review a round, the way 226
+    was filed.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        """Read the header the way 223's fix says to - through `--help`, so the printed range is checked."""
+        code, out = run_cmd(["bash", SCRIPT, "--help"])
+        if code != 0:
+            raise AssertionError("`publish-public.sh --help` failed: %s" % out[:200])
+        cls.help_text = out
+        with open(SCRIPT, encoding="utf-8") as handle:
+            cls.source = handle.read()
+
+    def test_the_citation_rule_tells_a_friction_item_from_a_line_number(self):
+        """The rule run on fixtures: 548 is a citation, `exit 75` and `1200s` are not a citation at all.
+
+        Each shape the header writes is pinned here, so the assertion on the real file cannot go green by
+        matching nothing: the `(548)` shape 226 removed, the `(friction item 225)` long form, the
+        `friction-12` spelling, and the two parenthesised-value forms that must never be read as
+        references.
+        """
+        self.assertEqual([548], cited_numbers("printed only when it is executable (548)."),
+                         "a parenthesised number is not read as a citation")
+        self.assertEqual([225], cited_numbers("carry (friction item 225)"),
+                         "the long spelling of a citation is not read")
+        self.assertEqual([12], cited_numbers("the friction-12 pattern"),
+                         "the hyphenated spelling of a citation is not read")
+        self.assertEqual([], cited_numbers("git answers (exit 75) after a 1200s ceiling"),
+                         "a value in parentheses or a bare number was read as a citation")
+
+    def test_the_header_cites_no_number_the_ledger_does_not_know(self):
+        """226's defect, made unfashionable: every number the header cites is a friction item.
+
+        `(548)` fails this - it is not an item, it is a line number wearing citation grammar. A header
+        that cites nothing at all also fails: zero citations means the parse is reading the wrong thing,
+        the same "green is earned" rule tests/unit/test_check_doc_links.py applies to a run that
+        examined nothing - and quoting how many items it cites today would only be another number to
+        keep current, which is the thing 226 is about.
+        """
+        known = friction_ledger_ids()
+        if not known:
+            self.skipTest("no friction ledger readable from this checkout, so citations cannot be "
+                          "checked against the items that exist")
+        cited = cited_numbers(self.help_text)
+        self.assertTrue(cited, "the header cites no friction items at all: the parse found nothing")
+        self.assertEqual([], [number for number in cited if number not in known],
+                         "a number in the header is neither a friction item nor a name: a line number "
+                         "goes stale the moment anything above it moves (friction-226)")
+
+    def test_every_documented_helper_is_a_helper_the_script_can_run(self):
+        """The row must name something the script uses, in both directions.
+
+        A row naming a helper no code line names is the same lie as a row naming a line that moved - and
+        a helper the script resolves with no row is how friction-225's requirement existed only in
+        practice. Every `${REPO_ROOT}/bin/...` the script can execute has to be documented, and every
+        documented path has to appear in a code line, so the section cannot keep a helper the script
+        stopped running or forget one it started.
+        """
+        rows = helper_rows(self.help_text)
+        self.assertTrue(rows, "the `Files it runs` section lists no helper rows")
+        documented = set(rows)
+        missing = sorted(documented - code_paths(self.source))
+        self.assertEqual([], missing,
+                         "documented helpers no code line names: %s" % ", ".join(missing))
+        undocumented = sorted(code_paths(self.source, "REPO_ROOT") - documented)
+        self.assertEqual([], undocumented,
+                         "helpers the script runs from REPO_ROOT with no row to document them "
+                         "(friction-225): %s" % ", ".join(undocumented))
 
 
 if __name__ == "__main__":

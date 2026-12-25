@@ -206,9 +206,11 @@
 #                         whose absence the script already handled before 225.
 #   bin/github-token.py   step 4, unless --token-file supplies the value; the mint is announced first (223).
 #   bin/recut-pr.py       optional - 195's --plan line is printed only when it is executable, and the
-#                         check is named here rather than numbered (12: a cited line number goes stale the
-#                         moment anything above it grows - the (548) this row carried was 582 in the tree
-#                         that shipped it, which is the drift this PR's own HELP_LAST_LINE fix removes).
+#                         check is named here rather than numbered (friction-12: a cited line number goes
+#                         stale the moment anything above it grows - the 548 this row carried was 582 in
+#                         the tree that shipped it, which is friction-226's complaint and the drift this
+#                         PR's own HELP_LAST_LINE fix removes, and why the suite named after this script now
+#                         refuses a parenthesised number in this header that is not a friction item).
 #   bin/check.sh          step 3b's gate, but from $WORKTREE, the published clone, not from REPO_ROOT:
 #                         the gate measures the tree being shipped. $VENV does default to
 #                         ${REPO_ROOT}/.venv, so a copy needs a venv of its own or one named in VENV.
