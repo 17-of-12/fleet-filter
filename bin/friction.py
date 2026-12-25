@@ -588,6 +588,10 @@ def add(lane, what, kind="tool", where="", cve="", state=None, repro=None, artif
         # contradiction the review measured (PR #206, finding 3).
         raise SystemExit("friction: --artifact %s exists but could not be read, so this report cannot "
                          "show what it describes" % artifact.strip())
+    # A capture that yields None through the `--where` half (the file was there for artifact_source and
+    # gone, or unreadable, by the time the open ran) keeps the {} the record shape and the docstring both
+    # promise; null is neither, and the record is read back by `show` as evidence (PR #206, finding 1).
+    captured = captured or {}
     path = ledger_path(state)
     # The repro runs before the lock on purpose: it may take the full 120s, and holding the ledger
     # hostage while a subprocess runs is how a lock becomes a queue. Everything that reads or writes

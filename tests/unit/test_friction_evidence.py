@@ -294,6 +294,26 @@ class Artifacts(unittest.TestCase):
         self.assertEqual(FRICTION.status(item["id"], FRICTION.read(FRICTION.ledger_path(self.state))),
                          "undecided")
 
+    def test_a_where_named_file_that_cannot_be_read_files_an_empty_artifact_not_a_null(self):
+        """A `--where` capture that yields None stores `{}` - the shape the record documents.
+
+        `artifact_snapshot` returns None only for a path `artifact_source` accepted and `open` refused -
+        EACCES, or the file deleted between the two calls, which is the race this capture exists for. An
+        explicit `--artifact` is refused outright for it; a `--where`-derived path has no such refusal, so
+        the record was filed with `"artifact": null` while `add` promised it "still files with an empty
+        artifact" (PR #206, finding 1). The snapshot is patched rather than the file chmod 000, because
+        root reads a 000 file and the test would otherwise pass or fail on whoever ran it.
+        """
+        existing = write(self.state, "gone.txt", "die() {\n}\n")
+        original = FRICTION.artifact_snapshot
+        self.addCleanup(setattr, FRICTION, "artifact_snapshot", original)
+        FRICTION.artifact_snapshot = lambda path: None
+        item = FRICTION.add("review", "the cited file moved while it was being read", "doc",
+                            "%s:1" % existing, "PR-206", self.state)
+        self.assertEqual(item["artifact"], {}, "an empty artifact is a dict; null is not")
+        self.assertEqual(FRICTION.status(item["id"], FRICTION.read(FRICTION.ledger_path(self.state))),
+                         "undecided")
+
     def test_a_file_bigger_than_the_cap_keeps_a_prefix_and_says_what_it_hashed(self):
         """A capture is bounded, and the record says how much it kept instead of implying it kept it all.
 
