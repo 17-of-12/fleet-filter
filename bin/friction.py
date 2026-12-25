@@ -509,8 +509,10 @@ def artifact_snapshot(path):
     described - and `captured` says how many of those bytes the record holds, so a reader is never told a
     digest matches a file the record only half kept. `sha256` is the digest of exactly what `text` holds:
     the whole file when it fits in ARTIFACT_MAX_BYTES, and the first ARTIFACT_MAX_BYTES when it does not.
-    None when the file cannot be read: a report is never refused over an artifact it could not capture,
-    the same rule `invocation_fault` gives for an unreadable file (absence of evidence is not evidence).
+    None when the file cannot be read. `add` refuses an explicit `--artifact` that yields None - the
+    report names a source it cannot show - while a report that only derived the path from `--where`
+    still files with an empty artifact (absence of evidence is not evidence); the refusal for a bad
+    `--repro` comes from `invocation_fault`/`proof_fault`, not from this function.
     """
     try:
         size = os.path.getsize(path)
@@ -580,6 +582,12 @@ def add(lane, what, kind="tool", where="", cve="", state=None, repro=None, artif
         raise SystemExit("friction: --artifact %s is not a readable file, so this report cannot show what "
                          "it describes" % artifact.strip())
     captured = artifact_snapshot(source) if source else {}
+    if (artifact or "").strip() and captured is None:
+        # The file exists but cannot be opened (EACCES): FRICTION.md refuses an explicit --artifact
+        # "found unreadable" the way it refuses an absent one; filing it with a null artifact was the
+        # contradiction the review measured (PR #206, finding 3).
+        raise SystemExit("friction: --artifact %s exists but could not be read, so this report cannot "
+                         "show what it describes" % artifact.strip())
     path = ledger_path(state)
     # The repro runs before the lock on purpose: it may take the full 120s, and holding the ledger
     # hostage while a subprocess runs is how a lock becomes a queue. Everything that reads or writes
@@ -769,8 +777,10 @@ def main(argv=None):
 
     args = parser.parse_args(argv)
     if args.command == "add":
+        # `artifact=args.artifact`: the flag was parsed and never passed, so every CLI report filed
+        # {} while the runbook documented the capture (friction-228, PR #206).
         record = add(args.lane, args.what, args.kind, args.where, args.cve, args.state,
-                     repro=args.repro)
+                     repro=args.repro, artifact=args.artifact)
         print("friction %d recorded: %s" % (record["id"], record["what"]))
         return 0
     if args.command == "list":
