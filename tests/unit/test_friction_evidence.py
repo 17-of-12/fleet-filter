@@ -19,10 +19,19 @@ so the pattern omitted the quotes and the command exited 1 on the broken tree an
 alike: no fix could ever satisfy the record that demanded it, and the next session nearly "fixed" a
 correct line by rewriting it into the unquoted form the grep wanted. `SearchProofs` below tests the
 pattern reader; the three search tests in `Evidence` test what the ledger does with its answer.
+
+The fifth rule is friction-228, and it is about the *other* half of a report: the file it describes. Item
+227 was adjudicated on `tmp/review-204/structure.txt` and quoted "(11 functions, no header text)" from
+it; the next pull request's packet overwrote that directory, so nothing could re-read the source two lanes
+had decided from, and the fix shipped a number from the live tree that contradicted the number on record.
+An entry has to carry its source, not only cite it - `Artifacts` below covers what gets captured, from
+where, what happens when the file moves afterwards, and what a file too large for the ledger looks like.
 """
 
 import importlib.util
+import hashlib
 import os
+import re
 import shutil
 import shlex
 import sys
@@ -202,6 +211,106 @@ class Evidence(unittest.TestCase):
                             repro=command("grep", "-c", "spec=+$ref:$destination", script))
         self.assertIn("only matches it with the quotes removed", item["proof"]["fault"])
         self.assertEqual(item["proof"]["exit"], 1)
+
+
+class Artifacts(unittest.TestCase):
+    """The file a report was written from is part of the report (friction-228).
+
+    Item 227 cited `tmp/review-204/structure.txt:9` and quoted "(11 functions, no header text)"; PR #205's
+    packet overwrote that directory and the quoted number became unverifiable, which is how a fix written
+    from the live tree came to contradict the record it was fixing. `Evidence` above judges whether a
+    *command* proves a report; this class judges whether the *file* is still readable afterwards.
+    """
+
+    def setUp(self):
+        """A scratch ledger per test, so the captured artifacts cannot leak between cases."""
+        self.state = scratch()
+
+    def test_the_file_a_report_names_is_captured_into_the_record(self):
+        """The `where` half is a path, so the record stores what that path held at the moment of filing."""
+        body = "die() {\n}\nnote() {\n}\n"
+        structure = write(self.state, "structure.txt", body)
+        item = FRICTION.add("review", "the section lists functions only", "doc",
+                            "%s:1" % structure, "PR-204", self.state)
+        self.assertEqual(item["artifact"]["text"], body)
+        self.assertEqual(item["artifact"]["sha256"], hashlib.sha256(body.encode()).hexdigest())
+        self.assertEqual((item["artifact"]["bytes"], item["artifact"]["lines"]), (len(body), 4))
+        self.assertEqual(item["artifact"]["path"], os.path.abspath(structure))
+
+    def test_the_captured_copy_still_answers_after_the_file_is_overwritten(self):
+        """The defect itself: the packet is transient, and the record has to outlive it.
+
+        The file is replaced with a different one and the item is then decided and closed - the two writes
+        that rewrite the whole record through `revise` - and the answer to "how many rows did that section
+        show" is still the two rows the report was filed on, not whatever the tree holds now.
+        """
+        body = "die() {\n}\nnote() {\n}\n"
+        structure = write(self.state, "structure.txt", body)
+        item = FRICTION.add("review", "the section lists functions only", "doc",
+                            "%s:1" % structure, "PR-204", self.state)
+        write(self.state, "structure.txt", "# the packet for the next pull request\n")
+        FRICTION.decide(item["id"], "accept", "names a verifiable failure", self.state)
+        FRICTION.action(item["id"], "done", "abc1234", self.state)
+        stored = FRICTION.fold(FRICTION.read(FRICTION.ledger_path(self.state)))[item["id"]]
+        self.assertEqual(stored["artifact"]["text"], body, "the close lost the evidence the report had")
+        self.assertEqual(stored["artifact"]["lines"], 4)
+        rows = len(re.findall(r"(?m)^[A-Za-z_][A-Za-z0-9_]*\(\) \{$", stored["artifact"]["text"]))
+        self.assertEqual(rows, 2, "the count the entry quoted has to be recountable from the record")
+        self.assertNotIn("next pull request", stored["artifact"]["text"])
+
+    def test_an_explicit_artifact_beats_the_path_the_report_names(self):
+        """`--artifact` is stated on purpose, so it wins over the path half of `--where`."""
+        named = write(self.state, "named.txt", "the file --where names\n")
+        cited = write(self.state, "cited.txt", "the file --artifact cites\n")
+        item = FRICTION.add("review", "a report with two candidates", "doc", "%s:1" % named,
+                            "", self.state, artifact=cited)
+        self.assertEqual(item["artifact"]["text"], "the file --artifact cites\n")
+
+    def test_an_artifact_that_cannot_be_read_is_refused_rather_than_silently_skipped(self):
+        """An --artifact nobody can open is a report that cannot show its source, so it is not filed.
+
+        Silence here is the friction-228 failure mode in miniature: item 227 named a file and stored no
+        copy of it. A path given on purpose and found unreadable is a transcription error, and the tool
+        says so instead of writing a record that looks evidenced.
+        """
+        with self.assertRaises(SystemExit) as caught:
+            FRICTION.add("review", "a report citing a file that is not there", "doc",
+                         os.path.join(self.state, "absent.txt:1"), "", self.state,
+                         artifact=os.path.join(self.state, "absent.txt"))
+        self.assertIn("absent.txt", str(caught.exception))
+        self.assertEqual(FRICTION.read(FRICTION.ledger_path(self.state)), [],
+                         "a refused report must not be written to the ledger")
+
+    def test_a_where_that_names_no_file_still_files_and_captures_nothing(self):
+        """Most `--where` values name a unit or a command, not a file; those are filed with no artifact.
+
+        `bin/x.py:1` and `cve-dispatch scheduled run` are both valid locations and only one of them can be
+        a file, so absence may cost the capture and must not cost the report - the same rule
+        `invocation_fault` applies to a file it cannot read.
+        """
+        item = FRICTION.add("worker", "the scheduled lane never ran", "gate", "bin/no-such-unit.sh:1",
+                            "CVE-1", self.state)
+        self.assertEqual(item["artifact"], {})
+        self.assertEqual(FRICTION.status(item["id"], FRICTION.read(FRICTION.ledger_path(self.state))),
+                         "undecided")
+
+    def test_a_file_bigger_than_the_cap_keeps_a_prefix_and_says_what_it_hashed(self):
+        """A capture is bounded, and the record says how much it kept instead of implying it kept it all.
+
+        The fold rewrites the whole record on every decision and every action, so an uncapped capture puts
+        the size of the cited file into every later revision of it. Past the cap the record keeps the first
+        `ARTIFACT_MAX_BYTES` and its `captured` field admits that, with `sha256` the digest of exactly the
+        bytes held rather than a digest of a file the record only partly shows.
+        """
+        body = "".join("line %d\n" % n for n in range(4000))
+        path = write(self.state, "big.txt", body)
+        cap = 1000
+        original = FRICTION.ARTIFACT_MAX_BYTES
+        self.addCleanup(setattr, FRICTION, "ARTIFACT_MAX_BYTES", original)
+        FRICTION.ARTIFACT_MAX_BYTES = cap
+        self.assertEqual(FRICTION.artifact_snapshot(path), {
+            "path": path, "sha256": hashlib.sha256(body.encode()[:cap]).hexdigest(), "bytes": len(body),
+            "captured": cap, "lines": body.count("\n", 0, cap), "text": body[:cap]})
 
 
 class SearchProofs(unittest.TestCase):

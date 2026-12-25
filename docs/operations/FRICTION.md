@@ -18,7 +18,7 @@ ninety minutes. The instruction therefore fires **at the obstacle**, not at the 
 
 ```
 bin/friction.py add --lane worker --kind tool --what "..." --where "path:line" \
-  --repro "the command that fails"
+  --repro "the command that fails" [--artifact "the file it describes"]
 ```
 
 `kind` is one of `tool`, `doc`, `gate`, `host`, `prompt`. Both session prompts carry the instruction.
@@ -52,6 +52,16 @@ reproduces" is a claim about a directory as much as a command: a relative path i
 file that was there, not whatever the repository root holds today. The gate re-runs the stored command in
 that directory before it closes an item, and spends at most three re-runs a pass on a long queue.
 
+And it stores the **file** the report was written from, as `artifact` (friction-228): `--artifact path`, or
+when that is omitted, the path half of `--where`. Item 227 quoted "(11 functions, no header text)" from
+`tmp/review-204/structure.txt`, the next pull request's packet overwrote that directory, and nothing could
+re-read the source two lanes had adjudicated from - so the fix shipped a second number, from the live
+tree, and the record and the tree disagreed forever. A `where` is a citation, and a citation stops being
+checkable the moment its source moves; an `artifact` is the copy - its sha256, its size, its line count
+and up to 64 KiB of its text (`FLEET_FILTER_FRICTION_ARTIFACT_MAX`). An `--artifact` given on purpose and
+found unreadable is refused, the way a `--repro` that exits 0 is; a `--where` whose path is merely absent
+- most of them name a unit or a command - still files, with an empty `artifact`.
+
 What is deliberately **not** refused: a command line the tool cannot read (unbalanced quoting), a program
 that is not an interpreter (`pytest`, `make`, a script run directly - its arguments are not its own
 source), a program it cannot see through (`sudo python3 x`, `timeout 60 python3 x`, `(python3 x)` - the
@@ -59,7 +69,7 @@ name it reads is `sudo`, `timeout`, `(python3`, so the interpreter behind it is 
 redirect writes when it is written apart from its operator (`python3 2> err.log x.py` is read as running
 `err.log`), and an exit 127 or 126, because a tool the host does not have or a script nobody made
 executable is itself the obstacle a lane reports. Refusing those would hide the finding behind the report.
-| read | `bin/friction.py list`, `bin/friction-report.py --recurring` | the digest, and the decision lane |
+| read | `bin/friction.py list`, `bin/friction.py show N`, `bin/friction-report.py --recurring` | the digest, and the decision lane |
 | decide | `bin/friction-review.sh` | a bounded agent session, once every two hours |
 | queue | `bin/friction-dispatch.py` | the timer, from whatever was accepted |
 | fix | `bin/friction-worker.sh` | one budgeted session per item, two attempts |
