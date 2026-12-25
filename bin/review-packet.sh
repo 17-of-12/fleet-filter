@@ -121,7 +121,12 @@
 #   structure.txt   top-level definitions with line numbers for every changed file, so a finding
 #                   about where a definition sits is settled from the packet (friction item 2); the
 #                   content is the published blob whenever the clone can read it and the private file
-#                   otherwise, and each section names which one it was cut from (friction item 48)
+#                   otherwise, and each section names which one it was cut from (friction item 48).
+#                   A shell file's section carries its header block as well as its functions
+#                   (friction item 227: PR #204 changed four header lines of bin/publish-public.sh and
+#                   the section showed eleven `foo() {` rows and no header text, so both review stages
+#                   ran `git show` and `bash bin/publish-public.sh --help` to read what the diff had
+#                   just shown)
 #   published.txt   the head sha and the head branch, the local clone of the published tree and the
 #                   commands that read or hash a file exactly as published, *and the rule that the
 #                   exporter rewrites every body on the way out*, so a published hash is never the
@@ -920,6 +925,30 @@ private_ok, private_rev = git_probe(repo, "rev-parse", "HEAD")
 private_head = private_rev if private_ok else ""
 
 
+def shell_header_lines(text):
+    """The (line, text) pairs of a shell script's header block: the shebang and the comments above it.
+
+    A shell script's header is documentation, not a comment: `bin/publish-public.sh` prints its own block
+    with `--help`, and the end of that block is computed the same way - `HELP_LAST_LINE`
+    (`bin/publish-public.sh:247`) is an awk that stops at the first line of code, which is where this
+    stops too. `tests/unit/test_publish_public_push.py` reads that printed text rather than the file, so
+    a header edit changes something the script advertises and its suite pins.
+
+    Friction item 227 is why the outline asks for it. PR #204 changed four header lines of
+    `bin/publish-public.sh` and its section answered with eleven `foo() {` rows and nothing else, so
+    stage 1 and stage 2 both ran `git show <head>:bin/publish-public.sh` and then the script's `--help`
+    - the crawling friction item 2 and friction item 31 say the packet exists to replace, paid for a
+    file the packet already held.
+    """
+    rows = []
+    for number, line in enumerate(text.splitlines(), 1):
+        if line.lstrip().startswith("#"):
+            rows.append((number, line.rstrip()))  # a comment line, printed by `--help` too
+        elif line.strip():
+            break  # the first line of code ends the block; a blank line neither ends nor extends it
+    return rows
+
+
 def outline(name, text):
     """Top-level definitions with line numbers for the content `text` of `name`, or a document's headings.
 
@@ -944,10 +973,13 @@ def outline(name, text):
                 rows.append("%5d  if %s:" % (node.lineno, test))
         return rows or ["(no top-level definitions)"]
     if suffix in (".sh", ".bash"):
-        rows = ["%5d  %s" % (number, line.strip())
-                for number, line in enumerate(text.splitlines(), 1)
-                if re.match(r"^[A-Za-z_][\w-]*\s*\(\)\s*\{", line)]
-        return rows or ["(no functions)"]
+        # Functions alone answered a shell file until friction item 227; the header block is the other
+        # half of what that section is asked about, so both are listed, in line order.
+        rows = shell_header_lines(text)
+        rows.extend((number, line.strip()) for number, line in enumerate(text.splitlines(), 1)
+                    if re.match(r"^[A-Za-z_][\w-]*\s*\(\)\s*\{", line))
+        rows.sort()
+        return ["%5d  %s" % row for row in rows] or ["(no functions)"]
     if suffix == ".md":
         rows = ["%5d  %s" % (number, line)
                 for number, line in enumerate(text.splitlines(), 1)
