@@ -158,7 +158,9 @@ changed four header lines of `bin/publish-public.sh` and added a test that reads
 function rows, so stage 1 and stage 2 both ran `git show <head>:bin/publish-public.sh` and then the
 script - the crawling friction items 2 and 31 say the packet replaces, paid for a file the packet
 already held. `python_rows_text` has checked the .py half since friction item 48; the shell half had no
-check, which is why "16 functions" passed for a change that touched no function. `shell_rows_text` and
+check, which is why the section's row count passed for a change that touched no function - eleven in
+friction item 227's record, sixteen in the file as published, and no surviving packet to settle which
+that section showed (friction item 228). `shell_rows_text` and
 `ShellScriptOutline` now hold the shell half to the same rule, by calling the script's own `outline()`
 (`heredoc_function`) rather than trusting a second copy of the rule, and `PacketShape` compares the live
 `.sh` sections the way it already compares the `.py` ones.
