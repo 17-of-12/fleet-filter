@@ -60,6 +60,12 @@ What is pinned
   `<summary> <- FAIL: node (class): AssertionError: ...` for `python <file>`), `split_result` keeps the
   two halves separable so `executed_tests` still counts from the summary, and the three cases in
   `AFailedRowSaysWhatFailed` run fixtures that really fail rather than paste strings;
+* the environment a measured run is started with (friction item 220: the packet built for published head
+  `bbc9ef95` reported `tests/unit/test_lane_registry.py` as failed - `agent_file:<repository>/docs`
+  versus `agent_file:<repository>/docs` - because the run inherited the caller's
+  `FLEET_FILTER_REPO`, so the published test read the *private* `config/lanes.json` through it, while the
+  same file run with `env -u FLEET_FILTER_REPO` passes) - `child_environment` now names the checkout a
+  child is run in, and `TheEnvironmentAChildRunGets` runs a fixture that reads the variable back;
 * the command line - every invocation the module documents is actually run: `--packet` (the
   `<packet>/tests.txt` default), `--packet ... --out -`, and `--paths-file ... --tests-dir ... --out ...`,
   plus the `--paths-file` form with no `--out` to derive one from; the three exit codes (0 every code
@@ -84,6 +90,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SCRIPT = os.path.join(ROOT, "bin", "packet-tests.py")
@@ -1115,6 +1122,85 @@ class TheResultsAreRecorded(unittest.TestCase):
         self.assertIn("# head: unknown (git could not read %s)" % missing, text)
         self.assertIn("results not cached (no commit to key a measurement on)", text)
         self.assertIn("# results: 0 ok (executed), 0 ok (all skipped), 0 failed, 0 unmeasured", text)
+
+
+class TheEnvironmentAChildRunGets(unittest.TestCase):
+    """friction item 220: a measured run answered for the checkout in $FLEET_FILTER_REPO, not its own.
+
+    `bin/review-packet.sh` asks `bin/packet-tests.py` for the published head's results, and both places
+    that module starts a child handed it `dict(os.environ)` unchanged. Every script in `bin/` answers
+    "which checkout am I in" from `$FLEET_FILTER_REPO` before it looks at its own file, and the dispatcher
+    exports that name for the *private* checkout - so the published `tests/unit/test_lane_registry.py`
+    imported the published `bin/lane-registry.py`, which loaded the private `config/lanes.json`, and the
+    packet's row read `agent_file:<repository>/docs` versus `agent_file:<repository>/docs`:
+    one failed test in a tree that has none, green in the worktree gate and the export gate and green run
+    with `env -u FLEET_FILTER_REPO`. `child_environment` is the fix, and each case here covers one of the
+    two runners that used to inherit, plus the function both now go through.
+    """
+
+    def test_a_python_test_run_from_a_tree_names_that_tree_as_the_checkout(self):
+        """The reported failure, reproduced by running a fixture that reads the variable back.
+
+        The fixture fails unless `$FLEET_FILTER_REPO` names the checkout it lives in, so its row can only
+        read `Ran 1 test / OK` if the run was given the tree under review instead of the caller's answer -
+        the one thing `tmp/review-196`'s neighbour for `bbc9ef95` could not say.
+        """
+        caller = os.path.realpath(scratch())        # the checkout the caller's environment names
+        fixture = ('"""repo.py"""\nimport os\nimport pathlib\nimport unittest\n\n\n'
+                   'class Fixture(unittest.TestCase):\n'
+                   '    def test_one(self):\n'
+                   '        self.assertEqual(str(pathlib.Path(__file__).resolve().parents[2]),\n'
+                   '                         os.environ.get("FLEET_FILTER_REPO"))\n\n\n'
+                   'if __name__ == "__main__":\n    unittest.main()\n')
+        root, packet = fake_checkout(os.path.realpath(scratch()), {"unit/test_repo.py": fixture},
+                                     ["bin/repo.py"])
+        self.assertNotEqual(root, caller, "the fixture and the caller's checkout have to be two trees")
+        status, stdout, stderr = run("--packet", packet, "--repo", root, "--out", "-",
+                                     env=dict(os.environ, FLEET_FILTER_REPO=caller))
+        self.assertEqual(0, status, stderr)
+        self.assertEqual("Ran 1 test / OK", results_of(stdout)["tests/unit/test_repo.py"],
+                         "the run answered for the caller's checkout instead of the one it was run from")
+
+    def test_a_crate_run_is_given_the_same_environment_as_a_python_run(self):
+        """`run_cargo` goes through the same helper, so a Rust suite cannot be the exception.
+
+        The stub cargo records the three variables that call used to build by hand - the checkout, the run
+        marker and `CARGO_TARGET_DIR` - and prints the summary line `observed_cargo` reads, so this pins
+        the whole environment and not only the half friction item 220 is about.
+        """
+        root = os.path.realpath(scratch())
+        target, log = os.path.join(root, "target"), os.path.join(root, "child-env.log")
+        stub = os.path.join(root, "cargo-stub")
+        write(stub, "#!/bin/sh\necho \"$FLEET_FILTER_REPO $FLEET_FILTER_PACKET_TESTS "
+                    "$CARGO_TARGET_DIR\" > '%s'\n"
+                    "echo 'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; "
+                    "finished in 0.01s'\n" % log)
+        os.chmod(stub, 0o755)
+        result = MODULE.run_cargo(stub, os.path.join(root, "gateway", "Cargo.toml"), root, target)
+        self.assertEqual("ok", result["status"], read(log))
+        self.assertEqual("%s 1 %s" % (root, target), read(log).strip(),
+                         "cargo ran without the checkout it was run from in its environment")
+
+    def test_child_environment_marks_the_run_and_keeps_the_caller_s_other_values(self):
+        """Two entries are set; everything else the caller has is passed through, and no `cwd` invents none.
+
+        `FLEET_FILTER_TMP` stands in for every other variable a test may read (`PATH`, `HOME`,
+        `FLEET_FILTER_STATE`): copying the environment is what `bin/check.sh` does for its suites, and a
+        runner that rebuilt it from scratch would change which scratch directory a test writes into. With
+        no directory to name, the caller's value is left as it is rather than replaced by a guess.
+        """
+        with mock.patch.dict(os.environ, {"FLEET_FILTER_REPO": "/the/callers/checkout",
+                                         "FLEET_FILTER_TMP": "/the/callers/tmp"}):
+            with_tree = MODULE.child_environment("/the/tree")
+            self.assertEqual("/the/tree", with_tree[MODULE.REPO_ENV])
+            self.assertEqual("1", with_tree[MODULE.RUNNER_ENV], "the recursion guard stopped being set")
+            self.assertEqual("/the/callers/tmp", with_tree["FLEET_FILTER_TMP"],
+                             "the caller's other variables stopped reaching the test")
+            self.assertEqual("/the/callers/checkout", MODULE.child_environment("")[MODULE.REPO_ENV],
+                             "a run with no directory invented a checkout instead of leaving the caller's")
+            self.assertEqual("/elsewhere",
+                             MODULE.child_environment("", CARGO_TARGET_DIR="/elsewhere")["CARGO_TARGET_DIR"],
+                             "the extra entries a caller passes stopped reaching the child")
 
 
 class AFailedRowSaysWhatFailed(unittest.TestCase):
