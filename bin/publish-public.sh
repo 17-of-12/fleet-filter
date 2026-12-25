@@ -919,11 +919,16 @@ require_token() {  # VALUE SOURCE -> 0, or die
     esac
 }
 
+# TOKEN_SOURCE names, in every message, where the spent value came from - and it must be assigned on
+# every path before require_token reads it: under `set -u` an unassigned one killed the run at the
+# require_token line on the mint path (pr-review #202, the crash this block's 223 wording exists to
+# replace with a message), and a file that was re-minted for age must stop naming the file it no
+# longer uses (223's own misattribution class, in the fix itself).
 if [ -n "$TOKEN_FILE" ]; then
-    TOKEN_SOURCE=$TOKEN_FILE
     note "token: reading ${TOKEN_FILE}"          # 223: said before the read, not only after the push
     [ -r "$TOKEN_FILE" ] || die "cannot read token file: ${TOKEN_FILE}"
     TOKEN=$(tr -d '[:space:]' < "$TOKEN_FILE")
+    TOKEN_SOURCE=$TOKEN_FILE
     # An installation token lives an hour. A file older than that authenticates as nothing, and git
     # reports the 401 as "could not read Username" - which reads like a missing credential rather than
     # an expired one, and cost an hour of debugging here.
@@ -931,9 +936,11 @@ if [ -n "$TOKEN_FILE" ]; then
     if [ "$AGE" -gt 3000 ]; then
         note "token file is ${AGE}s old (installation tokens live 3600s); minting a fresh one"
         TOKEN=$(mint_token)
+        TOKEN_SOURCE="${REPO_ROOT}/bin/github-token.py (minted for a ${AGE}s-old file)"
     fi
 else
     TOKEN=$(mint_token)
+    TOKEN_SOURCE="${REPO_ROOT}/bin/github-token.py (minted)"
 fi
 require_token "$TOKEN" "$TOKEN_SOURCE"
 
