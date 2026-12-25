@@ -347,6 +347,9 @@ class AMintedTokenIsAlsoAnnouncedAndChecked(APublishRun):
         self.repo_root = os.path.join(self.tmp, "repo-root")
         write(os.path.join(self.repo_root, "bin", "github-token.py"),
               "#!/bin/bash\nprintf '%s\\n' " + MINTED + "\n", executable=True)
+        with open(os.path.join(ROOT, "bin", "commit-lint.py"), encoding="utf-8") as handle:
+            write(os.path.join(self.repo_root, "bin", "commit-lint.py"), handle.read(),
+                  executable=True)  # the script validates --message through $REPO_ROOT/bin/commit-lint.py
 
     def test_minting_is_said_before_the_broker_is_called_and_returns_the_token(self):
         """A mint used to be an unmarked sudo call; now the command comes first and the value after.
@@ -362,6 +365,35 @@ class AMintedTokenIsAlsoAnnouncedAndChecked(APublishRun):
                           % self.repo_root], stderr.splitlines())
         self.assertEqual(MINTED, stdout.strip(),
                          "the minted token is not what the function printed:\n%r" % stdout)
+
+    def test_the_real_script_without_a_token_file_mints_and_pushes(self):
+        """The call site every suite skipped: no --token-file, so step 4 mints (pr-review #202).
+
+        `require_token "$TOKEN" "$TOKEN_SOURCE"` ran under `set -u` with TOKEN_SOURCE assigned only
+        inside the --token-file branch, so the documented default flow died with an unbound-variable
+        traceback after the export commit - the committed-but-unpushed state 223 exists to remove.
+        Every other suite passes --token-file, and the mint test above runs the extracted function,
+        never the script, so 16 suites were green over the crash. This runs the real script (copied
+        into a repo root whose broker is the stub above, so REPO_ROOT resolves to it) with no
+        --token-file and no --pr, the one invocation that takes the mint path.
+        """
+        with open(SCRIPT, encoding="utf-8") as handle:
+            script = write(os.path.join(self.repo_root, "bin", "publish-public.sh"),
+                           handle.read(), executable=True)
+        env = dict(os.environ)
+        env["FLEET_FILTER_STATE"] = self.state
+        code, out = run_cmd(["bash", script,
+                             "--worktree", self.worktree, "--remote", self.remote,
+                             "--message", "publish with a minted token",
+                             "--export-dir", self.export_one], env=env)
+        self.assertEqual(0, code, out)
+        self.assertIn("publish-public: token: minting one through %s/bin/github-token.py"
+                      % self.repo_root, out)
+        self.assertIn("(token: %s/bin/github-token.py (minted))" % self.repo_root, out,
+                      "the push did not name the broker as the token's source:\n%s" % out)
+        self.assertNotIn(MINTED, out,
+                         "the minted value was printed; only the file path and the command are")
+        self.assertIn("pushed", out, "the run exited 0 without reporting the push:\n%s" % out)
 
 
 class APushThatFailsReportsWhatGitSaid(APublishRun):
