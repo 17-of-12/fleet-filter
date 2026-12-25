@@ -213,6 +213,31 @@ has recompiled a crate to learn what the packet already said. What would change 
 cost a reader a `cargo test` run the way this one cost three readers a `python` run - the cost friction
 item 204 recorded for not running cargo at all.
 
+The environment a test is run in (friction item 220)
+----------------------------------------------------
+A measurement is only worth what the tree it ran in is worth, and the environment used to say so
+secretly. `run_one` and `run_cargo` handed their child `dict(os.environ)`, so the child inherited the
+caller's `FLEET_FILTER_REPO` - and every script in `bin/` answers "which checkout am I in" with
+`os.environ.get("FLEET_FILTER_REPO") or <this file's parent>`. For the packet's own use that is the
+wrong tree twice over: `bin/review-packet.sh` is run by a dispatcher that exports
+`FLEET_FILTER_REPO=<repository>`, and the tests it asks for are the published head's,
+in a worktree of that head. Friction item 220's report is that packet: `tests/unit/test_lane_registry.py`
+at published head `bbc9ef95` failed with `agent_file:<repository>/docs` versus
+`agent_file:<repository>/docs`, because the published test imported the published
+`bin/lane-registry.py`, which read the *private* `config/lanes.json` out of the environment - while the
+same test run with `env -u FLEET_FILTER_REPO` passes, and the worktree and export gates were green. The
+packet said `1 failed` where the tree under review has none, which is the same shape as friction
+item 170 (`FLEET_FILTER_CLONE` existed but the caller never set it) and friction item 169 (the gate
+linted the checkout named by the environment instead of the one it was asked about).
+
+So the child's environment is built in one place, `child_environment(cwd)`, and it sets two things
+instead of inheriting them: `RUNNER_ENV` (the recursion guard above) and `REPO_ENV` set to the checkout
+the file being run lives in. Setting it rather than unsetting it is the conservative half - an unset
+variable and a variable naming this directory produce the same answer for every script with a `__file__`
+fallback, and the variable alone is what a script with no fallback has to go on (`bin/dispatch.py:879
+lane_environment` sets it for the same reason). `bin/check.sh` is unaffected: it runs its suites from the
+checkout it just resolved, which is the value the variable already had.
+
 Usage
 -----
     bin/packet-tests.py --packet tmp/review-132                  # writes tmp/review-132/tests.txt
@@ -281,6 +306,13 @@ LOOKUP_COMMAND = 'grep -rl --include=\'test_*.py\' -- "{name}" "{tests_dir}"'
 # `bin/packet-tests.py` -> `tests/unit/test_review_packet.py` -> `bin/review-packet.sh` ->
 # `bin/packet-tests.py` is otherwise a recursion with no bottom.
 RUNNER_ENV = "FLEET_FILTER_PACKET_TESTS"
+
+# The variable that answers "which checkout is this run standing in", read by every script in bin/ in the
+# same shape (`os.environ.get("FLEET_FILTER_REPO") or <this file's parent>` - bin/lane-registry.py:47,
+# bin/coherence.py:82, bin/dispatch.py:124, and bin/check.sh:62 for the gate). Friction item 220 is what
+# it costs when a test is run with the *caller's* answer instead of the answer for the tree the test came
+# out of; `child_environment` below is the fix and the docstring section names the failure it came from.
+REPO_ENV = "FLEET_FILTER_REPO"
 
 # What one test file is allowed to take, in seconds. `bin/check.sh` gives every step TIMEOUT=900; a
 # packet build is not a gate, and the slowest suite in this tree measures 80s
@@ -421,7 +453,42 @@ NOT_EXECUTED = ("skipped", "deselected")
 
 def repo_default():
     """The checkout to search, the way every sibling script resolves it: $FLEET_FILTER_REPO, then ours."""
-    return os.environ.get("FLEET_FILTER_REPO") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return os.environ.get(REPO_ENV) or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def child_environment(cwd, **extra):
+    """The environment every child this module starts runs with: the run marker, and the tree's own repo.
+
+    Two entries, both set rather than inherited, because a child's answer to "which checkout am I in" has
+    to come from the directory it was put in and not from whoever started it (friction item 220). The
+    process environment is still copied - a test that reads `PATH`, `HOME`, `FLEET_FILTER_TMP` or
+    `FLEET_FILTER_STATE` gets what the caller has, exactly as `bin/check.sh` hands its suites.
+
+    * `RUNNER_ENV` is the recursion guard the docstring's fourth rule and
+      `tests/unit/test_packet_tests.py::test_a_run_this_suite_started_does_not_start_another_run` pin;
+    * `REPO_ENV` is set to `cwd`, the checkout the test file being run lives in. Inheriting it is the
+      defect: `bin/review-packet.sh` runs the public head's tests from a worktree of that head while the
+      dispatcher's `FLEET_FILTER_REPO` still names the private checkout, so the published
+      `tests/unit/test_lane_registry.py` imported the published `bin/lane-registry.py`, which read the
+      *private* `config/lanes.json`, and the row reported
+      `agent_file:<repository>/docs` versus `agent_file:<repository>/docs` - a
+      failure of a tree the packet was not measuring, in a packet whose tree had no failing test. An
+      unset variable gives the same answer as the `__file__` fallback every script falls back to, so
+      clearing would fix the reported case; setting it is the half that also fixes the scripts with no
+      fallback (`bin/dispatch.py:879 lane_environment` sets the variable rather than defaulting it for
+      the same reason, and `bin/commit-lint.py:104` ranks the checkout above the environment). What would
+      change the call: a test suite that expects to inherit an environment pointing somewhere else on
+      purpose - nothing in this tree does, and `--repo` already says which tree is being measured.
+
+    `cwd` empty means there is no tree to name (`run_one` called without a directory), and the caller's
+    value is left alone rather than replaced with something invented.
+    """
+    environment = dict(os.environ)
+    environment[RUNNER_ENV] = "1"
+    if cwd:
+        environment[REPO_ENV] = os.path.abspath(cwd)
+    environment.update(extra)
+    return environment
 
 
 def read_paths(spec):
@@ -1472,8 +1539,9 @@ def run_cargo(cargo, manifest, cwd, target_dir, timeout=CARGO_TIMEOUT):
 
     The command is `bin/check.sh`'s `cargo test` step with the manifest named instead of the working
     directory changed, and `CARGO_TARGET_DIR` pointed at the shared gate target directory - so the packet
-    measures what the gate measures against the cache the gate compiled. The child carries `RUNNER_ENV` for
-    the reason `run_one` sets it, and a missing cargo, a busy lock, a timeout and an unrunnable command are
+    measures what the gate measures against the cache the gate compiled. The child's environment comes from
+    `child_environment(cwd, ...)`, which is where the run marker and the tree's own `FLEET_FILTER_REPO`
+    (friction item 220) are set, and a missing cargo, a busy lock, a timeout and an unrunnable command are
     each answered in words instead of raised: the report is written either way.
     """
     if not cargo:
@@ -1482,9 +1550,7 @@ def run_cargo(cargo, manifest, cwd, target_dir, timeout=CARGO_TIMEOUT):
         return {"status": "unmeasured",
                 "result": "(cargo lock unavailable: another cargo run holds %s)"
                           % os.path.join(target_dir, CARGO_LOCK)}
-    environment = dict(os.environ)
-    environment[RUNNER_ENV] = "1"
-    environment["CARGO_TARGET_DIR"] = target_dir
+    environment = child_environment(cwd, CARGO_TARGET_DIR=target_dir)
     try:
         done = subprocess.run([cargo, "test", "--manifest-path", manifest], capture_output=True,
                               text=True, timeout=timeout, env=environment, cwd=cwd)
@@ -1537,17 +1603,17 @@ def measure_cargo(suite, tree, repo, cargo, target_dir, timeout=CARGO_TIMEOUT):
 def run_one(runner, path, timeout=DEFAULT_TIMEOUT, cwd=""):
     """Run one test file with `runner` and return `observed(...)`; a run that cannot happen is a result.
 
-    The child is marked with `RUNNER_ENV` so a test that builds a packet does not start a second test
-    run inside this one, and it runs with `cwd` set to the checkout the tests came from - the same
-    directory `bin/check.sh` runs every suite from - so the packet's measurement and the gate's are the
-    same command, not a similar one. A timeout and an unrunnable interpreter both answer in words
-    instead of raising: the report is written either way.
+    The child's environment comes from `child_environment(cwd)` - the `RUNNER_ENV` mark that stops a test
+    which builds a packet from starting a second run inside this one, and the `FLEET_FILTER_REPO` that names
+    the checkout the file lives in rather than the one the caller's environment points at (friction
+    item 220) - and it runs with `cwd` set to that same directory, the same directory `bin/check.sh` runs
+    every suite from, so the packet's measurement and the gate's are the same command, not a similar one.
+    A timeout and an unrunnable interpreter both answer in words instead of raising: the report is written
+    either way.
     """
-    environment = dict(os.environ)
-    environment[RUNNER_ENV] = "1"
     try:
         done = subprocess.run([runner, path], capture_output=True, text=True, timeout=timeout,
-                              env=environment, cwd=cwd or None)
+                              env=child_environment(cwd), cwd=cwd or None)
     except subprocess.TimeoutExpired:
         return {"status": "failed", "result": "(timed out after %ds)" % timeout}
     except OSError as error:
