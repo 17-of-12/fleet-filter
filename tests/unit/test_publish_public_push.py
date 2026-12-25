@@ -29,6 +29,14 @@ Three defects in the script, one test group each:
   real run whose push fails, pinning that the report carries the command, git's exit code and git's
   message rather than a guess about the remote.
 
+A fourth entry lives here because this file is where it was found. **friction item 225: a copy of the
+script is not self-contained, and nothing documented what a copy has to carry.** `REPO_ROOT` is the
+script's own directory, so step 3 can only find `bin/commit-lint.py` if the copy brought it - which
+`AMintedTokenIsAlsoAnnouncedAndChecked` eventually did, after the run died with
+`bin/commit-lint.py: No such file or directory` and the script's next sentence blamed `--message`. The
+requirement is now written in the script's header, and `AScriptRunFromACopy` pins both halves of the
+fix: the section `--help` prints, and a refusal that names the missing helper instead of the message.
+
 The fixture is the sibling suites': the real script, a bare repository on disk as the public remote, and
 a `--export-dir` so step 1's exporter is not re-run (tests/unit/test_publish_public_gate.py,
 test_publish_public_stack.py, test_publish_public_cleanup.py).
@@ -394,6 +402,97 @@ class AMintedTokenIsAlsoAnnouncedAndChecked(APublishRun):
         self.assertNotIn(MINTED, out,
                          "the minted value was printed; only the file path and the command are")
         self.assertIn("pushed", out, "the run exited 0 without reporting the push:\n%s" % out)
+
+
+class AScriptRunFromACopy(APublishRun):
+    """friction-225: a copy of the script has to carry its helpers, and both halves now say so.
+
+    `REPO_ROOT` is derived from the script's own location rather than the caller's, so every helper the
+    header's `Files it runs` section names has to be staged next to a copy of the script. PR #202's test
+    (`AMintedTokenIsAlsoAnnouncedAndChecked`, above) learned that at step 3: it copied
+    `bin/publish-public.sh` without `bin/commit-lint.py`, the shell printed
+    `bin/commit-lint.py: No such file or directory`, and the script's only sentence was
+    `--message cannot be made into a commit message the gate accepts` - so the session read a missing
+    file as a rejected message and spent a second round on the wording. Friction-225 is that round, filed
+    as documentation nobody had written. The two halves of the fix are pinned together here, because a
+    requirement that exists only in prose is exactly what the entry reported missing: the header now
+    states it where `--help` prints it, and step 3 asks for the file before it calls it, so the refusal
+    names the helper instead of the caller's sentence.
+    """
+
+    def copy_root(self, name, stage_lint):
+        """Build a repo root holding a copy of the real script; stage bin/commit-lint.py when asked.
+
+        Whatever this directory holds is the entire set of helpers the run can resolve, which is the
+        situation the entry describes - so the two cases (with the linter, without it) differ by one file.
+        """
+        root = os.path.join(self.tmp, name)
+        with open(SCRIPT, encoding="utf-8") as handle:
+            script = write(os.path.join(root, "bin", "publish-public.sh"), handle.read(),
+                           executable=True)
+        if stage_lint:
+            with open(os.path.join(ROOT, "bin", "commit-lint.py"), encoding="utf-8") as handle:
+                write(os.path.join(root, "bin", "commit-lint.py"), handle.read(), executable=True)
+        return root, script
+
+    def run_from(self, script, worktree):
+        """Run one copied script against the fixture's remote, export and token; return (exit, output)."""
+        env = dict(os.environ)
+        env["FLEET_FILTER_STATE"] = self.state
+        return run_cmd(["bash", script, "--worktree", worktree, "--remote", self.remote,
+                        "--message", "publish the copy", "--export-dir", self.export_one,
+                        "--token-file", self.token_file], env=env)
+
+    def test_a_copy_without_the_linter_names_the_helper_instead_of_the_message(self):
+        """The entry's failure, and the sentence that replaces the one it got.
+
+        Run against the copy above with no linter staged, the script used to print the shell's own
+        `No such file or directory` and then die saying the *message* could not be composed - the
+        misdiagnosis that cost the round. The check now runs ahead of the `git add`, so the run names the
+        file it could not run, leaves the clone unstaged, and never mentions the caller's wording.
+        """
+        root, script = self.copy_root("root-without-lint", stage_lint=False)
+        code, out = self.run_from(script, os.path.join(self.tmp, "clone-without-lint"))
+        self.assertNotEqual(0, code, "a copy with no linter exited 0:\n%s" % out)
+        self.assertIn("bin/commit-lint.py is missing or not executable in %s/bin" % root, out,
+                      "the refusal did not name the helper it could not run:\n%s" % out)
+        self.assertNotIn("cannot be made into a commit message", out,
+                         "a missing helper was reported as a rejected --message:\n%s" % out)
+        self.assertNotIn("No such file or directory", out,
+                         "the shell's raw error is still the only answer:\n%s" % out)
+        self.assertIn("publish-public:", out,
+                      "the refusal did not come from the script itself:\n%s" % out)
+
+    def test_a_copy_with_the_linter_still_composes_and_publishes(self):
+        """The fix is a check, not a gate: staging the helper keeps the run on the old path.
+
+        Nothing here may weaken the compose step, so the same script, same fixture and same message with
+        the helper present has to reach the push and report it - the assertion PR #202 made of the copy
+        that carried the file, made again from this class so the pair cannot drift apart.
+        """
+        root, script = self.copy_root("root-with-lint", stage_lint=True)
+        code, out = self.run_from(script, os.path.join(self.tmp, "clone-with-lint"))
+        self.assertEqual(0, code, out)
+        self.assertIn("pushed", out, "the run exited 0 without reporting the push:\n%s" % out)
+        self.assertIn("README.md", out, "the run did not report the export it shipped:\n%s" % out)
+
+    def test_the_header_documents_the_staging_requirement_it_was_written_for(self):
+        """225 is a doc entry, so the doc gets an assertion: read `--help`, not the file.
+
+        `--help` prints the header through a line range, and the range is the half that goes stale - a
+        section added below the old end is written and never printed, which is how 223's own fix records
+        it (`tests/unit/test_review_packet.py:503` and `test_publish_review_base.py:2566` read the
+        printed text for the same reason). Reading stdout checks the prose and the range in one assert.
+        """
+        code, out = run_cmd(["bash", SCRIPT, "--help"])
+        self.assertEqual(0, code, "`publish-public.sh --help` failed: %s" % out[:200])
+        help_text = " ".join(out.split())
+        self.assertIn("Files it runs, and what a copy of this script has to carry (friction item 225)",
+                      help_text, "--help does not carry the section 225 asked for")
+        for helper in ("bin/commit-lint.py step 3, always", "bin/export-public.py step 1's export",
+                       "bin/github-token.py step 4", "bin/recut-pr.py optional",
+                       "bin/check.sh step 3b's gate"):
+            self.assertIn(helper, help_text, "--help's helper list omits %s" % helper)
 
 
 class APushThatFailsReportsWhatGitSaid(APublishRun):

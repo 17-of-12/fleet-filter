@@ -183,6 +183,33 @@
 #   bin/publish-public.sh --worktree DIR --message MSG --gate-lock-wait 60
 #                                                          # how long the gate may wait for the cargo lock (197)
 #
+# Files it runs, and what a copy of this script has to carry (friction item 225)
+# --------------------------------------------------------------------------------
+# Every helper is found from REPO_ROOT, and REPO_ROOT is the directory the script itself lives in - the
+# `$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)` below, never the caller's directory. That is what
+# lets the script be run from anywhere, and it is also why a *copy* of the script is not self-contained:
+# move the script and REPO_ROOT moves with it, so every file below has to be staged beside the copy or
+# the run dies when it reaches the step that wants it. Nothing recorded that rule until 225, and the
+# entry came from the first test ever to run the script from a copy - AMintedTokenIsAlsoAnnouncedAndChecked
+# in tests/unit/test_publish_public_push.py, added by PR #202 - which copied the script without its
+# linter, watched step 3 print `bin/commit-lint.py: No such file or directory`, and read the run's one
+# remaining sentence ("--message cannot be made into a commit message the gate accepts") as a rejected
+# message. Every suite before it had run the script at its real path, where the helpers are already in
+# place, so the requirement existed only in practice; this section is the practice written down, the
+# stages are in that test, and AScriptRunFromACopy in the same file pins both halves.
+#
+#   bin/commit-lint.py    step 3, always - it composes --message, which is why a missing one used to
+#                         read as a bad message; step 3 now checks it before asking it anything.
+#   bin/export-public.py  step 1's export, unless --export-dir hands the tree over. Step 0b also asks it
+#                         for the stamp and reports "not checked (no bin/export-public.py in this tree)"
+#                         when this tree has none - the exported tree's own case, and the only helper
+#                         whose absence the script already handled before 225.
+#   bin/github-token.py   step 4, unless --token-file supplies the value; the mint is announced first (223).
+#   bin/recut-pr.py       optional - 195's --plan line is printed only when it is executable (548).
+#   bin/check.sh          step 3b's gate, but from $WORKTREE, the published clone, not from REPO_ROOT:
+#                         the gate measures the tree being shipped. $VENV does default to
+#                         ${REPO_ROOT}/.venv, so a copy needs a venv of its own or one named in VENV.
+#
 # Environment the gate reads, all of it now listed here instead of only inside the script (154):
 #   FLEET_FILTER_EXPORT_GATE          1 (run it) | 0 (skip, the same thing --no-gate does)
 #   FLEET_FILTER_EXPORT_GATE_TIMEOUT  1200  seconds of ceiling handed to bin/check.sh's TIMEOUT, which
@@ -206,6 +233,13 @@
 # complaint must not relabel a deferred release as a failed one.
 
 set -euo pipefail
+
+# The last header line `--help` prints, and the only number in this file that has to move when the
+# header grows. A fixed range is the second half of friction-223's complaint about --help (a stale end
+# silently drops the lines below it) and the reason tests read the printed text instead of the file:
+# deriving the end from the header itself removes the number that goes stale, so the only hand-maintained
+# number left is the `3` at the start, which is the first line after the shebang and the title.
+HELP_LAST_LINE=$(awk 'NR > 3 && $0 ~ /^#/ { last = NR } NR > 3 && NF && $0 !~ /^#/ { exit } END { print last }' "$0")
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # One sentence for a switch given a value it does not accept. Every numeric switch's two spellings - the
@@ -442,7 +476,7 @@ while [ $# -gt 0 ]; do
         # friction item 122, again for the gate-ceiling rule friction item 197, again for the cleanup
         # rule friction item 201, the lock-and-stub rule friction item 219, and the push-voice rule
         # friction item 223. A fixed range is how --help silently drops the usage lines.
-        --help|-h) sed -n '3,206p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --help|-h) sed -n "3,${HELP_LAST_LINE}p" "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "unknown argument: $1" ;;
     esac
 done
@@ -729,6 +763,15 @@ if [ "$DRY_RUN" -eq 1 ]; then
 fi
 
 # 3. One commit per release, authored as the App bot so the record matches who pushed it.
+#
+# The linter is asked for before anything is staged (friction item 225). Called blind, a copy of this
+# script with no bin/commit-lint.py beside it - the case the header's "Files it runs" section exists for -
+# printed the shell's own `No such file or directory` and then died with "--message cannot be made into a
+# commit message the gate accepts", so the script's missing file was reported as the caller's sentence and
+# the next round went into the message. Two facts get two sentences now, and the check sits ahead of the
+# `git add` so a run that cannot write its message leaves the clone as it found it.
+[ -x "${REPO_ROOT}/bin/commit-lint.py" ] ||
+    die "bin/commit-lint.py is missing or not executable in ${REPO_ROOT}/bin, so there is nothing to compose --message with: the script finds its helpers next to itself, so a copy of it has to be staged with them (see Files it runs in the header, friction-225)"
 git add -A
 # The message is composed by the same check the published tree runs, so this script cannot create a
 # commit that tree refuses. Asking commit-lint.py is the alternative to a second copy of the 72-character
