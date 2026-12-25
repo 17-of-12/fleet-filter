@@ -296,6 +296,28 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(code, 0, printed)
         self.assertIn("1    worker  tool   an item worth fixing -> accept [done]", printed)
 
+    def test_show_prints_one_record_with_the_artifact_it_was_written_from(self):
+        """`list` and `all` print one line per item; the evidence it was filed on had no reader at all.
+
+        friction-228's adjudication needed to re-read what item 227 had quoted, and the only way was to
+        parse the journal by hand - which is how a quoted number and a stored file drift apart unnoticed.
+        `show` prints the folded record, so `show <id>` answers "what did this entry actually hold" and an
+        unknown id is refused the way `revise` refuses one.
+        """
+        source = os.path.join(self.tmp, "structure.txt")
+        with open(source, "w") as handle:
+            handle.write("die() {\n}\n")
+        FRICTION.add("review", "the section lists functions only", "doc", "%s:1" % source, "PR-204",
+                     self.tmp)
+        code, printed = self.run_cli("show", "1")
+        self.assertEqual(code, 0, printed)
+        self.assertIn("die() {", printed)
+        self.assertIn('"artifact"', printed)
+        self.assertIn('"lane": "review"', printed)
+        with self.assertRaises(SystemExit) as caught:
+            FRICTION.show(99, self.tmp)
+        self.assertIn("no item 99", str(caught.exception))
+
     def test_list_and_status_answer_on_an_empty_ledger(self):
         """An empty ledger is the normal state of a fresh host; the commands answer instead of raising."""
         self.assertEqual((self.run_cli("list")[0], self.run_cli("list")[1].strip()),

@@ -18,11 +18,22 @@ default surprises the session - and they are read by the digest, adjudicated by 
 Record shape
 ------------
     {"id": 1, "at": ..., "lane": "worker", "cve": "CVE-...", "kind": "tool|doc|gate|host|prompt",
-     "what": "one sentence", "where": "path:line or unit or command"}
+     "what": "one sentence", "where": "path:line or unit or command",
+     "proof": {"repro": ..., "exit": ..., "cwd": ..., "output": [...]},
+     "artifact": {"path": ..., "sha256": ..., "bytes": ..., "captured": ..., "lines": ..., "text": ...},
+     "head": "abc1234"}
+
+The `artifact` is a copy of the file the report was written from, taken at the moment of the report
+(friction-228). Item 227 reported `tmp/review-204/structure.txt:9` and quoted "(11 functions, no header
+text)" from it; PR #205's packet overwrote that directory, so the number two review stages adjudicated
+on could not be read again by anything, and the session that fixed it had to guess between two numbers -
+one from the ledger, one from the live tree - and shipped both. A `where` is a citation, and a citation
+stops being checkable the moment its source moves; an `artifact` is what the source said.
 
 A decision is a second record with the same id and `decision: accept|reject`, `because: ...`. The fold
 is last-record-wins per id, the same rule the candidate ledger uses, so a decision can be revisited
-without rewriting history.
+without rewriting history - and the fold rewrites the whole record each time, which is why the captured
+text is capped (see `ARTIFACT_MAX_BYTES`) rather than left to the size of whatever file was cited.
 
 Exit codes: 0 recorded or read; 1 the record was refused; 2 the ledger is unreadable.
 """
@@ -31,6 +42,7 @@ import argparse
 import contextlib
 import datetime
 import fcntl
+import hashlib
 import importlib.util
 import json
 import os
@@ -465,7 +477,53 @@ def proof_fault(repro):
     return invocation_fault(repro) or pattern_fault(repro)
 
 
-def add(lane, what, kind="tool", where="", cve="", state=None, repro=None):
+# The most of one artifact the ledger keeps, in bytes (friction-228). The fold rewrites an entire record
+# on every decision and every action, so an uncapped capture puts the size of the cited file into every
+# later revision of it: a 40 MB log reported once would be re-written on every action taken on it. Past
+# this size the record keeps the digest of exactly the bytes it kept and says so.
+ARTIFACT_MAX_BYTES = int(os.environ.get("FLEET_FILTER_FRICTION_ARTIFACT_MAX", "65536"))
+
+
+def artifact_source(artifact="", where="", root=None):
+    """The file a report was written from, or "" when the report names none it can be held to.
+
+    `--artifact` wins, because it is stated on purpose; otherwise the path half of `--where` is used,
+    which is the half friction-228 needs: item 227 named `tmp/review-204/structure.txt:9` and stored the
+    citation without the file. A relative path is tried in the working directory first, the way `--repro`
+    runs there, then under REPO, so a report filed from anywhere in the checkout finds the file it names.
+    """
+    root = root or REPO
+    for candidate in (artifact.strip(), (where or "").split(":")[0].strip()):
+        if not candidate:
+            continue
+        for path in (candidate, os.path.join(root, candidate)):
+            if os.path.isfile(path):
+                return os.path.abspath(path)
+    return ""
+
+
+def artifact_snapshot(path):
+    """Capture one file for the ledger: its digest, its size, its line count and its text.
+
+    The digest and the size are what has to survive - they say which version of the file the entry
+    described - and `captured` says how many of those bytes the record holds, so a reader is never told a
+    digest matches a file the record only half kept. `sha256` is the digest of exactly what `text` holds:
+    the whole file when it fits in ARTIFACT_MAX_BYTES, and the first ARTIFACT_MAX_BYTES when it does not.
+    None when the file cannot be read: a report is never refused over an artifact it could not capture,
+    the same rule `invocation_fault` gives for an unreadable file (absence of evidence is not evidence).
+    """
+    try:
+        size = os.path.getsize(path)
+        with open(path, "rb") as handle:
+            raw = handle.read(ARTIFACT_MAX_BYTES)
+    except OSError:
+        return None
+    text = raw.decode("utf-8", "replace")
+    return {"path": os.path.abspath(path), "sha256": hashlib.sha256(raw).hexdigest(),
+            "bytes": size, "captured": len(raw), "lines": text.count("\n"), "text": text}
+
+
+def add(lane, what, kind="tool", where="", cve="", state=None, repro=None, artifact=None):
     """Record one friction item and return it with its assigned id.
 
     The --repro is judged before the report is written: it has to fail (a passing command means nothing is
@@ -477,6 +535,13 @@ def add(lane, what, kind="tool", where="", cve="", state=None, repro=None):
 
     The directory the command ran in is stored as `proof.cwd`: a relative path in the command names the
     file that was there, so a gate that later re-runs the proof has to run it here to judge the same claim.
+
+    The file the report describes is captured into `artifact` for the same reason (friction-228): a report
+    about `tmp/review-204/structure.txt` is a report about a file the next pull request overwrites, and
+    the adjudication that follows quotes numbers out of it that nobody can re-check afterwards. An
+    explicit `--artifact` that is not a readable file is refused the way a bad `--repro` is - the report
+    names a source it cannot show - while a `--where` whose path is simply absent records nothing and
+    still files the report, because most `--where` values name a unit or a command, not a file.
     """
     if not what.strip():
         raise SystemExit("friction: --what is required; say what the environment did wrong")
@@ -507,6 +572,14 @@ def add(lane, what, kind="tool", where="", cve="", state=None, repro=None):
                 "  command: %s\n  output:  %s" % (repro, " / ".join(proof["output"])[:200]))
         if fault:
             proof["fault"] = fault
+    # The capture happens here, outside the lock and before the write: it reads a file, and the file it
+    # reads is the thing that is going away. An --artifact nobody can read is refused before anything is
+    # appended, the same way a --repro that exits 0 is.
+    source = artifact_source(artifact or "", where)
+    if (artifact or "").strip() and not source:
+        raise SystemExit("friction: --artifact %s is not a readable file, so this report cannot show what "
+                         "it describes" % artifact.strip())
+    captured = artifact_snapshot(source) if source else {}
     path = ledger_path(state)
     # The repro runs before the lock on purpose: it may take the full 120s, and holding the ledger
     # hostage while a subprocess runs is how a lock becomes a queue. Everything that reads or writes
@@ -529,6 +602,7 @@ def add(lane, what, kind="tool", where="", cve="", state=None, repro=None):
             "what": what.strip(),
             "where": where.strip(),
             "proof": proof,
+            "artifact": captured,
             "head": subprocess.run(["git", "-C", REPO, "rev-parse", "--short", "HEAD"],
                                    capture_output=True, text=True).stdout.strip(),
         }
@@ -593,6 +667,20 @@ def everything(records=None):
     return list(fold(records if records is not None else read()).values())
 
 
+def show(item_id, state=None):
+    """The whole record one id has now, as the ledger holds it - the evidence, not the summary line.
+
+    `list`, `all` and `status` print one line per item, which is enough to choose work and not enough to
+    read the claim being adjudicated. friction-228 needs the second half: the question "did that section
+    show 11 rows or 16" is answered by reading the record's own copy of the file it was written from, and
+    there was no command that printed one record without parsing the journal by hand.
+    """
+    folded = fold(read(ledger_path(state)))
+    if item_id not in folded:
+        raise SystemExit("friction: no item %s" % item_id)
+    return folded[item_id]
+
+
 def actionable(records=None):
     """Accepted items the worker may still take: no closure, or an attempt that did not close them.
 
@@ -638,7 +726,7 @@ def decide(item_id, decision, because, state=None):
 
 
 def main(argv=None):
-    """Command line: add, list, adjudicate, count."""
+    """Command line: add, list, all, show, action, actionable, status, adjudicate."""
     parser = argparse.ArgumentParser(description="Record and adjudicate environmental friction.")
     parser.add_argument("--state", default=None, help="state directory (default: $FLEET_FILTER_STATE)")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -651,10 +739,18 @@ def main(argv=None):
     adder.add_argument("--repro", default=None,
                        help="the command that fails; run and recorded with its exit status, and refused if it "
                             "passes or cannot execute the file it names (friction-117)")
+    adder.add_argument("--artifact", default="",
+                       help="the file this report was written from; captured into the record (up to "
+                            "%d bytes) so its numbers stay checkable after the file changes - the path "
+                            "half of --where is used when this is omitted (friction-228)"
+                            % ARTIFACT_MAX_BYTES)
     adder.add_argument("--cve", default="")
 
     sub.add_parser("list", help="print items with no decision, oldest first")
     sub.add_parser("all", help="print every item and its decision")
+
+    viewer = sub.add_parser("show", help="print one item's whole record, proof and artifact included")
+    viewer.add_argument("id", type=int)
 
     actor = sub.add_parser("action", help="record work on an item: attempt, done or gave-up")
     actor.add_argument("id", type=int)
@@ -695,6 +791,9 @@ def main(argv=None):
             action_label = (" [" + item["action"] + "]") if item.get("action") else ""
             print("%-4d %-7s %-6s %s%s%s" % (item["id"], item["lane"], item["kind"], item["what"],
                                              decision, action_label))
+        return 0
+    if args.command == "show":
+        print(json.dumps(show(args.id, args.state), indent=1, sort_keys=True))
         return 0
     if args.command == "action":
         print(json.dumps(action(args.id, args.what, args.commit, args.state)))
