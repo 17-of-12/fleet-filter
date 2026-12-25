@@ -205,7 +205,10 @@
 #                         when this tree has none - the exported tree's own case, and the only helper
 #                         whose absence the script already handled before 225.
 #   bin/github-token.py   step 4, unless --token-file supplies the value; the mint is announced first (223).
-#   bin/recut-pr.py       optional - 195's --plan line is printed only when it is executable (548).
+#   bin/recut-pr.py       optional - 195's --plan line is printed only when it is executable, and the
+#                         check is named here rather than numbered (12: a cited line number goes stale the
+#                         moment anything above it grows - the (548) this row carried was 582 in the tree
+#                         that shipped it, which is the drift this PR's own HELP_LAST_LINE fix removes).
 #   bin/check.sh          step 3b's gate, but from $WORKTREE, the published clone, not from REPO_ROOT:
 #                         the gate measures the tree being shipped. $VENV does default to
 #                         ${REPO_ROOT}/.venv, so a copy needs a venv of its own or one named in VENV.
@@ -769,7 +772,9 @@ fi
 # printed the shell's own `No such file or directory` and then died with "--message cannot be made into a
 # commit message the gate accepts", so the script's missing file was reported as the caller's sentence and
 # the next round went into the message. Two facts get two sentences now, and the check sits ahead of the
-# `git add` so a run that cannot write its message leaves the clone as it found it.
+# `git add` so a run that cannot write its message leaves nothing staged and no commit made. The clone
+# itself is not pristine at that point - steps 0-2 have already fetched and rsynced it - so the check
+# withholds the commit, which is the half the test asserts, not the working tree.
 [ -x "${REPO_ROOT}/bin/commit-lint.py" ] ||
     die "bin/commit-lint.py is missing or not executable in ${REPO_ROOT}/bin, so there is nothing to compose --message with: the script finds its helpers next to itself, so a copy of it has to be staged with them (see Files it runs in the header, friction-225)"
 git add -A
