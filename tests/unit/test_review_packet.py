@@ -158,7 +158,7 @@ changed four header lines of `bin/publish-public.sh` and added a test that reads
 function rows, so stage 1 and stage 2 both ran `git show <head>:bin/publish-public.sh` and then the
 script - the crawling friction items 2 and 31 say the packet replaces, paid for a file the packet
 already held. `python_rows_text` has checked the .py half since friction item 48; the shell half had no
-check, which is why "11 functions" passed for a change that touched no function. `shell_rows_text` and
+check, which is why "16 functions" passed for a change that touched no function. `shell_rows_text` and
 `ShellScriptOutline` now hold the shell half to the same rule, by calling the script's own `outline()`
 (`heredoc_function`) rather than trusting a second copy of the rule, and `PacketShape` compares the live
 `.sh` sections the way it already compares the `.py` ones.
@@ -924,28 +924,35 @@ def heredoc_function(name):
     return namespace[name]
 
 
-SHELL_FUNCTION = re.compile(r"^[A-Za-z_][\w-]*\s*\(\)\s*\{")
+SECTION_ROW = re.compile(r"\s*(\d+)\s+(.*)")
 
 
-def shell_rows_text(text):
+def parse_section_rows(rendered):
+    """The (line, text) pairs a rendered structure.txt section carries; its sentinel rows carry none.
+
+    One parser shared by `shell_rows_text` and `PacketShape`, so the two cannot read the same rendered
+    section two ways: `(no functions)` and `(no top-level definitions)` match no row, which is what an
+    empty section has to compare equal to.
+    """
+    return sorted({(int(match.group(1)), match.group(2).strip())
+                   for row in rendered
+                   for match in [SECTION_ROW.match(row)] if match})
+
+
+def shell_rows_text(text, name="bin/shell.sh"):
     """The (line, text) pairs a .sh file's section has to carry: its header block, then its functions.
 
-    The shell answer to `python_rows_text` (friction item 227). Before that entry the .sh branch of
-    `outline()` listed only `foo() {` lines, so a header edit - the thing PR #204 changed - left the
-    section unchanged, and nothing in this file could notice. The header is the script's own documentation
-    block (`bin/publish-public.sh` prints it with `--help`), and a comment line is as much a definition
-    there as a `def` is in a module.
+    The shell answer to `python_rows_text` (friction item 227), and the fix PR #205's stage 2 asked for.
+    The first version restated the rule here with `line.strip()` where the script's own
+    `shell_header_lines` uses `line.rstrip()`, so the two copies agreed only on the header lines the
+    suite asserted - no asserted case, and neither `bin/review-packet.sh` nor `bin/publish-public.sh`,
+    has an indented comment - and the `.strip()` both sides apply hid the difference from the live
+    comparison. That is the second copy friction item 12 refuses, shipped by a release whose docstring
+    said the shell half was held "by calling the script's own `outline()`". So this asks the script
+    instead of restating it: the rows are whatever `heredoc_function("outline")` renders for `text`, and
+    the only rule left in this file is how to read a rendered row (`SECTION_ROW`).
     """
-    lines = text.splitlines()
-    rows = []
-    for number, line in enumerate(lines, 1):
-        if line.lstrip().startswith("#"):
-            rows.append((number, line.strip()))
-        elif line.strip():
-            break  # the first line of code ends the header; blank lines belong to neither half
-    rows.extend((number, line.strip()) for number, line in enumerate(lines, 1)
-                if SHELL_FUNCTION.match(line))
-    return sorted(set(rows))
+    return parse_section_rows(heredoc_function("outline")(name, text))
 
 
 class ScriptDocumented(unittest.TestCase):
@@ -3218,10 +3225,8 @@ class PacketShape(unittest.TestCase):
             content = self.content_of(name)
             if content is None:
                 continue
-            rows = [(int(match.group(1)), match.group(2).strip())
-                    for match in (re.match(r"\s*(\d+)\s+(.*)", row) for row in sections.get(name, []))
-                    if match]
-            self.assertEqual(shell_rows_text(content), rows, "structure.txt does not match %s" % name)
+            self.assertEqual(shell_rows_text(content, name), parse_section_rows(sections.get(name, [])),
+                             "structure.txt does not match %s" % name)
             checked += 1
         if not any(candidate.endswith((".sh", ".bash")) for candidate in self.changed_files()):
             raise unittest.SkipTest(
