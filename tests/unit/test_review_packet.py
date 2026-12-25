@@ -151,6 +151,17 @@ file to prove what its published bytes must be - so the packet gained an elevent
 was built from. `tests/unit/test_export_rewrites.py` pins that generator (including the reconstruction
 the entry spent a dispatch on); this suite pins the builder's half - the product list, the header entry,
 the command the builder calls, and the file in a packet the script built.
+
+A nineteenth gap, from friction item 227: a .sh section was its function list and nothing else. PR #204
+changed four header lines of `bin/publish-public.sh` and added a test that reads that header through
+`bash bin/publish-public.sh --help`; the packet answered with `die() {`, `note() {` and fourteen other
+function rows, so stage 1 and stage 2 both ran `git show <head>:bin/publish-public.sh` and then the
+script - the crawling friction items 2 and 31 say the packet replaces, paid for a file the packet
+already held. `python_rows_text` has checked the .py half since friction item 48; the shell half had no
+check, which is why "11 functions" passed for a change that touched no function. `shell_rows_text` and
+`ShellScriptOutline` now hold the shell half to the same rule, by calling the script's own `outline()`
+(`heredoc_function`) rather than trusting a second copy of the rule, and `PacketShape` compares the live
+`.sh` sections the way it already compares the `.py` ones.
 """
 
 import ast
@@ -890,6 +901,53 @@ def python_rows_text(text):
     return rows
 
 
+def heredoc_function(name):
+    """One `def` from the python heredoc inside bin/review-packet.sh, compiled so a test can call it.
+
+    Re-implementing a rule here proves the test and the script agree, which is the shape friction item 12
+    refuses; `python_rows_text` is that second copy, and it can only ever be as right as the test author.
+    So the shell branch is checked against the function the build itself calls: the heredoc is parsed, its
+    imports and top-level `def`s are compiled on their own (the code that writes the packet never runs),
+    and the function is returned. `outline()` gaining a helper, a module-level constant or a rename is
+    visible here as a missing name instead of as a silently untested branch.
+    """
+    match = PY_HEREDOC.search(script_text())
+    if match is None:
+        raise AssertionError("bin/review-packet.sh has no python heredoc, so there is no outline() to call")
+    body = [node for node in ast.parse(match.group(1)).body
+            if isinstance(node, (ast.Import, ast.ImportFrom, ast.FunctionDef))]
+    namespace = {}
+    exec(compile(ast.Module(body=body, type_ignores=[]), SCRIPT, "exec"), namespace)
+    if name not in namespace:
+        raise AssertionError("bin/review-packet.sh's python block defines no %s(); it defines: %s"
+                             % (name, ", ".join(sorted(k for k in namespace if callable(k)))))
+    return namespace[name]
+
+
+SHELL_FUNCTION = re.compile(r"^[A-Za-z_][\w-]*\s*\(\)\s*\{")
+
+
+def shell_rows_text(text):
+    """The (line, text) pairs a .sh file's section has to carry: its header block, then its functions.
+
+    The shell answer to `python_rows_text` (friction item 227). Before that entry the .sh branch of
+    `outline()` listed only `foo() {` lines, so a header edit - the thing PR #204 changed - left the
+    section unchanged, and nothing in this file could notice. The header is the script's own documentation
+    block (`bin/publish-public.sh` prints it with `--help`), and a comment line is as much a definition
+    there as a `def` is in a module.
+    """
+    lines = text.splitlines()
+    rows = []
+    for number, line in enumerate(lines, 1):
+        if line.lstrip().startswith("#"):
+            rows.append((number, line.strip()))
+        elif line.strip():
+            break  # the first line of code ends the header; blank lines belong to neither half
+    rows.extend((number, line.strip()) for number, line in enumerate(lines, 1)
+                if SHELL_FUNCTION.match(line))
+    return sorted(set(rows))
+
+
 class ScriptDocumented(unittest.TestCase):
     """The script's documentation, its --help, and its writes have to agree without a pull request."""
 
@@ -961,6 +1019,96 @@ class SkillDocumented(unittest.TestCase):
         self.assertIn("bin/review-packet.sh --pr N --out tmp/review-N", text,
                       "the skill no longer shows the command, so there is nothing to compare")
         self.assertTrue(documented_in_skill(text), "the packet block names no files at all")
+
+
+class ShellScriptOutline(unittest.TestCase):
+    """A .sh section is its header *and* its functions, checked by calling the script's own outline().
+
+    friction item 227: PR #204's change to `bin/publish-public.sh` was four header lines and its test read
+    them with `bash bin/publish-public.sh --help`, while `structure.txt` answered with function rows only
+    - so both review stages opened the file with git anyway, the crawling friction items 2 and 31 say the
+    packet exists to remove. The .py half of the outline has had a check since friction item 48; this is
+    the shell half, and it is the check that would have failed before the fix.
+    """
+
+    SOURCE = ("#!/usr/bin/env bash\n"
+              "# demo.sh - one script, two helpers.\n"
+              "#\n"
+              "# Files it runs\n"
+              "# -------------\n"
+              "#   bin/helper.sh   the other half.\n"
+              "\n"
+              "set -euo pipefail\n"
+              "\n"
+              "helper() {  # takes nothing\n"
+              "  echo hi\n"
+              "}\n"
+              "\n"
+              "main() {\n"
+              "  helper\n"
+              "}\n")
+    ROWS = ["    1  #!/usr/bin/env bash",
+            "    2  # demo.sh - one script, two helpers.",
+            "    3  #",
+            "    4  # Files it runs",
+            "    5  # -------------",
+            "    6  #   bin/helper.sh   the other half.",
+            "   10  helper() {  # takes nothing",
+            "   14  main() {"]
+
+    def outline_of(self, content, name="bin/demo.sh"):
+        """The rows `bin/review-packet.sh`'s own outline() gives for `content` as `name`."""
+        return heredoc_function("outline")(name, content)
+
+    def test_the_rows_of_a_shell_section_are_its_header_and_its_functions(self):
+        """The whole section, line for line: six header rows, then the two functions.
+
+        Before friction item 227 this content produced two rows (`helper() {` and `main() {`); the header -
+        the half `bin/publish-public.sh --help` prints, and the half PR #204 changed - was invisible.
+        """
+        self.assertEqual(self.ROWS, self.outline_of(self.SOURCE))
+
+    def test_a_shell_section_still_names_every_function(self):
+        """The fix adds the header; it does not spend the functions the section used to carry alone."""
+        rows = self.outline_of(self.SOURCE)
+        for row in ("   10  helper() {  # takes nothing", "   14  main() {"):
+            self.assertIn(row, rows, "the .sh section lost a function definition: %s" % row)
+
+    def test_a_header_only_change_shows_up_in_the_outline(self):
+        """The PR #204 case: one header word changes, no function does, and the section changes too.
+
+        A section built from functions alone is byte-identical before and after a header edit, which is how
+        a whole release can be reviewed from a packet that never mentions what the release changed.
+        """
+        edited = self.SOURCE.replace("# Files it runs", "# Files it runs, and what a copy has to carry")
+        before, after = self.outline_of(self.SOURCE), self.outline_of(edited)
+        self.assertNotEqual(before, after, "outline() cannot tell two versions of a script apart")
+        self.assertIn("    4  # Files it runs, and what a copy has to carry", after)
+        self.assertNotIn("    4  # Files it runs", after)
+
+    def test_a_script_with_no_header_still_reports_its_code(self):
+        """A script that documents nothing still gets its shebang and its functions, never a bare stub."""
+        self.assertEqual(["    1  #!/usr/bin/env bash"], self.outline_of("#!/usr/bin/env bash\necho hi\n"))
+        self.assertEqual(["    1  #!/bin/sh", "    2  # doc", "   11  run() {"],
+                         self.outline_of("#!/bin/sh\n# doc\n\n\n\n\n\n\n\n\nrun() {\n}\n"))
+        self.assertEqual(["(no functions)"], self.outline_of("echo hi\n"),
+                         "a shell file with neither header nor function now says nothing at all")
+
+    def test_the_documented_shape_of_a_shell_section_is_the_shape_the_code_writes(self):
+        """Read the `structure.txt` entry the script documents and require it to describe a .sh section.
+
+        `header_entry()` cuts one product's entry out of `bin/review-packet.sh`'s header with the same
+        boundary `documented_products` uses, so the entry cannot be widened to satisfy the assertion. Two
+        strings are the contract (friction item 31: the script's header and this file are one document):
+        the word `header`, which is what the `.sh` branch of `outline()` emits since friction item 227,
+        and that entry's number. Drop either and the header stops describing the section the code writes -
+        the drift that let a .sh section answer a header change with eleven `foo() {` rows.
+        """
+        header = header_entry("structure.txt", script_text())
+        self.assertIn("header", header, "structure.txt's header entry no longer says a .sh section "
+                                       "carries the script's header (friction item 227)")
+        self.assertIn("friction item 227", header,
+                      "structure.txt's header entry no longer names the entry that asked for it")
 
 
 class MetaJsonFields(unittest.TestCase):
@@ -3052,6 +3200,34 @@ class PacketShape(unittest.TestCase):
                 "the pull request changes no .py file, so there is no python outline to check")
         self.assertGreater(checked, 0,
                            "no changed .py file's content could be read from the places structure.txt "
+                           "names, so nothing was checked")
+
+    def test_a_shell_section_is_the_file_not_a_promise(self):
+        """friction item 227: the .sh half of the check the .py half has had since friction item 48.
+
+        PR #204 changed four header lines of `bin/publish-public.sh` and its section answered with the
+        script's function rows and no header text, so stage 1 and stage 2 read the file with git and with
+        `--help` - which is what this compares, instead of trusting the section's own shape. A section that
+        lost its header rows fails here even though the `#   content:` label is still correct.
+        """
+        sections = outline_sections(self.read("structure.txt"))
+        checked = 0
+        for name in self.changed_files():
+            if os.path.splitext(name)[1] not in (".sh", ".bash"):
+                continue
+            content = self.content_of(name)
+            if content is None:
+                continue
+            rows = [(int(match.group(1)), match.group(2).strip())
+                    for match in (re.match(r"\s*(\d+)\s+(.*)", row) for row in sections.get(name, []))
+                    if match]
+            self.assertEqual(shell_rows_text(content), rows, "structure.txt does not match %s" % name)
+            checked += 1
+        if not any(candidate.endswith((".sh", ".bash")) for candidate in self.changed_files()):
+            raise unittest.SkipTest(
+                "the pull request changes no shell file, so there is no shell outline to check")
+        self.assertGreater(checked, 0,
+                           "no changed .sh file's content could be read from the places structure.txt "
                            "names, so nothing was checked")
 
     def test_no_file_type_the_outline_can_read_says_it_has_none(self):
