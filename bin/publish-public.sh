@@ -142,6 +142,33 @@
 #   through for 133. What would change it: a report of a scratch that is *only* stubs and still has to be
 #   acted on, in which case the fix is to surface it where a human reads it, not to relabel a push that
 #   happened as one that did not.
+# * ...and step 4 says what it is running, and a failed push now carries git's own answer
+#   (friction item 223). What the entry recorded: the script printed nothing until it exited ten minutes later, so its
+#   caller could not tell "still exporting/pushing" from "dead"; the session pushed the commit by hand,
+#   put the token in the *username* slot of the URL - `https://ghs_xxx@github.com/...` - and got
+#   `exit 128: could not read Password`, which the pipe it ran through (an interactive shell, no
+#   `pipefail`) reported as a 0; the commit sat unpushed in tmp/public-clone and the round went into
+#   diagnosing it. Three causes in the step the entry names, three fixes. (a) Silence: 154 gave the gate
+#   an announce line and left the steps either side of it quiet, so the export, the token read or mint,
+#   and every push are now printed before they run - the command, the ref, and which token it is
+#   spending - and the token value itself is never printed (base64 is not a secret, and
+#   bin/publish-site.sh:56 keeps credentials out of argv for that reason). (b) The wrong diagnosis: a
+#   failed push had one sentence, `push rejected: this clone is behind the remote (pull, do not force)`,
+#   and git's own line was thrown away by `--quiet` - so an auth failure read as a stale clone. The push
+#   output is captured now and `push_why` names the cause it can recognise (credentials, a
+#   non-fast-forward, a stale lease, an unreachable host), falling back to `git exited N`; the old
+#   sentence survives as the non-fast-forward answer. (c) The token slot: a token belongs in the password
+#   position - `x-access-token:<token>`, which is what this script base64s into `http.extraheader`, the
+#   form bin/publish-site.sh:61 documents and bin/recut-pr.py:83 re-implements - while
+#   `https://<token>@host/path` names a user with no password, so git asks for one and GIT_TERMINAL_PROMPT=0
+#   turns the ask into exit 128. Measured here on 2026-12-25 with a fresh installation token: the
+#   password form authenticates, the username form exits 128 with exactly that sentence. So the value is
+#   checked before it reaches git (`require_token`): empty, or a URL where a token belongs, is refused in
+#   one sentence naming both forms. The call, recorded because it is one: refuse shapes rather than
+#   allowlist prefixes, because bin/release-cve.sh:95 keeps `ghp_`/`github_pat_` token files valid and
+#   the suites here pass a fixture token - what would change it is a broker minting a shape GitHub
+#   refuses, in which case the allowlist belongs in bin/github-token.py:53, which already refuses
+#   anything that is not `ghs_`, not in each of its callers.
 #
 # Usage
 # -----
@@ -409,13 +436,13 @@ while [ $# -gt 0 ]; do
         --allow-stale-base) BASE_POLICY=0; shift ;;
         --allow-ungated-replace) HEAD_GATE_POLICY=0; shift ;;
         # The range is the header block: lines 3 to the end of the comment (98, then 105, then 131, then
-        # 156, then 157, now 179), which moved when the message rule above was written, when the stacking rule joined the
+        # 156, then 157, then 179, now 206), which moved when the message rule above was written, when the stacking rule joined the
         # design list, again when that rule was credited to friction item 71, again for the gate note
         # friction item 154, again for the base rule friction item 171, again for the head-gate rule
         # friction item 122, again for the gate-ceiling rule friction item 197, again for the cleanup
-        # rule friction item 201, and again for the lock-and-stub rule friction item 219. A fixed range
-        # is how --help silently drops the usage lines.
-        --help|-h) sed -n '3,179p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        # rule friction item 201, the lock-and-stub rule friction item 219, and the push-voice rule
+        # friction item 223. A fixed range is how --help silently drops the usage lines.
+        --help|-h) sed -n '3,206p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "unknown argument: $1" ;;
     esac
 done
@@ -630,8 +657,13 @@ if [ -z "$EXPORT_DIR" ]; then
     # claimed: bin/publish-if-drift.sh:163 passes one export to its dry run and then to its live
     # publish, and deleting it here would empty the second call.
     TEMP_EXPORT="$EXPORT_DIR"
+    # Said before it runs (friction-223): the exporter's own output goes to /dev/null, so this line is
+    # all a caller has to read while step 1 works - the same reason 154 gave the gate its announce line.
+    note "export: ${REPO_ROOT}/bin/export-public.py --out ${EXPORT_DIR} --force (its own output is not shown; the tree it writes is what step 2 ships)"
     "${REPO_ROOT}/bin/export-public.py" --out "$EXPORT_DIR" --force >/dev/null ||
         die "the exporter refused this tree"
+else
+    note "export: ${EXPORT_DIR} (supplied with --export-dir, so this run ships it without rebuilding it)"
 fi
 [ -f "$EXPORT_DIR/README.md" ] || die "the export looks wrong: no README.md in $EXPORT_DIR"
 
@@ -841,7 +873,55 @@ fi
 
 # 4. Push. The token is minted here unless a file was given: an installation token expires after an
 #    hour, and a stale file fails as an auth prompt hours later rather than where it was written.
+#    Friction-223 is why every action in this step is now named *before* it is taken and why a failed
+#    push repeats what git said: the entry's run printed nothing for ten minutes, its caller invented
+#    `https://ghs_xxx@github.com/...` for a manual push (a token in the username slot, which is a user
+#    with no password and exits 128), and `push rejected: this clone is behind the remote` was the only
+#    sentence the script had for every failure, right or not.
+
+# Mint one token and print it. The call is announced first (223): bin/github-token.py goes through the
+# broker over sudo and can take the better part of a minute, and that minute used to be silent. The
+# value leaves on stdout only - never argv - for the reason bin/publish-site.sh:56 gives: a command line
+# is world-readable in `ps` on a host that runs agent sessions beside its releases.
+mint_token() {  # -> the fresh token on stdout, said first, or die naming the broker
+    note "token: minting one through ${REPO_ROOT}/bin/github-token.py"
+    local minted
+    minted=$("${REPO_ROOT}/bin/github-token.py") || die "could not mint a GitHub token"
+    printf '%s' "$minted"
+}
+
+# The one check a token gets before it is spent on a push (friction-223).
+#
+# The entry's session, given no command to copy, built one: `git push https://ghs_xxx@github.com/repo.git
+# main`. Git reads `ghs_xxx` as a username with no password, GitHub answers the push, git asks for the
+# password it was never given, and GIT_TERMINAL_PROMPT=0 turns the ask into `fatal: could not read
+# Password ...: terminal prompts disabled`, exit 128. Measured on this host on 2026-12-25 with a fresh
+# installation token, same repo:
+#
+#     https://x-access-token:$TOKEN@github.com/...   -> authenticated (the password slot; what the
+#                                                       script sends as `http.extraheader`, see below)
+#     https://$TOKEN@github.com/...                  -> 128 could not read Password
+#
+# So a token that is empty - a file that exists and holds a newline, which `-r` happily accepts - or that
+# is a URL, is refused here, in one sentence naming the two forms, instead of reaching git and coming
+# back as a push failure. Refusing shapes rather than allowlisting prefixes is the call: bin/release-cve.sh:95
+# keeps `ghp_`/`github_pat_` token files valid and this repo's suites pass a fixture token, so a prefix
+# list would refuse tokens the project says are fine; the broker's own rule (`ghs_` only) lives in
+# bin/github-token.py:53.
+require_token() {  # VALUE SOURCE -> 0, or die
+    local value=$1 source=$2
+    [ -n "$value" ] ||
+        die "the token from ${source} is empty: git needs a password, and an empty one is the 128 that reads as a missing credential (223)"
+    case "$value" in
+        *@* | *'://'*)
+            die "the token from ${source} is a URL or a user@host pair, not a token: a token belongs in the password slot - https://x-access-token:<token>@host/path, or the header this script sends - and https://<token>@host/path is a username with no password, which git answers with 'could not read Password' and exit 128 (223)"
+            ;;
+    esac
+}
+
 if [ -n "$TOKEN_FILE" ]; then
+    TOKEN_SOURCE=$TOKEN_FILE
+    note "token: reading ${TOKEN_FILE}"          # 223: said before the read, not only after the push
     [ -r "$TOKEN_FILE" ] || die "cannot read token file: ${TOKEN_FILE}"
     TOKEN=$(tr -d '[:space:]' < "$TOKEN_FILE")
     # An installation token lives an hour. A file older than that authenticates as nothing, and git
@@ -850,14 +930,16 @@ if [ -n "$TOKEN_FILE" ]; then
     AGE=$(( $(date +%s) - $(stat -c %Y "$TOKEN_FILE") ))
     if [ "$AGE" -gt 3000 ]; then
         note "token file is ${AGE}s old (installation tokens live 3600s); minting a fresh one"
-        TOKEN=$("${REPO_ROOT}/bin/github-token.py") || die "could not mint a GitHub token"
+        TOKEN=$(mint_token)
     fi
 else
-    TOKEN=$("${REPO_ROOT}/bin/github-token.py") || die "could not mint a GitHub token"
+    TOKEN=$(mint_token)
 fi
+require_token "$TOKEN" "$TOKEN_SOURCE"
 
-export GIT_TERMINAL_PROMPT=0
-
+# The one way this script authenticates a git call over https: the token goes to git through the
+# environment and never into argv (bin/publish-site.sh:56), as `AUTHORIZATION: basic
+# base64(x-access-token:<token>)` - the password position, the slot a GitHub token belongs in (223).
 git_with_token() {
     GIT_CONFIG_COUNT=1 \
     GIT_CONFIG_KEY_0=http.extraheader \
@@ -865,8 +947,53 @@ git_with_token() {
         git "$@"
 }
 
-push_with_token() {
-    git_with_token push --quiet "$@"
+# What a failed push means, in the one clause its caller has to act on (friction-223). The old code had
+# one sentence for every failed push - "this clone is behind the remote" - and `--quiet` threw git's own
+# line away with it, which is how a refused credential read as a stale clone. Keep the answer, name the
+# cause when this script can recognise one, and say `git exited N` when it cannot.
+push_why() {  # RC OUTPUT -> the cause, or `git exited N` when nothing here matches
+    local rc=$1 output=$2
+    case "$output" in
+        *'could not read Password'* | *'could not read Username'*)
+            echo "git exited ${rc}: authentication - git had no usable credential from ${TOKEN_SOURCE}. A GitHub token is a *password*: send it as https://x-access-token:<token>@host/path (this script sends AUTHORIZATION: basic base64(x-access-token:<token>)), never as https://<token>@host/path, which names a user with no password (223)" ;;
+        *'Authentication failed'* | *'Bad credentials'* | *'bad credentials'* | *'401 Unauthorized'*)
+            echo "git exited ${rc}: authentication - the remote refused the token from ${TOKEN_SOURCE}; installation tokens live one hour (bin/github-token.py mints a fresh one)" ;;
+        *'stale info'*)
+            echo "git exited ${rc}: the --force-with-lease lease was stale - the ref moved since the fetch above, so somebody else owns it now" ;;
+        *'fetch first'* | *'non-fast-forward'* | *'failed to push some refs'* | *'[rejected]'*)
+            echo "git exited ${rc}: this clone is behind the remote (pull, do not force)" ;;
+        *'Could not resolve host'* | *'Could not read from remote repository'* | *'unable to access'* | *'Connection timed out'*)
+            echo "git exited ${rc}: the remote was unreachable - not a verdict on this tree" ;;
+        *)
+            echo "git exited ${rc}" ;;
+    esac
+}
+
+PUSH_LINE=""   # the exact command the last push ran, minus the credential, so a failure can name it
+PUSH_SAID=""   # git's own answer from that run, collapsed onto one line
+PUSH_WHY=""    # what push_why made of it; empty while the push succeeded
+
+# push_step [git push args...] -> one `git push --quiet`, printed before it runs (223), with git's
+# answer kept in $PUSH_SAID for whoever has to report it. It returns git's exit code instead of dying,
+# because one caller here has a second attempt to make; the ones that have none use push_must.
+push_step() {
+    local args=("$@") output="" rc=0
+    PUSH_LINE="git push --quiet ${args[*]}"
+    PUSH_SAID=""
+    PUSH_WHY=""
+    note "push: ${PUSH_LINE} (token: ${TOKEN_SOURCE})"
+    output=$(git_with_token push --quiet "${args[@]}" 2>&1) || rc=$?
+    [ -n "$output" ] && PUSH_SAID=$(printf '%s' "$output" | tr '\n' ' ' | tr -s ' ')
+    [ "$rc" = 0 ] || PUSH_WHY=$(push_why "$rc" "$output")
+    return "$rc"
+}
+
+# push_must LABEL [git push args...] -> the push happens, or the run ends naming the command, the cause
+# and git's own words - which is the point a caller used to have to reconstruct by hand (223).
+push_must() {
+    local label=$1
+    shift
+    push_step "$@" || die "${label}: ${PUSH_WHY}${PUSH_SAID:+ | git said: ${PUSH_SAID}}"
 }
 
 if [ "$VIA_PR" -eq 1 ]; then
@@ -877,15 +1004,18 @@ if [ "$VIA_PR" -eq 1 ]; then
     # --force-with-lease compares against the branch's remote-tracking ref; a clone that last fetched
     # only `main` holds a stale one, so the lease fails on the very retry it exists to enable. The
     # fetch needs the same credentials, or git stops for a password.
-    git_with_token fetch --quiet origin "$BRANCH" 2>/dev/null || true
-    push_with_token --force-with-lease "origin" "$BRANCH":"$BRANCH" ||
-        push_with_token "origin" "$BRANCH":"$BRANCH" ||
-        die "could not push the release branch"
+    note "fetch: git_with_token fetch --quiet origin ${BRANCH} (refreshes the ref the lease compares against; a branch the remote does not have yet is not an error, so its status is not read)"
+    git_with_token fetch --quiet origin "$BRANCH" >/dev/null 2>&1 || true
+    if ! push_step --force-with-lease "origin" "$BRANCH":"$BRANCH"; then
+        # The lease answer is said before the second attempt runs: the old chain dropped it on its way
+        # to a plain push, so a caller could not tell which of the two pushes failed (223).
+        note "push: ${PUSH_LINE}: ${PUSH_WHY}; trying again without the lease"
+        push_must "could not push the release branch" "origin" "$BRANCH":"$BRANCH"
+    fi
     note "pushed branch ${BRANCH}"
     note "  bin/publish-open-pr.py --branch ${BRANCH} --title \"$(git log --format=%s -1)\""
     exit 0
 fi
 
-push_with_token origin HEAD:main ||
-    die "push rejected: this clone is behind the remote (pull, do not force)"
+push_must "push rejected" origin "HEAD:main"
 note "pushed $(git log --format=%h -1) to ${REMOTE}"

@@ -1,0 +1,431 @@
+#!/usr/bin/env python3
+"""Step 4 says the command it runs, and a failed push repeats what git said (friction item 223).
+
+The entry this suite answers, filed by the session that hit it: `bin/publish-public.sh` printed nothing
+until it exited ten minutes later, so its caller could not tell "still exporting/pushing" from "dead".
+That session pushed the commit by hand, put the token in the *username* slot of the URL
+(`https://ghs_xxx@github.com/...`), and got `exit 128: could not read Password` - which the pipe it ran
+through, an interactive shell with no `pipefail`, reported as a 0. The commit sat unpushed in
+tmp/public-clone and a whole timeout round went into finding out where.
+
+Three defects in the script, one test group each:
+
+* **the long steps were silent.** Friction-154 gave step 3b (the gate) an announce line and left the
+  steps either side of it quiet: step 1's export, whose own output goes to `/dev/null`, and step 4's
+  token (a broker call through sudo) and push. `APublishRunNamesEveryStep` pins the four lines in the
+  order the steps run, and pins that the token *value* never appears - base64 of a token is not a
+  secret, and bin/publish-site.sh:56 keeps credentials out of argv for exactly that reason.
+* **the token was never looked at before it was spent.** `[ -r "$TOKEN_FILE" ]` accepted a file holding
+  a newline, and nothing noticed a value that is a URL. `ATokenIsRefusedBeforeItIsSpent` pins that both
+  shapes are refused before the push line is printed and before anything is pushed, in a sentence that
+  names the two supported forms, and pins the call recorded in the commit body: shapes are refused
+  rather than prefixes allowlisted, because bin/release-cve.sh:95 keeps `ghp_`/`github_pat_` files
+  valid - a prefix rule would refuse tokens the project says are fine, and every sibling suite's fixture
+  token.
+* **a failed push had one sentence for every cause.** `push rejected: this clone is behind the remote
+  (pull, do not force)` was the answer for an authentication failure too, and `git push --quiet` had
+  thrown git's own line away with it. `APushThatFailsReportsWhatGitSaid` runs `push_why` over the
+  answers git gives on this host - the entry's `could not read Password` line first - and then drives a
+  real run whose push fails, pinning that the report carries the command, git's exit code and git's
+  message rather than a guess about the remote.
+
+The fixture is the sibling suites': the real script, a bare repository on disk as the public remote, and
+a `--export-dir` so step 1's exporter is not re-run (tests/unit/test_publish_public_gate.py,
+test_publish_public_stack.py, test_publish_public_cleanup.py).
+"""
+
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+SCRIPT = os.path.join(ROOT, "bin", "publish-public.sh")
+
+BODY = "# Public\n\nThe tree the fixture exports.\n"
+GATE_OK = "#!/bin/bash\nexit 0\n"
+GITIGNORE = "tmp/\n__pycache__/\n"
+
+# The token values the fixture writes; `SECRET` is the one the "must not print the value" assertions
+# key on. All four are assembled rather than spelled out, the way tests/unit/test_export_policy.py:48
+# assembles the estate address: `bin/export-public.py`'s FORBIDDEN table refuses any published file
+# holding `gh[pousr]_[A-Za-z0-9]{16,}`, so a token written out in a published test fails the export -
+# which is how this suite turned the gate red for a gate cycle after friction-223 landed. The assembly
+# leaves the value identical and the source free of a match. `PAT` is assembled for the same reason as
+# its neighbour, not because `github_pat_` matches: the table's class is `gh[pousr]_`.
+SECRET = "ghs_" + "0123456789abcdef"
+MINTED = "ghs_" + "mintedtoken0123456789"
+GHP = "ghp_" + "personaltoken0123456789"
+PAT = "github_" + "pat_11ABCDEFG0123456789"
+
+
+def scratch():
+    """A throwaway directory under the repository's tmp/; never /tmp and never the state directory."""
+    base = os.environ.get("FLEET_FILTER_TMP") or os.path.join(ROOT, "tmp")
+    os.makedirs(base, exist_ok=True)
+    return tempfile.mkdtemp(dir=base)
+
+
+def run_cmd(argv, env=None):
+    """Run one command, returning (exit code, stdout+stderr) - the assertions decide, never a raise."""
+    done = subprocess.run(argv, env=env, capture_output=True, text=True)
+    return done.returncode, done.stdout + done.stderr
+
+
+def git(cwd, *args):
+    """Run git in `cwd` and return the trimmed output; fail the test when git fails."""
+    code, out = run_cmd(["git", "-C", cwd, *args])
+    if code != 0:
+        raise AssertionError("git -C %s %s failed: %s" % (cwd, " ".join(args), out))
+    return out.strip()
+
+
+def remote_git_out(remote, *args):
+    """Run git against the bare remote and return the trimmed output; fail the test when it fails."""
+    done = subprocess.run(["git", "--git-dir", remote, *args], capture_output=True, text=True)
+    if done.returncode != 0:
+        raise AssertionError("git --git-dir %s %s failed: %s" % (remote, " ".join(args), done.stderr))
+    return done.stdout.strip()
+
+
+def remote_has_branch(remote, branch):
+    """Whether the bare remote carries `branch` - without failing when it does not."""
+    done = subprocess.run(["git", "--git-dir", remote, "rev-parse", "--verify", "refs/heads/" + branch],
+                          capture_output=True, text=True)
+    return done.returncode == 0 and bool(done.stdout.strip())
+
+
+def write(path, content, executable=False):
+    """Write one file under a scratch tree, creating its parents."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(content)
+    if executable:
+        os.chmod(path, 0o755)
+    return path
+
+
+def seed_remote(root):
+    """Create the seeded bare remote every publish in these tests targets."""
+    seed = os.path.join(root, "seed")
+    os.makedirs(seed)
+    git(seed, "init", "--quiet", "--initial-branch", "main")
+    write(os.path.join(seed, "README.md"), "seed v1 - not in any export\n")
+    git(seed, "add", "-A")
+    git(seed, "-c", "user.name=seed", "-c", "user.email=seed@example.invalid",
+        "commit", "--quiet", "-m", "chore(release): the seed main")
+    remote = os.path.join(root, "remote.git")
+    subprocess.run(["git", "init", "--quiet", "--bare", remote], check=True)
+    subprocess.run(["git", "--git-dir", remote, "symbolic-ref", "HEAD", "refs/heads/main"], check=True)
+    git(seed, "remote", "add", "origin", remote)
+    git(seed, "push", "--quiet", "-u", "origin", "main")
+    return remote
+
+
+def build_export(path, files, mtime):
+    """Write an export directory holding exactly `files`, keyed by relative path, stamped with `mtime`.
+
+    The explicit mtime is the sibling suites' lesson: rsync -a preserves mtimes, and two exports written
+    back to back can hold a same-size, same-mtime file that rsync then skips (2026-12-17).
+    """
+    for rel, content in files.items():
+        write(os.path.join(path, rel), content, executable=rel.endswith(".sh"))
+        os.utime(path, (mtime, mtime))
+        os.utime(os.path.join(path, rel), (mtime, mtime))
+    return path
+
+
+def script_function(name):
+    """The source of one bash function from bin/publish-public.sh, braces included.
+
+    The three helpers step 4 is built from (`mint_token`, `require_token`, `push_why`) are pure - a
+    value in, a line out - so they can be tested directly instead of only through a whole publish, which
+    is how the exact string from the friction report gets an assertion. The script cannot be sourced
+    (its body runs on source), so the definition is cut out and run on its own.
+    """
+    with open(SCRIPT, encoding="utf-8") as handle:
+        source = handle.read()
+    found = re.search(r"^%s\(\) \{.*?^\}$" % re.escape(name), source, re.MULTILINE | re.DOTALL)
+    if not found:
+        raise AssertionError("bin/publish-public.sh no longer defines %s(): the test cannot run it" % name)
+    return found.group(0)
+
+
+def run_bash(command, args=()):
+    """Run one bash program with `args` as its positional parameters; (exit code, stdout, stderr)."""
+    done = subprocess.run(["bash", "-c", command, "argv0", *[str(arg) for arg in args]],
+                          capture_output=True, text=True)
+    return done.returncode, done.stdout, done.stderr
+
+
+def run_function(name, body=None, prelude="", args=()):
+    """Run one extracted function with `args`; return (exit code, stdout+stderr)."""
+    program = "%s\n%s\n%s \"$@\"" % (prelude, body or script_function(name), name)
+    code, stdout, stderr = run_bash(program, args)
+    return code, stdout + stderr
+
+
+class APublishRun(unittest.TestCase):
+    """Shared fixture: one scratch remote, one state directory, exports that differ by one file."""
+
+    def setUp(self):
+        """Seed the remote and build the two exports the tests publish."""
+        self.tmp = scratch()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.remote = seed_remote(self.tmp)
+        self.worktree = os.path.join(self.tmp, "clone")
+        self.state = os.path.join(self.tmp, "state")
+        self.token_file = write(os.path.join(self.tmp, "token"), SECRET + "\n")
+        self.export_one = build_export(os.path.join(self.tmp, "export-one"), {
+            "README.md": BODY,
+            "docs/note.md": "note v1\n",
+            "bin/check.sh": GATE_OK,
+            ".gitignore": GITIGNORE,
+        }, 1_600_000_000)
+        self.export_two = build_export(os.path.join(self.tmp, "export-two"), {
+            "README.md": BODY,
+            "docs/note.md": "note v2\n",
+            "bin/check.sh": GATE_OK,
+            ".gitignore": GITIGNORE,
+        }, 1_700_000_000)
+
+    def publish(self, export_dir, message="publish the export", branch=None, pr=True,
+                flags=(), token_file=None):
+        """Run the real script once; return (exit code, stdout+stderr)."""
+        env = dict(os.environ)
+        env["FLEET_FILTER_STATE"] = self.state
+        argv = ["bash", SCRIPT, *flags, "--worktree", self.worktree, "--remote", self.remote,
+                "--message", message, "--export-dir", export_dir]
+        if pr:
+            argv += ["--pr"]
+            argv += ["--branch", branch or "release/test-push"]
+        argv += ["--token-file", token_file or self.token_file]
+        return run_cmd(argv, env=env)
+
+    def notes(self, out):
+        """The `publish-public:` lines, in the order the script printed them."""
+        return [line for line in out.splitlines() if line.startswith("publish-public:")]
+
+    def notes_starting(self, prefix, out):
+        """Every `publish-public:` line beginning with `prefix`, in order."""
+        return [line for line in self.notes(out) if line.startswith("publish-public: " + prefix)]
+
+    def note_starting(self, prefix, out):
+        """The one `publish-public:` line beginning with `prefix`, or None when there is not exactly one."""
+        matches = self.notes_starting(prefix, out)
+        return matches[0] if len(matches) == 1 else None
+
+
+class APublishRunNamesEveryStep(APublishRun):
+    """223's first half: every step of a publish is named before it runs, so silence means something."""
+
+    def setUp(self):
+        """Seed the fixture and publish once, the way a caller would."""
+        super().setUp()
+        self.branch = "release/test-push-voice"
+        self.code, self.out = self.publish(self.export_one, "publish the first export", self.branch)
+        self.lines = self.notes(self.out)
+
+    def test_the_run_succeeded_and_pushed_the_branch_it_named(self):
+        """The baseline the other assertions read: a real publish that reaches the remote."""
+        self.assertEqual(0, self.code, self.out)
+        self.assertTrue(remote_has_branch(self.remote, self.branch),
+                        "the publish exited 0 without creating the release branch: %s" % self.out)
+
+    def test_every_step_is_named_before_the_next_one_starts(self):
+        """The order the script works in, printed as it works.
+
+        154 gave the gate this treatment and left the rest silent, which is why a caller that watched
+        the output still could not tell a slow export from a dead push. The four lines are asserted in
+        order, and the gate line is the one 154 pinned - still there, still in the same place.
+        """
+        for prefix in ("export: ", "gate: ", "token: ", "push: "):
+            self.assertIsNotNone(self.note_starting(prefix, self.out),
+                                 "no `%s` line in the run:\n%s" % (prefix, self.out))
+        order = [next(i for i, line in enumerate(self.lines) if line.startswith("publish-public: " + p))
+                 for p in ("export: ", "gate: ", "token: ", "push: ")]
+        self.assertEqual(sorted(order), order,
+                         "the steps were not reported in the order they ran:\n%s" % "\n".join(self.lines))
+        self.assertIn("pushed branch %s" % self.branch, self.out,
+                      "the push was announced but its result never was:\n%s" % self.out)
+
+    def test_the_push_line_is_the_command_that_ran_and_never_carries_the_token(self):
+        """The push is named as the command git was given, with the credential left out of the text.
+
+        The caller of friction-223 invented a command because the script never showed one; an invented
+        command is what produced the exit-128 push. Now the line is the command - and the token stays
+        out of it, because `base64` is not encryption and this output is what a release log keeps
+        (bin/publish-site.sh:56 refuses even `-c` on the command line for the same reason).
+        """
+        announced = self.note_starting("push: ", self.out)
+        self.assertIsNotNone(announced, self.out)
+        self.assertEqual("publish-public: push: git push --quiet --force-with-lease origin %s:%s "
+                         "(token: %s)" % (self.branch, self.branch, self.token_file), announced)
+        self.assertNotIn(SECRET, self.out,
+                         "the token value was printed; the header form exists so it never has to be")
+
+    def test_the_token_line_names_where_the_token_came_from_before_the_push(self):
+        """The token step is a broker call that can take a minute, and used to be silent."""
+        token = self.note_starting("token: ", self.out)
+        self.assertEqual("publish-public: token: reading %s" % self.token_file, token)
+
+    def test_the_export_line_names_the_exporter_and_the_directory_it_was_told_to_use(self):
+        """Step 1 pipes the exporter to /dev/null, so this line is all a caller gets while it runs."""
+        export = self.note_starting("export: ", self.out)
+        self.assertEqual("publish-public: export: %s (supplied with --export-dir, so this run ships it "
+                         "without rebuilding it)" % self.export_one, export)
+
+
+class ATokenIsRefusedBeforeItIsSpent(APublishRun):
+    """223's second half: the value the report passed to git is refused before a push can misread it."""
+
+    def test_a_token_that_is_a_url_is_refused_naming_the_two_forms_git_accepts(self):
+        """The entry's exact mistake, caught at the token instead of at the push.
+
+        `https://ghs_xxx@github.com/...` as a *token* is a username with no password: git prompts, the
+        prompt is disabled, and the push exits 128 with `could not read Password`. The script used to
+        answer that with "this clone is behind the remote". It now refuses the value first, and the
+        sentence names the form that works (bin/publish-site.sh:61's header, or the password slot).
+        """
+        bad = write(os.path.join(self.tmp, "url-token"), "https://%s@github.com/\n" % SECRET)
+        code, out = self.publish(self.export_one, "publish with a url for a token",
+                                 "release/test-url-token", token_file=bad)
+        self.assertEqual(1, code, out)
+        refusal = self.note_starting("the token from ", out)
+        self.assertIsNotNone(refusal, "no refusal line in:\n%s" % out)
+        self.assertIn(bad, refusal)
+        self.assertIn("is a URL or a user@host pair, not a token", refusal)
+        self.assertIn("https://x-access-token:<token>@host/path", refusal,
+                      "the refusal did not name the form that works")
+        self.assertIn("could not read Password", refusal,
+                      "the refusal did not name the failure this shape produces (223)")
+        self.assertIsNone(self.note_starting("push: ", out),
+                          "the run still tried to push with a value known to fail:\n%s" % out)
+        self.assertFalse(remote_has_branch(self.remote, "release/test-url-token"),
+                         "nothing should have been pushed with a refused token")
+
+    def test_an_empty_token_file_is_refused_rather_than_reaching_git(self):
+        """`-r` accepts a file holding a newline; git answers an empty password with the same 128."""
+        empty = write(os.path.join(self.tmp, "empty-token"), "\n")
+        code, out = self.publish(self.export_one, "publish with an empty token",
+                                 "release/test-empty-token", token_file=empty)
+        self.assertEqual(1, code, out)
+        refusal = self.note_starting("the token from ", out)
+        self.assertIsNotNone(refusal, "no refusal line in:\n%s" % out)
+        self.assertIn(empty, refusal)
+        self.assertIn("is empty", refusal)
+        self.assertIsNone(self.note_starting("push: ", out),
+                          "the run still tried to push with an empty token:\n%s" % out)
+
+    def test_the_token_shapes_the_project_still_accepts_are_the_broker_s_and_the_ones_it_mints(self):
+        """The recorded call, pinned so a later tightening cannot go unnoticed.
+
+        Refusing shapes rather than allowlisting `ghs_` is a decision, not an oversight:
+        bin/release-cve.sh:95 keeps `ghp_` and `github_pat_` token files valid, and the sibling suites
+        of this script pass fixture tokens that are neither. A prefix allowlist here would refuse
+        tokens the project says are fine - the broker's own rule lives in bin/github-token.py:53 - so
+        both of those shapes are published here and must still succeed.
+        """
+        for token, branch in ((GHP, "release/test-ghp"),
+                              (PAT, "release/test-pat")):
+            with self.subTest(token=token[:8]):
+                path = write(os.path.join(self.tmp, "token-" + token[:8]), token + "\n")
+                code, out = self.publish(self.export_one, "publish with %s" % token[:8],
+                                         branch, token_file=path)
+                self.assertEqual(0, code, out)
+                self.assertTrue(remote_has_branch(self.remote, branch), out)
+
+
+class AMintedTokenIsAlsoAnnouncedAndChecked(APublishRun):
+    """The other branch of step 4: a token minted through the broker is announced before the call."""
+
+    def setUp(self):
+        """Build a scratch repo root whose bin/github-token.py is a stub that cannot hang on sudo."""
+        super().setUp()
+        self.repo_root = os.path.join(self.tmp, "repo-root")
+        write(os.path.join(self.repo_root, "bin", "github-token.py"),
+              "#!/bin/bash\nprintf '%s\\n' " + MINTED + "\n", executable=True)
+
+    def test_minting_is_said_before_the_broker_is_called_and_returns_the_token(self):
+        """A mint used to be an unmarked sudo call; now the command comes first and the value after.
+
+        The value leaves on stdout only, which is the second half of the same rule the push follows: the
+        broker's token is never part of a command line or a log line the script prints itself.
+        """
+        code, stdout, stderr = run_bash('note() { echo "publish-public: $*" >&2; }\n'
+                                        'REPO_ROOT=%s\n%s\nmint_token'
+                                        % (self.repo_root, script_function("mint_token")))
+        self.assertEqual(0, code, stderr)
+        self.assertEqual(["publish-public: token: minting one through %s/bin/github-token.py"
+                          % self.repo_root], stderr.splitlines())
+        self.assertEqual(MINTED, stdout.strip(),
+                         "the minted token is not what the function printed:\n%r" % stdout)
+
+
+class APushThatFailsReportsWhatGitSaid(APublishRun):
+    """223's third half: one sentence per cause, with git's own answer instead of a guess."""
+
+    def test_the_causes_git_reports_are_told_apart_and_named(self):
+        """`push_why` over the strings git produces on this host.
+
+        The first case is the friction entry's own output, quoted from the report and reproduced against
+        a fresh token; the rest are the answers this script's push step can actually get. The old code
+        printed "this clone is behind the remote" for all of them, which is how a refused credential was
+        diagnosed as a stale clone for a whole round.
+        """
+        cases = [
+            (128, "fatal: could not read Password for 'https://" + SECRET + "@github.com': "
+                  "terminal prompts disabled",
+             ["authentication", "x-access-token:<token>@host/path", "223"]),
+            (1, "remote: Error: Bad credentials\nfatal: Authentication failed for "
+                "'https://github.com/17-of-12/fleet-filter.git/'",
+             ["authentication", "refused the token", "live one hour"]),
+            (1, "error: failed to push some refs to 'origin'\nfatal: stale info",
+             ["the --force-with-lease lease was stale"]),
+            (1, " ! [rejected]         main -> main (fetch first)",
+             ["git exited 1: this clone is behind the remote (pull, do not force)"]),
+            (128, "ssh: connect to host github.com port 22: Connection timed out\n"
+                  "fatal: Could not read from remote repository.",
+             ["the remote was unreachable"]),
+            (7, "remote: something this script has never seen", ["git exited 7"]),
+        ]
+        for rc, output, expected in cases:
+            with self.subTest(rc=rc, output=output.splitlines()[0]):
+                code, why = run_function("push_why", prelude='TOKEN_SOURCE=%s' % self.token_file,
+                                         args=(rc, output))
+                self.assertEqual(0, code, why)
+                for fragment in expected:
+                    self.assertIn(fragment, why, "git said %r and the script answered %r" % (output, why))
+
+    def test_a_push_that_fails_reports_the_command_the_exit_code_and_gits_own_words(self):
+        """A real run whose push cannot work, to pin the report and not only the classifier.
+
+        The clone's `origin` is given a `pushInsteadOf` rewrite, so fetches read the seeded repository
+        and the push addresses a path that does not exist. That is the shape of friction-223 - the
+        script got its commit and its fetch, and only the push failed - and the answer now carries the
+        command that failed, git's exit code, the cause `push_why` read, and the line git wrote.
+        """
+        first = self.publish(self.export_one, "publish the export that will be pushed",
+                             "release/test-failing-push-start")
+        self.assertEqual(0, first[0], first[1])
+        git(self.worktree, "config", "url.%s.pushInsteadOf" % os.path.join(self.tmp, "gone.git"),
+            self.remote)
+
+        code, out = self.publish(self.export_two, "publish the export that cannot be pushed",
+                                 "release/test-failing-push-start")
+        self.assertEqual(1, code, out)
+        failure = self.note_starting("could not push the release branch: ", out)
+        self.assertIsNotNone(failure, "the run did not report the push the way 223 asks:\n%s" % out)
+        self.assertIn("git exited 128", failure)
+        self.assertIn("the remote was unreachable", failure)
+        self.assertIn("git said: fatal:", failure,
+                      "git's own message was dropped again: %s" % failure)
+        self.assertIn("publish-public: push: git push --quiet origin "
+                      "release/test-failing-push-start:release/test-failing-push-start", out,
+                      "the failed command was never named:\n%s" % out)
+
+
+if __name__ == "__main__":
+    unittest.main()
