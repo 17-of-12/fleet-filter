@@ -15,9 +15,11 @@ test that looks at the real `tmp/` only reads it.
 
 Friction-133 added the ownership half. Twelve entries in the real `tmp/` are `drwx------` and owned by
 root, so the `User=operator` timer can never remove them, and the first version filed that as a removal
-failure - every future run exiting 1. Three tests now pin which failure belongs in which bucket:
+failure - every future run exiting 1. Four tests now pin which failure belongs in which bucket:
 `unremovable` (reported, exit 0) for an entry another user owns, `errors` (exit 1) for one the caller
-owns, and `errors` again for a non-permission errno on a foreign entry.
+owns and cannot repair, `errors` again for a non-permission errno on a foreign entry, and `removed` for
+the entry the caller owns at a mode that only hides its contents (the `0200` directory that cost the
+2026-12-26 run its exit 0 - see `remove_tree`).
 
 Run directly (`python3 tests/unit/test_prune_scratch.py`) the way bin/check.sh runs suites.
 """
@@ -321,6 +323,25 @@ def run_both(*argv):
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         code = ps.main(list(argv) + ["--now", str(NOW)])
     return code, out.getvalue(), err.getvalue()
+
+
+def refuse_remode(basename):
+    """An `os.chmod` that answers `EPERM` for `basename`, the way a path owned by somebody else does.
+
+    `remove_tree` repairs a directory it cannot read by chmod-ing it, and chmod is the one call whose
+    success proves ownership - so a fixture that has to say "this entry is not yours" without being root
+    (the two friction-133 tests, which the tool used to fail on `os.listdir` alone) now has to refuse the
+    repair as well as the listing. Every other path goes to the real `os.chmod`.
+    """
+    real = ps.os.chmod
+
+    def chmod(path, *args, **kwargs):
+        """Refuse one named path; delegate everything else."""
+        if os.path.basename(path) == basename:
+            raise PermissionError(errno.EPERM, "Operation not permitted", path)
+        return real(path, *args, **kwargs)
+
+    return chmod
 
 
 def test_age_floors_separate_young_from_old():
@@ -641,11 +662,18 @@ def test_an_entry_another_user_owns_is_unremovable_and_the_run_still_exits_0():
     (`tmpjbinouwg` among them) can never be removed by the `User=operator` that
     `fleet-filter-scratch-prune.service` runs as, so the first version exited 1 on 5,512 good removals
     and would exit 1 on every run after. The fixture takes the errno from the filesystem - a directory at
-    mode `000` cannot be opened either, so `shutil.rmtree` raises the same `[Errno 13] Permission denied`
-    it raises on a root-owned one - and the ownership from `entry_owner`, the function the tool asks,
-    reporting every entry as root's the way the real `tmp/` does for those twelve. The entry that does
+    mode `000` cannot be read by a caller without the read bit, so `remove_tree`'s listing raises the same
+    `[Errno 13] Permission denied` the twelve root-owned entries raise - and the ownership from
+    `entry_owner`, the function the tool asks, reporting every entry as root's the way the real `tmp/`
+    does for those twelve. The entry that does
     come off is counted removed all the same: a name is only labelled unremovable once the removal has
-    actually refused it, never in case it might.
+    actually refused it, never because a rule assumed it might.
+
+    `refuse_remode` is now part of the fixture too. `remove_tree` repairs a directory it cannot read by
+    chmod-ing it, and that repair succeeds here because the fixture's entry really is the caller's - so the
+    test has to refuse the chmod the way a root-owned path does, or it is testing a removal that works
+    rather than the one friction-133 is about (see
+    `test_an_unreadable_directory_the_caller_owns_is_removed_rather_than_reported` for the one that works).
     """
     parent = tempfile.mkdtemp(prefix="prune-scratch-fixture-")
     root = os.path.join(parent, "tmp")
@@ -653,17 +681,19 @@ def test_an_entry_another_user_owns_is_unremovable_and_the_run_still_exits_0():
     for name in ("tmpjbinouwg", "tmp99zxq2lp"):
         os.mkdir(os.path.join(root, name))
         os.utime(os.path.join(root, name), (NOW - 40 * DAY, NOW - 40 * DAY))
-    os.chmod(os.path.join(root, "tmpjbinouwg"), 0o000)          # unreadable: rmtree -> EACCES
-    original = ps.entry_owner
+    os.chmod(os.path.join(root, "tmpjbinouwg"), 0o000)          # unreadable: the listing refuses
+    original, original_chmod = ps.entry_owner, ps.os.chmod
 
     def fake_owner(path):
         """Report every entry in this fixture as owned by root, as the real tmp/ does for the twelve."""
         return 0
 
     ps.entry_owner = fake_owner
+    ps.os.chmod = refuse_remode("tmpjbinouwg")                  # and so does the chmod it cannot do
     try:
         code, out, err = run_both("--dir", root, "--apply")
     finally:
+        ps.os.chmod = original_chmod
         ps.entry_owner = original
         os.chmod(os.path.join(root, "tmpjbinouwg"), 0o755)      # so the teardown can remove it
     check(code == 0, "--apply exits 0 when the only refusal belongs to another user", "%s %s" % (code, err))
@@ -678,11 +708,15 @@ def test_an_entry_another_user_owns_is_unremovable_and_the_run_still_exits_0():
 
 
 def test_a_permission_error_on_an_entry_the_caller_owns_is_still_exit_1():
-    """The other half of friction-133: EACCES on the caller's own entry is a failure and exits 1.
+    """The other half of friction-133: a refusal the tool cannot repair is its own problem, and exits 1.
 
-    The same filesystem trick as the test above - a directory at mode `000`, which `shutil.rmtree` cannot
-    open - but with the real owner, so the refusal is this tool's own problem rather than an entry that
-    belongs to another user. It is reported as an error, not as unremovable, and the run exits 1.
+    The fixture is the same directory at mode `000`, but the entry is the caller's, so the refusal is this
+    tool's own problem rather than an entry that belongs to another user. `remove_tree` can repair a mode
+    the caller owns - which is now covered by
+    `test_an_unreadable_directory_the_caller_owns_is_removed_rather_than_reported` - so this test keeps the
+    half that matters here by refusing the repair the way an unremovable path does (`refuse_remode`):
+    the run reports the entry and the errno it met, files it as a failure rather than somebody else's
+    entry, and exits 1.
     """
     parent = tempfile.mkdtemp(prefix="prune-scratch-fixture-")
     root = os.path.join(parent, "tmp")
@@ -690,6 +724,8 @@ def test_a_permission_error_on_an_entry_the_caller_owns_is_still_exit_1():
     os.mkdir(os.path.join(root, "tmpjbinouwg"))
     os.utime(os.path.join(root, "tmpjbinouwg"), (NOW - 40 * DAY, NOW - 40 * DAY))
     os.chmod(os.path.join(root, "tmpjbinouwg"), 0o000)
+    original_chmod = ps.os.chmod
+    ps.os.chmod = refuse_remode("tmpjbinouwg")
     try:
         code, out, err = run_both("--dir", root, "--apply")
         check(code == 1, "a failed removal of the caller's own entry exits 1", "%s %s" % (code, err))
@@ -698,7 +734,42 @@ def test_a_permission_error_on_an_entry_the_caller_owns_is_still_exit_1():
               "the failure names the entry and the errno", err)
         check("1 failed" in out, "the summary counts the failure", out)
     finally:
+        ps.os.chmod = original_chmod
         os.chmod(os.path.join(root, "tmpjbinouwg"), 0o755)
+        shutil.rmtree(parent, ignore_errors=True)
+
+
+def test_an_unreadable_directory_the_caller_owns_is_removed_rather_than_reported():
+    """The 2026-12-26 run: `tmp05y89eq0/clone/tmp/tmp03o6g4vg` is `0200`, and cost the timer its exit 0.
+
+    Ten entries that week were directories the tool could not walk even though the caller owned them: a
+    directory that is written but never listable (what a test leaves when it chmods its own temporary) has
+    no read bit, so `shutil.rmtree` cannot open it to find out whether it is empty, and it raised `[Errno
+    13]` on the nested path instead of removing it. POSIX removes a directory with the *parent's* write
+    and execute bits and never consults the directory's own, so the entry was removable all along and the
+    error belonged to `rmtree` - `remove_tree` chmods the path it cannot list, walks it, and removes it.
+    The fixture is the real shape, a `tmpXXXXXXXX` holding a `clone/` holding a `0200` directory holding a
+    file, and the assertion is that the whole tree is gone and the run still exits 0.
+    """
+    parent = tempfile.mkdtemp(prefix="prune-scratch-fixture-")
+    root = os.path.join(parent, "tmp")
+    os.mkdir(root)
+    deep = os.path.join(root, "tmp05y89eq0", "clone", "tmp", "tmp03o6g4vg")
+    os.makedirs(deep)
+    with open(os.path.join(deep, "payload"), "w") as handle:
+        handle.write("x")
+    os.chmod(deep, 0o200)                                       # written, never listable
+    os.utime(os.path.join(root, "tmp05y89eq0"), (NOW - 40 * DAY, NOW - 40 * DAY))
+    try:
+        code, out, err = run_both("--dir", root, "--apply")
+        check(code == 0, "an entry whose own mode hides its contents still comes off", "%s %s" % (code, err))
+        check("removed 1 entries" in out and "failed" not in out,
+              "it is counted removed, not as a failure", "%s %s" % (out, err))
+        check(not os.path.exists(deep), "the unreadable directory came off too, not only its parent",
+              str(os.listdir(root)))
+    finally:
+        if os.path.isdir(deep):
+            os.chmod(deep, 0o700)                               # 0200 also blocks the teardown's walk
         shutil.rmtree(parent, ignore_errors=True)
 
 

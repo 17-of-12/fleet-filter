@@ -77,6 +77,18 @@ output, so the two cases are now separate:
   * every other failure (a busy mount, a read-only filesystem, an entry that vanished mid-sweep), and any
     permission error on an entry the caller *does* own -> `errors`, exit 1: the tool broke, the tool says so.
 
+Modes that stop `rmtree` but not the filesystem
+----------------------------------------------
+The second bullet assumed a permission error on one's own entry could only mean the tool broke, and the
+2026-12-26 run proved otherwise: `tmp/tmp05y89eq0` and nine siblings came off as
+`[Errno 13] Permission denied: '.../clone/tmp/tmp03o6g4vg'`, a *nested* directory owned by
+`operator` at mode `0200` - written but never listable - which `shutil.rmtree` cannot walk into even
+though POSIX deletes a directory with the *parent's* write and execute bits and never consults the
+directory's own. `remove_tree` is the answer: on `EACCES` it chmods the path (the one syscall that
+succeeds exactly when the caller owns it, so a foreign entry still raises and still lands in
+`unremovable`) and looks again, instead of reporting a removal it never actually tried. Ten entries the
+caller owned and could have deleted are now removed rather than filed as failures, and the run keeps its 0.
+
 Output budget
 -------------
 The complaint this tool answers is a listing too big to read, so the report refuses to recreate one:
@@ -105,7 +117,6 @@ import errno
 import json
 import os
 import re
-import shutil
 import sys
 import time
 
@@ -423,10 +434,11 @@ def build_plan(path, now=None, overrides=None):
 
 
 # The errnos that mean "this entry is not yours to remove" rather than "the removal broke". EACCES is the
-# one friction-131's leftovers produce (a `0700` directory cannot be opened by a caller who is not its
-# owner, so `shutil.rmtree` refuses it); EPERM is the same verdict from a sticky parent or a filesystem
-# that declines the unlink. Every other errno - EBUSY on a mount, EROFS, an entry that vanished between
-# the plan and the attempt - stays a real failure, because ownership cannot be the reason for it.
+# one friction-131's leftovers produce (a `0700` directory cannot be read by a caller who is not its
+# owner, so `remove_tree` cannot list it and its repair chmod refuses to re-mode it either); EPERM is the
+# same verdict from a sticky parent or a filesystem that declines the unlink. Every other errno - EBUSY on
+# a mount, EROFS, an entry that vanished between the plan and the attempt - stays a real failure, because
+# ownership cannot be the reason for it.
 UNREMOVABLE_ERRNOS = (errno.EACCES, errno.EPERM)
 
 
@@ -443,8 +455,13 @@ def entry_owner(path):
         return None
 
 
+# The mode `remove_tree` gives a directory it is allowed to delete but cannot read. Owner-only is the
+# widest mode that cannot leak: the entry is being removed, so nothing can still depend on its bits.
+REPAIR_DIR_MODE = 0o700
+
+
 def remove_entry(path):
-    """Remove one entry: unlink a symlink, `shutil.rmtree` a directory, otherwise `os.remove` a file.
+    """Remove one entry: unlink a symlink, `remove_tree` a directory, otherwise `os.remove` a file.
 
     The three kinds come apart here instead of inline in `apply_plan` so that the failure path has one
     place to be driven from - a test cannot create an entry owned by another user without being root, so
@@ -453,9 +470,38 @@ def remove_entry(path):
     if os.path.islink(path):
         os.unlink(path)
     elif os.path.isdir(path):
-        shutil.rmtree(path)
+        remove_tree(path)
     else:
         os.remove(path)
+
+
+def remove_tree(path):
+    """Remove a directory and its contents, repairing a mode that only blocks the listing.
+
+    `shutil.rmtree` opened every directory it walked, so a directory its owner cannot *read* (`0200`, or
+    the `000` one `test_an_entry_another_user_owns_is_unremovable_and_the_run_still_exits_0` uses for
+    the other side of friction-133) raised `[Errno 13]` although nothing on the filesystem refused the
+    unlink - removal needs the parent's write and execute bits, not the directory's own. This walks it
+    instead: list the children (chmod first when the listing is what refuses), remove each through
+    `remove_entry`, then `os.rmdir` the now-empty directory.
+
+    The chmod is the whole fix, and it is bounded by ownership rather than by a rule: chmod is the one
+    call that succeeds only for the owner (or root), so a directory belonging to somebody else raises
+    `EPERM` there and the listing refusal is re-raised - the entry still lands in `apply_plan`'s
+    `unremovable` bucket with the errno the filesystem actually gave, and the repair never deletes, or
+    re-modes, an entry that is not the caller's.
+    """
+    try:
+        children = sorted(os.listdir(path))
+    except PermissionError as refused:
+        try:
+            os.chmod(path, REPAIR_DIR_MODE)
+        except OSError:
+            raise refused               # report the refusal we met, not the repair's errno
+        children = sorted(os.listdir(path))
+    for name in children:
+        remove_entry(os.path.join(path, name))
+    os.rmdir(path)
 
 
 def apply_plan(plan, uid=None):
