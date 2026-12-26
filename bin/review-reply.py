@@ -208,7 +208,7 @@ def main(argv=None):
     source = "--text" if args.text is not None else args.path
     try:
         text = read_reply(args)
-    except OSError as error:
+    except (OSError, UnicodeDecodeError) as error:
         print("review-reply: cannot read %s: %s" % (source, error), file=sys.stderr)
         return 2
 

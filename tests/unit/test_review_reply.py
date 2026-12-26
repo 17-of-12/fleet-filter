@@ -60,7 +60,7 @@ SKILL_STAGE1 = re.compile(r"^Spawn a `fleet-filter-reviewer` subagent over that 
 # The PR 206 reply, as the friction ledger captured it (`bin/friction.py show 229` -> artifact.text,
 # friction-228's capture of the file a report was written from). Embedded verbatim so the case survives
 # `bin/prune-scratch.py` aging tmp/ out, and so the fixture cannot be quietly edited into a pass.
-PR206_REPLY = """# PR #206 stage 1 \u2014 reviewer (adversarial) output, as received
+PR206_REPLY = """# PR #206 stage 1 — reviewer (adversarial) output, as received
 
 NOTE: the dispatch returned the analysis below and ended at this point; the mandated
 `VERDICT:` / `NOTES:` header was not present in the response, so the findings are
@@ -70,10 +70,57 @@ report for this session (see pr-206 notes).
 ## Body of the stage-1 response (verbatim)
 
 PR contents: 4 commits:
-1. `db34af27` "pr-review #206: keep an empty artifact when a --where capture cannot be read"
-2. `78681b43` "pr-review #206: pass artifact=args.artifact through the add CLI, refuse..."
+1. `db34af27` "pr-review #206: keep an empty artifact when a --where capture cannot be read" — 3 files changed, 26 insertions(+), 2 deletions(-)
+2. `78681b43` "pr-review #206: pass artifact=args.artifact through the add CLI, refuse unreadable --artifact, add CLI capture test" — 3 files changed, 35 insertions(+), 5 deletions(-)
+3. `9087c544` "chore(release): Publish the working tree, automatically" — 7 differing paths, 5 files changed, 248 insertions(+), 8 deletions(-)
+4. `4ef9e65f` "chore(release): Publish the working tree, automatically" — 3 differing paths, 3 files changed, 11 insertions(+), 9 deletions(-)
 
-F9: the internal structure.txt line numbers match the diff.patch new-side line numbers.
+(commits.json lists oldest-first; HEAD is db34af27, matching meta.json head_sha.)
+
+Findings:
+
+- F1: the published bin/friction.py implements both review fixes the branch commits
+  claim: `artifact=args.artifact` pass-through in main() (diff hunk
+  `@@ -651,11 +751,19 @@`), the unreadable-`--artifact` SystemExit with the
+  "(PR #206, finding 3)" comment, and the `captured = captured or {}` empty-artifact
+  fallback with the "(PR #206, finding 1)" comment (hunk `@@ -465,7 +477,55 @@`).
+- F2: the new CLI test `test_add_through_the_cli_stores_the_artifact_it_was_given`
+  asserts `'"path": "%s"' % os.path.abspath(source)` and the body text `die() {`;
+  had main() dropped `artifact=args.artifact` (as it did before 78681b43), the
+  artifact would be `{}` from the absent `--where` path and the test would fail —
+  so it is a real test, not a tautology.
+- F3: 4ef9e65f's stat (3 files, 11+/9-) is exactly the per-file totals of
+  .published-tree (2+/2-), bin/review-packet.sh (6+/6-) and
+  tests/unit/test_review_packet.py (3+/1-) — 2+6+3=11, 2+6+1=9 — leaving
+  9087c544 (248+/8-) as the sole author of the four friction-228 files
+  (118+/5-, 12+/2-, 42+/0, 129+/0 minus db34af27's 26+/2- = 247, and 5+2=7
+  deletions): the per-commit stats reconcile to the head tree arithmetically.
+- F4: 9087c544's message says "7 differing path(s)" but the commit changed 5 files;
+  the packet holds no per-commit file lists, so this tension is not resolvable from
+  the packet — observation, not a finding.
+- F5: main()'s docstring now lists "add, list, all, show, action, actionable,
+  status, adjudicate" and drops the old "count"; the diff does not show every
+  sub.add_parser line, so docstring-vs-commands must be checked in the published
+  file, not inferred.
+- F6: docs/operations/FRICTION.md's second hunk header is `@@ -52,6 +52,16 @@` in
+  diff.patch but `@@ -52,14 +52,24 @@` in files.json (same net +10) — the packet's
+  own header says the `@@` headings in diff.patch are GitHub's, not git's (friction
+  item 80), which explains differing context width but should be measured.
+- F7: if origin/main's bin/friction.py is blob d47406cc (the diff's base index), the
+  private fixes fbb5df96/0d770bed are already merged into main and PR #206's visible
+  hunk is stale relative to main — measurable in tmp/public-clone.
+- F8: no un-rewritten private identifiers (operator, example.edu, 192.168, the Wazuh administrator,
+  web-team, ...) appear in the diff body — rewrites.txt respected by the seven files.
+- F9: the internal structure.txt line numbers (artifact_source 487,
+  artifact_snapshot 505, add 528, show 682, main 740) match the diff.patch new-side
+  line numbers.
+- Observation (stage 1 itself): the response carried no `VERDICT:` line despite the
+  mandated format; the controller normalized it into this list.
+
+## Stage-1 lean
+
+No confirmed code defect; the analysis is internally consistent and reads as a pass
+contingent on the F5/F6/F7/F8 measurements.
 """
 
 
@@ -278,6 +325,13 @@ class ACallThatCannotLook(ScratchCase):
         done = subprocess.run([str(SCRIPT), missing], capture_output=True, text=True, timeout=60)
         self.assertEqual(2, done.returncode)
         self.assertIn("cannot read", done.stderr)
+
+    def test_a_reply_that_cannot_be_decoded_exits_2(self):
+        """Invalid UTF-8 raises UnicodeDecodeError, a ValueError - not the caught OSError (friction-229)."""
+        path = os.path.join(self.home, "review-207-stage1.md")
+        with open(path, "wb") as handle:
+            handle.write(b"VERDICT: PASS\nNOTES: caf\xe9 notes\n")
+        self.assertEqual(2, run_subprocess(path)[0])
 
     def test_a_call_that_names_two_sources_is_refused(self):
         """A file and --text at once: the caller has to say which reply it means before anyone passes it."""
