@@ -169,6 +169,42 @@
 #   the suites here pass a fixture token - what would change it is a broker minting a shape GitHub
 #   refuses, in which case the allowlist belongs in bin/github-token.py:53, which already refuses
 #   anything that is not `ghs_`, not in each of its callers.
+# * ...and a long publish can be watched, and taken apart (friction item 232). What the entry recorded:
+#   the documented stage-3 republish took longer than any short command budget - the export plus the
+#   pre-push gate, over 600s - and printed nothing until it exited, so the call that timed out lost its
+#   output, the export commit `c34e86f1` sat unpushed in `tmp/public-clone`, its scratch
+#   `tmp/export.qbvH8p` stayed on disk, and the branch had to be pushed by hand. The entry names it as
+#   the shape 201 and 219 filed for this script and neither fixed: a long run gives its caller no way to
+#   *watch* it and no way to *split the commit from the push*. Both halves are interface, and both were
+#   answered before in the middle only - 223 prints the steps, 154 puts the gate's output in a file - so
+#   everything a run says still lived in that one process's stdout, and the one printed path a caller can
+#   predict (`<state>/export-gate.log`) holds only step 3b. Three changes, one per fact:
+#   (a) the transcript is a file. Every `note` and `die` line is also appended, timestamped, to
+#   `FLEET_FILTER_PUBLISH_LOG` (`<state>/publish-public.log`), the same argument 154 made for the gate's
+#   output - a caller that loses stdout still has one predictable path - and the path is the first line
+#   the run prints, so it is learnable from a run rather than only from this header. One file per run,
+#   overwritten, so it never grows past a publish; a state directory that will not take it costs one
+#   warning, not the release, the way a gate cache that cannot be written costs the next run its time.
+#   (b) `--commit-only` stops after step 3/3b - commit made, gate answered, push not attempted - and
+#   prints the command that finishes the release. It answers 75, not 0: 0 is documented as "the push
+#   happened", and a caller that lost the output has only the exit code to read, so a 0 for a release
+#   still sitting in the clone is exactly the accident this entry filed. 75 is the code 197 introduced
+#   for "not finished, and here is the push that finishes it", and it is the code the cleanup rule below
+#   already ranks above a residue complaint.
+#   (c) `--push-only` is the other half: no export, no gate, no commit - the token, and the push of the
+#   commit the clone already carries, so the second half is run by this script rather than by a hand-typed
+#   git command (223 is what that costs). It asks 122's question of the record instead of a new
+#   measurement - a ref the record passed moves to another head only if the record passed that one too,
+#   unless `--allow-ungated-replace` - because the push is the step that asks for the merge and a
+#   push-only run measures nothing of its own.
+#   The call, recorded because it is one: three mutually exclusive modes (`--dry-run`, `--commit-only`,
+#   `--push-only`) for one run, refusing a combination rather than guessing which half the caller meant;
+#   `--push-only` inherits `--allow-ungated-replace` rather than getting a switch of its own, because a
+#   second flag for one decision is how two answers to it start disagreeing. What would change it: a
+#   caller that needs `--push-only` to *not* consult the record - an operator pushing a tree they judged
+#   by eye - which is what the existing override already says. A `--message` or an `--export-dir` handed
+#   to a push-only run is reported as unused rather than accepted silently, for the same reason 223
+#   refuses a token shape: a value this run will not use is named, not quietly taken.
 #
 # Usage
 # -----
@@ -176,6 +212,10 @@
 #   bin/publish-public.sh --worktree DIR --message MSG --token-file ~/.config/fleet-filter/token
 #   bin/publish-public.sh --worktree DIR --token-file PATH --pr --message MSG   # as a pull request
 #   bin/publish-public.sh --worktree DIR --message MSG --no-gate   # publish without running the gate
+#   bin/publish-public.sh --worktree DIR --message MSG --commit-only
+#                                                          # make the release commit, stop before the push (232)
+#   bin/publish-public.sh --worktree DIR --token-file PATH --push-only
+#                                                          # push the commit the clone already carries (232)
 #   bin/publish-public.sh --worktree DIR --pr --branch BR --message MSG --allow-stale-base
 #                                                          # republish onto a branch that moved off main (171)
 #   bin/publish-public.sh --worktree DIR --pr --branch BR --message MSG --no-gate --allow-ungated-replace
@@ -226,16 +266,27 @@
 #   FLEET_FILTER_EXPORT_GATE_CACHE_TTL 86400 seconds a recorded pass stays reusable; 0 disables reuse
 #   FLEET_FILTER_VERIFY_STAMP         1 (refuse a tree that moved, unless this export carries the
 #                                        public change) | 0 (publish it anyway, friction-143)
+# Environment the run's own transcript is written to (232):
+#   FLEET_FILTER_PUBLISH_LOG          <state>/publish-public.log where every `note` and `die` line of
+#                                     the run is appended, timestamped, for the same reason 154 puts the
+#                                     gate's output in a file - a caller that loses stdout (a timed-out
+#                                     call, a pipe through `tail -3`) still has the run's own words to
+#                                     read; the path is the first line every run prints
 # Environment the branch check reads, same shape (171):
 #   FLEET_FILTER_PUBLISH_BASE         1 (refuse a branch off main) | 0 (publish anyway, --allow-stale-base)
 # Environment the head-gate check reads, same shape (122):
 #   FLEET_FILTER_PUBLISH_HEAD_GATE    1 (an ungated run may not move a head with a recorded pass) |
 #                                     0 (publish anyway, --allow-ungated-replace)
 # Exit status is 0 when the push succeeded or there was nothing to publish, 1 on any failure, and 75
-# when the gate could not run at all - the code bin/check.sh answers with for "not measured", and the one
-# this script used to read as a failing tree (197). The 1 now also covers the run's own scratch still
-# being on disk afterwards (friction items 201 and 219, `cleanup` above), and a 75 outranks it: a cleanup
-# complaint must not relabel a deferred release as a failed one.
+# when the run stopped with a commit made and the push not done - either because the gate could not
+# measure the tree (the code bin/check.sh answers with for "not measured", and the one this script used
+# to read as a failing tree, 197) or because --commit-only asked for exactly that half (232). The 1 now
+# also covers the run's own scratch still being on disk afterwards (friction items 201 and 219,
+# `cleanup` above), and a 75 outranks it: a cleanup complaint must not relabel a deferred release as a
+# failed one, which is why a --commit-only run whose export directory refuses to come off still answers
+# 75 and names the residue instead of turning a finished half of a release into a failure. `--push-only`
+# answers 0 when the push it was asked for succeeded and 1 otherwise; it builds no export and so owns no
+# scratch, which leaves the 201 rule with nothing to say about it.
 
 set -euo pipefail
 
@@ -260,12 +311,55 @@ seconds_error() {  # NAME VALUE -> exit 1 naming the switch, or nothing when VAL
 # Scratch space belongs to the project, not to the shared /tmp: the export carries a full copy of the
 # tree, and the worktree is a git clone. `tmp/` is gitignored, which is the point - neither is source.
 SCRATCH="${REPO_ROOT}/tmp"
+
+# The transcript (friction item 232). Until now everything this script said lived in the process's own
+# stdout and stderr, so a caller that loses that stream - a command killed at its budget, a pipe through
+# `tail -3`, which is how bin/publish-if-drift.sh reads a publish - lost the run's answer along with the
+# run: 232's session had the commit `c34e86f1` in the clone and no record of its own saying so. 154
+# already gives step 3b a file for exactly this reason; this is the same argument applied to the whole
+# run, and one predictable path rather than a per-run name the caller cannot guess. One file per run,
+# overwritten, so it never grows past one publish and `tail -f` on it stays live; the path is the first
+# line a run prints once it has accepted its arguments, so a caller can learn it from a run, which is
+# what 154 said about a switch written nowhere a caller reads.
+LOG_FILE="${FLEET_FILTER_PUBLISH_LOG:-${FLEET_FILTER_STATE:-/var/lib/fleet-filter}/publish-public.log}"
+LOG_DIR=${LOG_FILE%/*}                                    # created on the first write, not at parse time
+[ -n "$LOG_DIR" ] || LOG_DIR=.                            # a bare filename: the current directory
+LOG_ON=1       # off after the first failed write, so a read-only state dir costs one warning (154's rule)
+
+log_off() {  # stop logging, once, and say where the run lost its transcript (232)
+    LOG_ON=0
+    printf 'publish-public: %s is not writable; stderr only from here (232)\n' "$LOG_FILE" >&2
+}
+
+log_line() {  # LINE -> append it, UTC-stamped, to the transcript; always returns 0 (232)
+    [ "$LOG_ON" = 1 ] || return 0
+    # The directory is made here, on the first line that needs it, so `--help` and a refused argument
+    # leave nothing behind - the same promise the gate's log makes for its own file (154).
+    if [ ! -d "$LOG_DIR" ] && ! (mkdir -p -- "$LOG_DIR") 2>/dev/null; then
+        log_off
+        return 0
+    fi
+    # The write runs in a subshell so the shell's *own* message for a failed redirection - `sh: line N:
+    # <path>: No such file or directory` - is silenced with it: a bare `printf ... >>file 2>/dev/null`
+    # still prints that line, and the suite that exists to keep raw shell errors out of the script's
+    # output (AScriptRunFromACopy) fails on it. A transcript is never worth killing a publish for, so
+    # the first failed write turns logging off rather than repeating the complaint on every line.
+    if ! (printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" >>"$LOG_FILE") 2>/dev/null; then
+        log_off
+    fi
+    return 0
+}
+
 WORKTREE=""
 MESSAGE=""
 REMOTE="https://github.com/17-of-12/fleet-filter.git"
 TOKEN_FILE=""
 EXPORT_DIR=""
 DRY_RUN=0
+# The two halves of a long publish, each runnable on its own (friction item 232): the run that stops
+# after the commit, and the run that only pushes what the clone already carries.
+COMMIT_ONLY=0
+PUSH_ONLY=0
 VIA_PR=0
 BRANCH=""
 # The export gate, on by default; --no-gate is the flag form of FLEET_FILTER_EXPORT_GATE=0 (154).
@@ -311,8 +405,239 @@ esac
 GATE_LOCK_WAIT="${FLEET_FILTER_EXPORT_GATE_LOCK_WAIT:-60}"
 seconds_error "FLEET_FILTER_EXPORT_GATE_LOCK_WAIT" "$GATE_LOCK_WAIT"
 
-die() { echo "publish-public: $*" >&2; exit 1; }
-note() { echo "publish-public: $*" >&2; }
+die() {  # one line on stderr, the same line in the transcript, and the run ends 1 (232)
+    local line="publish-public: $*"
+    printf '%s\n' "$line" >&2
+    log_line "$line"
+    exit 1
+}
+note() {  # one line on stderr, the same line in the transcript (232); never the token's value
+    local line="publish-public: $*"
+    printf '%s\n' "$line" >&2
+    log_line "$line"
+}
+
+# Step 4's primitives, defined here rather than where step 4 runs (friction item 232).
+#
+# Step 4 used to be the tail of the script - an inline token read and the two push calls, written under
+# every step that comes before them - and that shape is why the push could not be run on its own: the
+# only way to reach `push_must` was to fall out of step 3. So 232's "no way to split the commit from the
+# push" had no fix that did not also re-export and re-commit. Everything step 4 does is now in the seven
+# functions below, above the mode fork, so `--push-only` and a normal publish call the *same* code and
+# cannot drift apart. Their 223 wording travels with them unchanged: it documents behaviour the push
+# suites pin, not the address of the code.
+
+# Mint one token and print it. The call is announced first (223): bin/github-token.py goes through the
+# broker over sudo and can take the better part of a minute, and that minute used to be silent. The
+# value leaves on stdout only - never argv - for the reason bin/publish-site.sh:56 gives: a command line
+# is world-readable in `ps` on a host that runs agent sessions beside its releases.
+
+mint_token() {  # -> the fresh token on stdout, said first, or die naming the broker
+    note "token: minting one through ${REPO_ROOT}/bin/github-token.py"
+    local minted
+    minted=$("${REPO_ROOT}/bin/github-token.py") || die "could not mint a GitHub token"
+    printf '%s' "$minted"
+}
+
+# The one check a token gets before it is spent on a push (friction-223).
+#
+# The entry's session, given no command to copy, built one: `git push https://ghs_xxx@github.com/repo.git
+# main`. Git reads `ghs_xxx` as a username with no password, GitHub answers the push, git asks for the
+# password it was never given, and GIT_TERMINAL_PROMPT=0 turns the ask into `fatal: could not read
+# Password ...: terminal prompts disabled`, exit 128. Measured on this host on 2026-12-25 with a fresh
+# installation token, same repo:
+#
+#     https://x-access-token:$TOKEN@github.com/...   -> authenticated (the password slot; what the
+#                                                       script sends as `http.extraheader`, see below)
+#     https://$TOKEN@github.com/...                  -> 128 could not read Password
+#
+# So a token that is empty - a file that exists and holds a newline, which `-r` happily accepts - or that
+# is a URL, is refused here, in one sentence naming the two forms, instead of reaching git and coming
+# back as a push failure. Refusing shapes rather than allowlisting prefixes is the call:
+# bin/release-cve.sh:95 keeps `ghp_`/`github_pat_` token files valid and this repo's suites pass a fixture
+# token, so a prefix list would refuse tokens the project says are fine; the broker's own rule (`ghs_`
+# only) lives in bin/github-token.py:53.
+
+require_token() {  # VALUE SOURCE -> 0, or die
+    local value=$1 source=$2
+    [ -n "$value" ] ||
+        die "the token from ${source} is empty: git needs a password, and an empty one is the 128 that reads as a missing credential (223)"
+    case "$value" in
+        *@* | *'://'*)
+            die "the token from ${source} is a URL or a user@host pair, not a token: a token belongs in the password slot - https://x-access-token:<token>@host/path, or the header this script sends - and https://<token>@host/path is a username with no password, which git answers with 'could not read Password' and exit 128 (223)"
+            ;;
+    esac
+}
+
+# resolve_token: read --token-file or mint one, then put it through the one check a token gets (223).
+#
+# TOKEN_SOURCE names, in every message, where the spent value came from, and it has to be assigned on
+# every path before require_token reads it - pr-review #202 is the crash that taught that, and a file
+# re-minted for age must stop naming the file it no longer uses (223's own misattribution class).
+resolve_token() {
+    if [ -n "$TOKEN_FILE" ]; then
+        note "token: reading ${TOKEN_FILE}"          # 223: said before the read, not only after the push
+        [ -r "$TOKEN_FILE" ] || die "cannot read token file: ${TOKEN_FILE}"
+        TOKEN=$(tr -d '[:space:]' < "$TOKEN_FILE")
+        TOKEN_SOURCE=$TOKEN_FILE
+        # An installation token lives an hour. A file older than that authenticates as nothing, and git
+        # reports the 401 as "could not read Username" - which reads like a missing credential rather
+        # than an expired one, and cost an hour of debugging here.
+        AGE=$(( $(date +%s) - $(stat -c %Y "$TOKEN_FILE") ))
+        if [ "$AGE" -gt 3000 ]; then
+            note "token file is ${AGE}s old (installation tokens live 3600s); minting a fresh one"
+            TOKEN=$(mint_token)
+            TOKEN_SOURCE="${REPO_ROOT}/bin/github-token.py (minted for a ${AGE}s-old file)"
+        fi
+    else
+        TOKEN=$(mint_token)
+        TOKEN_SOURCE="${REPO_ROOT}/bin/github-token.py (minted)"
+    fi
+    require_token "$TOKEN" "$TOKEN_SOURCE"
+}
+
+# The one way this script authenticates a git call over https: the token goes to git through the
+# environment and never into argv (bin/publish-site.sh:56), as `AUTHORIZATION: basic
+# base64(x-access-token:<token>)` - the password position, the slot a GitHub token belongs in (223).
+
+git_with_token() {
+    GIT_CONFIG_COUNT=1 \
+    GIT_CONFIG_KEY_0=http.extraheader \
+    GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" \
+        git "$@"
+}
+
+# What a failed push means, in the one clause its caller has to act on (friction-223). The old code had
+# one sentence for every failed push - "this clone is behind the remote" - and `--quiet` threw git's own
+# line away with it, which is how a refused credential read as a stale clone. Keep the answer, name the
+# cause when this script can recognise one, and say `git exited N` when it cannot.
+
+push_why() {  # RC OUTPUT -> the cause, or `git exited N` when nothing here matches
+    local rc=$1 output=$2
+    case "$output" in
+        *'could not read Password'* | *'could not read Username'*)
+            echo "git exited ${rc}: authentication - git had no usable credential from ${TOKEN_SOURCE}. A GitHub token is a *password*: send it as https://x-access-token:<token>@host/path (this script sends AUTHORIZATION: basic base64(x-access-token:<token>)), never as https://<token>@host/path, which names a user with no password (223)" ;;
+        *'Authentication failed'* | *'Bad credentials'* | *'bad credentials'* | *'401 Unauthorized'*)
+            echo "git exited ${rc}: authentication - the remote refused the token from ${TOKEN_SOURCE}; installation tokens live one hour (bin/github-token.py mints a fresh one)" ;;
+        *'stale info'*)
+            echo "git exited ${rc}: the --force-with-lease lease was stale - the ref moved since the fetch above, so somebody else owns it now" ;;
+        *'fetch first'* | *'non-fast-forward'* | *'failed to push some refs'* | *'[rejected]'*)
+            echo "git exited ${rc}: this clone is behind the remote (pull, do not force)" ;;
+        *'Could not resolve host'* | *'Could not read from remote repository'* | *'unable to access'* | *'Connection timed out'*)
+            echo "git exited ${rc}: the remote was unreachable - not a verdict on this tree" ;;
+        *)
+            echo "git exited ${rc}" ;;
+    esac
+}
+
+PUSH_LINE=""   # the exact command the last push ran, minus the credential, so a failure can name it
+PUSH_SAID=""   # git's own answer from that run, collapsed onto one line
+PUSH_WHY=""    # what push_why made of it; empty while the push succeeded
+
+# push_step [git push args...] -> one `git push --quiet`, printed before it runs (223), with git's
+# answer kept in $PUSH_SAID for whoever has to report it. It returns git's exit code instead of dying,
+# because one caller here has a second attempt to make; the ones that have none use push_must.
+
+push_step() {
+    local args=("$@") output="" rc=0
+    PUSH_LINE="git push --quiet ${args[*]}"
+    PUSH_SAID=""
+    PUSH_WHY=""
+    note "push: ${PUSH_LINE} (token: ${TOKEN_SOURCE})"
+    output=$(git_with_token push --quiet "${args[@]}" 2>&1) || rc=$?
+    [ -n "$output" ] && PUSH_SAID=$(printf '%s' "$output" | tr '\n' ' ' | tr -s ' ')
+    [ "$rc" = 0 ] || PUSH_WHY=$(push_why "$rc" "$output")
+    return "$rc"
+}
+
+# push_must LABEL [git push args...] -> the push happens, or the run ends naming the command, the cause
+# and git's own words - which is the point a caller used to have to reconstruct by hand (223).
+
+push_must() {
+    local label=$1
+    shift
+    push_step "$@" || die "${label}: ${PUSH_WHY}${PUSH_SAID:+ | git said: ${PUSH_SAID}}"
+}
+
+# push_and_report: the token, then the push, then the two lines that used to end the script - the branch
+# plus the `bin/publish-open-pr.py` command that opens it, or the sha that went to main. The token is
+# resolved here rather than by each caller, so a `--push-only` run cannot spend one on a push it is about
+# to refuse (232), and the normal publish cannot skip the check 223 added.
+push_and_report() {
+    resolve_token
+    if [ "$VIA_PR" -eq 1 ]; then
+        # A retry re-exports from the current tree and commits on top of the branch's tip only if that tip
+        # is an ancestor; otherwise the export is a sibling of the previous attempt and a plain push is
+        # rejected as non-fast-forward. The branch is this tool's own, so a lease is the correct guard:
+        # force only if nobody else moved it.
+        # --force-with-lease compares against the branch's remote-tracking ref; a clone that last fetched
+        # only `main` holds a stale one, so the lease fails on the very retry it exists to enable. The
+        # fetch needs the same credentials, or git stops for a password.
+        note "fetch: git_with_token fetch --quiet origin ${BRANCH} (refreshes the ref the lease compares against; a branch the remote does not have yet is not an error, so its status is not read)"
+        git_with_token fetch --quiet origin "$BRANCH" >/dev/null 2>&1 || true
+        if ! push_step --force-with-lease "origin" "$BRANCH":"$BRANCH"; then
+            # The lease answer is said before the second attempt runs: the old chain dropped it on its way
+            # to a plain push, so a caller could not tell which of the two pushes failed (223).
+            note "push: ${PUSH_LINE}: ${PUSH_WHY}; trying again without the lease"
+            push_must "could not push the release branch" "origin" "$BRANCH":"$BRANCH"
+        fi
+        note "pushed branch ${BRANCH}"
+        note "  bin/publish-open-pr.py --branch ${BRANCH} --title \"$(git log --format=%s -1)\""
+        exit 0
+    fi
+
+    push_must "push rejected" origin "HEAD:main"
+    note "pushed $(git log --format=%h -1) to ${REMOTE}"
+}
+
+# push_only: the second half of a split publish (friction item 232). No export, no stamp, no rsync, no
+# commit, no gate - the ref to move, the 122 answer, then the token and the push. It exists because the
+# only thing a caller could do with a commit it already had was type a push, and 223 is what that costs;
+# it also has to answer 122 without re-running a gate it is not allowed to re-run, which is why the
+# answer comes from the record rather than from a new measurement.
+push_only() {
+    local ref pushed_sha="" remote_sha=""
+    if [ "$VIA_PR" -eq 1 ]; then
+        # The branch this run pushes is the branch the run that made the commit named in 3a. A caller who
+        # leaves --branch out gets the clone's own answer, and both wrong answers are named rather than
+        # guessed at: a detached HEAD is no ref, and `main` is not where a release travels in pr mode.
+        [ -n "$BRANCH" ] || BRANCH=$(git branch --show-current)
+        case "$BRANCH" in
+            release/*) ;;
+            *) die "push-only --pr: '${BRANCH:-<detached HEAD>}' is not a release branch, so there is no ref to push the commit to; name the one the publish used with --branch (step 3a prints it, and ${LOG_FILE} keeps it)" ;;
+        esac
+        ref="$BRANCH"
+        pushed_sha=$(git rev-parse --quiet --verify "refs/heads/$BRANCH") ||
+            die "push-only --pr: ${WORKTREE} has no branch '${BRANCH}' to push; the run that made the commit creates it (step 4a), so re-run that half or name the ref with --branch"
+    else
+        ref="main"
+        git fetch --quiet origin main || die "push-only: could not fetch origin/main from ${REMOTE}"
+        pushed_sha=$(git rev-parse --quiet --verify HEAD) ||
+            die "push-only: ${WORKTREE} has no commit to push"
+    fi
+    # The head being replaced, asked of the remote rather than of a local guess - the rule 122 has always
+    # applied to a normal run (a merged-and-deleted branch leaves a stale origin/<branch> behind, and an
+    # empty answer means this push creates the ref instead of moving it).
+    remote_sha=$(git ls-remote origin "refs/heads/$ref" 2>/dev/null | awk 'NR == 1 { print $1 }') ||
+        die "push-only: could not ask the remote whether '${ref}' exists; refusing to move a ref it cannot see"
+    # 122, read from the record instead of measured again (the call recorded in 232's header): a pass
+    # belongs to the tree it was earned on, so the pass the replaced head carries is looked up, and so is
+    # the one the commit being pushed carries. Refuse only the case 122 exists for - measured head moving
+    # onto an unmeasured commit - and let the gate's own flag waive it, the same flag the publish honours.
+    local gate_now="" gate_before="" tree=""
+    tree=$(git rev-parse --quiet --verify "${pushed_sha}^{tree}") ||
+        die "push-only: ${pushed_sha} has no tree, so it is not a commit"
+    gate_now=$(gate_record_lookup "$GATE_CACHE" "$tree")
+    [ -n "$remote_sha" ] &&
+        gate_before=$(gate_record_lookup "$GATE_CACHE" "$(git rev-parse --quiet --verify "${remote_sha}^{tree}" 2>/dev/null)")
+    if [ -n "$gate_before" ] && [ -z "$gate_now" ] && [ "$HEAD_GATE_POLICY" = 1 ]; then
+        die "head-gate: '${ref}' carries a recorded ${gate_before} in ${GATE_CACHE} and ${pushed_sha} carries none, so this push would replace a measured head with a commit no gate read (122). Run the publish without --push-only to gate it, or pass --allow-ungated-replace / FLEET_FILTER_PUBLISH_HEAD_GATE=0."
+    fi
+    note "head-gate: push-only moves '${ref}' to ${pushed_sha:0:12}: ${gate_now:-no recorded gate} in ${GATE_CACHE}${remote_sha:+, replacing ${remote_sha:0:12}: ${gate_before:-no recorded gate}} (122)"
+    push_and_report
+    exit 0
+}
+
 
 # The scratch this run owns, and the one place that removes it (friction item 201).
 #
@@ -464,6 +789,8 @@ while [ $# -gt 0 ]; do
         --token-file) TOKEN_FILE=${2:?--token-file needs a path}; shift 2 ;;
         --export-dir) EXPORT_DIR=${2:?--export-dir needs a path}; shift 2 ;;
         --dry-run) DRY_RUN=1; shift ;;
+        --commit-only) COMMIT_ONLY=1; shift ;;      # commit, then stop before the push (232)
+        --push-only) PUSH_ONLY=1; shift ;;          # push the clone's existing commit, nothing else (232)
         --pr) VIA_PR=1; shift ;;
         --no-gate) GATE=0; shift ;;
         # The flag form of the variable the same block validates; re-checking the value here is what keeps
@@ -486,8 +813,36 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-[ -n "$WORKTREE" ] || die "--worktree is required (a persistent clone of the public repository)"
-[ -n "$MESSAGE" ] || die "--message is required: the log should say why this release happened"
+# Three modes of one run, and one of them at a time: `--dry-run` looks, `--commit-only` commits and
+# stops, `--push-only` pushes what the clone already carries. Asking for two is refused rather than
+# resolved by an order of precedence, because the answer the caller acts on differs per mode - a 0, a
+# 75 and a push - so a silent winner would be a guess (friction item 232).
+if [ $((DRY_RUN + COMMIT_ONLY + PUSH_ONLY)) -gt 1 ]; then
+    die "--dry-run, --commit-only and --push-only are three modes of one run; pass one (--dry-run syncs and reports, --commit-only commits and stops short of the push, --push-only pushes the commit the clone already carries)"
+fi
+
+# A message is what the run writes down, and `--push-only` writes no commit, so it is the one mode that
+# may be asked without one. Given anyway, it is reported as unused rather than swallowed - the rule 223
+# states for a token: a value this run will not use is named, not quietly accepted.
+if [ -z "$MESSAGE" ] && [ "$PUSH_ONLY" != 1 ]; then
+    die "--message is required: the log should say why this release happened (--push-only is the one mode that makes no commit to carry it)"
+fi
+
+# The transcript is named before anything else runs, so a caller that loses stdout still learns where the
+# run wrote itself (friction item 232; the same reason 154 makes the gate announce its log path).
+MODE=publish
+if [ "$PUSH_ONLY" = 1 ]; then MODE=push-only
+elif [ "$COMMIT_ONLY" = 1 ]; then MODE=commit-only
+elif [ "$DRY_RUN" = 1 ]; then MODE=dry-run
+fi
+note "log: $LOG_FILE (mode: $MODE)"
+if [ "$PUSH_ONLY" = 1 ]; then
+    [ -n "$MESSAGE" ] &&
+        note "message: given and not used - --push-only makes no commit, so there is nothing to write it on"
+    [ -n "$EXPORT_DIR" ] &&
+        note "export: given and not used - --push-only ships the commit the clone already carries, so nothing is exported (232)"
+fi
+
 if [ "$VIA_PR" -eq 1 ] && [ -z "$TOKEN_FILE" ]; then
     # Without a token the branch push cannot happen, and falling through used to reach the legacy
     # direct push while HEAD was the release branch: a stray branch plus a raw git error from the
@@ -531,6 +886,14 @@ mkdir -p "$LOCK_DIR" 2>/dev/null || true
 exec 8>"$LOCK_DIR/publish-public.lock" || die "cannot open the publish lock"
 LOCK_OPENED=1   # named here so `cleanup` above knows the fd is ours to close (friction-219)
 flock 8 || die "cannot take the publish lock"
+
+# 0-pre. The mode fork (friction item 232). `--push-only` is the second half of a publish and needs
+#        nothing the steps below do - no export, no stamp, no rsync, no commit, no gate - so it ends here
+#        instead of re-running them. The lock it holds is the same lock a publish takes, because moving a
+#        ref is a mutation of the shared clone. Everything below this point is the half that makes commits.
+if [ "$PUSH_ONLY" = 1 ]; then
+    push_only
+fi
 
 # A dry run leaves the worktree dirty by design (it syncs and prints status). The next run then cannot
 # `checkout -B main origin/main` if public main moved on a file that export touches, and it fails the
@@ -921,158 +1284,26 @@ if [ "$VIA_PR" -eq 1 ]; then
     note "release branch: $BRANCH"
 fi
 
-# 4. Push. The token is minted here unless a file was given: an installation token expires after an
-#    hour, and a stale file fails as an auth prompt hours later rather than where it was written.
-#    Friction-223 is why every action in this step is now named *before* it is taken and why a failed
-#    push repeats what git said: the entry's run printed nothing for ten minutes, its caller invented
-#    `https://ghs_xxx@github.com/...` for a manual push (a token in the username slot, which is a user
-#    with no password and exits 128), and `push rejected: this clone is behind the remote` was the only
-#    sentence the script had for every failure, right or not.
-
-# Mint one token and print it. The call is announced first (223): bin/github-token.py goes through the
-# broker over sudo and can take the better part of a minute, and that minute used to be silent. The
-# value leaves on stdout only - never argv - for the reason bin/publish-site.sh:56 gives: a command line
-# is world-readable in `ps` on a host that runs agent sessions beside its releases.
-mint_token() {  # -> the fresh token on stdout, said first, or die naming the broker
-    note "token: minting one through ${REPO_ROOT}/bin/github-token.py"
-    local minted
-    minted=$("${REPO_ROOT}/bin/github-token.py") || die "could not mint a GitHub token"
-    printf '%s' "$minted"
-}
-
-# The one check a token gets before it is spent on a push (friction-223).
-#
-# The entry's session, given no command to copy, built one: `git push https://ghs_xxx@github.com/repo.git
-# main`. Git reads `ghs_xxx` as a username with no password, GitHub answers the push, git asks for the
-# password it was never given, and GIT_TERMINAL_PROMPT=0 turns the ask into `fatal: could not read
-# Password ...: terminal prompts disabled`, exit 128. Measured on this host on 2026-12-25 with a fresh
-# installation token, same repo:
-#
-#     https://x-access-token:$TOKEN@github.com/...   -> authenticated (the password slot; what the
-#                                                       script sends as `http.extraheader`, see below)
-#     https://$TOKEN@github.com/...                  -> 128 could not read Password
-#
-# So a token that is empty - a file that exists and holds a newline, which `-r` happily accepts - or that
-# is a URL, is refused here, in one sentence naming the two forms, instead of reaching git and coming
-# back as a push failure. Refusing shapes rather than allowlisting prefixes is the call: bin/release-cve.sh:95
-# keeps `ghp_`/`github_pat_` token files valid and this repo's suites pass a fixture token, so a prefix
-# list would refuse tokens the project says are fine; the broker's own rule (`ghs_` only) lives in
-# bin/github-token.py:53.
-require_token() {  # VALUE SOURCE -> 0, or die
-    local value=$1 source=$2
-    [ -n "$value" ] ||
-        die "the token from ${source} is empty: git needs a password, and an empty one is the 128 that reads as a missing credential (223)"
-    case "$value" in
-        *@* | *'://'*)
-            die "the token from ${source} is a URL or a user@host pair, not a token: a token belongs in the password slot - https://x-access-token:<token>@host/path, or the header this script sends - and https://<token>@host/path is a username with no password, which git answers with 'could not read Password' and exit 128 (223)"
-            ;;
-    esac
-}
-
-# TOKEN_SOURCE names, in every message, where the spent value came from - and it must be assigned on
-# every path before require_token reads it: under `set -u` an unassigned one killed the run at the
-# require_token line on the mint path (pr-review #202, the crash this block's 223 wording exists to
-# replace with a message), and a file that was re-minted for age must stop naming the file it no
-# longer uses (223's own misattribution class, in the fix itself).
-if [ -n "$TOKEN_FILE" ]; then
-    note "token: reading ${TOKEN_FILE}"          # 223: said before the read, not only after the push
-    [ -r "$TOKEN_FILE" ] || die "cannot read token file: ${TOKEN_FILE}"
-    TOKEN=$(tr -d '[:space:]' < "$TOKEN_FILE")
-    TOKEN_SOURCE=$TOKEN_FILE
-    # An installation token lives an hour. A file older than that authenticates as nothing, and git
-    # reports the 401 as "could not read Username" - which reads like a missing credential rather than
-    # an expired one, and cost an hour of debugging here.
-    AGE=$(( $(date +%s) - $(stat -c %Y "$TOKEN_FILE") ))
-    if [ "$AGE" -gt 3000 ]; then
-        note "token file is ${AGE}s old (installation tokens live 3600s); minting a fresh one"
-        TOKEN=$(mint_token)
-        TOKEN_SOURCE="${REPO_ROOT}/bin/github-token.py (minted for a ${AGE}s-old file)"
-    fi
-else
-    TOKEN=$(mint_token)
-    TOKEN_SOURCE="${REPO_ROOT}/bin/github-token.py (minted)"
-fi
-require_token "$TOKEN" "$TOKEN_SOURCE"
-
-# The one way this script authenticates a git call over https: the token goes to git through the
-# environment and never into argv (bin/publish-site.sh:56), as `AUTHORIZATION: basic
-# base64(x-access-token:<token>)` - the password position, the slot a GitHub token belongs in (223).
-git_with_token() {
-    GIT_CONFIG_COUNT=1 \
-    GIT_CONFIG_KEY_0=http.extraheader \
-    GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" \
-        git "$@"
-}
-
-# What a failed push means, in the one clause its caller has to act on (friction-223). The old code had
-# one sentence for every failed push - "this clone is behind the remote" - and `--quiet` threw git's own
-# line away with it, which is how a refused credential read as a stale clone. Keep the answer, name the
-# cause when this script can recognise one, and say `git exited N` when it cannot.
-push_why() {  # RC OUTPUT -> the cause, or `git exited N` when nothing here matches
-    local rc=$1 output=$2
-    case "$output" in
-        *'could not read Password'* | *'could not read Username'*)
-            echo "git exited ${rc}: authentication - git had no usable credential from ${TOKEN_SOURCE}. A GitHub token is a *password*: send it as https://x-access-token:<token>@host/path (this script sends AUTHORIZATION: basic base64(x-access-token:<token>)), never as https://<token>@host/path, which names a user with no password (223)" ;;
-        *'Authentication failed'* | *'Bad credentials'* | *'bad credentials'* | *'401 Unauthorized'*)
-            echo "git exited ${rc}: authentication - the remote refused the token from ${TOKEN_SOURCE}; installation tokens live one hour (bin/github-token.py mints a fresh one)" ;;
-        *'stale info'*)
-            echo "git exited ${rc}: the --force-with-lease lease was stale - the ref moved since the fetch above, so somebody else owns it now" ;;
-        *'fetch first'* | *'non-fast-forward'* | *'failed to push some refs'* | *'[rejected]'*)
-            echo "git exited ${rc}: this clone is behind the remote (pull, do not force)" ;;
-        *'Could not resolve host'* | *'Could not read from remote repository'* | *'unable to access'* | *'Connection timed out'*)
-            echo "git exited ${rc}: the remote was unreachable - not a verdict on this tree" ;;
-        *)
-            echo "git exited ${rc}" ;;
-    esac
-}
-
-PUSH_LINE=""   # the exact command the last push ran, minus the credential, so a failure can name it
-PUSH_SAID=""   # git's own answer from that run, collapsed onto one line
-PUSH_WHY=""    # what push_why made of it; empty while the push succeeded
-
-# push_step [git push args...] -> one `git push --quiet`, printed before it runs (223), with git's
-# answer kept in $PUSH_SAID for whoever has to report it. It returns git's exit code instead of dying,
-# because one caller here has a second attempt to make; the ones that have none use push_must.
-push_step() {
-    local args=("$@") output="" rc=0
-    PUSH_LINE="git push --quiet ${args[*]}"
-    PUSH_SAID=""
-    PUSH_WHY=""
-    note "push: ${PUSH_LINE} (token: ${TOKEN_SOURCE})"
-    output=$(git_with_token push --quiet "${args[@]}" 2>&1) || rc=$?
-    [ -n "$output" ] && PUSH_SAID=$(printf '%s' "$output" | tr '\n' ' ' | tr -s ' ')
-    [ "$rc" = 0 ] || PUSH_WHY=$(push_why "$rc" "$output")
-    return "$rc"
-}
-
-# push_must LABEL [git push args...] -> the push happens, or the run ends naming the command, the cause
-# and git's own words - which is the point a caller used to have to reconstruct by hand (223).
-push_must() {
-    local label=$1
-    shift
-    push_step "$@" || die "${label}: ${PUSH_WHY}${PUSH_SAID:+ | git said: ${PUSH_SAID}}"
-}
-
-if [ "$VIA_PR" -eq 1 ]; then
-    # A retry re-exports from the current tree and commits on top of the branch's tip only if that tip
-    # is an ancestor; otherwise the export is a sibling of the previous attempt and a plain push is
-    # rejected as non-fast-forward. The branch is this tool's own, so a lease is the correct guard:
-    # force only if nobody else moved it.
-    # --force-with-lease compares against the branch's remote-tracking ref; a clone that last fetched
-    # only `main` holds a stale one, so the lease fails on the very retry it exists to enable. The
-    # fetch needs the same credentials, or git stops for a password.
-    note "fetch: git_with_token fetch --quiet origin ${BRANCH} (refreshes the ref the lease compares against; a branch the remote does not have yet is not an error, so its status is not read)"
-    git_with_token fetch --quiet origin "$BRANCH" >/dev/null 2>&1 || true
-    if ! push_step --force-with-lease "origin" "$BRANCH":"$BRANCH"; then
-        # The lease answer is said before the second attempt runs: the old chain dropped it on its way
-        # to a plain push, so a caller could not tell which of the two pushes failed (223).
-        note "push: ${PUSH_LINE}: ${PUSH_WHY}; trying again without the lease"
-        push_must "could not push the release branch" "origin" "$BRANCH":"$BRANCH"
-    fi
-    note "pushed branch ${BRANCH}"
-    note "  bin/publish-open-pr.py --branch ${BRANCH} --title \"$(git log --format=%s -1)\""
-    exit 0
+# 4b. Stop here when the run was asked for the commit only (friction item 232). The commit exists, the
+#     gate has answered for the tree it carries, and the push is named instead of run - so a caller with a
+#     short command budget can spend the long half on the export and the gate, and finish with a two-second
+#     `--push-only` instead of leaving the commit stranded in the clone (which is how c34e86f1 came to sit
+#     unpushed). The exit is 75, not 0: 0 would tell a caller who only reads the status that the release
+#     shipped, and the header has always reserved 0 for "the push succeeded or there was nothing to
+#     publish". The command it prints is spelled the way the Usage block above spells every invocation -
+#     `bin/publish-public.sh ...`, from the repository root - and it is the script's own command rather
+#     than a raw `git push`, because the credential only ever reaches git through resolve_token, so a
+#     copied git line cannot authenticate (223).
+if [ "$COMMIT_ONLY" = 1 ]; then
+    NEXT="bin/publish-public.sh --worktree $WORKTREE"
+    [ "$VIA_PR" -eq 1 ] && NEXT="$NEXT --pr --branch $BRANCH"
+    [ -n "$TOKEN_FILE" ] && NEXT="$NEXT --token-file $TOKEN_FILE"
+    note "commit-only: this run stops before the push; the release commit is $(git log --format=%h -1)"
+    note "  finish it with: $NEXT --push-only"
+    exit 75
 fi
 
-push_must "push rejected" origin "HEAD:main"
-note "pushed $(git log --format=%h -1) to ${REMOTE}"
+# 4. Push: the token, then the push. Both are functions now, defined above with the script's other
+#    primitives, because friction item 232 moved step 4 off the end of the file so `--push-only` can run
+#    the push on its own. Nothing about what the step prints changed - the 223 wording is with them.
+push_and_report
