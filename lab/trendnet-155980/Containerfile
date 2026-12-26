@@ -1,0 +1,89 @@
+# CVE-2026-155980 (TRENDnet TEW-921DAP 2.13B02 and 2.18B03, unauthenticated OS command injection in
+# handle_request, /www/json/ezmesh_connect.lua, via the `dpp_info` argument) victim.
+#
+# There is no Linux image that contains the vulnerable program: the device is an ARM Wi-Fi EasyMesh
+# access point, its HTTP handler is a Lua file inside the vendor's firmware, and TRENDnet published no
+# fix (the vendor did not respond to the disclosure; IONIX records the model as end-of-support), so no
+# "fixed firmware image" exists to run beside the vulnerable one. This image is therefore the half of
+# the victim that can be built - the HTTP surface the advisory names, and, more importantly, the
+# *behaviour* the CVE is about: a shell command built by interpolating `dpp_info` and run through
+# /bin/sh. The program is one file, app/ezmesh.py, and it really calls /bin/sh, so the evidence is the
+# command's stdout rather than an assertion about it (lab/dlink-151073's ncc2.py is the precedent for
+# building a firmware program as a Python stand-in; lab/apps/trendnet.md records why).
+#
+# What differs between the two images is one line of the arm spec, exactly as lab/iis-145705 and
+# lab/dotnet-142748 do it with a build arg:
+#
+#   arms/vuln.json      dpp_info_escaping false - `wifi_dpp --uri $dpp_info` is what the handler builds,
+#                       so a value like `A1B2C3D4E5;echo pwned` splits and the second command runs; the
+#                       injection is observable in the response body.
+#   arms/patched.json   dpp_info_escaping true - the same build with the value shell-quoted before it is
+#                       interpolated (`wifi_dpp --uri 'A1B2C3D4E5;echo pwned'`), which is the remediation
+#                       the CVE record states ("remove or sanitize dpp_info"); same route, same status,
+#                       same headers, no second command. Since the vendor ships no fixed firmware, this is
+#                       a mitigation twin and lab/exploits/CVE-2026-155980/manifest.json says so rather
+#                       than inventing a release.
+#
+# Both specs, the route table and every static page are generated from
+# controller/signatures/signatures.yaml by lab/trendnet-155980/build-vhost.py, so the image's route set
+# cannot disagree with the entry under test.
+#
+# Build context: lab/trendnet-155980/tmp (assembled by provision.sh; `tmp/` is gitignored), which holds
+# this file plus app/{ezmesh.py,wifi_dpp,routes.json,arms/}.
+
+ARG BASE_IMAGE=docker.io/library/python:3.12-alpine
+FROM ${BASE_IMAGE}
+
+ARG ARM=vuln
+LABEL org.opencontainers.image.title="ff-trendnet-155980-${ARM}" \
+      org.opencontainers.image.description="TRENDnet TEW-921DAP ezmesh_connect ${ARM} handler for CVE-2026-155980 lab victim" \
+      ff.victim="ff-trendnet-155980-${ARM}" \
+      ff.product="trendnet-tew-921dap-lab" \
+      ff.cve="CVE-2026-155980" \
+      ff.arm="${ARM}"
+# The base image's digest on the host that runs this build is recorded in
+# lab/exploits/CVE-2026-155980/manifest.json (read back with `podman inspect --format
+# {{index .RepoDigests 0}}`), not here: a moving tag in a build arg is worth pinning in the record
+# rather than in the file.
+
+COPY app /app
+
+# The checks baked into the image, the way lab/dotnet-142748's `nginx -t` line is - except that what
+# runs here is the victim's own code:
+#
+#   1. `--self-test` answers every row the arm spec declares and re-checks each answer against the row,
+#      so an image cannot ship a spec its own code contradicts (the failure lab/apim-139934 records as
+#      an answer table and a program built apart, and lab/iis-145705 as a fixture that drifted);
+#   2. `--execute` runs each declared command through the real /bin/sh and compares the captured stdout
+#      with the bytes recorded in the spec - on the vuln arm that is the exploit *executing* at build
+#      time (`A1B2C3D4E5;echo pwned` prints `dpp-uri=A1B2C3D4E5` and `pwned`), on the patched arm it is
+#      the quoted argument printing its literal. The counterfactual is executed, not argued; the one row
+#      whose bytes belong to the base image (the injected `id`) is printed as a skip, not compared;
+#   3. the greps keep each arm honest about its own file: a vuln.json that grew quoting, or a
+#      patched.json without it, is a hand-edited file that got past the generator.
+RUN set -eu; \
+    chmod +x /app/wifi_dpp; \
+    grep -q '"generated_by": "lab/trendnet-155980/build-vhost.py"' /app/routes.json; \
+    python3 -c "import json,sys; d=json.load(open('/app/routes.json')); sys.exit(0 if d['cve']=='CVE-2026-155980' else 1)"; \
+    test -x /app/wifi_dpp; \
+    case "${ARM}" in \
+      vuln)   grep -q '"dpp_info_escaping": false' /app/arms/vuln.json; \
+              ! grep -q '"dpp_info_escaping": true' /app/arms/vuln.json; \
+              test "$(python3 -c "import json;print(json.load(open('/app/arms/vuln.json'))['firmware'])")" = "2.18B03"; \
+              python3 /app/ezmesh.py --arm vuln --self-test > /app/build-self-test.txt; \
+              python3 /app/ezmesh.py --arm vuln --execute > /app/build-execute.txt ;; \
+      patched) grep -q '"dpp_info_escaping": true' /app/arms/patched.json; \
+              ! grep -q '"dpp_info_escaping": false' /app/arms/patched.json; \
+              test "$(python3 -c "import json;print(json.load(open('/app/arms/patched.json'))['firmware'])")" = "2.18B03-patched"; \
+              python3 /app/ezmesh.py --arm patched --self-test > /app/build-self-test.txt; \
+              python3 /app/ezmesh.py --arm patched --execute > /app/build-execute.txt ;; \
+      *) exit 1 ;; \
+    esac
+
+# The arm is a build arg, so the command line has to read it back from the environment: an exec-form
+# CMD would freeze `--arm vuln` into both images and the patched container would serve the vulnerable
+# spec while its own label claimed otherwise (lab/apim-139934 records that shape of bug).
+ENV FF_ARM=${ARM}
+WORKDIR /app
+EXPOSE 8080
+CMD sh -c 'exec python3 /app/ezmesh.py --arm "$FF_ARM" --serve 8080'

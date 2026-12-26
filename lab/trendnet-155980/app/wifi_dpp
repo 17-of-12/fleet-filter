@@ -1,0 +1,24 @@
+#!/bin/sh
+# wifi_dpp - the program the TEW-921DAP's ezmesh_connect.lua handler runs, as this lane models it.
+#
+# No advisory for CVE-2026-155980 names the program the handler calls; they say a command is built from
+# the `dpp_info` parameter and executed. The lane declares `wifi_dpp --uri <dpp_info>` (the DPP session
+# program of Wi-Fi EasyMesh, which is what the file name says the handler is doing) and records that
+# declaration in lab/trendnet-155980/gen_store_entry.py's PROVENANCE table rather than quoting a source
+# that does not exist.
+#
+# It is shipped as a real program (installed to /usr/local/bin/wifi_dpp by the Containerfile, and used
+# from this directory on a developer host) so that the command the vulnerable arm builds actually runs,
+# and the evidence is the program's own output rather than a string the Python app prints about itself.
+# Its output is deliberately a function of its arguments and nothing else - no hostname, no date, no
+# uid - which is what lets `app/ezmesh.py --execute` compare the bytes recorded in the arm spec on any
+# base image (alpine's busybox sh here, bash or dash on a host) and get the same answer.
+#
+# "$*" rather than "$1": the shell joins the words of a quoted argument back into one value, and
+# app/ezmesh.py's model joins them the same way; printing only $1 would make the model and the program
+# disagree on every multi-word value.
+: "${1:=}"
+if [ "$1" = "--uri" ]; then
+    shift
+fi
+printf 'dpp-uri=%s\n' "$*"
