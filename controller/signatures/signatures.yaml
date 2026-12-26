@@ -8552,7 +8552,7 @@ signatures:
           ttl: 604800
         match:
           method: [GET, POST]
-          uri_regex: '^(?:/json/ezmesh_connect\.lua|/www/json/ezmesh_connect\.lua)\?dpp_info=(?:A1B2C3D4E5%26%26echo%20pwned|A1B2C3D4E5%60echo%20pwned%60|A1B2C3D4E5%3Becho%20pwned|A1B2C3D4E5;echo%20pwned|%24\(echo%20pwned\)|A1B2C3D4E5\&node=1|\$\(echo%20pwned\)|A1B2C3D4E5%3Bid|A1B2C3D%34E5|%22%3Bid%3B|A1B2C3D4E5)(?:&(?:[A-Za-z0-9_\-.%]+=[A-Za-z0-9_\-.%]*)?)?$'
+          uri_regex: '^(?:/json/ezmesh_connect\.lua|/www/json/ezmesh_connect\.lua)\?dpp_info=(?:A1B2C3D4E5%26%26echo%20pwned|A1B2C3D4E5%60echo%20pwned%60|A1B2C3D4E5%3Becho%20pwned|A1B2C3D4E5;echo%20pwned|%24\(echo%20pwned\)|A1B2C3D4E5\&node=1|\$\(echo%20pwned\)|A1B2C3D4E5%3Bid|%22%3Bid%3B%22|A1B2C3D%34E5|A1B2C3D4E5)(?:&(?:[A-Za-z0-9_\-.%]+=[A-Za-z0-9_\-.%]*)?)?$'
         verify: >-
           MEASURED 2026-12-26T15:59:45Z on ff-trendnet-155980-vuln: `GET
           /json/ezmesh_connect.lua?dpp_info=A1B2C3D4E5` answers `{"command":"wifi_dpp --uri
@@ -8579,8 +8579,8 @@ signatures:
             - '/json/ezmesh_connect.lua?dpp_info=A1B2C3D4E5'
             - '/json/ezmesh_connect.lua?dpp_info=A1B2C3D%34E5'
             - '/www/json/ezmesh_connect.lua?dpp_info=A1B2C3D4E5'
-            - '/json/ezmesh_connect.lua?dpp_info=%22%3Bid%3B'
-            - '/www/json/ezmesh_connect.lua?dpp_info=%22%3Bid%3B'
+            - '/json/ezmesh_connect.lua?dpp_info=%22%3Bid%3B%22'
+            - '/www/json/ezmesh_connect.lua?dpp_info=%22%3Bid%3B%22'
             - '/json/ezmesh_connect.lua?dpp_info=A1B2C3D4E5;echo%20pwned'
             - '/json/ezmesh_connect.lua?dpp_info=A1B2C3D4E5%3Becho%20pwned'
             - '/json/ezmesh_connect.lua?dpp_info=A1B2C3D4E5%3Bid'
@@ -8632,7 +8632,7 @@ signatures:
         tests:
           positive:
             - 'dpp_info=A1B2C3D4E5'
-            - 'dpp_info=%22%3Bid%3B'
+            - 'dpp_info=%22%3Bid%3B%22'
             - 'dpp_info=A1B2C3D4E5%3Becho%20pwned'
             - 'dpp_info=A1B2C3D4E5&node=1'
           negative:

@@ -192,8 +192,8 @@ PAYLOADS = (
         "spelling": "quoted_id",
         "value": '";id;"',
         "family": "quoted",
-        "targets": ["/json/ezmesh_connect.lua?dpp_info=%22%3Bid%3B",
-                    "/www/json/ezmesh_connect.lua?dpp_info=%22%3Bid%3B"],
+        "targets": ["/json/ezmesh_connect.lua?dpp_info=%22%3Bid%3B%22",
+                    "/www/json/ezmesh_connect.lua?dpp_info=%22%3Bid%3B%22"],
         "note": "the payload family's own shape (the D-Link/TRENDnet `\";id;\"` family): it closes the "
                 "quote the command would wrap the argument in, names a command, reopens. On the vuln "
                 "arm this is the value that stops being data - the command line becomes "
@@ -335,7 +335,7 @@ it anyway. The entry states that rather than leaving it to be discovered.""",
         "verdict_to_report": "vulnerable",
         "inline_deception": {"verdict": "vulnerable", "ttl": 604800},
         "positive": ["dpp_info=A1B2C3D4E5",
-                     "dpp_info=%22%3Bid%3B",
+                     "dpp_info=%22%3Bid%3B%22",
                      "dpp_info=A1B2C3D4E5%3Becho%20pwned",
                      "dpp_info=A1B2C3D4E5&node=1"],
         "negative": ["info=A1B2C3D4E5",

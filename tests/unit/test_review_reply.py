@@ -15,12 +15,22 @@ friction-203's class one stage over - one procedure written in separate files, w
 fix follows the same shape those two took: the contract is declared once, in `bin/review-reply.py`, and
 every copy quotes it instead of restating it.
 
-Four groups of assertions, all of them answers this suite can actually check:
+friction-231 is the rest of that fix. friction-229 corrected the two tracked copies and left the
+untracked one - the definition in the runtime home, which is the text the reviewer instance is actually
+run with - still teaching "one line: `VERDICT: PASS` / `VERDICT: FAIL`". Both stage-1 dispatches on
+PR 209 answered in that shape and both exited 1: the first put the findings under an empty `NOTES:`, the
+second carried two `VERDICT: FAIL` lines, so the second dispatch re-earned a verdict the first had
+already written. `TheReviewerDefinition` is the check that was missing: it reads the definition the
+runtime serves and compares its Output section to the contract in this file, so a definition can no
+longer teach a shape the tool that judges its replies refuses.
+
+Five groups of assertions, all of them answers this suite can actually check:
 
   * `TheContract` - the two lines `bin/review-reply.py --contract` prints are the two lines
     `bin/pr-review-worker.sh`'s STAGE 1 sends and the two lines the skill's stage-1 paragraph names, read
     from the module rather than repeated here, so a prompt cannot keep advertising a shape the tool that
-    judges replies never asked for (friction-31's failure mode: a documented list and a different writer);
+    judges replies never asked for (friction-31's failure mode: a documented list and a different writer),
+    and - since friction-231 - the agent definition the runtime serves for `fleet-filter-reviewer`;
   * `AReplyThatAnswers` - the replies the checker accepts, by file and by `--text`, and what it prints;
   * `AReplyThatDoesNot` - the PR 206 reply itself (embedded verbatim, so the test does not depend on
     `tmp/` surviving), the template echoed back, a verdict with prose attached, two verdicts, an empty
@@ -122,6 +132,58 @@ Findings:
 No confirmed code defect; the analysis is internally consistent and reads as a pass
 contingent on the F5/F6/F7/F8 measurements.
 """
+
+
+# The reviewer this project dispatches for stage 1 (`config/lanes.json`, `bin/pr-review-worker.sh`
+# STAGE 1, the skill's stage-1 sentence) and the definition the runtime serves for it. Its location is
+# asked of `bin/lane-registry.py`'s `agent_roster` rather than globbed here - friction-211: two suites
+# each wrote their own roster discovery and the one the lane contract used read a variable no host sets,
+# so it skipped on a host listing 45 definitions.
+REVIEWER_AGENT = "fleet-filter-reviewer"
+REVIEWER_OUTPUT_HEADING = re.compile(r"^##\s+Output\s*$")
+
+
+def lane_registry_module():
+    """bin/lane-registry.py, loaded by path: bin/ is not a package and every file name carries a hyphen."""
+    spec = importlib.util.spec_from_file_location("lane_registry_review_reply", REPO / "bin" / "lane-registry.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def reviewer_definition():
+    """The path of the reviewer's definition on this host, or None when the host serves no such agent.
+
+    The definition lives in the runtime home and is not tracked in this repository
+    (`docs/operations/PI-DEPENDENCY.md` is why this suite asks the registry instead of keeping a copy),
+    so a host with no agents directory - or with a roster the project's reviewer is not part of - has
+    nothing here to compare against. That skips the check; it does not pass it silently.
+    """
+    directory, names = lane_registry_module().agent_roster()
+    if directory is None or REVIEWER_AGENT not in names:
+        return None
+    return pathlib.Path(os.path.join(directory, "%s.md" % REVIEWER_AGENT))
+
+
+def markdown_section(text, heading):
+    """The markdown section under the first line of `text` matching `heading`: that line down to the next.
+
+    `paragraph` below stops at the first blank line, which is how a shell heredoc and a markdown heading
+    differ - `## Output` is followed by a blank line before its body - so the section is read the
+    markdown way here. A missing heading raises instead of returning nothing: a check that stops matching
+    its heading passes by going blind (friction-96's failure mode).
+    """
+    lines = text.splitlines()
+    start = next((i for i, line in enumerate(lines) if heading.match(line)), None)
+    if start is None:
+        raise AssertionError("no line matching %s - the section this check exists to police is gone"
+                             % heading.pattern)
+    block = [lines[start]]
+    for following in lines[start + 1:]:
+        if re.match(r"^#{1,6}\s", following):
+            break
+        block.append(following)
+    return "\n".join(block)
 
 
 def scratch():
@@ -228,6 +290,62 @@ class TheContract(ScratchCase):
         self.assertIn("friction-229", block.lower())
         self.assertIn("failed dispatch", block,
                       "STAGE 1 no longer says what a reply without the header is")
+
+
+class TheReviewerDefinition(unittest.TestCase):
+    """friction-231: the file the reviewer is actually run with has to teach the shape it is judged on.
+
+    friction-229 declared the contract in this script and corrected the two tracked prompts, and left the
+    third copy alone: the definition in the runtime home still said "End with exactly one line:
+    `VERDICT: PASS` / `VERDICT: FAIL`" and never mentioned notes. PR 209 paid for the gap twice - the
+    first reply put its findings on the lines under an empty `NOTES:` (a shape asking only for a verdict
+    leaves the body nowhere else to go), and the reply dispatched with the shape spelled out carried two
+    `VERDICT: FAIL` lines, because a template written as two lines is copied as two. Both exited 1 and
+    the second dispatch re-earned a verdict the first had already written.
+
+    Three checks, none of them a preference:
+
+      * the Output section states both contract lines, so the dispatch and the definition cannot hand the
+        reviewer two shapes to choose between - friction-96's rule, applied to the copy nobody read;
+      * it offers exactly one `VERDICT:` value, and that value is `PASS|FAIL`. The old rendering matches
+        as two values (`PASS`, `FAIL`), which is precisely what PR 209's second reply echoed back, so the
+        assertion is on the values the script itself reads rather than on a wording this file invents;
+      * it names `bin/review-reply.py` and the friction item, so the next rewrite cannot move the shape
+        back to prose without deleting the reason it stopped being prose (the same anti-decay check
+        `test_the_worker_still_says_what_the_unchecked_ask_cost` makes for the worker's prompt).
+    """
+
+    def setUp(self):
+        """The reviewer's Output section on this host, or a skip on a host whose roster has no reviewer."""
+        path = reviewer_definition()
+        if path is None:
+            self.skipTest("this host's roster defines no %s, so there is no definition to compare"
+                          % REVIEWER_AGENT)
+        self.definition = path
+        self.section = markdown_section(path.read_text(), REVIEWER_OUTPUT_HEADING)
+
+    def test_the_definition_states_both_contract_lines(self):
+        """The reviewer's own instructions end with the two lines its reply is judged against."""
+        for line in (REPLY.VERDICT_TEMPLATE, REPLY.NOTES_TEMPLATE):
+            self.assertIn(line, self.section,
+                          "%s's Output section does not state the contract line %r"
+                          % (self.definition, line))
+
+    def test_the_definition_offers_one_verdict_word_not_two_lines(self):
+        """PR 209's second reply carried two verdict lines because the doc showed the choice as two."""
+        self.assertEqual(["PASS|FAIL"], REPLY.header_values(self.section, REPLY.VERDICT_LINE),
+                         "the Output section offers a verdict shape other than the single line %r"
+                         % REPLY.VERDICT_TEMPLATE)
+        self.assertEqual([], REPLY.usable_verdicts(self.section),
+                         "the definition states a chosen verdict of its own instead of offering the "
+                         "template for the reviewer to fill in")
+
+    def test_the_definition_names_the_tool_that_judges_the_reply(self):
+        """Why the shape is quoted and not restated: so a later rewrite keeps the reason with the rule."""
+        self.assertIn("bin/review-reply.py", self.section,
+                      "the Output section no longer names the tool that judges the reply it ends with")
+        self.assertIn("friction-231", self.section,
+                      "the Output section no longer says why it quotes the contract instead of coining one")
 
 
 class AReplyThatAnswers(ScratchCase):
