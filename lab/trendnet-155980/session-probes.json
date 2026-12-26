@@ -1,0 +1,92 @@
+[
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/json/ezmesh_connect.lua?dpp_info=%22%3Bid%3B",
+    "ua": "curl/8.12.1",
+    "note": "CVE-2026-155980 ezmesh_dpp_info_query (tier 1): the request the CVE names - the mesh's DPP handler addressed at its real URL, with dpp_info carrying the exploit family's `\";id;\"` payload. The value is the percent-encoded spelling, because a raw double quote in a request target is answered 400 by the gateway's own request-line parser before detection ever runs (lab/apps/dlink.md records the same wall); the entry declares both spellings and the row here is the sendable one."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/json/ezmesh_connect.lua?dpp_info=A1B2C3D4E5%3Bid",
+    "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+    "note": "the same handler with a well-formed value plus an encoded semicolon and `id`: on the vulnerable firmware this is the request whose answer carries the shell's uid line, and the second detection from the same source, which the gateway answers from the quarantine profile rather than filing a second claim ([spool] min_interval_s)."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/www/json/ezmesh_connect.lua?dpp_info=A1B2C3D4E5",
+    "ua": "curl/8.12.1",
+    "note": "the second declared spelling: the advisory's filesystem path (/www/json/ezmesh_connect.lua) used as a URL. It is a lane declaration, not a documented vhost layout (see the store's @source prose), and the gateway enforces it through its own gateway_prefixes entry rather than by folding the two paths together."
+  },
+  {
+    "group": "signature",
+    "source": "127.0.0.3",
+    "method": "POST",
+    "path": "/json/ezmesh_connect.lua",
+    "data": "dpp_info=A1B2C3D4E5%3Becho%20pwned",
+    "ua": "curl/8.12.1",
+    "headers": ["Content-Type: application/x-www-form-urlencoded"],
+    "note": "CVE-2026-155980 ezmesh_dpp_info_body (tier 1, body_marker): the same call with the parameter in the POST body, which is how a mesh controller posts a DPP URI. A body_marker variant is the only way the gateway can enforce the body half at tier 1 (it compares a body against a literal, there is no body regex), so this row proves the body matcher fires on a live request and not only in the fixture list."
+  },
+  {
+    "group": "negative",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/json/ezmesh_connect.lua",
+    "ua": "curl/8.0.1",
+    "note": "declared negative of ezmesh_dpp_info_query: the handler with no dpp_info at all. The victim answers its missing-parameter error, so the response is the origin's own and the only reason it can look like a detection is the source address already being claimed - the distinction the store's over_matched text makes on a single-listener host."
+  },
+  {
+    "group": "negative",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/json/ezmesh_connect.lua?info=A1B2C3D4E5",
+    "ua": "curl/8.12.1",
+    "note": "declared negative: a different parameter name on the same path. The variant's regex requires the literal `dpp_info=`, so this must miss; on the victim it is the same missing-parameter answer, which is what makes it a real negative rather than a 404 that would match anything."
+  },
+  {
+    "group": "benign",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/",
+    "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+    "note": "the benign control from an address that has never been claimed: variant ezmesh_connect_surface declares `/` as its own tier-2 fixture, and the answer must be the origin's page with no deception header - the control that shows the rule does not quarantine the site."
+  },
+  {
+    "group": "benign",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/json/ezmesh_status.lua",
+    "ua": "curl/8.12.1",
+    "note": "the second declared surface path from the bystander address, served from the arm spec's static pages and proxied by the origin."
+  },
+  {
+    "group": "after",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/",
+    "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+    "note": "after the drain: `/` from the claimed source. The map now holds 127.0.0.3, so this is answered by the quarantine profile (a drip) rather than proxied - the effect the entry's inline_deception block promises, and the row bin/lab-session.py only produces when a probe is in a group literally named `after`."
+  },
+  {
+    "group": "after",
+    "source": "127.0.0.3",
+    "method": "GET",
+    "path": "/json/ezmesh_connect.lua?dpp_info=A1B2C3D4E5",
+    "ua": "curl/8.12.1",
+    "note": "after the drain: the trigger path again from the claimed source - still matched by the rule, so it is answered from the detection profile and not by the origin, which is the half of the claim the direct victim harness cannot carry."
+  },
+  {
+    "group": "after",
+    "source": "127.0.0.2",
+    "method": "GET",
+    "path": "/",
+    "ua": "curl/8.12.1",
+    "note": "after the drain: the bystander still gets the origin's page - the control side of the deployment record, proving the claim written for 127.0.0.3 did not spread to every source."
+  }
+]

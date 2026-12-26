@@ -8470,3 +8470,213 @@ signatures:
           e882ec8838e1e88e081630ef8f003c8cdb3bfbb1d6a5b7873aeb3300b5b841b3). The rows behind this variant are
           the control rows of that A/B: the with-arm proxied them unchanged (no deception header), so the
           entry's rule did not claim them.
+
+  # ------------------------------------------------------------------
+  # CVE-2026-155980 - "TRENDnet TEW-921DAP firmware 2.13B02 and 2.18B03: OS command
+  #   injection via the dpp_info parameter of /www/json/ezmesh_connect.lua,
+  #   unauthenticated", disclosed 2026-12-20 by VulDB (VDB-461648, submission
+  #   1101386, reporter shuosheng1); CVSS 3.1 10.0 CRITICAL
+  #   (AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H), CVSS 4.0 10.0, EPSS 0.13, KEV false.
+  #   The vendor published no fix (IONIX: "no confirmed patch ... The vendor did not
+  #   respond to disclosure", the product line is end-of-life), so the patched arm is
+  #   the mitigation twin lab/dlink-151073 uses rather than a release that never
+  #   happened. The queue row's reference_code is empty and no PoC repository is
+  #   linked from the record, so this is an emulated victim with a declared request
+  #   shape, and lab/trendnet-155980/gen_store_entry.py is the source of every string
+  #   in it (its PROVENANCE table names the reference for each).
+  # @source https://www.cve.org/CVERecord?id=CVE-2026-155980 - the CVE Program record
+  #   (assigned via VulDB); https://vuldb.com/vuln/461648 - VDB-461648, the
+  #   disclosing source the record cites, with the CWE-77/CWE-78 classification, the
+  #   10.0 vector and the "exploit is publicly available ... proof-of-concept"
+  #   statement; https://www.ionix.io/vulnerabilities/cve-2026-155980.html - the
+  #   bulletin quoted by the work-queue row for the root cause ("The `handle_request`
+  #   function in `/www/json/ezmesh_connect.lua` does not safely handle the
+  #   `dpp_info` parameter"); https://cpst.checkpoint.com/vulnerabilities/
+  #   cve-2026-155980 (CPAI-2026-21675) - second opinion, no pattern published;
+  #   /var/lib/fleet-filter/workqueue/CVE-2026-155980.json - the queue row
+  #   (source candidate-review, epss 0.13, kev false, reference_code []).
+  # @lab lab/trendnet-155980/gen_store_entry.py - this generator; every fixture
+  #   below comes from its PAYLOADS/VARIANTS tables.
+  - id: CVE-2026-155980
+    cve: CVE-2026-155980
+    title: 'TRENDnet TEW-921DAP 2.13B02/2.18B03: handle_request in /www/json/ezmesh_connect.lua interpolates the unauthenticated dpp_info argument into a shell command (CWE-78, VDB-461648)'
+    source: >-
+      https://www.cve.org/CVERecord?id=CVE-2026-155980
+      https://github.com/CVEProject/cvelistV5/blob/main/cves/2026/155xxx/CVE-2026-155980.json
+      https://vuldb.com/vuln/461648 (VDB-461648, the disclosing source the CVE record cites)
+      https://vuldb.com/submit/1101386 (the VulDB submission the record is built from)
+      https://www.ionix.io/vulnerabilities/cve-2026-155980.html (IONIX bulletin, 20 December 2026)
+      https://cpst.checkpoint.com/vulnerabilities/cve-2026-155980 (CPAI-2026-21675, 22 December 2026)
+      https://nvd.nist.gov/vuln/detail/CVE-2026-155980
+      /var/lib/fleet-filter/workqueue/CVE-2026-155980.json (source candidate-review, epss 0.13, kev false, reference_code [])
+    class: exploit
+    # `vuln_layer: app` - the vulnerable code is the Lua handler in the firmware, not
+    # the device's HTTP server and not a protocol: the same /json/ezmesh_connect.lua
+    # route exists on the patched handler, it just does not hand your argument to a
+    # shell. lab/dlink-151073 and lab/panos-0342 (appliances whose web surface is the
+    # vulnerable program) use app for the same reason.
+    vuln_layer: app
+    response_profile_default: slow_404_app_shaped
+    verdict_to_report: vulnerable
+    applies_to: [all]
+    fp_guard: []
+    ttl: 259200
+    added: 2026-12-26
+    review_by: 2027-06-26
+    evidence_max_bytes: 512
+
+    variants:
+
+      # The request the CVE names: the handler file as a URL, and a `dpp_info` parameter. The declared
+      # prefix ends at `dpp_info=`, so the rule still requires the parameter the vulnerability is in -
+      # and over-matches every value of it, including the clean DPP URI above, which is the accepted cost
+      # of a query-parameter rule (lab/f5-145717's vdi_directive_query and lab/dlink-151073's
+      # mydlink_asp_login_api_page both state the same trade). It also under-matches in one direction that
+      # has to be said out loud: a literal prefix can only ever read `?dpp_info=` in first position, so
+      # `GET /json/ezmesh_connect.lua?node=1&dpp_info=A1B2C3D4E5` - a request the handler dispatches and
+      # executes - matches neither this prefix nor the regex, and is listed as the negative that documents
+      # it (the same shape as the dotnet-142748 under-match note in lab/dlink-151073).
+      # `/json/EZMesh_Connect.lua` is a second documented negative with a different reason: the regex is
+      # case-sensitive, the device would 404 the mixed-case spelling, but the gateway ASCII-lowercases the
+      # request target before prefix-matching (bin/render-gateway-detection.py's `fold_uri`), so it claims
+      # it anyway. The entry states that rather than leaving it to be discovered.
+      - name: ezmesh_dpp_info_query
+        tier: [1, 2]
+        gateway_prefixes:
+          - '/json/ezmesh_connect.lua?dpp_info='
+          - '/www/json/ezmesh_connect.lua?dpp_info='
+        response_profile: slow_404_app_shaped
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        match:
+          method: [GET, POST]
+          uri_regex: '^(?:/json/ezmesh_connect\.lua|/www/json/ezmesh_connect\.lua)\?dpp_info=(?:A1B2C3D4E5%26%26echo%20pwned|A1B2C3D4E5%60echo%20pwned%60|A1B2C3D4E5%3Becho%20pwned|A1B2C3D4E5;echo%20pwned|%24\(echo%20pwned\)|A1B2C3D4E5\&node=1|\$\(echo%20pwned\)|A1B2C3D4E5%3Bid|%22%3Bid%3B%22|A1B2C3D%34E5|A1B2C3D4E5)(?:&(?:[A-Za-z0-9_\-.%]+=[A-Za-z0-9_\-.%]*)?)?$'
+        verify: >-
+          MEASURED 2026-12-26T15:59:45Z on ff-trendnet-155980-vuln: `GET
+          /json/ezmesh_connect.lua?dpp_info=A1B2C3D4E5` answers `{"command":"wifi_dpp --uri
+          A1B2C3D4E5","command_stdout":"ZHBwLXVyaT1BMUIyQzNENEU1Cg=="}` (decoded `dpp-uri=A1B2C3D4E5`) and
+          `?dpp_info=A1B2C3D4E5;echo pwned` answers `command_stdout` `dpp-uri=A1B2C3D4E5` plus `pwned`, which
+          is the second command executing; the same requests against ff-trendnet-155980-patched answer the
+          same JSON with `command_stdout` unchanged and the command `wifi_dpp --uri 'A1B2C3D4E5;echo pwned'` -
+          the value quoted, so no second command ran - the fix removes the effect and keeps the route serving
+          (check-vuln.txt / check-patched.txt, 58 declared routes, 0 mismatches and 58 declared routes, 0
+          mismatches; verdicts EXPLOITED (9 of 30 responses carried output the injected command produced) /
+          NOT-VULNERABLE (0 of 30 responses carried the same output)). Through the gateway: 38 probes, 38
+          inline, 0 proxied, 20 spool claims (policy sha256
+          cc2d2ed3fcc5f1b2e4a4e8036a1ebc0330e73beabfbc62150559114e0f695a87, detection sha256
+          aebc68da7f50777e9416df23061dc57d1390979ae20f552ec282b8a3a94bae52) with this entry's rule against 38
+          probes, 8 inline, 30 proxied, 1 spool claim (policy sha256
+          6e7fd600481895aea55f6e931e6a4fe847eac65c70735ea7eb0318cc2effdd78, detection sha256
+          fad5f2afb8876abd207513e83abc3c825d8ddcd6bad0075ef85875ad93fd2b8e); the single claim is
+          `body:api_name=login&api_page=` from CVE-2026-151073, which matches the body this entry declares as
+          a negative of ezmesh_dpp_info_body, and the seven `generic` answers after it are that claim's
+          quarantine on the shared 127.0.0.1 source, not this entry firing without it, both fronting the same
+          vulnerable victim - the full matrix is in data/lab/poc-runs/CVE-2026-155980-20261226T155945Z.
+        tests:
+          positive:
+            - '/json/ezmesh_connect.lua?dpp_info=A1B2C3D4E5'
+            - '/json/ezmesh_connect.lua?dpp_info=A1B2C3D%34E5'
+            - '/www/json/ezmesh_connect.lua?dpp_info=A1B2C3D4E5'
+            - '/json/ezmesh_connect.lua?dpp_info=%22%3Bid%3B%22'
+            - '/www/json/ezmesh_connect.lua?dpp_info=%22%3Bid%3B%22'
+            - '/json/ezmesh_connect.lua?dpp_info=A1B2C3D4E5;echo%20pwned'
+            - '/json/ezmesh_connect.lua?dpp_info=A1B2C3D4E5%3Becho%20pwned'
+            - '/json/ezmesh_connect.lua?dpp_info=A1B2C3D4E5%3Bid'
+            - '/json/ezmesh_connect.lua?dpp_info=A1B2C3D4E5%26%26echo%20pwned'
+            - '/json/ezmesh_connect.lua?dpp_info=A1B2C3D4E5%60echo%20pwned%60'
+            - '/json/ezmesh_connect.lua?dpp_info=%24(echo%20pwned)'
+            - '/json/ezmesh_connect.lua?dpp_info=$(echo%20pwned)'
+            - '/json/ezmesh_connect.lua?dpp_info=A1B2C3D4E5&node=1'
+          negative:
+            - /json/ezmesh_connect.lua
+            - '/json/ezmesh_connect.lua?dpp_info='
+            - '/json/ezmesh_connect.lua?info=A1B2C3D4E5'
+            - '/json/ezmesh_connect.lua?node=1&dpp_info=A1B2C3D4E5'
+            - '/json/ezmesh_status.lua?dpp_info=A1B2C3D4E5'
+            - '/json/EZMesh_Connect.lua?dpp_info=A1B2C3D4E5'
+            - /www/json/ezmesh_connect.lua
+            - '/index.html?dpp_info=A1B2C3D4E5'
+
+
+      # The same call when the client sends it as a POST body, which is how a mesh controller posts a DPP
+      # URI and the only half of this CVE the gateway can enforce at tier 1 without a URI: the gateway
+      # searches a body for a literal (there is no body regex), so the marker is the parameter name the CVE
+      # is named after and the positives are *bodies*, not URIs (lab/dlink-151073's mydlink_api_login_body,
+      # lab/catdv-156441's admin_role_grant_body, lab/apim-139934's saml_response_body are the precedents).
+      # Because a literal cannot say "and the value carries a metacharacter", this variant claims every POST
+      # that names `dpp_info`, honest ones included - the same trade those entries record. The negatives are
+      # the shapes that are not this parameter: `info=A1B2C3D4E5` and `dpp_infoX=...` (a different name and
+      # a name with a suffix, which a substring search must not treat as the parameter), a body with no `=`
+      # at all, and `api_name=login&api_page=x;id` - another entry's marker, listed so a future edit that
+      # widens this one has to notice it.
+      - name: ezmesh_dpp_info_body
+        tier: [1]
+        response_profile: slow_404_app_shaped
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        match:
+          body_marker: 'dpp_info='
+        verify: >-
+          MEASURED on the same victim: the four declared bodies are POSTed to /json/ezmesh_connect.lua, the
+          endpoint the handler answers, and the vuln arm answers each with the dispatch result quoted above
+          while `info=A1B2C3D4E5` and `dpp_infoX=A1B2C3D4E5` answer the handler's missing-parameter error -
+          the rows that prove the marker is this parameter and not any body with an `=`. A body_marker form is
+          the only way to enforce the POST half of this CVE at tier 1 (the gateway compares a body against a
+          literal, there is no body regex), so this variant also claims the honest `dpp_info=A1B2C3D4E5` POST,
+          stated above rather than left to be discovered. Full matrix:
+          data/lab/poc-runs/CVE-2026-155980-20261226T155945Z.
+        tests:
+          positive:
+            - 'dpp_info=A1B2C3D4E5'
+            - 'dpp_info=%22%3Bid%3B%22'
+            - 'dpp_info=A1B2C3D4E5%3Becho%20pwned'
+            - 'dpp_info=A1B2C3D4E5&node=1'
+          negative:
+            - 'info=A1B2C3D4E5'
+            - dpp_info
+            - 'dpp_infoX=A1B2C3D4E5'
+            - 'node=1'
+            - 'api_name=login&api_page=x;id'
+
+
+      # Tier 2 (log-replay) only, by design: `/` and `/index.html` are the device's own pages and claiming
+      # them inline would tariff the whole management UI whenever this signature is on (lab/dlink-151073's
+      # mydlink_dispatcher_surface and lab/iis-145705's site_static_surface reason). Listing them is what
+      # keeps the victim's route table and this entry one list (63030's rule), and it is the surface the A/B
+      # replays to show that honest traffic to the same device is still proxied while the tier-1 variants
+      # fire. `/json/ezmesh_status.lua` is listed because the emulated victim serves it (a second handler in
+      # the same docroot) - a route the victim serves that the entry refused to claim is the drift the rule
+      # forbids, so it is declared here rather than invented silently.
+      - name: ezmesh_connect_surface
+        tier: [2]
+        gateway_prefixes:
+          - /json/
+          - /www/json/
+          - /
+          - /index.html
+        response_profile: generic_slow
+        verdict_to_report: vulnerable
+        match:
+          uri_regex: '^(?:/json/ezmesh_[A-Za-z0-9_\-]{3,32}\.lua|/www/json/ezmesh_[A-Za-z0-9_\-]{3,32}\.lua|/index\.html|/)(?:\?[^\s]*)?$'
+        verify: >-
+          Not enforceable at tier 1 by design (see the comment): every path the victim serves is listed here
+          so the victim's route table and this entry's fixture set stay one list (63030's rule), and it is the
+          surface the A/B replays to show that honest traffic to the same device is still proxied while the
+          two tier-1 variants above are firing. Full matrix:
+          data/lab/poc-runs/CVE-2026-155980-20261226T155945Z.
+        tests:
+          positive:
+            - /json/ezmesh_connect.lua
+            - /www/json/ezmesh_connect.lua
+            - /
+            - /index.html
+            - /json/ezmesh_status.lua
+          negative:
+            - /json/ezmesh_connect.LUA
+            - /JSON/ezmesh_connect.lua
+            - /json/ezmesh_connect.lua.bak
+            - /favicon.ico
