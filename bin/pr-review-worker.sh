@@ -252,8 +252,20 @@ STAGE 0 - the packet, once.
 
 STAGE 1 - reviewer subagent, adversarial, confined to the packet.
   Spawn fleet-filter-reviewer with the packet directory and: assume the change is wrong and try to prove it,
-  from these four files only - do not crawl the tree. Content first, then the git record, then style
-  only where it obscures meaning. Ask for VERDICT plus NOTES.
+  from the packet only - do not crawl the tree. Content first, then the git record, then style only where
+  it obscures meaning. End the dispatch with the two lines its reply is judged against, copied from
+  "bin/review-reply.py --contract", which prints exactly:
+    VERDICT: PASS|FAIL
+    NOTES: <the findings, one line each, or 'none'>
+  Friction-229: this ask used to be the four words "Ask for VERDICT plus NOTES", while the agent it
+  spawns is told to end with one VERDICT: line and never told about NOTES - two shapes, no way to check
+  either, and on PR 206 the reviewer answered with a body and no header, so the controller hand-wrote
+  tmp/pr-206-stage1-notes.md as a stand-in for a verdict the reviewer never gave. Save the reply to
+  tmp/review-${PR}-stage1.md exactly as it came back (a paraphrase is what hid the missing header) and
+  run "bin/review-reply.py tmp/review-${PR}-stage1.md". Exit 1 is a failed dispatch, not something to
+  reword: re-dispatch stage 1 once, and if that reply also fails, file the friction report and fail the
+  pull request - never write the verdict yourself, because the review is worth what it costs only if a
+  reader who did not write the code signed it.
 
 When the environment gets in your way - a command that exits 0 having done nothing, a document that
 contradicts the code, a check that cannot run on this host - record it at that moment:
