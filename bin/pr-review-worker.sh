@@ -266,6 +266,9 @@ STAGE 1 - reviewer subagent, adversarial, confined to the packet.
   reword: re-dispatch stage 1 once, and if that reply also fails, file the friction report and fail the
   pull request - never write the verdict yourself, because the review is worth what it costs only if a
   reader who did not write the code signed it.
+  Exit 2 means the saved reply could not be read - a missing path or undecodable bytes - so re-save
+  the reply and run the check again; that is a problem with the save, not a failed dispatch, and it
+  must never on its own fail the pull request.
 
 When the environment gets in your way - a command that exits 0 having done nothing, a document that
 contradicts the code, a check that cannot run on this host - record it at that moment:

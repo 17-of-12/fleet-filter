@@ -36,6 +36,10 @@ exclude = [".venv", "gateway", "archive", "tmp"]
 # `sequence += 1;`. Renaming `l` or dropping the semicolon changes the bytes the lane README and the
 # manifest cite, which is the same trade the paragraph above makes for E501.
 "lab/*/reference_poc.py" = ["E501", "E741", "E703"]
+# PR #207 (tests/unit/test_review_reply.py): PR206_REPLY embeds friction-229's artifact.text byte-for-
+# byte, and the module says the fixture "cannot be quietly edited into a pass" - reflowing a 144-column
+# ledger line to satisfy E501 would edit the capture the test exists to pin. Same trade as above.
+"tests/unit/test_review_reply.py" = ["E501"]
 # Same argument for a vendored *directory*: `lab/<lane>/ref/` holds the upstream PoC repo
 # vendored file for file, and ref/SOURCE quotes the sha256 of each one, so the file's value is
 # that it is the upstream bytes. lab/php-150630/ref/exploit.py (from
