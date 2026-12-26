@@ -37,6 +37,17 @@ script's own directory, so step 3 can only find `bin/commit-lint.py` if the copy
 requirement is now written in the script's header, and `AScriptRunFromACopy` pins both halves of the
 fix: the section `--help` prints, and a refusal that names the missing helper instead of the message.
 
+A sixth entry is pinned here for the same reason. **friction item 232: a long publish could not be watched
+and could not be taken apart.** The stage-3 republish ran past any short command budget (export plus the
+pre-push gate, over 600s) and printed nothing until it exited, so the call that timed out lost its output,
+the commit `c34e86f1` sat unpushed in `tmp/public-clone`, and the branch was pushed by hand - 223's
+symptom one entry later, because printing the steps still leaves them unreadable once the process is gone,
+and because there was no way to ask for the commit without also asking for the push. `ATranscriptOutlivesTheRun`
+pins the first half (every line the run says is appended to `$FLEET_FILTER_PUBLISH_LOG`, whose path the run
+announces first), and `APublishThatStopsAtTheCommit` plus `APushOnlyShipsWhatTheCloneCarries` pin the second
+(`--commit-only` answers 75 and prints the command that finishes the release; `--push-only` is that command,
+and running it is what the first half's own test does).
+
 A fifth entry is pinned here for the same reason it was filed here. **friction item 226: the header cited
 line numbers that had already moved.** PR #203's fix commit replaced the `bin/recut-pr.py` row's `(548)`
 with the name of the check it points at - and `AHeaderCitesChecksNotLineNumbers` is the gate that keeps it
@@ -279,13 +290,22 @@ class APublishRun(unittest.TestCase):
             ".gitignore": GITIGNORE,
         }, 1_700_000_000)
 
-    def publish(self, export_dir, message="publish the export", branch=None, pr=True,
-                flags=(), token_file=None):
-        """Run the real script once; return (exit code, stdout+stderr)."""
+    def publish(self, export_dir=None, message="publish the export", branch=None, pr=True,
+                flags=(), token_file=None, env_extra=None):
+        """Run the real script once; return (exit code, stdout+stderr).
+
+        An empty `message` leaves `--message` out entirely - the one thing `--push-only` may be asked
+        without (232) - and `env_extra` adds variables to the environment the fixture builds, which is
+        how the env-only switches (`FLEET_FILTER_PUBLISH_LOG`, 232) get exercised.
+        """
         env = dict(os.environ)
         env["FLEET_FILTER_STATE"] = self.state
-        argv = ["bash", SCRIPT, *flags, "--worktree", self.worktree, "--remote", self.remote,
-                "--message", message, "--export-dir", export_dir]
+        env.update(env_extra or {})
+        argv = ["bash", SCRIPT, *flags, "--worktree", self.worktree, "--remote", self.remote]
+        if message:
+            argv += ["--message", message]
+        if export_dir:
+            argv += ["--export-dir", export_dir]
         if pr:
             argv += ["--pr"]
             argv += ["--branch", branch or "release/test-push"]
@@ -724,6 +744,274 @@ class AHeaderCitesChecksNotLineNumbers(unittest.TestCase):
         self.assertEqual([], undocumented,
                          "helpers the script runs from REPO_ROOT with no row to document them "
                          "(friction-225): %s" % ", ".join(undocumented))
+
+
+class ATranscriptOutlivesTheRun(APublishRun):
+    """232's first half: what a run says has to outlive the call that ran it.
+
+    The entry's session had a command that timed out, an exit it could not read and no file to read it
+    from - 154 had already made that argument for the gate's output and stopped at step 3b, so everything
+    the *run* said still lived only in its own stdout/stderr. These tests read the file the fix writes
+    instead of only the terminal, which is the difference between a log and a print.
+    """
+
+    BRANCH = "release/test-transcript"
+
+    def log_file(self, path=None, **kwargs):
+        """Publish once and return (code, output, transcript contents); `path` overrides the default."""
+        code, out = self.publish(self.export_one, branch=self.BRANCH, **kwargs)
+        with open(path or os.path.join(self.state, "publish-public.log"), encoding="utf-8") as handle:
+            return code, out, handle.read()
+
+    def test_the_first_line_a_run_prints_names_the_transcript_and_the_mode(self):
+        """The path has to be learnable from a run, not only from the header (154's rule for a log)."""
+        code, out, _ = self.log_file()
+        self.assertEqual(0, code, out)
+        self.assertEqual("publish-public: log: %s (mode: publish)" % os.path.join(self.state,
+                                                                                   "publish-public.log"),
+                         self.notes(out)[0], "the transcript was not the first thing the run said")
+
+    def test_every_line_the_run_printed_is_in_the_file_and_the_token_value_never_is(self):
+        """The file is the run's answer, so it has to hold all of it - and none of the credential.
+
+        The comparison is exact and in order: `note` and `die` are the only writers, so a step that prints
+        without logging - or logs a line it never printed - fails here. `APublishRunNamesEveryStep` pins
+        the same lines on the terminal; this is the half the timed-out caller still has.
+        """
+        code, out, log = self.log_file()
+        self.assertEqual(self.notes(out), [line.split(" ", 1)[1] for line in log.splitlines()],
+                         "the transcript is not what the run printed:\n%s" % log)
+        self.assertNotIn(SECRET, log,
+                         "the token value reached the log the release keeps (223 keeps it out of argv)")
+
+    def test_every_line_in_the_transcript_is_stamped_in_utc(self):
+        """A caller reading a dead run's log needs to know when each step happened - the timeout's question."""
+        _code, _out, log = self.log_file()
+        stamps = [line.split(" ", 1)[0] for line in log.splitlines()]
+        self.assertEqual(len(stamps), len(log.splitlines()))
+        for stamp in stamps:
+            self.assertRegex(stamp, r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+
+    def test_the_path_comes_from_the_state_directory_unless_an_override_names_another(self):
+        """`FLEET_FILTER_PUBLISH_LOG` is the env-only form, like the gate's log beside it (154)."""
+        moved = os.path.join(self.tmp, "elsewhere.log")
+        code, out, _log = self.log_file(path=moved, env_extra={"FLEET_FILTER_PUBLISH_LOG": moved})
+        self.assertEqual(0, code, out)
+        self.assertEqual("publish-public: log: %s (mode: publish)" % moved, self.notes(out)[0],
+                         "the run announced the default path while writing the overridden one")
+        self.assertTrue(os.path.isfile(moved), "the override was announced and not written")
+        self.assertFalse(os.path.exists(os.path.join(self.state, "publish-public.log")),
+                         "the default transcript was written next to the overridden one")
+
+    def test_a_run_that_refuses_its_arguments_still_writes_the_line_it_died_on(self):
+        """An argument refusal is an answer too; the caller that lost stdout should still get it."""
+        code, out, log = self.log_file(flags=("--bogus",))
+        self.assertEqual(1, code, out)
+        self.assertIn("unknown argument: --bogus", log, "the refusal was printed and not logged")
+
+    def test_help_writes_no_transcript_and_prints_no_log_line(self):
+        """`--help` reads the header and leaves; it must not create the state directory to log in."""
+        code, out = run_cmd(["bash", SCRIPT, "--help"], env=dict(os.environ,
+                                                                FLEET_FILTER_STATE=self.state))
+        self.assertEqual(0, code, out[:200])
+        self.assertFalse(os.path.exists(os.path.join(self.state, "publish-public.log")),
+                         "--help created the transcript it never had anything to say in")
+
+
+class APublishThatStopsAtTheCommit(APublishRun):
+    """232's second half, first part: `--commit-only` makes the release and stops short of the push.
+
+    The exit code is the part a caller can always read - the entry's caller had nothing to read - so the
+    tests key on it: 75, the code 197 introduced for "not finished, and here is the push that finishes
+    it", never the 0 that would claim the release shipped. Then the command the run prints is run verbatim,
+    because a next step printed but not implemented is the thing this entry called a dead end.
+    """
+
+    BRANCH = "release/test-commit-only"
+
+    def test_it_answers_75_and_names_the_commit_and_the_push_that_would_publish_it(self):
+        """Commit made, gate answered, ref created, push not attempted - and the answer says so."""
+        code, out = self.publish(self.export_one, branch=self.BRANCH, flags=("--commit-only",))
+        self.assertEqual(75, code, "a run that pushed nothing answered 0, which is 232's accident:\n%s" % out)
+        short = git(self.worktree, "rev-parse", "--short", "refs/heads/" + self.BRANCH)
+        self.assertFalse(remote_has_branch(self.remote, self.BRANCH),
+                         "--commit-only pushed the branch it was told not to push:\n%s" % out)
+        self.assertIn("publish-public: commit-only: this run stops before the push; the release commit is %s"
+                      % short, out)
+        self.assertIsNotNone(self.note_starting("gate: ", out),
+                            "the run skipped the gate it was supposed to answer before stopping:\n%s" % out)
+
+    def test_the_command_it_prints_finishes_the_release_when_it_is_actually_run(self):
+        """Run the printed command verbatim, from the repository root, and check the release shipped.
+
+        This is the assertion that separates a mode from a message: the command has to be the script's own
+        (223's credential lives only in `resolve_token`, which is why the hand-typed `https://ghs_xxx@...`
+        push failed) and has to work from the same root the first run was invoked from.
+        """
+        first, out = self.publish(self.export_one, branch=self.BRANCH, flags=("--commit-only",))
+        self.assertEqual(75, first, out)
+        commit = git(self.worktree, "rev-parse", "refs/heads/" + self.BRANCH)
+        printed = [line for line in out.splitlines() if "finish it with: " in line]
+        self.assertEqual(1, len(printed), "the run printed %d next steps:\n%s" % (len(printed), out))
+        command = printed[0].split("finish it with: ", 1)[1]
+        self.assertEqual("bin/publish-public.sh --worktree %s --pr --branch %s --token-file %s --push-only"
+                         % (self.worktree, self.BRANCH, self.token_file), command)
+        second = run_cmd(["bash", "-c", "cd %s && %s" % (ROOT, command)],
+                         env=dict(os.environ, FLEET_FILTER_STATE=self.state))
+        self.assertEqual(0, second[0], "the command the run printed does not work:\n%s" % second[1])
+        self.assertEqual(commit, remote_git_out(self.remote, "rev-parse", "refs/heads/" + self.BRANCH),
+                         "the release commit the run promised to push is not what the remote carries")
+
+    def test_a_message_is_still_required_for_the_half_that_writes_one(self):
+        """`--commit-only` commits, so it inherits the requirement `--push-only` is exempt from."""
+        code, out = self.publish(self.export_one, branch=self.BRANCH, message="",
+                                 flags=("--commit-only",))
+        self.assertEqual(1, code, out)
+        self.assertIn("--message is required", out)
+        self.assertFalse(os.path.exists(self.worktree),
+                         "the refusal happened after the clone was made, not before it")
+
+    def test_two_modes_at_once_are_refused_rather_than_resolved_by_precedence(self):
+        """`--dry-run`, `--commit-only` and `--push-only` answer differently; a silent winner is a guess."""
+        for flags in (("--commit-only", "--push-only"), ("--dry-run", "--commit-only")):
+            code, out = self.publish(self.export_one, branch=self.BRANCH, flags=flags)
+            self.assertEqual(1, code, "%s: %s" % (" ".join(flags), out))
+            self.assertIn("three modes of one run", out, "%s: %s" % (" ".join(flags), out))
+            self.assertFalse(os.path.exists(self.worktree),
+                             "%s created a clone before refusing:\n%s" % (" ".join(flags), out))
+
+
+class APushOnlyShipsWhatTheCloneCarries(APublishRun):
+    """232's second half, other part: `--push-only` is the push, on its own, with nothing else.
+
+    It exists so the second half of a long publish costs two seconds instead of a hand-typed git command,
+    and so that push cannot quietly invent its own credential or move a ref the gate record says passed
+    onto a commit no gate read (122). Every refusal here is asserted to happen before the token is spent.
+    """
+
+    BRANCH = "release/test-push-only"
+
+    def setUp(self):
+        """A gated `--commit-only` run, then the `--push-only` that finishes it; both kept for the tests."""
+        super().setUp()
+        self.commit_code, self.commit_out = self.publish(self.export_one, branch=self.BRANCH,
+                                                         flags=("--commit-only",))
+        self.commit = git(self.worktree, "rev-parse", "refs/heads/" + self.BRANCH)
+        self.push_code, self.push_out = self.publish(self.export_one, branch=self.BRANCH,
+                                                     flags=("--push-only",))
+
+    def test_it_ships_the_commit_and_builds_nothing_on_the_way(self):
+        """The remote ends up carrying exactly the commit the first run made - no new commit, no export."""
+        self.assertEqual(75, self.commit_code, self.commit_out)
+        self.assertEqual(0, self.push_code, self.push_out)
+        self.assertEqual(self.commit, remote_git_out(self.remote, "rev-parse", "refs/heads/" + self.BRANCH))
+        self.assertEqual(self.commit, git(self.worktree, "rev-parse", "refs/heads/" + self.BRANCH),
+                         "the push moved on top of the commit it was handed")
+        self.assertIn("publish-public: pushed branch %s" % self.BRANCH, self.push_out)
+        self.assertNotIn("committed ", self.push_out, "push-only committed something:\n%s" % self.push_out)
+        self.assertNotIn("(supplied with --export-dir", self.push_out,
+                         "push-only talked about building the export it does not need:\n%s" % self.push_out)
+
+    def test_it_names_the_values_it_cannot_use_instead_of_swallowing_them(self):
+        """`--message` and `--export-dir` are given here by habit; 223's rule is to name them, not accept."""
+        joined = "\n".join(self.notes(self.push_out))
+        self.assertIn("message: given and not used - --push-only makes no commit, so there is nothing to "
+                      "write it on", joined)
+        self.assertIn("export: given and not used - --push-only ships the commit the clone already "
+                      "carries, so nothing is exported (232)", joined)
+
+    def test_it_carries_the_recorded_pass_it_is_pushing_and_says_so(self):
+        """122 asked of the record: the commit being pushed carries the pass the first run earned.
+
+        A `--push-only` run measures nothing, so the only honest answer it can give about the head it
+        replaces is what the record says about both trees - and a caller reading the log sees the pair,
+        not a silent push.
+        """
+        self.assertIn("head-gate: push-only moves '%s' to %s: pass in %s/export-gate.cache"
+                      % (self.BRANCH, self.commit[:12], self.state), self.push_out)
+
+    def test_it_refuses_a_ref_that_is_not_a_release_branch(self):
+        """`--pr --branch main` is a question about a mode that publishes to a branch, not to main."""
+        code, out = self.publish(None, message="", pr=True, branch="main", flags=("--push-only",))
+        self.assertEqual(1, code, out)
+        self.assertIn("publish-public: push-only --pr: 'main' is not a release branch", out)
+        self.assertIn("--branch", out, "the refusal did not say which switch names the ref it wanted")
+
+    def test_it_refuses_a_clone_that_does_not_carry_the_named_branch(self):
+        """Recreating the branch from origin would push nothing and call it a release - so it refuses."""
+        code, out = self.publish(None, message="", flags=("--push-only", "--allow-ungated-replace"),
+                                 branch="release/never-cut")
+        self.assertEqual(1, code, out)
+        self.assertIn("has no branch 'release/never-cut' to push", out)
+
+
+class APushOnlyAlsoMovesMain(APublishRun):
+    """The same half without `--pr`: the ref is `main`, and HEAD is whatever the clone carries."""
+
+    def test_it_pushes_main_when_the_release_was_not_a_pull_request(self):
+        """A gated commit on local main, then the push that makes it public - two calls, one release."""
+        code, out = self.publish(self.export_two, pr=False, flags=("--commit-only",))
+        self.assertEqual(75, code, out)
+        commit = git(self.worktree, "rev-parse", "HEAD")
+        self.assertNotEqual(commit, remote_git_out(self.remote, "rev-parse", "refs/heads/main"),
+                            "the commit-only run moved main, which is the push's job")
+        code, out = self.publish(self.export_two, pr=False, flags=("--push-only",))
+        self.assertEqual(0, code, out)
+        self.assertEqual(commit, remote_git_out(self.remote, "rev-parse", "refs/heads/main"))
+        self.assertIn("publish-public: pushed %s to %s"
+                      % (git(self.worktree, "log", "--format=%h", "-1"), self.remote), out)
+
+
+class APushOnlyAsksTheGateRecordBeforeItMoves(APublishRun):
+    """122 applied to the half that measures nothing: the answer comes from the record, not a new run.
+
+    A `--push-only` run cannot re-gate (that is the half the other call already paid for) and must not
+    silently downgrade a measured head to an unmeasured one - the exact failure 122 filed, where the PASS
+    stayed pinned to a commit the pull request no longer merged from. So it looks both trees up, refuses
+    the one case 122 exists for, and names the same override the publish honours.
+    """
+
+    BRANCH = "release/test-push-gate"
+
+    def setUp(self):
+        """A branch the record passed on the remote, and a local commit on top of it it never measured."""
+        super().setUp()
+        seed = os.path.join(self.tmp, "seed")
+        write(os.path.join(seed, "docs/shipped.md"), "the published v1\n")
+        git(seed, "add", "-A")
+        git(seed, "-c", "user.name=seed", "-c", "user.email=seed@example.invalid",
+            "commit", "--quiet", "-m", "docs: the v1 that was gated")
+        self.shipped = git(seed, "rev-parse", "HEAD")
+        git(seed, "push", "--quiet", "origin", "HEAD:refs/heads/" + self.BRANCH)
+        os.makedirs(self.state, exist_ok=True)
+        with open(os.path.join(self.state, "export-gate.cache"), "w", encoding="utf-8") as handle:
+            handle.write("pass %s %s %s\n" % (git(seed, "rev-parse", "HEAD^{tree}"), self.shipped,
+                                              int(__import__("time").time())))
+        git(self.tmp, "clone", "--quiet", self.remote, self.worktree)
+        write(os.path.join(self.worktree, "docs/ungated.md"), "a change no gate read\n")
+        git(self.worktree, "add", "-A")
+        git(self.worktree, "checkout", "--quiet", "-B", self.BRANCH)
+        git(self.worktree, "-c", "user.name=lane", "-c", "user.email=lane@example.invalid",
+            "commit", "--quiet", "-m", "docs: an ungated change")
+        self.ungated = git(self.worktree, "rev-parse", "refs/heads/" + self.BRANCH)
+
+    def test_it_refuses_the_unmeasured_commit_and_names_the_override_that_ships_it_anyway(self):
+        """Refuse first, before the token is spent; the override then pushes the very same commit."""
+        code, out = self.publish(None, message="", branch=self.BRANCH, flags=("--push-only",))
+        self.assertEqual(1, code, out)
+        self.assertIn("would replace a measured head with a commit no gate read", out)
+        self.assertIn("--allow-ungated-replace", out, "the refusal did not name its own override")
+        self.assertNotIn("token: ", out, "the push ran - and spent the token - before the refusal")
+        self.assertEqual(self.shipped, remote_git_out(self.remote, "rev-parse", "refs/heads/" + self.BRANCH),
+                         "the refused push moved the ref anyway")
+
+        code, out = self.publish(None, message="", branch=self.BRANCH,
+                                 flags=("--push-only", "--allow-ungated-replace"))
+        self.assertEqual(0, code, out)
+        self.assertEqual(self.ungated, remote_git_out(self.remote, "rev-parse",
+                                                     "refs/heads/" + self.BRANCH))
+        self.assertIn("no recorded gate", out,
+                      "the override pushed without saying what the record says about the tree\n%s" % out)
 
 
 if __name__ == "__main__":
