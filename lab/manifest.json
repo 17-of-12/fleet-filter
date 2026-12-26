@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "updated": "2026-12-24",
+ "updated": "2026-12-26",
  "hosts": [
   {
    "name": "ff-apache01",
@@ -862,6 +862,26 @@
       8187
      ],
      "note": "The fixed twin of ff-mt-144980-vuln: same app, same datastore, view_permission_check=True, so hidden records answer the identical 404 a missing record gets and the CWE-203 oracle is gone rather than the field values being redacted"
+    },
+    {
+     "container": "ff-trendnet-155980-vuln",
+     "image": "localhost/ff-trendnet-155980:2.18B03-vuln",
+     "version": "2.18B03",
+     "cve": "CVE-2026-155980",
+     "ports": [
+      8190
+     ],
+     "note": "TRENDnet TEW-921DAP ezmesh_connect.lua (emulated victim: lab/trendnet-155980/app/ezmesh.py, dpp_info interpolated unquoted into `wifi_dpp --uri <value>` and run through /bin/sh, so the injected command's stdout comes back in the answer); built by lab/trendnet-155980/provision.sh on 2026-12-26 with sudo -n podman build/run, the recipe the lane ships and lab/apps/trendnet.md records"
+    },
+    {
+     "container": "ff-trendnet-155980-patched",
+     "image": "localhost/ff-trendnet-155980:2.18B03-patched",
+     "version": "2.18B03-patched",
+     "cve": "CVE-2026-155980",
+     "ports": [
+      8191
+     ],
+     "note": "The mitigation twin of ff-trendnet-155980-vuln: same app and same 58 routes, dpp_info shell-quoted before interpolation (`wifi_dpp --uri 'A1B2C3D4E5;echo pwned'`), so the route still answers 200 and no second command runs; TRENDnet publishes no fixed firmware for this model, so the version is 2.18B03-patched rather than a release that never existed"
     }
    ]
   },
