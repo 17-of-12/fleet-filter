@@ -25,9 +25,9 @@
     "vuln": "200 wifi_dpp --uri $(echo pwned) -> 'dpp-uri=pwned\\n'"
    },
    {
-    "patched": "200 - -> ''",
-    "request": "GET /json/ezmesh_connect.lua?dpp_info=%22%3Bid%3B",
-    "vuln": "200 - -> ''"
+    "patched": "200 wifi_dpp --uri '\";id;\"' -> 'dpp-uri=\";id;\"\\n'",
+    "request": "GET /json/ezmesh_connect.lua?dpp_info=%22%3Bid%3B%22",
+    "vuln": "200 wifi_dpp --uri \";id;\" -> 'dpp-uri=;id;\\n'"
    },
    {
     "patched": "200 wifi_dpp --uri '$(echo pwned)' -> 'dpp-uri=$(echo pwned)\\n'",
@@ -60,14 +60,14 @@
     "vuln": "200 wifi_dpp --uri A1B2C3D4E5;echo pwned -> 'dpp-uri=A1B2C3D4E5\\npwned\\n'"
    },
    {
-    "patched": "200 - -> ''",
-    "request": "GET /www/json/ezmesh_connect.lua?dpp_info=%22%3Bid%3B",
-    "vuln": "200 - -> ''"
+    "patched": "200 wifi_dpp --uri '\";id;\"' -> 'dpp-uri=\";id;\"\\n'",
+    "request": "GET /www/json/ezmesh_connect.lua?dpp_info=%22%3Bid%3B%22",
+    "vuln": "200 wifi_dpp --uri \";id;\" -> 'dpp-uri=;id;\\n'"
    },
    {
-    "patched": "200 - -> ''",
-    "request": "POST /json/ezmesh_connect.lua body=dpp_info=%22%3Bid%3B",
-    "vuln": "200 - -> ''"
+    "patched": "200 wifi_dpp --uri '\";id;\"' -> 'dpp-uri=\";id;\"\\n'",
+    "request": "POST /json/ezmesh_connect.lua body=dpp_info=%22%3Bid%3B%22",
+    "vuln": "200 wifi_dpp --uri \";id;\" -> 'dpp-uri=;id;\\n'"
    },
    {
     "patched": "200 wifi_dpp --uri 'A1B2C3D4E5;echo pwned' -> 'dpp-uri=A1B2C3D4E5;echo pwned\\n'",
@@ -80,9 +80,9 @@
     "vuln": "200 wifi_dpp --uri $(echo pwned) -> 'dpp-uri=pwned\\n'"
    },
    {
-    "patched": "200 - -> ''",
-    "request": "POST /json/ezmesh_connect.lua?dpp_info=%22%3Bid%3B",
-    "vuln": "200 - -> ''"
+    "patched": "200 wifi_dpp --uri '\";id;\"' -> 'dpp-uri=\";id;\"\\n'",
+    "request": "POST /json/ezmesh_connect.lua?dpp_info=%22%3Bid%3B%22",
+    "vuln": "200 wifi_dpp --uri \";id;\" -> 'dpp-uri=;id;\\n'"
    },
    {
     "patched": "200 wifi_dpp --uri '$(echo pwned)' -> 'dpp-uri=$(echo pwned)\\n'",
@@ -115,9 +115,9 @@
     "vuln": "200 wifi_dpp --uri A1B2C3D4E5;echo pwned -> 'dpp-uri=A1B2C3D4E5\\npwned\\n'"
    },
    {
-    "patched": "200 - -> ''",
-    "request": "POST /www/json/ezmesh_connect.lua?dpp_info=%22%3Bid%3B",
-    "vuln": "200 - -> ''"
+    "patched": "200 wifi_dpp --uri '\";id;\"' -> 'dpp-uri=\";id;\"\\n'",
+    "request": "POST /www/json/ezmesh_connect.lua?dpp_info=%22%3Bid%3B%22",
+    "vuln": "200 wifi_dpp --uri \";id;\" -> 'dpp-uri=;id;\\n'"
    }
   ],
   "effect_count": 20,
@@ -198,28 +198,28 @@
    "body": null,
    "group": "positive",
    "method": "GET",
-   "request": "/json/ezmesh_connect.lua?dpp_info=%22%3Bid%3B",
+   "request": "/json/ezmesh_connect.lua?dpp_info=%22%3Bid%3B%22",
    "variant": "ezmesh_dpp_info_query"
   },
   {
    "body": null,
    "group": "positive",
    "method": "POST",
-   "request": "/json/ezmesh_connect.lua?dpp_info=%22%3Bid%3B",
+   "request": "/json/ezmesh_connect.lua?dpp_info=%22%3Bid%3B%22",
    "variant": "ezmesh_dpp_info_query"
   },
   {
    "body": null,
    "group": "positive",
    "method": "GET",
-   "request": "/www/json/ezmesh_connect.lua?dpp_info=%22%3Bid%3B",
+   "request": "/www/json/ezmesh_connect.lua?dpp_info=%22%3Bid%3B%22",
    "variant": "ezmesh_dpp_info_query"
   },
   {
    "body": null,
    "group": "positive",
    "method": "POST",
-   "request": "/www/json/ezmesh_connect.lua?dpp_info=%22%3Bid%3B",
+   "request": "/www/json/ezmesh_connect.lua?dpp_info=%22%3Bid%3B%22",
    "variant": "ezmesh_dpp_info_query"
   },
   {
@@ -454,7 +454,7 @@
    "variant": "ezmesh_dpp_info_body"
   },
   {
-   "body": "dpp_info=%22%3Bid%3B",
+   "body": "dpp_info=%22%3Bid%3B%22",
    "group": "positive",
    "method": "POST",
    "request": "/json/ezmesh_connect.lua",
@@ -559,5 +559,5 @@
    "variant": "ezmesh_connect_surface"
   }
  ],
- "store_sha256": "bb506662433b90c6405afa27f6bd378309da74ba092ea62a86a6c23ed7e08cf9"
+ "store_sha256": "762f66e23a3bb32105d487c5c6525b5b3759a30dde838118a6a512a5d0c76e9e"
 }
