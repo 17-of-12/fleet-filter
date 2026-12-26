@@ -25,9 +25,9 @@ Four groups of assertions, all of them answers this suite can actually check:
   * `AReplyThatDoesNot` - the PR 206 reply itself (embedded verbatim, so the test does not depend on
     `tmp/` surviving), the template echoed back, a verdict with prose attached, two verdicts, an empty
     `NOTES:`, the singular `NOTE:` the ledger wrote, and a body with no headers at all;
-  * `ACallThatCannotLook` - exit 2 for a reply that cannot be read and for a call that names two sources,
-    because "no verdict" and "could not look" are different answers everywhere else in this project
-    (friction-194) and must not collapse here.
+  * `ACallThatCannotLook` - exit 2 for a reply that cannot be read and exit 64 for a call that names
+    the wrong sources: argparse's default usage code is 2, the documented "could not look" answer, and
+    "you called me wrong" is a third answer that must not wear its code (friction-194; PR 207 finding 2).
 """
 
 import contextlib
@@ -253,6 +253,19 @@ class AReplyThatAnswers(ScratchCase):
         self.assertEqual((0, "review-reply: --text is a stage-1 reply (VERDICT: PASS)"),
                          run("--text", "**verdict:** pass\n**notes:** none\n"))
 
+    def test_bold_outside_the_colon_is_the_same_answer(self):
+        """`**VERDICT**: PASS` bolds the word, not the header - the shape PR 207's review found refused.
+
+        Stripping `*_` from the line ends left `VERDICT**:` and exit 1 "no VERDICT: line": a sound
+        verdict re-dispatched and then, per the worker's own remedy, failed the pull request.
+        """
+        self.assertEqual((0, "review-reply: --text is a stage-1 reply (VERDICT: PASS)"),
+                         run("--text", "**VERDICT**: PASS\n**NOTES**: none\n"))
+
+    def test_a_utf8_bom_does_not_erase_the_header(self):
+        """A BOM is invisible in a viewer and not whitespace to Python, so it must not move the anchor."""
+        self.assertEqual(0, run("--text", "\ufeffVERDICT: PASS\nNOTES: none\n")[0])
+
     def test_the_shipped_script_answers_what_the_module_answers(self):
         """Run the file, not just the module: the shebang, the mode and the printed line together."""
         path = self.reply("VERDICT: FAIL\nNOTES: none\n")
@@ -334,13 +347,14 @@ class ACallThatCannotLook(ScratchCase):
         self.assertEqual(2, run_subprocess(path)[0])
 
     def test_a_call_that_names_two_sources_is_refused(self):
-        """A file and --text at once: the caller has to say which reply it means before anyone passes it."""
+        """A file and --text at once exits 64 (usage), not 2 (cannot read) - PR 207 finding 2: argparse's
+        default 2 wore the code the worker and the skill reserve for "a save problem, never a failure"."""
         path = self.reply("VERDICT: PASS\nNOTES: none\n")
-        self.assertEqual(2, run_subprocess(path, "--text", "VERDICT: FAIL\nNOTES: x\n")[0])
+        self.assertEqual(64, run_subprocess(path, "--text", "VERDICT: FAIL\nNOTES: x\n")[0])
 
     def test_a_call_that_names_no_source_is_refused(self):
-        """No path and no --text is a usage error, not a silent pass."""
-        self.assertEqual(2, run_subprocess()[0])
+        """No path and no --text is a usage error (64), not a silent pass and not a save problem (2)."""
+        self.assertEqual(64, run_subprocess()[0])
 
 
 if __name__ == "__main__":

@@ -27,6 +27,11 @@ Exit codes follow the project's three-code rule (the one `bin/check.sh` document
 "Nothing was written" and "I could not look" are different answers; collapsing them is what made
 `tests/unit/test_review_session_verdict.py` necessary on the worker's side.
 
+A wrong invocation - no source, two sources, an unknown flag - exits 64, not argparse's default 2
+(PR 207 review, finding 2): 2 is what `bin/pr-review-worker.sh` and the skill define as "a problem
+with the save, not a failed dispatch", so a mistyped call told the session to re-save a reply file
+that was fine. Usage keeps its own code so 2 answers exactly one question.
+
 Scope: the stage-1 reviewer's reply. The verifier's answer (`CONFIRMED` / `REFUTED` per finding) is not
 judged here, because friction-229's cost belongs to stage 1 and `bin/publish-review.py` already refuses
 notes that do not name a `verifier:` role (the rule asserted in
@@ -53,12 +58,15 @@ CONTRACT = (VERDICT_TEMPLATE, NOTES_TEMPLATE)
 MARKUP = "*_"
 
 # The header lines the contract is made of. Line-anchored, so a sentence that mentions a verdict in
-# passing ("the verifier's VERDICT: unclear") is not mistaken for the reply's own header.
-VERDICT_LINE = re.compile(r"^verdict:\s*(?P<value>.*)$", re.IGNORECASE)
-NOTES_LINE = re.compile(r"^notes:\s*(?P<value>.*)$", re.IGNORECASE)
+# passing ("the verifier's VERDICT: unclear") is not mistaken for the reply's own header. The emphasis
+# classes flank the header word itself, not only the line ends `bare()` strips: `**VERDICT**: PASS`
+# bolds the word rather than `VERDICT:`, and trimming `*_` from the ends leaves `VERDICT**:`, which the
+# old `^verdict:` missed - a sound verdict, discarded (PR 207 review, finding 1).
+VERDICT_LINE = re.compile(r"^[\s*_]*verdict[\s*_]*:\s*(?P<value>.*)$", re.IGNORECASE)
+NOTES_LINE = re.compile(r"^[\s*_]*notes[\s*_]*:\s*(?P<value>.*)$", re.IGNORECASE)
 # The singular form PR 206's file used. It is not the contract; naming it is what stops the next
 # controller writing `NOTE:` again and calling the reply fixed.
-NOTE_LINE = re.compile(r"^note:\s*(?P<value>.*)$", re.IGNORECASE)
+NOTE_LINE = re.compile(r"^[\s*_]*note[\s*_]*:\s*(?P<value>.*)$", re.IGNORECASE)
 
 # A verdict that lists the options instead of choosing one: the template echoed back. It is refused for
 # the reason `bin/publish-review.py` refuses a `--verdict` it cannot read - the caller has to be able to
@@ -135,6 +143,11 @@ def check(text):
     if not text.strip():
         return "", ["the reply is empty: nothing was captured"]
 
+    # A UTF-8 BOM is invisible in every viewer and not whitespace to Python, so `\ufeffVERDICT: PASS`
+    # no longer matches the line anchor and the header vanishes without the reply changing meaning
+    # (PR 207 review, finding 1). It only ever occurs at the start of a file, so one strip covers it.
+    text = text.lstrip("\ufeff")
+
     verdicts = usable_verdicts(text)
     problems = []
     if verdicts:
@@ -187,9 +200,27 @@ def read_reply(args):
         return handle.read()
 
 
+USAGE_EXIT = 64  # the code `argparse` itself uses for usage errors, which `ArgumentParser.error` ignored
+
+
+class _ArgParser(argparse.ArgumentParser):
+    """A parser whose usage error exits 64 instead of the documented cannot-read code 2 (PR 207 finding 2).
+
+    `argparse.ArgumentParser.error` exits 2 whatever the question was, and 2 here is defined as "the saved
+    reply could not be read ... never on its own fail the pull request" - so `parser.error` on a wrong
+    invocation answered a usage question with the save-problem code. Overriding `error` is the one hook
+    that separates the two without touching `--help`, which exits 0 through `exit`, not `error`.
+    """
+
+    def error(self, message):
+        """Print the usage line and the complaint, then exit 64."""
+        self.print_usage(sys.stderr)
+        self.exit(USAGE_EXIT, "%s: error: %s\n" % (self.prog, message))
+
+
 def main(argv=None):
     """Answer, in one exit code and one printed line, whether a reviewer reply is a verdict."""
-    parser = argparse.ArgumentParser(
+    parser = _ArgParser(
         prog="review-reply.py",
         description="Judge a stage-1 reviewer's reply against the contract in bin/review-reply.py "
                     "(friction-229).")
