@@ -205,6 +205,30 @@
 #   by eye - which is what the existing override already says. A `--message` or an `--export-dir` handed
 #   to a push-only run is reported as unused rather than accepted silently, for the same reason 223
 #   refuses a token shape: a value this run will not use is named, not quietly taken.
+# * ...and every call to the remote is bounded (friction item 234). What the entry recorded: a
+#   `--worktree tmp/public-clone --pr --branch release/cve-2026-155980` publish ran ten minutes and
+#   never pushed the export it had already committed - `f799dc72` sat in the clone
+#   while `origin/release/cve-2026-155980` stayed `c34e86f1` and `tmp/export.sK7MVK` stayed on disk - and
+#   the transcript it left behind showed `silent_for` climbing 9s, 89s, 169s, 249s, 329s, 409s against a
+#   `stall_after` of 1800s, so nothing in the lane could tell a hung push from a slow one; a direct
+#   `git push` of that same commit to that same remote completes in under 30s. The script already states
+#   two ceilings (bin/check.sh's per-step TIMEOUT and the cargo-lock wait, 197) and both bound work the
+#   script does itself; neither bounds a call to the remote, which is the only kind that can hang on
+#   somebody else's answer. So `remote_git()` is now the one way this script asks the remote anything -
+#   `git_with_token` runs through it, and the `git fetch` and `git ls-remote` calls that used to call
+#   `git` directly now do too - and it runs each one under `timeout "$REMOTE_TIMEOUT"`: 300s,
+#   `FLEET_FILTER_PUBLISH_REMOTE_TIMEOUT`, flag form `--remote-timeout`, the same one-switch-two-spellings
+#   shape 154 requires of every numeric switch. A call killed at the ceiling is named as a kill by
+#   `push_why` (`git exited 124`: this script stopped it, the remote never answered, so it is not a
+#   verdict on the tree) instead of being left to read as a push failure or as silence.
+#   The call, recorded because it is one: 300s - not the 600s budget a short command gets and not the 30s
+#   the entry measured. A ceiling has to sit above the thing it bounds (a push over a slow link, a pack
+#   the remote takes time to accept) and below the way a hang is noticed today (1800s), and the only
+#   measured number in the entry is "under 30s", so ten times that is the defensible point; the whole
+#   reason the entry exists is that the number watching this script was 30x too large to be useful.
+#   What would change it: a report of a *legitimate* push - a first publish of a large tree, or a remote
+#   that genuinely takes minutes to accept a pack - exceeding 300s, in which case the number goes up for
+#   that caller through the flag, and the next entry to write is the one that measures pushes per tree.
 #
 # Usage
 # -----
@@ -222,6 +246,8 @@
 #                                                          # ship ungated over a head that was gated (122)
 #   bin/publish-public.sh --worktree DIR --message MSG --gate-lock-wait 60
 #                                                          # how long the gate may wait for the cargo lock (197)
+#   bin/publish-public.sh --worktree DIR --message MSG --remote-timeout 300
+#                                                          # ceiling on each git call to the remote (234)
 #
 # Files it runs, and what a copy of this script has to carry (friction item 225)
 # --------------------------------------------------------------------------------
@@ -272,6 +298,9 @@
 #                                     gate's output in a file - a caller that loses stdout (a timed-out
 #                                     call, a pipe through `tail -3`) still has the run's own words to
 #                                     read; the path is the first line every run prints
+# Environment every call to the remote is bounded by (234):
+#   FLEET_FILTER_PUBLISH_REMOTE_TIMEOUT 300  seconds any single git call to the remote may take before
+#                                     this script stops it and says so; --remote-timeout is its flag form
 # Environment the branch check reads, same shape (171):
 #   FLEET_FILTER_PUBLISH_BASE         1 (refuse a branch off main) | 0 (publish anyway, --allow-stale-base)
 # Environment the head-gate check reads, same shape (122):
@@ -395,6 +424,16 @@ case "$HEAD_GATE_POLICY" in
          exit 1 ;;
 esac
 
+# How long one git call to the remote may take before this script stops it (friction item 234). The entry
+# watched a push that the same commit pushes in under 30s run for ten minutes with no answer, because the
+# only clock on it was a session stall timer of 1800s. The two ceilings this script already states (197)
+# bound work the script does itself; this one bounds the calls that wait on somebody else's reply, and it
+# is stated on the line that makes the call so "nothing for a while" has a size the way 154 asked. 300s is
+# ten times the measured push and half the budget a caller usually gets; raise it for a tree whose pack the
+# remote genuinely takes minutes to accept. --remote-timeout is this variable's flag form.
+REMOTE_TIMEOUT="${FLEET_FILTER_PUBLISH_REMOTE_TIMEOUT:-300}"
+seconds_error "FLEET_FILTER_PUBLISH_REMOTE_TIMEOUT" "$REMOTE_TIMEOUT"
+
 # How long the export gate may wait for the shared cargo target before it calls the tree unmeasured
 # (friction-197). bin/check.sh's own default is 900s, which is right for a gate that *is* the job and
 # wrong for a step of a publish: a release that spends fifteen minutes queued behind another lane's build
@@ -496,15 +535,32 @@ resolve_token() {
     require_token "$TOKEN" "$TOKEN_SOURCE"
 }
 
+# The one way this script asks the remote for anything (friction item 234): `git`, wrapped in
+# `timeout $REMOTE_TIMEOUT`. Until now the only ceiling on a remote call was the session watchdog
+# watching from 1800s away, so a push that hung cost the whole round and never said so; a script that
+# states a ceiling for the work it does itself (197) has to state one for the work it waits on too.
+# Every remote call goes through here or through git_with_token below - the `git fetch` and
+# `git ls-remote` calls that used to call `git` directly now call this, which is the only way one number
+# can bound all of them. One verb is exempt and it is named rather than overlooked: `git clone` in step 0.
+# It is not a per-run cost like a fetch or a push - it happens once per worktree, and what it takes
+# depends on the size of the repository rather than on the release in front of the run - so giving it the
+# push's 300s would let a large tree fail at a number that was measured on something else. Local git calls
+# (`add`, `commit`, `rev-parse`, `checkout`, `reset`) are not remote calls and are not wrapped.
+
+remote_git() {  # [git args...] -> git, killed at REMOTE_TIMEOUT seconds; `git clone` is the exempt verb
+    timeout "$REMOTE_TIMEOUT" git "$@"
+}
+
 # The one way this script authenticates a git call over https: the token goes to git through the
 # environment and never into argv (bin/publish-site.sh:56), as `AUTHORIZATION: basic
 # base64(x-access-token:<token>)` - the password position, the slot a GitHub token belongs in (223).
+# The git it runs is a remote_git call, so a push cannot be both authenticated and unbounded (234).
 
 git_with_token() {
     GIT_CONFIG_COUNT=1 \
     GIT_CONFIG_KEY_0=http.extraheader \
     GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" \
-        git "$@"
+        remote_git "$@"
 }
 
 # What a failed push means, in the one clause its caller has to act on (friction-223). The old code had
@@ -514,6 +570,14 @@ git_with_token() {
 
 push_why() {  # RC OUTPUT -> the cause, or `git exited N` when nothing here matches
     local rc=$1 output=$2
+    # A call this script stopped is checked before git's words are read, because there are none: `timeout`
+    # answers 124 (137 when it had to escalate to KILL) and prints nothing of its own, so without this
+    # branch a hung remote would be reported as `git exited 124` with the ceiling that produced it left
+    # out - the exact invisibility friction item 234 was filed for.
+    if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then
+        echo "git exited ${rc}: stopped by this script after ${REMOTE_TIMEOUT}s, the ceiling it gives every call to the remote (--remote-timeout / FLEET_FILTER_PUBLISH_REMOTE_TIMEOUT) - git never answered, so this is a remote that is slow or unreachable, not a verdict on this tree (234)"
+        return 0
+    fi
     case "$output" in
         *'could not read Password'* | *'could not read Username'*)
             echo "git exited ${rc}: authentication - git had no usable credential from ${TOKEN_SOURCE}. A GitHub token is a *password*: send it as https://x-access-token:<token>@host/path (this script sends AUTHORIZATION: basic base64(x-access-token:<token>)), never as https://<token>@host/path, which names a user with no password (223)" ;;
@@ -530,17 +594,19 @@ push_why() {  # RC OUTPUT -> the cause, or `git exited N` when nothing here matc
     esac
 }
 
-PUSH_LINE=""   # the exact command the last push ran, minus the credential, so a failure can name it
+PUSH_LINE=""   # the exact command the last push ran, ceiling included and credential left out (234)
 PUSH_SAID=""   # git's own answer from that run, collapsed onto one line
 PUSH_WHY=""    # what push_why made of it; empty while the push succeeded
 
 # push_step [git push args...] -> one `git push --quiet`, printed before it runs (223), with git's
 # answer kept in $PUSH_SAID for whoever has to report it. It returns git's exit code instead of dying,
-# because one caller here has a second attempt to make; the ones that have none use push_must.
+# because one caller here has a second attempt to make; the ones that have none use push_must. The
+# printed command is the command - `timeout` and all (234) - for the reason 223 gives for printing the
+# push at all: a caller who copies it gets the behaviour the run had, not an unbounded one.
 
 push_step() {
     local args=("$@") output="" rc=0
-    PUSH_LINE="git push --quiet ${args[*]}"
+    PUSH_LINE="timeout ${REMOTE_TIMEOUT}s git push --quiet ${args[*]}"
     PUSH_SAID=""
     PUSH_WHY=""
     note "push: ${PUSH_LINE} (token: ${TOKEN_SOURCE})"
@@ -573,7 +639,7 @@ push_and_report() {
         # --force-with-lease compares against the branch's remote-tracking ref; a clone that last fetched
         # only `main` holds a stale one, so the lease fails on the very retry it exists to enable. The
         # fetch needs the same credentials, or git stops for a password.
-        note "fetch: git_with_token fetch --quiet origin ${BRANCH} (refreshes the ref the lease compares against; a branch the remote does not have yet is not an error, so its status is not read)"
+        note "fetch: timeout ${REMOTE_TIMEOUT}s git_with_token fetch --quiet origin ${BRANCH} (refreshes the ref the lease compares against; a branch the remote does not have yet is not an error, so its status is not read)"
         git_with_token fetch --quiet origin "$BRANCH" >/dev/null 2>&1 || true
         if ! push_step --force-with-lease "origin" "$BRANCH":"$BRANCH"; then
             # The lease answer is said before the second attempt runs: the old chain dropped it on its way
@@ -611,14 +677,14 @@ push_only() {
             die "push-only --pr: ${WORKTREE} has no branch '${BRANCH}' to push; the run that made the commit creates it (step 4a), so re-run that half or name the ref with --branch"
     else
         ref="main"
-        git fetch --quiet origin main || die "push-only: could not fetch origin/main from ${REMOTE}"
+        remote_git fetch --quiet origin main || die "push-only: could not fetch origin/main from ${REMOTE}"
         pushed_sha=$(git rev-parse --quiet --verify HEAD) ||
             die "push-only: ${WORKTREE} has no commit to push"
     fi
     # The head being replaced, asked of the remote rather than of a local guess - the rule 122 has always
     # applied to a normal run (a merged-and-deleted branch leaves a stale origin/<branch> behind, and an
     # empty answer means this push creates the ref instead of moving it).
-    remote_sha=$(git ls-remote origin "refs/heads/$ref" 2>/dev/null | awk 'NR == 1 { print $1 }') ||
+    remote_sha=$(remote_git ls-remote origin "refs/heads/$ref" 2>/dev/null | awk 'NR == 1 { print $1 }') ||
         die "push-only: could not ask the remote whether '${ref}' exists; refusing to move a ref it cannot see"
     # 122, read from the record instead of measured again (the call recorded in 232's header): a pass
     # belongs to the tree it was earned on, so the pass the replaced head carries is looked up, and so is
@@ -799,6 +865,8 @@ while [ $# -gt 0 ]; do
         # is refused.
         --gate-lock-wait) GATE_LOCK_WAIT=${2:?--gate-lock-wait needs a number of seconds}
             seconds_error "FLEET_FILTER_EXPORT_GATE_LOCK_WAIT" "$GATE_LOCK_WAIT"; shift 2 ;;
+        --remote-timeout) REMOTE_TIMEOUT=${2:?--remote-timeout needs a number of seconds}
+            seconds_error "FLEET_FILTER_PUBLISH_REMOTE_TIMEOUT" "$REMOTE_TIMEOUT"; shift 2 ;;
         --allow-stale-base) BASE_POLICY=0; shift ;;
         --allow-ungated-replace) HEAD_GATE_POLICY=0; shift ;;
         # The range is the header block: lines 3 to the end of the comment (98, then 105, then 131, then
@@ -900,7 +968,7 @@ fi
 # same way every hour afterwards. Reset first: this clone holds no work of its own.
 git reset --quiet --hard || die "could not reset the clone"
 git clean -q -fd -e .git || die "could not clean the clone"
-git fetch --quiet origin main || die "could not fetch origin/main"
+remote_git fetch --quiet origin main || die "could not fetch origin/main"
 
 # Whether to stack on the branch's existing head or cut fresh from origin/main, asked of the remote:
 # the local refs are shared state and may have moved or gone stale since the last run (a branch
@@ -910,10 +978,10 @@ git fetch --quiet origin main || die "could not fetch origin/main"
 # branch is known to be absent.
 STACK_ON=""
 if [ "$VIA_PR" -eq 1 ] && [ -n "$BRANCH" ]; then
-    REMOTE_REF=$(git ls-remote origin "refs/heads/$BRANCH" 2>&1) ||
+    REMOTE_REF=$(remote_git ls-remote origin "refs/heads/$BRANCH" 2>&1) ||
         die "could not ask the remote whether '$BRANCH' exists; refusing to cut the branch blind"
     if [ -n "$REMOTE_REF" ]; then
-        git fetch --quiet origin "$BRANCH" || die "could not fetch '$BRANCH' from the remote"
+        remote_git fetch --quiet origin "$BRANCH" || die "could not fetch '$BRANCH' from the remote"
         STACK_ON="origin/$BRANCH"
     fi
 fi

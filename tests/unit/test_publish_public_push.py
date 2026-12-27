@@ -53,6 +53,15 @@ line numbers that had already moved.** PR #203's fix commit replaced the `bin/re
 with the name of the check it points at - and `AHeaderCitesChecksNotLineNumbers` is the gate that keeps it
 that way, so the next row cannot quietly put a number back without an item to justify it.
 
+A seventh entry is pinned here for the same reason. **friction item 234: nothing bounded a call to the
+remote.** The same PR #209 run left a watchdog transcript whose `silent_for` climbed 9s -> 409s against a
+`stall_after` of 1800s while its push never completed and the commit `f799dc72` sat unpushed - a direct
+push of that commit takes under 30s - because the script states ceilings for the work it does itself (197)
+and had none for the work it waits on. `ARemoteCallThatCannotOutrunItsCeiling` pins the fix
+(`remote_git`, `--remote-timeout` / `FLEET_FILTER_PUBLISH_REMOTE_TIMEOUT`, and a killed call reported as a
+kill), and the two assertions in `APublishRunNamesEveryStep` and `APushThatFailsReportsWhatGitSaid` now
+name the ceiling as part of the push command, which is what they pin 223's wording against.
+
 The fixture is the sibling suites': the real script, a bare repository on disk as the public remote, and
 a `--export-dir` so step 1's exporter is not re-run (tests/unit/test_publish_public_gate.py,
 test_publish_public_stack.py, test_publish_public_cleanup.py).
@@ -84,6 +93,11 @@ SECRET = "ghs_" + "0123456789abcdef"
 MINTED = "ghs_" + "mintedtoken0123456789"
 GHP = "ghp_" + "personaltoken0123456789"
 PAT = "github_" + "pat_11ABCDEFG0123456789"
+
+# The shipped ceiling on a call to the remote (friction item 234). Spelled out rather than read back from
+# the script, the way the gate suite spells out `ceiling 1200s per step` and `60s waiting for the cargo
+# lock`: a test that derives the number from the file it is testing cannot notice the number changing.
+REMOTE_TIMEOUT = "300"
 
 
 def scratch():
@@ -249,6 +263,18 @@ def helper_rows(text):
     return rows
 
 
+def code_lines(text):
+    """The script's code lines, with blank lines, comment lines and inline comments removed.
+
+    `code_paths` needs the first two removed to tell a helper the script *runs* from one it merely names
+    (friction-225's distinction); cutting the inline comment too is the same rule one level down - a
+    command written inside a comment is not a command the run makes.
+    """
+    return [line.split("#", 1)[0].rstrip()
+            for line in text.splitlines()
+            if line.strip() and not line.lstrip().startswith("#")]
+
+
 def code_paths(script_text, from_variable=None):
     """Every `bin/<file>` the script's code names, optionally only those taken from one variable.
 
@@ -258,7 +284,7 @@ def code_paths(script_text, from_variable=None):
     itself defines (friction-225: every helper is found from REPO_ROOT, except the gate, which runs from
     the published clone).
     """
-    code = "\n".join(line for line in script_text.splitlines() if not line.lstrip().startswith("#"))
+    code = "\n".join(code_lines(script_text))
     if from_variable is None:
         found = re.findall(r"\bbin/([A-Za-z0-9._-]+\.(?:py|sh))", code)
     else:
@@ -360,17 +386,20 @@ class APublishRunNamesEveryStep(APublishRun):
                       "the push was announced but its result never was:\n%s" % self.out)
 
     def test_the_push_line_is_the_command_that_ran_and_never_carries_the_token(self):
-        """The push is named as the command git was given, with the credential left out of the text.
+        """The push is named as the command git was given, ceiling included, credential left out.
 
         The caller of friction-223 invented a command because the script never showed one; an invented
-        command is what produced the exit-128 push. Now the line is the command - and the token stays
-        out of it, because `base64` is not encryption and this output is what a release log keeps
+        command is what produced the exit-128 push. Now the line is the command - including the `timeout`
+        the command is wrapped in, which is the ceiling friction item 234 added and the reason a copied
+        command behaves like the run rather than like an unbounded push - and the token stays out of it,
+        because `base64` is not encryption and this output is what a release log keeps
         (bin/publish-site.sh:56 refuses even `-c` on the command line for the same reason).
         """
         announced = self.note_starting("push: ", self.out)
         self.assertIsNotNone(announced, self.out)
-        self.assertEqual("publish-public: push: git push --quiet --force-with-lease origin %s:%s "
-                         "(token: %s)" % (self.branch, self.branch, self.token_file), announced)
+        self.assertEqual("publish-public: push: timeout %ss git push --quiet --force-with-lease "
+                         "origin %s:%s (token: %s)"
+                         % (REMOTE_TIMEOUT, self.branch, self.branch, self.token_file), announced)
         self.assertNotIn(SECRET, self.out,
                          "the token value was printed; the header form exists so it never has to be")
 
@@ -653,8 +682,9 @@ class APushThatFailsReportsWhatGitSaid(APublishRun):
         self.assertIn("the remote was unreachable", failure)
         self.assertIn("git said: fatal:", failure,
                       "git's own message was dropped again: %s" % failure)
-        self.assertIn("publish-public: push: git push --quiet origin "
-                      "release/test-failing-push-start:release/test-failing-push-start", out,
+        self.assertIn("publish-public: push: timeout %ss git push --quiet origin "
+                      "release/test-failing-push-start:release/test-failing-push-start"
+                      % REMOTE_TIMEOUT, out,
                       "the failed command was never named:\n%s" % out)
 
 
@@ -996,7 +1026,10 @@ class APushOnlyAsksTheGateRecordBeforeItMoves(APublishRun):
         self.ungated = git(self.worktree, "rev-parse", "refs/heads/" + self.BRANCH)
 
     def test_it_refuses_the_unmeasured_commit_and_names_the_override_that_ships_it_anyway(self):
-        """Refuse first, before the token is spent; the override then pushes the very same commit."""
+        """Refuse the unmeasured commit before the token is spent, name the flag that ships it
+        anyway, and leave the remote ref where it was; rerun with `--allow-ungated-replace` and the
+        very same commit does move the ref, with the record saying out loud that its tree has no
+        recorded gate."""
         code, out = self.publish(None, message="", branch=self.BRANCH, flags=("--push-only",))
         self.assertEqual(1, code, out)
         self.assertIn("would replace a measured head with a commit no gate read", out)
@@ -1012,6 +1045,180 @@ class APushOnlyAsksTheGateRecordBeforeItMoves(APublishRun):
                                                      "refs/heads/" + self.BRANCH))
         self.assertIn("no recorded gate", out,
                       "the override pushed without saying what the record says about the tree\n%s" % out)
+
+
+class ARemoteCallThatCannotOutrunItsCeiling(APublishRun):
+    """friction-234: a call to the remote is bounded, and a bounded failure is named as one.
+
+    What the entry recorded, in its own words: `bin/publish-public.sh --worktree tmp/public-clone --pr
+    --branch release/cve-2026-155980` ran 10 minutes and never pushed the export it had already committed
+    (`f799dc72` existed in the clone, `origin/release/cve-2026-155980` stayed `c34e86f1`,
+    `tmp/export.sK7MVK` left behind); the transcript showed `silent_for` climbing 9s -> 409s while
+    `stall_after` is 1800s, so nothing in the lane can tell a hung push from a slow one inside a 600s
+    budget - a direct git push of that same commit to the same remote completes in under 30s
+    (tmp/worker-logs/pr-209-20261226T214512Z.log.watchdog:22; the entry's own repro,
+    `test $(grep -o 'stall_after=[0-9]*' <that file> | tail -1 | cut -d= -f2) -le 600`, exits 1 because
+    the number watching a publish is 1800, not 600).
+
+    The script had ceilings for the work it does itself - bin/check.sh's per-step TIMEOUT and the
+    cargo-lock wait (197) - and no ceiling at all for the work it waits on, which is the only kind that
+    can hang on somebody else's reply. One number now bounds it: `REMOTE_TIMEOUT`
+    (`FLEET_FILTER_PUBLISH_REMOTE_TIMEOUT` / `--remote-timeout`, 300s), applied by `remote_git()`, which
+    `git_with_token` runs its git through. Four things are pinned here: the switch (both spellings, plus
+    `--help`), the fact that no remote call escapes the ceiling, and what a push killed at it says.
+
+    The scope call, stated because it is one: `git clone` is exempt - named in `remote_git`'s own comment
+    and re-asserted below so the exemption cannot quietly grow - and the fetches and ls-remotes beside the
+    push are included even though the entry names only the push, because one number cannot bound "the
+    push" while the call next to it hangs unbounded.
+    """
+
+    # Every verb that talks to the remote, and the one the ceiling does not cover.
+    REMOTE_VERBS = ("fetch", "push", "ls-remote", "clone")
+    EXEMPT = {("git", "clone")}
+
+    def remote_calls(self):
+        """Every `(agent, verb)` pair for a git call to the remote the script's code can run.
+
+        Built from `code_lines`, so a command written in a comment is not counted as a call - the same
+        distinction `code_paths` draws for helper names (friction-225). The agent is what runs the verb:
+        `remote_git fetch`, `git_with_token push`, or a bare `git clone`.
+        """
+        with open(SCRIPT, encoding="utf-8") as handle:
+            text = handle.read()
+        found = []
+        for line in code_lines(text):
+            # `code_lines` unindents nothing, so test the line itself rather than its left edge. A pure
+            # string assignment (`PUSH_LINE="timeout 300s git push ..."`) is text the run prints for a
+            # caller to copy, not a command it runs - the assertion that pins that string is in
+            # APublishRunNamesEveryStep - while `output=$(git_with_token push ...)` is a real call and
+            # has to stay in the set, so only a quoted-value assignment is skipped.
+            if re.match(r"^\s*[A-Za-z_][A-Za-z0-9_]*=\"[^\"]*\"$", line):
+                continue
+            found += [(agent, verb) for agent, verb in
+                      re.findall(r"(?<![\w.-])(git|remote_git|git_with_token) (%s)\b"
+                                 % "|".join(self.REMOTE_VERBS), line)]
+        return found
+
+    def test_the_ceiling_is_one_number_and_reaches_the_script_two_ways(self):
+        """`--remote-timeout 7` and `FLEET_FILTER_PUBLISH_REMOTE_TIMEOUT=7` are one switch (154's rule).
+
+        The shipped default is pinned too, against the `REMOTE_TIMEOUT` constant above rather than read
+        back out of the line being tested - the way the gate suite pins `ceiling 1200s per step` - so a
+        value change cannot pass by having its test follow it.
+        """
+        code, out = self.publish(self.export_one, "publish with a flag ceiling",
+                                 "release/test-234-flag", flags=["--remote-timeout", "7"])
+        self.assertEqual(0, code, out)
+        env_code, env_out = self.publish(self.export_two, "publish with a variable ceiling",
+                                        "release/test-234-env",
+                                        env_extra={"FLEET_FILTER_PUBLISH_REMOTE_TIMEOUT": "7"})
+        self.assertEqual(0, env_code, env_out)
+        # The two runs push different branches, so what is compared is the ceiling each one printed - the
+        # same shape the gate suite uses, where the compared line is the gate command and its numbers.
+        ceiling = re.compile(r"push: (timeout \d+s) git push")
+        self.assertEqual(ceiling.search(out).group(1), ceiling.search(env_out).group(1),
+                         "--remote-timeout and FLEET_FILTER_PUBLISH_REMOTE_TIMEOUT do not agree:\n%s\n%s"
+                         % (out, env_out))
+        self.assertEqual("timeout 7s", ceiling.search(out).group(1))
+        self.assertIn("publish-public: push: timeout 7s git push --quiet", out)
+
+        with open(SCRIPT, encoding="utf-8") as handle:
+            declared = re.search(r'REMOTE_TIMEOUT="\$\{FLEET_FILTER_PUBLISH_REMOTE_TIMEOUT:-(\d+)\}"',
+                                 handle.read())
+        self.assertIsNotNone(declared, "the script no longer reads FLEET_FILTER_PUBLISH_REMOTE_TIMEOUT")
+        self.assertEqual(REMOTE_TIMEOUT, declared.group(1),
+                         "the shipped default moved without the test that names it")
+
+    def test_a_timeout_that_is_not_a_number_is_refused_by_both_spellings(self):
+        """`7x` and `soon` are typos, not values - the rule 154 set for `FLEET_FILTER_EXPORT_GATE=on`.
+
+        Refusing matters more here than anywhere else in the script: a ceiling that silently becomes empty
+        or `soon` turns every push into a `timeout: invalid time interval` failure.
+        """
+        code, out = self.publish(self.export_one, "publish with a bad flag",
+                                 "release/test-234-typo", flags=["--remote-timeout", "7x"])
+        self.assertNotEqual(0, code, "--remote-timeout accepted '7x'")
+        self.assertIn("FLEET_FILTER_PUBLISH_REMOTE_TIMEOUT must be a whole number of seconds, got '7x'",
+                      out)
+        self.assertIsNone(self.note_starting("push: ", out),
+                          "the refused run pushed anyway:\n%s" % out)
+
+        code, out = self.publish(self.export_one, "publish with a bad variable",
+                                 "release/test-234-typo",
+                                 env_extra={"FLEET_FILTER_PUBLISH_REMOTE_TIMEOUT": "soon"})
+        self.assertNotEqual(0, code, "the variable accepted 'soon'")
+        self.assertIn("FLEET_FILTER_PUBLISH_REMOTE_TIMEOUT must be a whole number of seconds, "
+                      "got 'soon'", out)
+        self.assertFalse(remote_has_branch(self.remote, "release/test-234-typo"),
+                         "a refused publish pushed a release it never validated")
+
+    def test_the_help_advertises_the_remote_timeout_switch(self):
+        """234's flag and variable are on `--help`, the way 154's, 171's, 122's and 197's are."""
+        code, out = run_cmd(["bash", SCRIPT, "--help"])
+        self.assertEqual(0, code, out)
+        for advertised in ("--remote-timeout", "FLEET_FILTER_PUBLISH_REMOTE_TIMEOUT", "friction item 234"):
+            self.assertIn(advertised, out, "--help does not mention %s" % advertised)
+
+    def test_no_remote_call_is_made_outside_the_ceiling(self):
+        """One ceiling, in one place, on every call - and the exemption stated instead of hidden.
+
+        This is the test that would have caught the entry: before it, `git_with_token` ran a bare `git`,
+        so nothing bounded a push at all. The ceiling may only be spelled once in the file (in
+        `remote_git`), every remote verb must be reached through `remote_git` or `git_with_token`, and the
+        one exempt verb - `git clone` - has to be named in the primitive that spares it, so a second
+        exemption cannot be added by silently calling something else bare.
+        """
+        with open(SCRIPT, encoding="utf-8") as handle:
+            text = handle.read()
+        calls = self.remote_calls()
+        self.assertTrue(calls, "the script makes no git call to the remote at all: the parse is wrong")
+        offenders = sorted(set(calls) - {("remote_git", verb) for verb in self.REMOTE_VERBS}
+                           - {("git_with_token", verb) for verb in self.REMOTE_VERBS} - self.EXEMPT)
+        self.assertEqual([], offenders,
+                         "git calls to the remote that no ceiling covers: %s" % offenders)
+        self.assertEqual([("git", "clone")],
+                         sorted(set(calls) & self.EXEMPT),
+                         "the exempt verb changed shape; say so here and in remote_git's comment")
+        self.assertIn("`git clone` is the exempt verb", script_function("remote_git"),
+                      "the exemption is no longer stated in the primitive that grants it (234)")
+        self.assertEqual(1, len(re.findall(r'\btimeout "\$REMOTE_TIMEOUT"',
+                                           "\n".join(code_lines(text)))),
+                         "the ceiling is spelled in more than one place; one number, one place (234)")
+
+    def test_a_push_that_outlives_the_ceiling_is_reported_as_a_kill(self):
+        """The entry's own failure, run for real: a git that never answers, and the answer that follows.
+
+        `push_step`, `git_with_token`, `remote_git` and `push_why` are the script's real code; the only
+        fake is `git` itself, an executable that sleeps five seconds with the ceiling set to one. Before
+        234 this run produced a ten-minute silence and, when it finally failed, `git exited 128` with no
+        hint that anything had stopped it; now the run prints the capped command, returns 124, and
+        `push_why` says the script stopped it at its own ceiling - which is not a verdict on the tree.
+        """
+        fake = write(os.path.join(self.tmp, "slowgit", "git"), "#!/bin/sh\nsleep 5\n", executable=True)
+        prelude = ("TOKEN=%s\nTOKEN_SOURCE=%s\nREMOTE_TIMEOUT=1\nexport PATH=%s:$PATH\n"
+                   "note() { printf 'publish-public: %%s\\n' \"$*\" >&2; }\n"
+                   % (SECRET, self.token_file, os.path.dirname(fake)))
+        program = "%s\n%s\n%s\n%s\n%s\npush_step origin release/234:release/234\nrc=$?\n" \
+                  "printf 'rc=%%s\\nPUSH_LINE=%%s\\nPUSH_WHY=%%s\\n' \"$rc\" \"$PUSH_LINE\" \"$PUSH_WHY\"\n" % (
+                      prelude,
+                      script_function("push_why"),
+                      script_function("remote_git"),
+                      script_function("git_with_token"),
+                      script_function("push_step"))
+        started = __import__("time").time()
+        code, out, _ = run_bash(program)
+        self.assertEqual(0, code, out)
+        self.assertLess(__import__("time").time() - started, 4.5,
+                       "the push ran the whole 5 seconds the fake git needs; the ceiling did not fire:\n%s"
+                       % out)
+        self.assertIn("rc=124", out, "timeout's exit code never reached the caller:\n%s" % out)
+        self.assertIn("PUSH_LINE=timeout 1s git push --quiet origin release/234:release/234", out,
+                      "the command the run printed is not the capped command it ran:\n%s" % out)
+        why = out.split("PUSH_WHY=", 1)[1].strip() if "PUSH_WHY=" in out else ""
+        for fragment in ("stopped by this script after 1s", "--remote-timeout",
+                         "FLEET_FILTER_PUBLISH_REMOTE_TIMEOUT", "not a verdict", "234"):
+            self.assertIn(fragment, why, "a killed push was reported as %r (234)" % why)
 
 
 if __name__ == "__main__":

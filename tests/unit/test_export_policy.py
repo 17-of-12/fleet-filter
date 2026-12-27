@@ -49,6 +49,7 @@ ESTATE = "192" + ".168.7.226"
 ESTATE_OTHER = "192" + ".168.6.9"
 PRIVATE_WEB_HOST = "tool" + "box01"                  # published as `lab-web01`
 CHECKOUT = "/home/" + "user/projects/fleet-filter"   # published as `<repository>`
+PRIVATE_PROXY_RANGE = "192" + ".168.0.0/16"          # published as `10.30.0.0/16`
 
 
 def exporter_present():
@@ -1842,6 +1843,137 @@ class IsTextTest(unittest.TestCase):
                       "the rewrite mapped the address to the wrong public form")
         self.assertEqual([], self.mod.verify(dest),
                          "verify() still refuses something after the rewrite: %s")
+
+
+@unittest.skipUnless(exporter_present(), "the exporter is not published; this test covers it only")
+class RerenderedTopologyInputsTest(unittest.TestCase):
+    """The re-rendered policies come from the renderer's record, and the export keeps no copy (friction-235).
+
+    `bin/export-public.py` used to answer one question twice. `bin/render-topology.py` records the inputs
+    each shipped example was rendered with (that record is friction-233's fix), and the exporter kept a
+    second table beside it, shaped as `(host, cert, key, proxies)` tuples instead of the renderer's
+    dicts. The two disagreed about behind-lb-plain: the renderer and the committed policy say
+    `PRIVATE_PROXY_RANGE`, and the exporter's row said `10.30.0.0/16` - the value `REWRITES` turns that
+    CIDR into, written out by hand. Both readings were defensible and the entry still cost a `git log`
+    plus a published-tree comparison to work out which one was canonical, because nothing compared the
+    pair: `tests/unit/test_topologies.py` checks the committed policy against the committed renderer, and
+    the published copy of that test checks the published policy against the published renderer. The
+    policy the export writes was the one artefact whose inputs no test read.
+
+    The fix deletes the second answer rather than correcting it - `rerender()` already imports the
+    exported `bin/render-topology.py` in order to render with it, and that module is the record - so this
+    class checks the relationship instead of the value. Correcting the constant alone would have left the
+    same failure one rename away: a copy has to be re-copied forever, and the copy that gets checked is
+    not the copy that ships. What would change the call: an export that ships policies rendered from
+    something other than `bin/render-topology.py` - a generated example set, say - in which case the
+    second answer is real and belongs behind a name that says so, not beside this function.
+    """
+
+    # The three files a re-render reads: the renderer, the detection renderer it imports, and the
+    # signature store whose hash every policy records. Nothing else can change a rendered policy.
+    INPUT_FILES = ("bin/render-topology.py", "bin/render-gateway-detection.py",
+                   "controller/signatures/signatures.yaml")
+    # The two ways a destination can hold them - as this checkout carries them, and as the export
+    # publishes them - and both are checked, for the reason `setUpClass` gives.
+    DESTS = ("private", "published")
+
+    @classmethod
+    def setUpClass(cls):
+        """Build both destinations and record, for each, what a render of its own inputs produces.
+
+        `published` is `main()`'s actual state at the moment it calls `rerender()`: the extracted files
+        with `REWRITES` applied, done here with the exporter's own `rewrite()` over three files rather
+        than the 68.0s full export `published_paths()` quotes. `private` is the same files unmapped.
+        Two destinations are the point: with only the published one, a hand-copied table and the
+        renderer's record agree by luck and the test cannot tell them apart, while an unmapped
+        destination is the case where a copied value and a read value are different strings.
+        """
+        cls.mod = load_exporter()
+        scratch = os.path.join(ROOT, "tmp") if os.path.isdir(os.path.join(ROOT, "tmp")) else None
+        cls._tmps, cls.dests, cls.renderers, cls.expected = [], {}, {}, {}
+        stamp = cls.mod.commit_stamp()
+        for kind in cls.DESTS:
+            work = tempfile.TemporaryDirectory(prefix="ff-rerender-%s-" % kind, dir=scratch)
+            cls._tmps.append(work)
+            dest = cls.dests[kind] = pathlib.Path(work.name)
+            for rel in cls.INPUT_FILES:
+                target = dest / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(pathlib.Path(os.path.join(ROOT, *rel.split("/"))).read_text())
+            if kind != "private":
+                cls.mod.rewrite(dest)
+            renderer = cls.renderers[kind] = cls.load_module(dest / "bin" / "render-topology.py")
+            cls.expected[kind] = {}
+            for name, example in renderer.EXAMPLE_INPUTS.items():
+                (dest / "deploy" / "topologies" / name).mkdir(parents=True, exist_ok=True)
+                cls.expected[kind][name] = renderer.render_policy(
+                    name, example["host"], example["backend"], cert=example["cert"],
+                    key=example["key"], trusted_proxies=tuple(example["trusted_proxies"]),
+                    source_commit="export", generated_at=stamp,
+                )
+
+    @classmethod
+    def tearDownClass(cls):
+        """Remove the two scratch trees the class built."""
+        for work in cls._tmps:
+            work.cleanup()
+
+    @staticmethod
+    def load_module(path):
+        """Import one of the `bin/` scripts, whose names are not valid module identifiers."""
+        spec = importlib.util.spec_from_file_location("ff_rerender_" + path.stem, path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_the_export_keeps_no_input_table_of_its_own(self):
+        """The exporter has no `EXAMPLE_INPUTS`, so the renderer's record is the only answer.
+
+        A module-level assignment is what a duplicate looks like, whichever name it wears; the sibling
+        test below catches a wrong value, and this one catches the copy coming back at all - the shape
+        friction-235 was filed against.
+        """
+        source = pathlib.Path(os.path.join(ROOT, "bin", "export-public.py")).read_text()
+        assigned = [getattr(target, "id", None)
+                    for node in ast.parse(source).body if isinstance(node, ast.Assign)
+                    for target in node.targets]
+        self.assertNotIn("EXAMPLE_INPUTS", assigned,
+                         "bin/export-public.py restates the shipped topology inputs instead of reading "
+                         "them from bin/render-topology.py, which is friction-235")
+        self.assertIn("render-topology.py", source,
+                      "bin/export-public.py no longer imports the renderer it re-renders from")
+
+    def test_every_shipped_policy_is_a_render_of_the_inputs_the_renderer_records(self):
+        """Whatever `rerender()` writes, it writes from the `bin/render-topology.py` in the same tree.
+
+        Checked in both destinations and for every topology the renderer records, so a value that
+        matches one table and not the other cannot pass by covering one case.
+        """
+        for kind in self.DESTS:
+            with self.subTest(destination=kind):
+                dest = self.dests[kind]
+                written = self.mod.rerender(dest)
+                self.assertEqual(sorted(self.expected[kind]), sorted(written),
+                                 "%s: rerender() wrote a different set of topologies than the "
+                                 "renderer records" % kind)
+                for name, expected in self.expected[kind].items():
+                    path = dest / "deploy" / "topologies" / name / "policy.toml"
+                    self.assertEqual(
+                        expected, path.read_text(),
+                        "%s: deploy/topologies/%s/policy.toml is not a render of the inputs "
+                        "bin/render-topology.py in that tree records" % (kind, name))
+
+    def test_the_published_policies_hold_no_forbidden_token(self):
+        """The published-side render is what `verify()` is meant to pass, not merely compile.
+
+        This is the assertion that turns `10.30.0.0/16` from an argument into a checked fact: a policy
+        rendered from the unmapped address is a refused export, so the value the export ships has to be
+        the mapped one, and the only way to be sure of that is to ask the exporter's own `verify()`.
+        """
+        dest = self.dests["published"]
+        self.mod.rerender(dest)
+        self.assertEqual([], self.mod.verify(dest),
+                         "the re-rendered policies publish something the export itself refuses")
 
 
 @unittest.skipUnless(exporter_present(), "the exporter is not published; this test covers it only")

@@ -13,9 +13,12 @@ Three things are checked, and each has already been the failure mode somewhere i
     available.
 """
 
+import contextlib
 import importlib.util
 import inspect
+import io
 import re
+import shlex
 import subprocess
 import tempfile
 import unittest
@@ -25,29 +28,6 @@ REPO = Path(__file__).resolve().parents[2]
 RENDERER = REPO / "bin" / "render-topology.py"
 TOPOLOGIES_DIR = REPO / "deploy" / "topologies"
 GATEWAY = Path.home() / ".cache" / "fleet-filter-gateway" / "target" / "release" / "fleet-filter-gateway"
-
-# The arguments each shipped example was rendered with. Kept here rather than in the policy file so a
-# re-render in a test cannot quietly adopt different inputs.
-EXAMPLE_INPUTS = {
-    "edge-tls": {
-        "host": "gateway.example.edu",
-        "cert": "/etc/fleet-filter/tls/gateway.crt",
-        "key": "/etc/fleet-filter/tls/gateway.key",
-        "trusted_proxies": (),
-    },
-    "behind-lb-plain": {
-        "host": "origin.example.edu",
-        "cert": None,
-        "key": None,
-        "trusted_proxies": ("10.0.0.0/8", "10.30.0.0/16"),
-    },
-    "behind-lb-tls": {
-        "host": "origin.example.edu",
-        "cert": "/etc/fleet-filter/tls/pool.crt",
-        "key": "/etc/fleet-filter/tls/pool.key",
-        "trusted_proxies": ("10.0.0.0/8",),
-    },
-}
 
 # Both the policy table and the generated detection block record when they were rendered.
 VOLATILE = re.compile(r"^(generated_at|source_commit) = |^#\s+generated_at: ")
@@ -59,6 +39,16 @@ def load_renderer():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+# The arguments each shipped example was rendered with, read from the renderer itself.
+#
+# They used to be a dict written here (friction-233), which made this file the only place the shipped
+# command lines existed: a re-render meant reading the test or the last re-render's commit message to
+# learn what the tool already does. Restating them here would recreate the duplicate the item was about,
+# and it would not strengthen anything - every render below is compared against a committed policy, so
+# a wrong value in the renderer's table still fails the drift test, it just fails with a better message.
+EXAMPLE_INPUTS = load_renderer().EXAMPLE_INPUTS
 
 
 def without_volatile_fields(text):
@@ -253,6 +243,97 @@ class CLIOutTest(unittest.TestCase):
             )
             self.assertEqual(rc, 0)
             self.assertIn("[detection]", out.read_text())
+
+
+class CLIRecordedInputsTest(unittest.TestCase):
+    """A render that names only the topology reproduces the shipped example (friction-233).
+
+    The reported failure was `bin/render-topology.py --topology behind-lb-plain --out <path>` exiting 2
+    with "needs at least one --trusted-proxy prefix" - and the same for the two TLS profiles, which
+    want --cert/--key - while `--list` printed three names with none of their inputs. So a store edit,
+    which forces all three re-renders, cost a round of recovering command lines from this file or from
+    the last re-render's commit message. The inputs now live in the renderer and every omitted flag
+    falls back to them, which makes the printed line and the runnable line one thing: this class runs
+    exactly what `--list` prints, so a command that only looks right cannot survive.
+    """
+
+    def setUp(self):
+        """Load the renderer and read the shipped examples once for the four checks."""
+        self.renderer = load_renderer()
+        self.shipped = {
+            name: (TOPOLOGIES_DIR / name / "policy.toml").read_text()
+            for name in EXAMPLE_INPUTS
+        }
+
+    def render_via_cli(self, argv, tmp, name):
+        """Run `argv` through main() writing under `tmp`, and return what was written."""
+        out = Path(tmp) / name / "policy.toml"
+        self.assertEqual(self.renderer.main(argv + ["--out", str(out)]), 0,
+                         "main(%s) exited non-zero" % " ".join(argv))
+        return out.read_text()
+
+    def test_every_topology_has_recorded_inputs(self):
+        """The topology table and the inputs table describe the same shapes.
+
+        Adding a fourth topology without recording how its example is rendered is the failure this
+        catches; before friction-233 the two tables lived in two files and nothing compared them.
+        """
+        self.assertEqual(set(EXAMPLE_INPUTS), set(self.renderer.TOPOLOGIES))
+
+    def test_a_bare_render_of_each_topology_reproduces_the_shipped_file(self):
+        """The reported command - topology and --out, nothing else - exits 0 and writes that policy."""
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in EXAMPLE_INPUTS:
+                with self.subTest(topology=name):
+                    text = self.render_via_cli(["--topology", name], tmp, name)
+                    self.assertEqual(without_volatile_fields(text),
+                                     without_volatile_fields(self.shipped[name]))
+
+    def test_an_explicit_flag_wins_and_the_rest_still_comes_from_the_record(self):
+        """Overriding one input must not lose the others - the shape bin/publish-policies.py renders.
+
+        A host that changes its identity still gets its recorded certificate and trusted proxies, and an
+        override that contradicts the topology (a proxy on the edge profile) is still refused, because
+        the fallback fills arguments rather than relaxing render_policy()'s checks.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            text = self.render_via_cli(
+                ["--topology", "behind-lb-tls", "--host", "ff-apache02"], tmp, "behind-lb-tls"
+            )
+            self.assertIn('version = "behind-lb-tls-ff-apache02"', text)
+            self.assertIn('tls_cert = "/etc/fleet-filter/tls/pool.crt"', text)
+            self.assertIn('trusted_proxies = ["10.0.0.0/8"]', text)
+
+    def test_list_prints_a_command_for_every_topology_and_that_command_renders_it(self):
+        """--list is executable: each printed command, re-pointed at a temp file, produces that file.
+
+        Checking the string alone would let it drift into something plausible but wrong, which is the
+        state friction-233 reported - so the captured line is parsed and run instead of eyeballed.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            captured = io.StringIO()
+            with contextlib.redirect_stdout(captured):
+                self.assertEqual(self.renderer.main(["--list"]), 0)
+            lines = captured.getvalue().splitlines()
+            # The paths it prints are this repo's paths, not literals copied from a document.
+            self.assertEqual(str(RENDERER.relative_to(REPO)), self.renderer.CLI_PATH)
+            self.assertEqual(str(TOPOLOGIES_DIR.relative_to(REPO)), self.renderer.SHIPPED_DIR)
+            for name in EXAMPLE_INPUTS:
+                with self.subTest(topology=name):
+                    self.assertIn("%-16s %s" % (name, self.renderer.TOPOLOGIES[name]["summary"]), lines)
+                    commands = [
+                        line.strip() for line in lines
+                        if line.strip().startswith("%s --topology %s " % (self.renderer.CLI_PATH, name))
+                    ]
+                    self.assertEqual(len(commands), 1, "expected one command line for %s" % name)
+                    argv = shlex.split(commands[0])
+                    self.assertEqual(
+                        argv[-2:], ["--out", "%s/%s/policy.toml" % (self.renderer.SHIPPED_DIR, name)],
+                        "the printed command does not write the shipped file for %s" % name,
+                    )
+                    text = self.render_via_cli(argv[1:-2], tmp, name)
+                    self.assertEqual(without_volatile_fields(text),
+                                     without_volatile_fields(self.shipped[name]))
 
 
 class CLIDefaultsTest(unittest.TestCase):

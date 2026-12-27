@@ -13,8 +13,22 @@ see and what it must be told.
 ## Render one
 
 ```
-bin/render-topology.py --list
+bin/render-topology.py --list          # the three shapes, and the command that re-renders each
 
+bin/render-topology.py --topology behind-lb-plain \
+  --source-commit "$(git rev-parse --short HEAD)" \
+  --out deploy/topologies/behind-lb-plain/policy.toml
+```
+
+Every input a shipped example takes - `--host`, `--backend`, `--cert`, `--key`, `--trusted-proxy` - is
+recorded in the renderer itself (`EXAMPLE_INPUTS`) and printed by `--list`, so an omitted flag means
+"the recorded value" and a signature-store edit costs one command per file rather than a search for the
+command line (friction-233: those inputs existed only in `tests/unit/test_topologies.py` and in the
+previous re-render's commit message, so the tool that renders them could not say how). Only
+`--source-commit` is never recorded: it names the tree being rendered from, so it differs at every
+render. A host passes the flags it really changes and inherits the rest:
+
+```
 bin/render-topology.py --topology behind-lb-plain \
   --host origin.example.edu \
   --backend http://127.0.0.1:8080 \

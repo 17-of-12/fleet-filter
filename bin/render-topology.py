@@ -98,6 +98,79 @@ TOPOLOGIES = {
 }
 
 
+# Where the shipped examples live, and what the tool is called, both repo-relative, so a command the
+# renderer prints is written the way the docs and the re-render commits write it.
+CLI_PATH = "bin/render-topology.py"
+SHIPPED_DIR = "deploy/topologies"
+
+# The arguments each shipped example was rendered with.
+#
+# Friction-233: this record used to live in tests/unit/test_topologies.py, and before that only in the
+# message of whichever commit re-rendered the examples last. The tool that renders the examples was the
+# one thing that did not know how they are rendered: `--topology behind-lb-plain` with no other flags
+# exited 2 asking for --trusted-proxy, the TLS profiles exited 2 asking for --cert/--key, and `--list`
+# printed three names without one input attached - so every store edit, which forces all three
+# re-renders, cost a round of recovering a command line from the test file or the git log.
+#
+# The call: the renderer owns the inputs of the *shipped examples* and an omitted flag means "use the
+# recorded value". A real host still passes its own --host/--cert/--key/--trusted-proxy - that is how
+# bin/publish-policies.py renders from config/hosts.yaml - and an explicit flag always beats the
+# record. Nothing here softens render_policy()'s rules: it still refuses a certificate on a profile
+# that terminates nothing and a proxy on the edge profile, so a fallback can only ever hand back a
+# value that topology accepts. What would change it: a fourth shipped example - add it here and to
+# TOPOLOGIES, and test_every_topology_has_recorded_inputs is what makes the omission visible.
+EXAMPLE_INPUTS = {
+    "edge-tls": {
+        "host": "gateway.example.edu",
+        "backend": "http://127.0.0.1:8080",
+        "cert": "/etc/fleet-filter/tls/gateway.crt",
+        "key": "/etc/fleet-filter/tls/gateway.key",
+        "trusted_proxies": (),
+    },
+    "behind-lb-plain": {
+        "host": "origin.example.edu",
+        "backend": "http://127.0.0.1:8080",
+        "cert": None,
+        "key": None,
+        "trusted_proxies": ("10.0.0.0/8", "10.30.0.0/16"),
+    },
+    "behind-lb-tls": {
+        "host": "origin.example.edu",
+        "backend": "http://127.0.0.1:8080",
+        "cert": "/etc/fleet-filter/tls/pool.crt",
+        "key": "/etc/fleet-filter/tls/pool.key",
+        "trusted_proxies": ("10.0.0.0/8",),
+    },
+}
+
+
+def example_argv(topology_name):
+    """The recorded inputs for one shipped example, as the argument list that reproduces it.
+
+    The single place the shipped command lines are written down; `--list` prints them and
+    tests/unit/test_topologies.py runs them, so the line an operator copies is the line that was checked.
+    `--source-commit` is deliberately absent from every form of it: it names the tree being rendered
+    from, so it differs at each render and cannot be recorded here.
+    """
+    if topology_name not in EXAMPLE_INPUTS:
+        raise ValueError("no recorded inputs for topology %r; choose one of %s"
+                         % (topology_name, ", ".join(sorted(EXAMPLE_INPUTS))))
+    example = EXAMPLE_INPUTS[topology_name]
+    argv = ["--topology", topology_name, "--host", example["host"], "--backend", example["backend"]]
+    for flag in ("cert", "key"):
+        if example[flag]:
+            argv += ["--%s" % flag, example[flag]]
+    for prefix in example["trusted_proxies"]:
+        argv += ["--trusted-proxy", prefix]
+    return argv
+
+
+def example_command(topology_name, out=None):
+    """One line of shell: the command that re-renders `topology_name`'s shipped example."""
+    return " ".join([CLI_PATH] + example_argv(topology_name)
+                    + ["--out", out or "%s/%s/policy.toml" % (SHIPPED_DIR, topology_name)])
+
+
 def load_detection_renderer():
     """Import bin/render-gateway-detection.py, whose name is not a valid module identifier."""
     spec = importlib.util.spec_from_file_location("render_gateway_detection", RENDERER)
@@ -243,6 +316,32 @@ def render_policy(topology_name, host, backend, cert=None, key=None, trusted_pro
     return "\n".join(header + body) + "\n" + detection_section + "\n"
 
 
+def resolve_arguments(args):
+    """Fill the arguments the caller left out from EXAMPLE_INPUTS (friction-233).
+
+    An omitted flag means "the value the shipped example of that topology uses", which is what makes
+    `--topology behind-lb-plain --out ...` work instead of exiting 2; an explicit flag always wins, and
+    render_policy() re-checks every value against the topology, so a fallback cannot smuggle in a
+    combination the profile refuses. Raises ValueError for a topology with no record, in the same words
+    render_policy() uses, so `main()` prints one message and exits 2 either way.
+    """
+    if args.topology not in EXAMPLE_INPUTS:
+        raise ValueError("unknown topology %r; choose one of %s"
+                         % (args.topology, ", ".join(sorted(TOPOLOGIES))))
+    example = EXAMPLE_INPUTS[args.topology]
+    return {
+        "host": args.host or example["host"],
+        "backend": args.backend or example["backend"],
+        "cert": args.cert if args.cert is not None else example["cert"],
+        "key": args.key if args.key is not None else example["key"],
+        "trusted_proxies": tuple(args.trusted_proxy) or tuple(example["trusted_proxies"]),
+        "bind": args.bind,
+        "spool_dir": args.spool_dir,
+        "map_path": args.map_path,
+        "source_commit": args.source_commit,
+    }
+
+
 def build_parser():
     """Build the argument parser, apart from parsing, so the shipped defaults are inspectable.
 
@@ -250,14 +349,29 @@ def build_parser():
     by running a render. Friction-139 is the cost: the CLI's --spool-dir default disagreed with
     render_policy()'s own default and nothing could say so without rendering twice. tests/unit/
     test_topologies.py now compares these defaults against render_policy()'s signature.
+
+    The site arguments carry no literals any more (friction-233). --host used to default to
+    "gateway.example.edu" for every topology - so rendering behind-lb-tls without --host stamped an
+    edge hostname onto an origin policy - and --cert/--key/--trusted-proxy had no default at all, which
+    is why a re-render of a profile that needs them exited 2. They now default to "unspecified" (None,
+    or [] for the repeatable flag) and resolve_arguments() fills them from the recorded example, because
+    the right default depends on the topology and argparse fills defaults before it knows that.
     """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--list", action="store_true", help="list the shipped topologies")
+    parser.add_argument("--list", action="store_true",
+                        help="list the shipped topologies and the command that re-renders each")
     parser.add_argument("--topology", help="which topology to render")
-    parser.add_argument("--host", default="gateway.example.edu", help="site identity for the version string")
-    parser.add_argument("--backend", default="http://127.0.0.1:8080", help="upstream origin")
-    parser.add_argument("--cert", help="certificate path (topologies that terminate TLS)")
-    parser.add_argument("--key", help="key path (topologies that terminate TLS)")
+    parser.add_argument("--host",
+                        help="site identity for the version string; defaults to the recorded host of "
+                             "that topology's shipped example")
+    parser.add_argument("--backend",
+                        help="upstream origin; defaults to the recorded backend of that topology's "
+                             "shipped example")
+    parser.add_argument("--cert",
+                        help="certificate path (topologies that terminate TLS); defaults to the "
+                             "recorded certificate")
+    parser.add_argument("--key",
+                        help="key path (topologies that terminate TLS); defaults to the recorded key")
     parser.add_argument(
         "--trusted-proxy",
         action="append",
@@ -280,31 +394,28 @@ def build_parser():
 
 
 def main(argv=None):
-    """Command line entry point: `--list`, or render one topology to stdout or `--out`."""
+    """Command line entry point: `--list`, or render one topology to stdout or `--out`.
+
+    Every argument left out is filled from EXAMPLE_INPUTS, so re-rendering a shipped example is
+    `bin/render-topology.py --topology <name> --out <path>` and `--list` prints that line for all three
+    (friction-233: the inputs used to live only in the test, so the tool could not say its own command).
+    """
     parser = build_parser()
     args = parser.parse_args(argv)
 
     if args.list:
+        # The name and the summary are what to pick; the line under each is how to render it. Names
+        # alone were the complaint: the inputs were the part that had to be recovered from a test.
         for name in sorted(TOPOLOGIES):
             print("%-16s %s" % (name, TOPOLOGIES[name]["summary"]))
+            print("  %s" % example_command(name))
         return 0
 
     if not args.topology:
         parser.error("--topology is required unless --list is given")
 
     try:
-        rendered = render_policy(
-            args.topology,
-            args.host,
-            args.backend,
-            cert=args.cert,
-            key=args.key,
-            trusted_proxies=args.trusted_proxy,
-            bind=args.bind,
-            spool_dir=args.spool_dir,
-            map_path=args.map_path,
-            source_commit=args.source_commit,
-        )
+        rendered = render_policy(args.topology, **resolve_arguments(args))
     except ValueError as error:
         print("render-topology: %s" % error, file=sys.stderr)
         return 2
