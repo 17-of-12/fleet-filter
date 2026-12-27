@@ -4,8 +4,9 @@
 # The gap this closes: the agent session opens the pull request, then must review, verify and merge it
 # with whatever time it has left. It usually has none, so pull requests sat open until a person
 # merged them (#12, #13 and #15 did). The review is the part that must not be rushed, so it gets its
-# own session, on its own timer, with a budget of its own - and the queue is simply "open PRs whose
-# gate is green and which have no verdict".
+# own session, on its own timer, with a budget of its own - and the queue is the pull requests
+# themselves: the four modes the selector answers - review, merge, machine, and gate (friction-236:
+# a release pull request with a red gate is work, and this lane is the only one that can repair it).
 #
 # Usage: pr-review-worker.sh [--dry-run] [--timeout SECONDS]
 
@@ -117,6 +118,13 @@ elif [ "$QUEUE_STATUS" -ne 0 ]; then
 fi
 PR=${SELECTED%% *}
 MODE=${SELECTED##* }
+
+# The four modes come from classify() in bin/prs-needing-review.py. `machine` and `merge` are answered
+# without an agent below, because neither needs a judgement: a pinned version bump is a rule, and a
+# posted pass only needs its merge. `gate` - a release pull request whose gate came back red
+# (friction-236, #209) - has no branch here on purpose: repairing a red gate is stage 3 of a session
+# (fix in the private tree, republish the same branch, post the verdict on the commit the packet was
+# built from), so it falls through to the session path with the same budget a `review` gets.
 
 # Whatever happens below, this lane's claim on the pull request ends with the session. A claim left
 # behind is only removed once it is 90 minutes old (pr-needing-review.py), so a killed worker would

@@ -6,6 +6,7 @@ import io
 import json
 import os
 import pathlib
+import shutil
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -50,10 +51,40 @@ class Queue(unittest.TestCase):
         ok, _ = QUEUE.classify(pull(author="a-person"), state())
         self.assertFalse(ok)
 
-    def test_a_red_or_missing_gate_is_refused(self):
-        """There is no point reviewing a tree that has not passed the gate."""
-        self.assertFalse(QUEUE.classify(pull(), state(gate="failure"))[0])
-        self.assertFalse(QUEUE.classify(pull(), state(gate=None))[0])
+    def test_a_gate_that_failed_is_work_and_not_a_refusal(self):
+        """Friction-236: #209 spent seven hours at gate=failure and the queue named nothing.
+
+        The rule was "a red tree is not worth reviewing". For a release pull request that made a red
+        gate ownerless: the repair is stage 3 of a review session (fix in the private tree,
+        `bin/publish-public.sh --branch <head branch>`, `bin/publish-review.py --head <packet sha>`),
+        and stage 3 only runs on a pull request this queue is willing to name. The two paths that could
+        move it without a review are closed too - `bin/publish-if-drift.sh` refuses to publish while a
+        `release/cve-*` pull request is open, and `bin/close-published-releases.py` waits
+        `FLEET_FILTER_RELEASE_STALE_HOURS=24` - so the goal `pr-verdicts` stayed violated for seven
+        hours on a head whose fix already existed in private.
+        """
+        self.assertEqual(QUEUE.classify(pull(), state(gate="failure")), (True, "gate"))
+
+    def test_a_pass_on_a_red_gate_is_offered_as_gate_work_not_as_a_merge(self):
+        """A pass cannot merge while its gate is red, so `merge` would only end the tick in a refusal.
+
+        `bin/publish-review.py --merge-only` exits on `cannot merge: agent-review=success,
+        gate=failure`, so the mode this returns decides whether the lane republishes the branch or
+        dies on a merge that can never land.
+        """
+        self.assertEqual(QUEUE.classify(pull(), state(gate="failure", verdict="success")),
+                         (True, "gate"))
+
+    def test_a_gate_that_has_not_concluded_is_waited_on(self):
+        """The half of the old rule that stays: no conclusion is not the same as a failed one.
+
+        Queued, running, or absent - there is nothing to read yet, and a verdict on a tree CI has not
+        finished checking is a guess. `bin/publish-review.py` answers the same way (exit 4, `not
+        mergeable yet`) instead of merging an unfinished check.
+        """
+        ok, why = QUEUE.classify(pull(), state(gate=None))
+        self.assertFalse(ok)
+        self.assertIn("missing", why)
 
     def test_a_misnamed_branch_is_refused(self):
         """An App-authored branch that is neither `release/*` nor `signatures:` is not release work.
@@ -123,6 +154,22 @@ class DependabotBumps(unittest.TestCase):
 class Selection(unittest.TestCase):
     """The queue names one pull request, and the failure timer must not name the same one forever."""
 
+    def setUp(self):
+        """Pin the state directory so a live claim on this host cannot answer the test (friction-237).
+
+        main() asks claim() about every candidate, and claim() reads FLEET_FILTER_STATE from the
+        environment (default /var/lib/fleet-filter). With it unset, the test suite asked the live
+        queue whether the work-in-progress pull request was claimed - and on the host running a
+        session, it always was: the timed-out session's claim of PR 209 answered (1, "") to the
+        test that pins the queue answering `209 gate`, while CI (no claims) passed it. Only the
+        published-leftover test isolated the directory; every other Selection test inherits one now.
+        """
+        state_dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, state_dir, ignore_errors=True)
+        patcher = mock.patch.dict(os.environ, {"FLEET_FILTER_STATE": state_dir})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def _select(self, pulls, states):
         """What the queue prints and returns, with the three API calls replaced by given answers."""
         with mock.patch.object(QUEUE, "token", return_value="t"), \
@@ -174,6 +221,29 @@ class Selection(unittest.TestCase):
                 code, out = self._select([leftover, fresh],
                                          {"sha-31": state(), "sha-32": state()})
         self.assertEqual((code, out), (0, "32 review"))
+
+    def test_a_red_gate_release_pr_is_the_one_the_queue_names(self):
+        """The #209 case end to end: the queue answers `209 gate` instead of exiting 1 on nothing.
+
+        The ledger's repro for friction-236 was `bin/prs-needing-review.py` - exit 1, no output - while
+        #209 sat open with a red gate. The queue's answer is what triggers stage 3, so an empty answer
+        is the defect, not a detail of the report.
+        """
+        red = pull(number=209, branch="release/cve-2026-155980",
+                   title="signatures: CVE-2026-155980", sha="sha-209")
+        self.assertEqual(self._select([red], {"sha-209": state(gate="failure")}), (0, "209 gate"))
+
+    def test_a_red_gate_backs_off_the_way_a_review_does(self):
+        """A red gate the lane cannot fix must not buy a fresh session on every tick.
+
+        `gate` is not exempt the way `merge` is: merging is free, a session is not. The failure timer
+        already covers a head whose session just failed, so the cheapest repair - post the verdict the
+        session wrote, then re-cut or republish - is what stops the loop spinning.
+        """
+        red = pull(number=209, branch="release/cve-2026-155980",
+                   title="signatures: CVE-2026-155980", sha="sha-209")
+        states = {"sha-209": state(gate="failure", verdict="failure", finished=minutes_ago(5))}
+        self.assertEqual(self._select([red], states), (1, ""))
 
     def test_a_pass_waiting_only_on_a_merge_is_never_backed_off(self):
         """Finishing a merge is not a redo, so a fresh pass is picked seconds after it posted."""

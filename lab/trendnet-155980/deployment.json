@@ -13,5 +13,5 @@
   "listener": "127.0.0.1:8806",
   "backend": "http://10.20.0.226:8190 (ff-trendnet-155980-vuln)",
   "why_this_topology": "behind-lb-plain is the only topology this host can run for a plaintext victim (`bin/render-topology.py --list` offers behind-lb-plain, behind-lb-tls, edge-tls; the other two need a certificate this node does not hold). The render's header records that HTTP/2 ends at the balancer, which costs this entry nothing: its three variants match a URI regex, a body marker and a path surface, not a protocol shape.",
-  "also_verified_directly": "GET http://127.0.0.1:8806/ answered 200 in 3.2 ms with the victim's 305-byte page before the probe file ran - the plain proxied path through the same listener that later dripped the claimed source."
+  "also_verified_directly": "the earlier claim that `GET http://127.0.0.1:8806/` answered 200 in 3.2 ms with the victim's 305-byte page before the probe file ran - the plain proxied path through the same listener that later dripped the claimed source - was a lane note, not a session record: the session directory begins at seq 1 with the signature probe, and its recorded victim-page answers are the 127.0.0.2 bystander rows (305 B at 2.8 ms, 42 B at 42 ms) quoted in verified_by; corrected by correction 7 of lab/exploits/CVE-2026-155980/manifest.json."
 }
