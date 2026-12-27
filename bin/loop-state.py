@@ -349,24 +349,56 @@ def candidate_rows(decisions_path=None):
         return []
 
 
-def queue_hygiene(directory):
-    """Fix the two duplicate shapes in a work queue; yield (cve, what was done).
+# Every state the worker has left behind. What a live `<CVE>.json` can otherwise mean - `candidate`,
+# `decided`, `working` - is work the queue still holds; anything else is finished work whose entry was
+# never retired. `bin/dispatch.py` calls the same set `SKIP_STATES`.
+FINISHED_STATES = ("released", "reviewing", "published", "parked", "rejected")
 
-    A `.json` beside a `.json.done` whose record is already out of the worker's hands is a duplicate:
-    CVE-2026-128988 carried both after the drift guard requeued a CVE that was published, and a live
-    `.json` beside `.json.done` is the shape that lets a requeue re-run finished work. An `.attempts`
-    counter with no `.json` and a record that is not `working` is an orphan (CVE-2026-150185's, after
-    its session's queue entry was retired).
+
+def queue_hygiene(directory):
+    """Retire every queue file its own record has left behind; yield (cve, what was done).
+
+    Three file shapes, one defect: a file that still says "queued" for a CVE the record says is not
+    queued. The one that used to survive is a live `.json` with no `.json.done` beside it. Retiring it
+    lived only inside `bin/cve-worker-drain.sh`, which retires an item it is handed - but
+    `bin/dispatch.py` never hands it one, it answers "the record says published: the work is done and
+    merged" and skips the CVE (`SKIP_STATES`), so nothing on any cadence could ever retire the file:
+    CVE-2026-155980's item sat twelve hours past the merge of PR #209 while goal `queue-moving` counted
+    idle hours on finished work (2026-12-27). The dispatcher's own skip message names this function as
+    the repair, so the retirement belongs here and not only in the one script that happens to be run.
+
+    A `.json` that does have a `.json.done` beside it is the same defect wearing the duplicate hat -
+    CVE-2026-128988 carried both after the drift guard requeued a published CVE, and a live `.json`
+    beside `.json.done` is the shape that lets a requeue re-run finished work.
+
+    An `.attempts` counter with no `.json` and a record that is not `working` is an orphan
+    (CVE-2026-150185's, after its session's queue entry was retired). Attempts live in the record now,
+    so a count that never made it there is carried over before the file goes - the same carry
+    `import_legacy()` does - which keeps a three-session CVE from looking like a first attempt.
     """
     for name in sorted(os.listdir(directory)):
         if name.endswith(".json"):
             cve = name[:-5]
-            if not os.path.exists(os.path.join(directory, cve + ".json.done")):
+            record = load(cve)
+            if record.get("state") not in FINISHED_STATES:
                 continue
-            if load(cve).get("state") in ("released", "reviewing", "published", "parked", "rejected"):
-                os.replace(os.path.join(directory, name),
-                           os.path.join(directory, cve + ".json.done"))
-                yield cve, "retired the duplicate queue item beside .json.done"
+            duplicate = os.path.exists(os.path.join(directory, cve + ".json.done"))
+            os.replace(os.path.join(directory, name),
+                       os.path.join(directory, cve + ".json.done"))
+            what = ("retired the duplicate queue item beside .json.done" if duplicate else
+                    "retired the queue item; its record says %s" % record.get("state"))
+            counter = os.path.join(directory, cve + ".attempts")
+            if os.path.exists(counter):
+                try:
+                    count = int(open(counter).read().strip())
+                except (OSError, ValueError):
+                    count = None
+                if count is not None and count > int(record.get("attempts") or 0):
+                    record["attempts"] = count
+                    save(record)
+                os.remove(counter)
+                what += " and its attempt counter"
+            yield cve, what
         elif name.endswith(".attempts"):
             cve = name[:-len(".attempts")]
             if os.path.exists(os.path.join(directory, cve + ".json")):
