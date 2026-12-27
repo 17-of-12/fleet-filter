@@ -12,7 +12,8 @@ So the queue is the pull requests themselves. This prints the one to work on, or
     `signatures:` title), and reviewed by an agent session - mode `review`
   * authored by dependabot: on a `dependabot/*` branch, and decided by the deterministic pin check
     instead of a session - mode `machine`, because a version bump needs a rule, not a judgement
-  * its `gate` check concluded success - there is no point reviewing a red tree
+  * its `gate` check has concluded: `success` gives mode `review` (or `merge`, below), and `failure`
+    gives mode `gate` - the work on that pull request is the gate itself
   * either it has no `agent-review` verdict yet, or it has a passing one and the merge did not happen
     (mode `merge`) - a pass whose merge failed at the session's death is otherwise stranded for ever,
     because nothing else looks at it
@@ -21,6 +22,29 @@ A failing verdict is re-workable, but not on every tick: any pull request whose 
 within `--backoff-minutes` is skipped, whether that verdict came from a session or from the machine
 check. Skipping only the `review` mode was a bug - the queue stops at the lowest eligible number, so
 one refused bump parked forever at the front of the queue also starved every pull request behind it.
+
+A red gate is work, not a reason to look away (friction-236, #209, 2026-12-27)
+-------------------------------------------------------------------------------
+The rule used to read "its `gate` check concluded success - there is no point reviewing a red tree",
+and for a release pull request that left the red gate with no owner. A red gate is repaired by stage 3
+of a review session - fix in the private tree, `bin/publish-public.sh --branch <head branch>`,
+`bin/publish-review.py --head <packet sha>` - and stage 3 only runs on a pull request this queue names.
+#209 sat seven hours on head `f799dc72` with `gate=failure` while the repair already existed in private
+(`f8db05fe`), because `bin/publish-if-drift.sh` refuses to publish while a `release/cve-*` pull request
+is open ("not publishing the same content past its review"), `bin/close-published-releases.py` waits
+`FLEET_FILTER_RELEASE_STALE_HOURS=24`, and the goal `pr-verdicts` counts a red gate as a violation
+(`bin/goals.py`: "gate is red on #209") that nothing was willing to fix.
+
+So the two halves of the old rule are split, because only one of them was right:
+
+  * a gate that *concluded* `failure` is work - mode `gate`. It cannot be mode `merge`: a pass on a red
+    gate is refused by `bin/publish-review.py --merge-only` (`cannot merge: ... gate=failure`), so
+    offering `merge` there would spend the tick on a refusal. It is the same session path as `review`
+    and it honours the same grace and backoff timers, which is what keeps a gate nobody can fix from
+    buying a full session on every tick.
+  * a gate with no conclusion yet (queued, in progress, or absent) is waited on - a verdict on a tree CI
+    has not finished with is a guess, and waiting costs nothing. That is the same answer
+    `bin/publish-review.py` gives with exit 4 and `--wait`.
 
 Nothing here merges anything: merging needs a verdict, and a verdict comes from a reviewer or from the
 deterministic check, never from this script.
@@ -107,13 +131,17 @@ DEPENDABOT = "dependabot[bot]"
 
 
 def classify(pull, state):
-    """Whether this pull request may enter the unattended review queue, and why not.
+    """Whether this pull request may enter the unattended review queue, in which mode, and why not.
 
     The branch-name prefix is a label anyone can type, and a public repository accepts pull requests
     from forks. Since the review session runs with write tools and can mint an App token, a pull
     request from outside must never reach it - the gate passing is not provenance. So the rule is the
     two properties a fork cannot forge: the head repository is this one, and the author is the release
     App or dependabot. Anyone else, including a person with write access, is refused.
+
+    The four modes are `review` (a session owes this head a verdict), `merge` (a pass exists and only
+    the merge is missing), `machine` (the deterministic pin check decides a dependabot bump) and
+    `gate` (the gate is red; see the module docstring - friction-236).
     """
     head = (pull.get("head") or {}).get("repo") or {}
     author = (pull.get("user") or {}).get("login")
@@ -146,7 +174,17 @@ def classify(pull, state):
     if not (branch.startswith("release/") or title.startswith("signatures:")):
         return False, "not named like release tooling"
     gate = (state.get("gate") or (None, None))[0]
+    if gate == "failure":
+        # A gate that concluded `failure` is work, not a reason to look away (friction-236): the
+        # repair is stage 3 of a session, and stage 3 only runs on a pull request this queue names.
+        # Checked before the verdict on purpose - a pass with a red gate is not mode `merge`, because
+        # `bin/publish-review.py --merge-only` refuses to merge it (`cannot merge: gate=failure`) and
+        # a mode that always ends in a refusal is a tick spent proving the queue is awake.
+        return True, "gate"
     if gate != "success":
+        # No conclusion yet: queued, running, or no gate run at all. Waiting costs nothing, and a
+        # verdict read off a tree CI has not finished checking is a guess - the same reason
+        # `bin/publish-review.py` answers `not mergeable yet` rather than merging an unfinished check.
         return False, "gate is %s" % (gate or "missing")
     verdict, finished = state.get("agent-review") or (None, None)
     if verdict == "success":
