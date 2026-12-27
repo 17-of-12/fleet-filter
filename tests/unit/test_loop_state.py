@@ -174,6 +174,22 @@ class QueueHygiene(unittest.TestCase):
             self.assertTrue(os.path.exists(os.path.join(self.queue, cve + ".json")))
             self.assertFalse(os.path.exists(os.path.join(self.queue, cve + ".json.done")))
 
+    def test_a_non_numeric_attempts_field_costs_the_carry_not_the_sweep(self):
+        """A malformed record cannot raise out of queue_hygiene; it loses the carry and keeps its file."""
+        self.record("CVE-2026-90002", "published", attempts="x")
+        item = os.path.join(self.queue, "CVE-2026-90002.json")
+        counter = os.path.join(self.queue, "CVE-2026-90002.attempts")
+        open(item, "w").close()
+        with open(counter, "w") as handle:
+            handle.write("3\n")
+        done = list(STATE.queue_hygiene(self.queue))
+        self.assertEqual([("CVE-2026-90002",
+                           "retired the queue item; its record says published and its attempt counter")],
+                         done)
+        self.assertTrue(os.path.exists(os.path.join(self.queue, "CVE-2026-90002.json.done")))
+        self.assertFalse(os.path.exists(counter))
+        self.assertEqual("x", STATE.load("CVE-2026-90002")["attempts"])
+
     def test_an_orphan_attempt_counter_for_a_finished_record_is_removed(self):
         """Reconcile deletes an attempt counter whose item is gone and whose record is not working."""
         self.record("CVE-2026-150185", "published")
