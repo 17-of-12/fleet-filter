@@ -369,12 +369,16 @@ def queue_hygiene(directory):
 
     A `.json` that does have a `.json.done` beside it is the same defect wearing the duplicate hat -
     CVE-2026-128988 carried both after the drift guard requeued a published CVE, and a live `.json`
-    beside `.json.done` is the shape that lets a requeue re-run finished work.
+    beside `.json.done` is the shape that lets a requeue re-run finished work. Whichever of the two
+    shapes is being retired, a `.attempts` counter lying beside that `.json` is folded into the record
+    first when its count is ahead of the recorded one - the same carry `import_legacy()` does - so a
+    three-session CVE never reads as a first attempt after its item goes. The carry belongs to the
+    branch that retires a `.json`; the code that runs it is `if os.path.exists(counter)` below.
 
     An `.attempts` counter with no `.json` and a record that is not `working` is an orphan
-    (CVE-2026-150185's, after its session's queue entry was retired). Attempts live in the record now,
-    so a count that never made it there is carried over before the file goes - the same carry
-    `import_legacy()` does - which keeps a three-session CVE from looking like a first attempt.
+    (CVE-2026-150185's, after its session's queue entry was retired). It is only removed: there is no
+    live item to carry it into, and this function does not mint a record to hold a stray count -
+    `import_legacy()` is the one-shot carry for the records that already exist, this is the sweep.
     """
     for name in sorted(os.listdir(directory)):
         if name.endswith(".json"):
@@ -391,9 +395,12 @@ def queue_hygiene(directory):
             if os.path.exists(counter):
                 try:
                     count = int(open(counter).read().strip())
-                except (OSError, ValueError):
-                    count = None
-                if count is not None and count > int(record.get("attempts") or 0):
+                    recorded = int(record.get("attempts") or 0)
+                except (OSError, TypeError, ValueError):
+                    # The same read `observe()` refuses to let raise (see the guard there): a record
+                    # whose attempts field is not a number costs the carry, never the whole pass.
+                    count = recorded = None
+                if count is not None and recorded is not None and count > recorded:
                     record["attempts"] = count
                     save(record)
                 os.remove(counter)

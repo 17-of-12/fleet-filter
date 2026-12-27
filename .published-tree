@@ -1,4 +1,5 @@
 This tree is the published export of 17-of-12/fleet-filter.
-Private commit: 9bbe17699122771ca1096861e52a23468a47b299
-Content sha256: 962626aaebe5d60cb8827a697df7396ebd143c17c65657c631cf69bbbf979d0a
-Files that are internal to the deployment are not present here; see docs/PUBLISHING.md.
+Private commit: e02808238114684ce0383d6730b467b3eae8a1b0
+Content sha256: 48c0368199260987db7ccd5f1affcbb250ed0e16794504df4e7ce887c2df39e9
+Files that are internal to the deployment are not present here; the private repository's
+PUBLISHING.md names what the export withholds, and it is not itself published.
