@@ -123,11 +123,11 @@ class QueueHygiene(unittest.TestCase):
         STATE.RECORDS, STATE.STATE = self.old_records, self.old_state
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def record(self, cve, state_name):
+    def record(self, cve, state_name, attempts=0):
         """Write one lifecycle record at the given state."""
         with open(os.path.join(STATE.RECORDS, cve + ".json"), "w") as handle:
             json.dump({"cve": cve, "state": state_name, "state_at": None, "owner": None,
-                       "attempts": 0, "history": [], "measurements": {}}, handle)
+                       "attempts": attempts, "history": [], "measurements": {}}, handle)
 
     def test_a_live_item_beside_done_for_a_published_record_is_retired(self):
         """Reconcile retires the live item beside .json.done when the record is already published."""
@@ -137,6 +137,42 @@ class QueueHygiene(unittest.TestCase):
         done = list(STATE.queue_hygiene(self.queue))
         self.assertEqual(["CVE-2026-128988"], [cve for cve, _ in done])
         self.assertFalse(os.path.exists(os.path.join(self.queue, "CVE-2026-128988.json")))
+
+    def test_a_live_item_for_a_published_record_is_retired_with_no_done_file(self):
+        """The record alone retires an item: CVE-2026-155980, twelve hours after PR #209 merged.
+
+        Its `.json` stayed live because the retirement lived only in bin/cve-worker-drain.sh, which the
+        dispatcher stops running for a CVE it skips (`the record says published: the work is done and
+        merged`), so goal `queue-moving` reported finished work as queued work on every tick past the
+        six-hour grace. The attempt counter beside it is carried into the record before it goes, the way
+        import_legacy() carries it, so retiring the item does not reset the attempt history.
+        """
+        self.record("CVE-2026-155980", "published")
+        item = os.path.join(self.queue, "CVE-2026-155980.json")
+        open(item, "w").close()
+        with open(os.path.join(self.queue, "CVE-2026-155980.attempts"), "w") as handle:
+            handle.write("2\n")
+        done = list(STATE.queue_hygiene(self.queue))
+        self.assertEqual(1, len(done))
+        cve, what = done[0]
+        self.assertEqual("CVE-2026-155980", cve)
+        self.assertIn("retired the queue item", what)
+        self.assertIn("attempt counter", what)
+        self.assertFalse(os.path.exists(item))
+        self.assertTrue(os.path.exists(os.path.join(self.queue, "CVE-2026-155980.json.done")))
+        self.assertFalse(os.path.exists(os.path.join(self.queue, "CVE-2026-155980.attempts")))
+        self.assertEqual(2, STATE.load("CVE-2026-155980")["attempts"])
+
+    def test_a_live_item_for_work_the_queue_still_holds_is_never_retired(self):
+        """candidate and decided are work still on the queue; hygiene may not sweep them to look clean."""
+        items = {"candidate": "CVE-2026-90000", "decided": "CVE-2026-90001"}
+        for state_name, cve in items.items():
+            self.record(cve, state_name)
+            open(os.path.join(self.queue, cve + ".json"), "w").close()
+        self.assertEqual([], list(STATE.queue_hygiene(self.queue)))
+        for cve in items.values():
+            self.assertTrue(os.path.exists(os.path.join(self.queue, cve + ".json")))
+            self.assertFalse(os.path.exists(os.path.join(self.queue, cve + ".json.done")))
 
     def test_an_orphan_attempt_counter_for_a_finished_record_is_removed(self):
         """Reconcile deletes an attempt counter whose item is gone and whose record is not working."""
