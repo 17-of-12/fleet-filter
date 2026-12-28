@@ -1045,7 +1045,11 @@ fi
 UNPUSHED=""
 if [ -n "$MOUNT_REF" ] && [ -n "$ENTRY_HEAD" ] && [ "$ENTRY_BRANCH" = "$MOUNT_REF" ]; then
     if [ -z "$REMOTE_TIP" ]; then
-        UNPUSHED="$ENTRY_HEAD"   # this clone has the branch and the remote has never heard of it
+        # 0a asked the remote for refs/heads/$MOUNT_REF above and got nothing back, so the remote carries
+        # no branch by that name *now*: either this clone minted it and never pushed, or it was merged and
+        # deleted and the clone is still standing on it. Both are work the remote does not have here; the
+        # second is the case 0a's own comment names, so the claim is scoped to what the ask proved.
+        UNPUSHED="$ENTRY_HEAD"
     elif [ "$ENTRY_HEAD" != "$REMOTE_TIP" ] &&
          git merge-base --is-ancestor "$REMOTE_TIP" "$ENTRY_HEAD" 2>/dev/null; then
         UNPUSHED="$ENTRY_HEAD"   # the branch is ahead of the remote: a commit was made here, never pushed
@@ -1286,7 +1290,14 @@ fi
 REUSED=""
 if [ -n "$UNPUSHED" ] && [ -z "$CHANGED" ]; then
     REUSED="$UNPUSHED"
-    note "nothing to commit: $MOUNT_REF already carries this tree at $UNPUSHED (238); this run gates and pushes that commit instead of replacing it"
+    # Friction-223's class, filed against this file: the caller has to learn what a run will do from what
+    # it prints. A --dry-run exits three lines below without committing or pushing, so it cannot announce
+    # a push it will not perform; the wording splits on DRY_RUN and the fact stays in both branches.
+    if [ "$DRY_RUN" -eq 1 ]; then
+        note "nothing to commit: $MOUNT_REF already carries this tree at $UNPUSHED (238); --dry-run: would gate and push that commit instead of replacing it"
+    else
+        note "nothing to commit: $MOUNT_REF already carries this tree at $UNPUSHED (238); this run gates and pushes that commit instead of replacing it"
+    fi
 elif [ -n "$CHANGED" ]; then
     note "changes to publish:"
     # -uall, not the default: porcelain collapses an untracked *directory* into one line, so a new
@@ -1332,7 +1343,8 @@ else
     if [ -n "$UNPUSHED" ]; then
         # 238, the tree moved: replace the unpushed commit in place rather than stack a second release
         # commit on it. The sha the earlier run printed stops existing here, which is the price of
-        # amending, and it was never pushed, so no ref on the remote ever carried it.
+        # amending, and 0a established that no remote ref names it now - either it was never pushed, or
+        # the branch it lived on has since been merged and deleted.
         git -c user.name="pragma-17of12[bot]" \
             -c user.email="5922290+pragma-17of12[bot]@users.noreply.github.com" \
             commit --quiet --amend -m "$COMPOSED" ||
@@ -1457,7 +1469,15 @@ if [ "$GATE" = 1 ]; then
             exit 75
         else
             grep -E 'FAIL|result:' "$EXPORT_GATE_LOG" | head -12 >&2 || true
-            git reset --hard --quiet HEAD~1 2>/dev/null || true
+            # `reset --hard HEAD~1` undoes the commit this run made. When the run is standing on a commit
+            # it inherited instead of one it made (238: UNPUSHED set, so HEAD is the reused or amended
+            # commit), resetting it away re-creates the exact loss 238 filed - the work vanishes with no
+            # push and no sha left to name - so keep it and refuse the push, as the 75 branch above does.
+            if [ -z "$UNPUSHED" ]; then
+                git reset --hard --quiet HEAD~1 2>/dev/null || true
+            else
+                note "gate: keeping ${UNPUSHED:0:12} (238), the commit this run inherited rather than made"
+            fi
             die "the gate failed in the export; refusing to push a tree CI will reject (${EXPORT_GATE_LOG})"
         fi
     fi
