@@ -229,6 +229,34 @@
 #   What would change it: a report of a *legitimate* push - a first publish of a large tree, or a remote
 #   that genuinely takes minutes to accept a pack - exceeding 300s, in which case the number goes up for
 #   that caller through the flag, and the next entry to write is the one that measures pushes per tree.
+# * ...and the commit a run leaves behind is the next run's to find (friction item 238). What the entry
+#   recorded: a stage-3 republish was killed at 900s - the caller's command window, not a ceiling this
+#   script prints - with the release commit made and the push not done, and the retry then committed the
+#   same tree under a second sha. Measured on the host it happened on: `e3e491c0` (1798413688) and
+#   `7a639df5` (1798414617) are both tree `fa052946dc16` - one review fix, two commits, the first one
+#   unreachable, and two full gate runs paid for one change. That first commit was not lost because git
+#   forgot it (the clone's reflog still names it); it was lost because step 0a moves the branch back onto
+#   the remote's head (`git checkout -B "$BRANCH" origin/"$BRANCH"`) while the step above it states, in
+#   prose, "this clone holds no work of its own". It does: a commit this script made and never pushed is
+#   work, it is exactly the half 197's deferral hands to the caller as
+#   `git -C <worktree> push origin <sha>:<ref>`, and a run that ends with the push outstanding - killed,
+#   crashed, or stopped at `--commit-only` (232) - is the common way to end with one. Two rules follow:
+#     * step 0a keeps a branch's own tip when that tip is the remote's tip plus commits, instead of
+#       resetting it back to `origin/<branch>`; a run that ended with a commit and no push leaves one
+#       commit behind, not one per attempt;
+#     * step 3 reuses that commit when the export still produces its tree - the sha the first run printed
+#       keeps existing, and it is the sha that gets pushed - and amends it when the tree moved, which is
+#       what "one commit per release" above asks for; stacking a second commit on top of the unpushed one
+#       would put a dead release commit in front of the live one in every pull request that names it.
+#   `--dry-run` commits nothing, so it creates no unpushed commit to keep, and `--push-only` exists
+#   precisely to push what is already there; both are unchanged. The call, recorded because it is one:
+#   unpushed work is kept only when it sits on the very ref this run moves, and is never carried across
+#   refs by inference - `AGateRunIsRememberedPerTree` (154) pins the same tree published on *another*
+#   branch as a new commit with a cached gate, and treating a commit from a different branch as this one's
+#   would widen 232's `--push-only` from "the commit this clone carries" to "a commit from somewhere
+#   else". What would change it: a report of a run killed with its commit on one branch while the next
+#   publish targets another - which `--push-only` answers today for the branch that was named, and would
+#   mean teaching step 3a to prefer a local branch that already exists over minting a new name.
 #
 # Usage
 # -----
@@ -970,6 +998,14 @@ git reset --quiet --hard || die "could not reset the clone"
 git clean -q -fd -e .git || die "could not clean the clone"
 remote_git fetch --quiet origin main || die "could not fetch origin/main"
 
+# The commit this clone is standing on, read here because this is the last moment before the checkout
+# below moves a ref (friction item 238). A `reset --hard` cannot move a branch and a `checkout -B` can,
+# so the commit a killed run left behind is visible only between these two commands; 238 is the entry
+# that read "this clone holds no work of its own" above and found the half that is false - the files are
+# not the work, the commit is.
+ENTRY_BRANCH=$(git branch --show-current 2>/dev/null) || ENTRY_BRANCH=""
+ENTRY_HEAD=$(git rev-parse --quiet --verify HEAD 2>/dev/null) || ENTRY_HEAD=""
+
 # Whether to stack on the branch's existing head or cut fresh from origin/main, asked of the remote:
 # the local refs are shared state and may have moved or gone stale since the last run (a branch
 # merged and deleted by bin/publish-review.py leaves a stale origin/<branch> behind), and the
@@ -985,6 +1021,46 @@ if [ "$VIA_PR" -eq 1 ] && [ -n "$BRANCH" ]; then
         STACK_ON="origin/$BRANCH"
     fi
 fi
+# 0a.1. The ref this run moves, what the remote holds for it, and what this clone holds that the remote
+#       never got (friction item 238). A run that ends after step 3 and before step 4 - killed at a
+#       caller's ceiling, crashed, or stopped at 232's --commit-only - leaves its release commit on one
+#       named ref, and 197 hands that commit to the caller by sha (`git -C <worktree> push origin
+#       <sha>:<ref>`) without recording it anywhere else. Until 238 the next run for that ref threw that
+#       commit away (`git checkout -B "$BRANCH" origin/"$BRANCH"` in 0a below) and wrote the same tree
+#       under a second sha, which is how e3e491c0 became unreachable and 7a639df5 was charged a second
+#       gate. So the unpushed commit is found here, where it is still visible, and carried to step 3.
+#       Work is only inherited from the ref this run actually moves: a commit sitting on some other local
+#       branch is that branch's business (154's suite pins the same tree on another branch as a new
+#       commit), and a --pr run whose branch name has not been minted yet (3a) has no ref to inherit from.
+if [ "$VIA_PR" = 1 ]; then
+    MOUNT_REF="$BRANCH"   # empty when 3a still has to mint the name, and an unnamed ref carries no work
+    REMOTE_TIP=""
+    if [ -n "$STACK_ON" ]; then
+        REMOTE_TIP=$(git rev-parse --quiet --verify "$STACK_ON" 2>/dev/null) || REMOTE_TIP=""
+    fi
+else
+    MOUNT_REF="main"
+    REMOTE_TIP=$(git rev-parse --quiet --verify refs/remotes/origin/main 2>/dev/null) || REMOTE_TIP=""
+fi
+UNPUSHED=""
+if [ -n "$MOUNT_REF" ] && [ -n "$ENTRY_HEAD" ] && [ "$ENTRY_BRANCH" = "$MOUNT_REF" ]; then
+    if [ -z "$REMOTE_TIP" ]; then
+        UNPUSHED="$ENTRY_HEAD"   # this clone has the branch and the remote has never heard of it
+    elif [ "$ENTRY_HEAD" != "$REMOTE_TIP" ] &&
+         git merge-base --is-ancestor "$REMOTE_TIP" "$ENTRY_HEAD" 2>/dev/null; then
+        UNPUSHED="$ENTRY_HEAD"   # the branch is ahead of the remote: a commit was made here, never pushed
+    fi
+fi
+# The commit the checkout below puts that ref on: the work it already carries when there is any to keep,
+# and otherwise the tip the remote has for it (which is exactly what the run did before 238).
+if [ -n "$UNPUSHED" ]; then
+    MOUNT_AT="$UNPUSHED"
+elif [ -n "$STACK_ON" ]; then
+    MOUNT_AT="$STACK_ON"
+else
+    MOUNT_AT="origin/main"
+fi
+
 if [ -n "$STACK_ON" ]; then
     # 0a. The base the branch sits on, before anything is written on top of it (friction item 171).
     #     Stacking preserves the ancestry the review needs and nothing else: the export is the whole
@@ -1027,12 +1103,26 @@ if [ -n "$STACK_ON" ]; then
     else
         note "base: $BRANCH is behind origin/main (base ${BASE:0:12}, main ${MAIN:0:12}); publishing anyway (--allow-stale-base / FLEET_FILTER_PUBLISH_BASE=0): the pull request widens to everything the export carries, not only the fix"
     fi
-    git checkout --quiet -B "$BRANCH" "$STACK_ON" ||
-        die "could not stack '$BRANCH' on '$STACK_ON'"
-    note "clone at $BRANCH $(git rev-parse --short HEAD)"
+    if [ -n "$UNPUSHED" ]; then
+        # 238: keep the commit instead of moving the branch back to the remote's head.
+        git checkout --quiet -B "$MOUNT_REF" "$MOUNT_AT" ||
+            die "could not keep '$MOUNT_REF' at ${UNPUSHED:0:12}, the commit this clone made and never pushed (238)"
+        note "clone at $MOUNT_REF $(git rev-parse --short HEAD) - kept, not reset to ${REMOTE_TIP:-origin/$MOUNT_REF} (238)"
+    else
+        git checkout --quiet -B "$BRANCH" "$STACK_ON" ||
+            die "could not stack '$BRANCH' on '$STACK_ON'"
+        note "clone at $BRANCH $(git rev-parse --short HEAD)"
+    fi
 else
-    git checkout --quiet -B main origin/main || die "could not reset the clone to origin/main"
-    note "clone at origin/main $(git rev-parse --short HEAD)"
+    if [ -n "$UNPUSHED" ]; then
+        # 238: this ref carries work the remote never got; `-B main origin/main` would delete it.
+        git checkout --quiet -B "$MOUNT_REF" "$MOUNT_AT" ||
+            die "could not keep '$MOUNT_REF' at ${UNPUSHED:0:12}, the commit this clone made and never pushed (238)"
+        note "clone at $MOUNT_REF $(git rev-parse --short HEAD) - kept, not reset to ${REMOTE_TIP:-origin/$MOUNT_REF} (238)"
+    else
+        git checkout --quiet -B main origin/main || die "could not reset the clone to origin/main"
+        note "clone at origin/main $(git rev-parse --short HEAD)"
+    fi
 fi
 
 # 0b. The tree already in the clone, measured against the stamp it carries, before anything replaces it.
@@ -1172,7 +1262,8 @@ fi
 rsync -a --delete --exclude '.git' "$EXPORT_DIR"/ "$WORKTREE"/
 
 cd "$WORKTREE"
-if [ -z "$(git status --porcelain)" ]; then
+CHANGED=$(git status --porcelain)
+if [ -z "$CHANGED" ] && [ -z "$UNPUSHED" ]; then
     note "nothing to publish: the export matches the published tree"
     # In --pr mode the caller needs a branch name to open, and the published commit is already on
     # one: HEAD is that branch, put there by the run that created it. Exiting silently here costs
@@ -1187,11 +1278,22 @@ if [ -z "$(git status --porcelain)" ]; then
     exit 0
 fi
 
-note "changes to publish:"
-# -uall, not the default: porcelain collapses an untracked *directory* into one line, so a new
-# five-file directory was counted as one path and PR #96 was titled "12 path(s)" while carrying 16
-# files. The count is what bin/publish-if-drift.sh puts in the pull request title.
-git status --porcelain --untracked-files=all | sed 's/^/  /' >&2
+# 2a. The export matches what the ref already carries, but that commit was never pushed (friction-238).
+#     "nothing to publish" is the wrong answer here - the release is half done, not done - and the old
+#     code did not even reach it: it reset the branch away and committed the same tree a second time. This
+#     run now gates and pushes the commit it inherited, which is what 197's printed
+#     `git -C <worktree> push origin <sha>:<ref>` was trying to hand over.
+REUSED=""
+if [ -n "$UNPUSHED" ] && [ -z "$CHANGED" ]; then
+    REUSED="$UNPUSHED"
+    note "nothing to commit: $MOUNT_REF already carries this tree at $UNPUSHED (238); this run gates and pushes that commit instead of replacing it"
+elif [ -n "$CHANGED" ]; then
+    note "changes to publish:"
+    # -uall, not the default: porcelain collapses an untracked *directory* into one line, so a new
+    # five-file directory was counted as one path and PR #96 was titled "12 path(s)" while carrying 16
+    # files. The count is what bin/publish-if-drift.sh puts in the pull request title.
+    git status --porcelain --untracked-files=all | sed 's/^/  /' >&2
+fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
     note "--dry-run: not committing or pushing"
@@ -1200,42 +1302,64 @@ fi
 
 # 3. One commit per release, authored as the App bot so the record matches who pushed it.
 #
-# The linter is asked for before anything is staged (friction item 225). Called blind, a copy of this
-# script with no bin/commit-lint.py beside it - the case the header's "Files it runs" section exists for -
-# printed the shell's own `No such file or directory` and then died with "--message cannot be made into a
-# commit message the gate accepts", so the script's missing file was reported as the caller's sentence and
-# the next round went into the message. Two facts get two sentences now, and the check sits ahead of the
-# `git add` so a run that cannot write its message leaves nothing staged and no commit made. The clone
-# itself is not pristine at that point - steps 0-2 have already fetched and rsynced it - so the check
-# withholds the commit, which is the half the test asserts, not the working tree.
-[ -x "${REPO_ROOT}/bin/commit-lint.py" ] ||
-    die "bin/commit-lint.py is missing or not executable in ${REPO_ROOT}/bin, so there is nothing to compose --message with: the script finds its helpers next to itself, so a copy of it has to be staged with them (see Files it runs in the header, friction-225)"
-git add -A
-# The message is composed by the same check the published tree runs, so this script cannot create a
-# commit that tree refuses. Asking commit-lint.py is the alternative to a second copy of the 72-character
-# width and the prefix rules in bash, which is the place a copied rule drifts from the real one.
-COMPOSED=$(printf '%s\n' "$MESSAGE" | "${REPO_ROOT}/bin/commit-lint.py" \
-    --message-file - --compose --prefix "chore(release)") ||
-    die "--message cannot be made into a commit message the gate accepts: see bin/commit-lint.py"
-git -c user.name="pragma-17of12[bot]" \
-    -c user.email="5922290+pragma-17of12[bot]@users.noreply.github.com" \
-    commit --quiet -m "$COMPOSED" || die "could not commit the export"
+#    A run that inherits an unpushed commit (238) writes no new one: it reuses the commit when the export
+#    still produces its tree, and amends it when the tree moved. Both keep the rule in the heading - one
+#    commit per release - where committing normally would leave the aborted run's commit under the live
+#    one, and a release branch showing two commits for one change is what the caller of --commit-only or
+#    of a killed run has to review.
+#
+#    The linter is asked for before anything is staged (friction item 225). Called blind, a copy of this
+#    script with no bin/commit-lint.py beside it - the case the header's "Files it runs" section exists for -
+#    printed the shell's own `No such file or directory` and then died with "--message cannot be made into a
+#    commit message the gate accepts", so the script's missing file was reported as the caller's sentence and
+#    the next round went into the message. Two facts get two sentences now, and the check sits ahead of the
+#    `git add` so a run that cannot write its message leaves nothing staged and no commit made. The clone
+#    itself is not pristine at that point - steps 0-2 have already fetched and rsynced it - so the check
+#    withholds the commit, which is the half the test asserts, not the working tree. A run that only reuses
+#    a commit has no message to compose, so it asks for no linter either.
+if [ -n "$REUSED" ]; then
+    note "commit: reuses $REUSED (238)"
+else
+    [ -x "${REPO_ROOT}/bin/commit-lint.py" ] ||
+        die "bin/commit-lint.py is missing or not executable in ${REPO_ROOT}/bin, so there is nothing to compose --message with: the script finds its helpers next to itself, so a copy of it has to be staged with them (see Files it runs in the header, friction-225)"
+    git add -A
+    # The message is composed by the same check the published tree runs, so this script cannot create a
+    # commit that tree refuses. Asking commit-lint.py is the alternative to a second copy of the 72-character
+    # width and the prefix rules in bash, which is the place a copied rule drifts from the real one.
+    COMPOSED=$(printf '%s\n' "$MESSAGE" | "${REPO_ROOT}/bin/commit-lint.py" \
+        --message-file - --compose --prefix "chore(release)") ||
+        die "--message cannot be made into a commit message the gate accepts: see bin/commit-lint.py"
+    if [ -n "$UNPUSHED" ]; then
+        # 238, the tree moved: replace the unpushed commit in place rather than stack a second release
+        # commit on it. The sha the earlier run printed stops existing here, which is the price of
+        # amending, and it was never pushed, so no ref on the remote ever carried it.
+        git -c user.name="pragma-17of12[bot]" \
+            -c user.email="5922290+pragma-17of12[bot]@users.noreply.github.com" \
+            commit --quiet --amend -m "$COMPOSED" ||
+            die "could not replace the unpushed commit ${UNPUSHED:0:12} with this export (238)"
+        note "commit: replaces ${UNPUSHED:0:12} (238), so the branch carries one release commit for this tree rather than one per attempt"
+    else
+        git -c user.name="pragma-17of12[bot]" \
+            -c user.email="5922290+pragma-17of12[bot]@users.noreply.github.com" \
+            commit --quiet -m "$COMPOSED" || die "could not commit the export"
+    fi
 
-# State the scope, and state it from this tree. Computing it from the private branch produced "7 files
-# changed" for a release that published seventy-seven: the two trees differ in ways the private diff
-# cannot see.
-SCOPE=$(git diff --stat "HEAD~1" "HEAD" 2>/dev/null | tail -1 | sed 's/^ *//')
-if [ -n "$SCOPE" ] && ! git log --format=%B -1 | grep -qF "$SCOPE"; then
-    git -c user.name="pragma-17of12[bot]" \
-        -c user.email="5922290+pragma-17of12[bot]@users.noreply.github.com" \
-        commit --quiet --amend -m "$(git log --format=%s -1)
+    # State the scope, and state it from this tree. Computing it from the private branch produced "7 files
+    # changed" for a release that published seventy-seven: the two trees differ in ways the private diff
+    # cannot see.
+    SCOPE=$(git diff --stat "HEAD~1" "HEAD" 2>/dev/null | tail -1 | sed 's/^ *//')
+    if [ -n "$SCOPE" ] && ! git log --format=%B -1 | grep -qF "$SCOPE"; then
+        git -c user.name="pragma-17of12[bot]" \
+            -c user.email="5922290+pragma-17of12[bot]@users.noreply.github.com" \
+            commit --quiet --amend -m "$(git log --format=%s -1)
 
 $(git log --format=%b -1)
 
 ${SCOPE}"
-    note "scope: ${SCOPE}"
+        note "scope: ${SCOPE}"
+    fi
+    note "committed $(git log --format=%h -1): $(git log --format=%s -1)"
 fi
-note "committed $(git log --format=%h -1): $(git log --format=%s -1)"
 
 # 3a. Name the ref this run moves, before the gate that may stop it (friction-197). Step 4a used to mint
 #     the branch name *after* the gate, which is why a run that died in the gate left a commit nobody could

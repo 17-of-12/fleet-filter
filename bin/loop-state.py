@@ -364,8 +364,12 @@ def queue_hygiene(directory):
     `bin/dispatch.py` never hands it one, it answers "the record says published: the work is done and
     merged" and skips the CVE (`SKIP_STATES`), so nothing on any cadence could ever retire the file:
     CVE-2026-155980's item sat twelve hours past the merge of PR #209 while goal `queue-moving` counted
-    idle hours on finished work (2026-12-27). The dispatcher's own skip message names this function as
-    the repair, so the retirement belongs here and not only in the one script that happens to be run.
+    idle hours on finished work (2026-12-27). The skip the dispatcher reports for that record - "the
+    record says published: the work is done and merged" (`SKIP_STATES`) - names no repair, and the only
+    skip message in `bin/dispatch.py` that does name one, "repair it with bin/loop-state.py reconcile or
+    requeue the item", answers a `working` record with no readable item - a shape this function does not
+    retire, because `working` is not in `FINISHED_STATES`. No caller is handed the file, so the
+    retirement belongs here and not only in the one script that happens to be run.
 
     A `.json` that does have a `.json.done` beside it is the same defect wearing the duplicate hat -
     CVE-2026-128988 carried both after the drift guard requeued a published CVE, and a live `.json`
