@@ -62,6 +62,16 @@ the retry re-committed the same tree as 7a639df5 - two full gate cycles for one 
 defect is not the gate's length but the throwaway: step 0 moved the branch back onto the remote's head and
 the retry wrote the same bytes under a second sha. The group pins what a run now does with a commit the
 clone carries and the remote never got.
+
+Friction item 243 is the seventh group, `AGateThatIgnoresTheCallerUmask`. Its entry: a session that runs
+the publish with `umask 077` - the way bin/publish-if-drift.sh keeps a token file private - got
+`tests/unit/test_gateway_reload.py` red on a tree that was not the problem, "10 passed at umask 022,
+1 failed at umask 077", because that suite's fake gateway is started with `sudo` and writes its pid file
+with the *caller's* umask, so at 077 the file is root-owned 0600 and the unprivileged test cannot read it.
+The gate was measuring the caller's file mode, so step 3b now sets `umask 0022` in the subshell it runs
+`bin/check.sh --all` in; the group drives the real script from a shell that sets 077 and asserts the
+recorded gate invocation - including the umask the stand-in reports for itself - is byte for byte the
+recorded invocation of a run from a 022 shell, and that the gate log carries 0644 either way.
 """
 
 import os
@@ -149,13 +159,14 @@ def recording_gate(counter, exit_code=0):
     """A `bin/check.sh` stand-in that appends one line per invocation to `counter`, then obeys the code.
 
     It records what the script actually passed - the arguments, the `TIMEOUT` the script handed it, the
-    `LOCK_WAIT` it hands it since friction-197, and the directory it ran in - because the claims under
-    test are "the gate ran", "the gate ran on the committed export", and "the ceilings the script printed
-    are the ceilings it passed". A stand-in that only exits 0 can answer none of those.
+    `LOCK_WAIT` it hands it since friction-197, the directory it ran in, and since friction-243 the
+    `umask` the gate ran under - because the claims under test are "the gate ran", "the gate ran on the
+    committed export", "the ceilings the script printed are the ceilings it passed" and "the gate's
+    environment was the script's, not the caller's". A stand-in that only exits 0 can answer none of those.
     """
     return ("#!/bin/bash\n"
-            "printf 'cwd=%s args=%s TIMEOUT=%s LOCK_WAIT=%s\\n' \"$PWD\" \"$*\" \"${TIMEOUT:-unset}\" "
-            "\"${LOCK_WAIT:-unset}\" >> " +
+            "printf 'cwd=%s args=%s TIMEOUT=%s LOCK_WAIT=%s umask=%s\\n' \"$PWD\" \"$*\" "
+            "\"${TIMEOUT:-unset}\" \"${LOCK_WAIT:-unset}\" \"$(umask)\" >> " +
             "'" + counter + "'\n" +
             "exit " + str(exit_code) + "\n")
 
@@ -203,15 +214,28 @@ class PublishedTree(unittest.TestCase):
             "bin/check.sh": recording_gate(self.counter),
         }, 1_700_000_000)
 
-    def publish(self, export_dir, branch, message, flags=(), env_extra=None):
-        """Run the real script once, extra flags first; return (exit code, output)."""
+    def publish_argv(self, export_dir, branch, message, flags=()):
+        """The command line `publish` runs, so a test that has to wrap the run still runs the same run.
+
+        friction-243's group needs to start the script from a shell that sets a umask first, and the only
+        honest way to do that is to reuse this command line - a second copy of it would be a publish that
+        differs from the one every other group drives.
+        """
+        return ["bash", SCRIPT, *flags, "--worktree", self.worktree, "--remote", self.remote,
+                "--branch", branch, "--message", message, "--export-dir", export_dir,
+                "--pr", "--token-file", self.token_file]
+
+    def publish_env(self, env_extra=None):
+        """The environment `publish` runs with: the suite's own, plus the scratch state directory."""
         env = dict(os.environ)
         env["FLEET_FILTER_STATE"] = self.state
         env.update(env_extra or {})
-        argv = ["bash", SCRIPT, *flags, "--worktree", self.worktree, "--remote", self.remote,
-                "--branch", branch, "--message", message, "--export-dir", export_dir,
-                "--pr", "--token-file", self.token_file]
-        return run_cmd(argv, env=env)
+        return env
+
+    def publish(self, export_dir, branch, message, flags=(), env_extra=None):
+        """Run the real script once, extra flags first; return (exit code, output)."""
+        return run_cmd(self.publish_argv(export_dir, branch, message, flags),
+                       env=self.publish_env(env_extra))
 
     def gate_runs(self):
         """The lines the stand-in gate has recorded, one per invocation, or [] if it never ran."""
@@ -974,6 +998,92 @@ class ACommitThatWasNeverPushed(PublishedTree):
                       "154's cached pass should answer for this tree without a second gate run")
         self.assertEqual(1, len(self.gate_runs()), "the second branch paid for a gate already recorded")
 
+
+
+class AGateThatIgnoresTheCallerUmask(PublishedTree):
+    """friction-243: a caller that masks its own files must not change what the gate measures.
+
+    The entry's evidence was one tree measured twice - `10 passed at umask 022, 1 failed at umask 077` - and
+    the failure was `tests/unit/test_gateway_reload.py` failing to read a pid file its own `sudo`-spawned
+    fake gateway had created 0600. That is the caller's file mode, not the tree's, and the publish was
+    refused over it. Every other group in this file drives the script with the suite's own umask, so none of
+    them could ever have seen a caller wearing a different one; this group runs the same command line from a
+    shell that sets the umask first, which is the only way to make "whatever the caller had set" an input a
+    test controls instead of an accident of how the suite happened to be started - the same lesson
+    friction-212 learned about `nohup` in tests/unit/test_gateway_reload.py.
+    """
+
+    MASKED = "077"      # what bin/publish-if-drift.sh uses for a token file, and what the entry ran with
+    PLAIN = "022"       # what a plain shell on this host has, and what the gate now always runs with
+
+    def publish_under(self, mode, export_dir, branch, message, env_extra=None):
+        """Publish from a `bash -c` that sets `umask mode` before it execs the script.
+
+        `exec` is what keeps the assertion honest: without it the wrapper's exit status is the one the test
+        sees, and a wrapper that reported its own success would let a failed publish pass here.
+        """
+        argv = ["bash", "-c", 'umask %s && exec "$@"' % mode, "publish-public",
+                *self.publish_argv(export_dir, branch, message)]
+        return run_cmd(argv, env=self.publish_env(env_extra))
+
+    def log_mode(self, path):
+        """The mode of one file the run wrote, as `0oNNN`, or None when it is not there.
+
+        The mode is compared between two runs rather than against a literal (see
+        `test_the_recorded_gate_invocation_and_its_log_are_the_same_at_either_caller_umask`), because on a
+        filesystem that carries a default ACL - which is where this suite runs - the ACL, not the umask,
+        decides a new file's mode, so any single expected value here measures the host instead of the script.
+        """
+        try:
+            return oct(os.stat(path).st_mode & 0o777)
+        except FileNotFoundError:
+            return None
+
+    def test_a_caller_at_umask_077_still_gates_at_the_umask_the_script_sets(self):
+        """The gate ran under 0022 with a caller at 077 - the whole of friction-243 in one assertion.
+
+        The umask the gate actually ran with is the thing the entry says was wrong, and it is what the
+        stand-in gate reports for itself, so this does not ask whether the fix looks right in the file - it
+        asks what environment `bin/check.sh` was started in.
+        """
+        code, out = self.publish_under(self.MASKED, self.export_one, BRANCH_ONE,
+                                       "publish from a shell that masks its token file")
+        self.assertEqual(0, code, out)
+        runs = self.gate_runs()
+        self.assertEqual(1, len(runs), "the gate did not run: %s" % out)
+        self.assertIn("umask=0022", runs[0],
+                      "the gate ran under the caller's umask, which is 243's defect: %s" % runs[0])
+
+    def test_the_recorded_gate_invocation_and_its_log_are_the_same_at_either_caller_umask(self):
+        """One command, two callers, one environment - the equality form of the same fix.
+
+        The entry's complaint is that the answer moved with the caller, so the assertion is an equality
+        rather than a single observation, the way `test_the_flag_and_the_environment_variable_are_the_same_
+        switch` pins two spellings of one value. The gate's log is part of the claim - a redirect is created
+        with the umask in force when it is opened, which is why step 3b sets the umask *before* opening the
+        log instead of writing `( umask 0022; ... ) > log` - so each run is given its own log path through
+        the documented `FLEET_FILTER_EXPORT_GATE_LOG` and the two modes are compared. Reusing one path would
+        prove nothing: truncating an existing file keeps the mode the first run gave it.
+        """
+        masked_code, masked_out = self.publish_under(
+            self.MASKED, self.export_one, BRANCH_ONE, "publish from a 077 shell",
+            env_extra={"FLEET_FILTER_EXPORT_GATE_LOG": os.path.join(self.state, "masked-gate.log")})
+        self.assertEqual(0, masked_code, masked_out)
+        masked_log = self.log_mode(os.path.join(self.state, "masked-gate.log"))
+
+        plain_code, plain_out = self.publish_under(
+            self.PLAIN, self.export_two, BRANCH_TWO, "publish from a 022 shell",
+            env_extra={"FLEET_FILTER_EXPORT_GATE_LOG": os.path.join(self.state, "plain-gate.log")})
+        self.assertEqual(0, plain_code, plain_out)
+        plain_log = self.log_mode(os.path.join(self.state, "plain-gate.log"))
+
+        runs = self.gate_runs()
+        self.assertEqual(2, len(runs), "both publishes should have gated their own tree: %r" % runs)
+        self.assertEqual(runs[0], runs[1], "the gate ran in two different environments: %r" % runs)
+        self.assertIn("umask=0022", runs[0], "neither run named the script's own umask: %r" % runs)
+        self.assertEqual(plain_log, masked_log,
+                         "the gate log from a masked caller carries the caller's mode, not the gate's "
+                         "(243: a file is created with the umask in force when it is opened)")
 
 
 if __name__ == "__main__":

@@ -9,6 +9,11 @@ a change are the ones that name the changed file, not the one the change added.
 The rule lives in prose in two prompts, so this file pins the prose *and* executes the command the prose
 documents. Friction item 37 is the reason for both halves: a sibling test asserted a string a script
 printed and never ran the check, so a broken gate shipped green.
+
+The second half of what a budget has to be consistent with is the commands it prescribes, so
+`TheStageThreeRepublishKeepsTheBudget` pins those too (friction item 239): the review prompt forbids
+running `bin/check.sh --all`, and the stage-3 republish it prescribes ran it anyway, inside
+`bin/publish-public.sh`, and cost that session its 900s window and a hand-push.
 """
 
 import pathlib
@@ -34,6 +39,27 @@ def prose(script):
 def documented_lookups(script):
     """Every file name a prompt's documented lookup greps for."""
     return [name for name in LOOKUP.findall(script)]
+
+
+def prescribed_commands(script, tool):
+    """Every command line a prompt prescribes for `tool`, continuation lines joined into one string.
+
+    Prompts write commands indented four spaces and prose indented two, so "starts with the tool name at
+    four spaces" separates an instruction from a sentence that mentions the tool - the prose of stage 3
+    names `bin/publish-public.sh` on a two-space line, and a matcher that cannot tell the two would
+    assert flags against a sentence. A trailing backslash is folded so a rewrap cannot hide a flag.
+    """
+    lines = script.splitlines()
+    commands = []
+    for index, line in enumerate(lines):
+        if not line.startswith("    ") or not line.strip().startswith(tool):
+            continue
+        command = line.strip()
+        while command.endswith("\\") and index + 1 < len(lines):
+            index += 1
+            command = command[:-1] + " " + lines[index].strip()
+        commands.append(" ".join(command.split()))
+    return commands
 
 
 def run_lookup(name):
@@ -93,6 +119,59 @@ class TheFrictionPromptCarriesTheSameRule(unittest.TestCase):
         """Friction sessions still do not run the whole gate unless they changed the gate."""
         self.assertIn("plus bin/check.sh --all if the change touches the gate itself",
                       prose(FRICTION_WORKER))
+
+
+class TheStageThreeRepublishKeepsTheBudget(unittest.TestCase):
+    """The command stage 3 prescribes has to obey the budget the same prompt states (friction 239).
+
+    What the entry recorded: the review session ran the stage-3 republish in the form this prompt
+    prescribes, `bin/publish-public.sh` answered `gate: bin/check.sh --all ... ceiling 1200s per
+    step`, spent the session's whole 900s window inside that step and died with the release commit
+    made and unpushed - a push finished by hand. The command it ran is the very one the BUDGET eight
+    lines above refuses, "do not run bin/check.sh --all; CI runs it": for a `--pr` publish the
+    pull request's own CI run measures that exact tree with that exact command, and
+    `bin/publish-review.py` will not merge until it reports, so the session paid twice for one answer.
+    The fix lives in the named script (239's `where`, `bin/publish-public.sh`, now documents the
+    review lane's ungated form) and in the prompt above; this class is the test that would have caught
+    it - before the fix the prescribed command carried neither flag - and the one that stops the two
+    halves of a single prompt from disagreeing again.
+    """
+
+    def republish(self):
+        """The publish-public.sh command the prompt prescribes, as one string.
+
+        Asserting there is exactly one keeps the two assertions below honest: a matcher that found no
+        command would otherwise pass by comparing nothing, the rule tests/unit/test_check_doc_links.py
+        applies to a run that examined nothing.
+        """
+        commands = prescribed_commands(REVIEW_WORKER, "bin/publish-public.sh")
+        self.assertEqual(1, len(commands),
+                         "the prompt prescribes %d publish-public.sh commands, expected 1: %s"
+                         % (len(commands), commands))
+        return commands[0]
+
+    def test_the_prescribed_republish_declines_the_gate_the_budget_refuses(self):
+        """Friction-239: the prompt says CI runs the gate, so its own command must not run it again."""
+        self.assertIn("--no-gate", self.republish(),
+                      "stage 3 forbids bin/check.sh --all and still prescribes a publish that runs it")
+
+    def test_the_ungated_republish_names_the_override_a_gated_head_needs(self):
+        """Friction-122's rule, applied to the fix: a run that gates nothing may not move a head the
+        record passed unless it says so. Without this second flag the new command would have died on
+        its first run - the same shape as friction-142, a prescribed command the tool refuses."""
+        self.assertIn("--allow-ungated-replace", self.republish(),
+                      "an ungated republish of a gated head is refused unless it passes the override")
+
+    def test_every_flag_the_prompt_prescribes_is_a_flag_the_tool_documents(self):
+        """The prompt is read by a session that runs it verbatim; a flag the script does not take is a
+        failed command (friction-142). Read the flags off `bin/publish-public.sh --help`, the surface
+        the script itself publishes, rather than from a copy of the parser someone has to keep current."""
+        completed = subprocess.run(["bash", str(REPO / "bin" / "publish-public.sh"), "--help"],
+                                   capture_output=True, text=True, cwd=REPO)
+        self.assertEqual(0, completed.returncode, completed.stderr)
+        for flag in sorted(set(re.findall(r"--[a-z][a-z-]+", self.republish()))):
+            self.assertIn(flag, completed.stdout,
+                          "stage 3 prescribes %s, which bin/publish-public.sh does not document" % flag)
 
 
 if __name__ == "__main__":

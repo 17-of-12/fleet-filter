@@ -33,8 +33,8 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-# script in bin/ -> installed name
-SCRIPTS=(
+# script in bin/ -> installed name (the scripts no lane names; registry pairs merge in below)
+HAND_SCRIPTS=(
     # cve-dispatch.py imports this from its own directory; installing one without the
     # other produced a script that cannot start, which the byte-compare cannot see.
     "cve-backlog.py:fleet-filter-cve-backlog"
@@ -69,7 +69,8 @@ SCRIPTS=(
     # repository ships - the whole point of this list is that a fix in bin/ is the fix the timer runs.
     "prune-scratch.py:fleet-filter-prune-scratch"
 )
-UNITS=(
+# HAND_UNITS - the infrastructure units this script installs by hand; lane units come from the registry.
+HAND_UNITS=(
     fleet-filter-policy-publish.service
     fleet-filter-policy-publish.timer
     fleet-filter-github-audit.service
@@ -90,6 +91,59 @@ UNITS=(
     fleet-filter-scratch-prune.timer
 )
 
+# script_path PAIR_SOURCE - the repository path for a script pair's left-hand side.
+#
+# The hand-written entries name a file in bin/ (`dispatch.py`), while the registry's install pairs key
+# on the repository-relative path it also uses for chain steps (`bin/dispatch.py`). One helper accepts
+# both rather than teaching two lists two spellings - and `unique_pairs` below has to resolve a pair the
+# same way the install loop does, or the two would disagree about which file a destination comes from.
+# It sits above the lists because everything under it calls it.
+script_path() {
+    case "$1" in
+        bin/*) printf '%s' "${REPO}/$1" ;;
+        *) printf '%s' "${REPO}/bin/$1" ;;
+    esac
+}
+
+# unique_pairs LABEL PAIRS... - the pairs to install, printed one line per installed file, in order.
+#
+# `--check` prints "N installed file(s) differ from the repository", and that N is the evidence the
+# dispatcher and the goals reader quote, so a destination listed twice is a wrong measurement rather
+# than a cosmetic one: the hand-written script list above and the registry's install map both named
+# `fleet-filter-loop-state`, so one stale installed file was reported as "2 installed file(s) differ"
+# (friction-240, the exact evidence the 2026-12-28T01:49Z runtime-installed violation carried).
+# Merging the two lists on the installed name keeps exactly one comparison per destination while still
+# installing every file either list names.
+#
+# Two pairs that name one destination with two different sources are refused rather than resolved:
+# which file wins decides what the timer runs, and an installer that guesses cannot be reviewed.
+# Identical destinations - the only kind this tree has, and the friction-240 case - collapse silently.
+# A bare name (a unit file, the same name in the repository and in $UNITDIR) is its own destination, so
+# one rule covers both lists and the unit count is honest for the same reason.
+unique_pairs() {
+    local label=$1; shift
+    local -A source_of=()
+    local item key source previous
+    for item in "$@"; do
+        [ -n "$item" ] || continue
+        if [[ $item == *:* ]]; then        # "source:installed" - a script pair
+            key=${item##*:}
+            source=$(script_path "${item%%:*}")
+        else                               # a unit file name: one file, one destination
+            key=$item
+            source=$item
+        fi
+        previous=${source_of[$key]-}
+        if [ -n "$previous" ]; then
+            [ "$previous" = "$source" ] \
+                || die "${label}: ${key} is claimed by ${previous} and ${source}"
+            continue
+        fi
+        source_of[$key]=$source
+        printf '%s\n' "$item"
+    done
+}
+
 # The lane scripts, lane units and retired timers are the registry's answer, never a second list here.
 # `check` runs first so a registry that disagrees with systemd/ stops the install before anything is
 # copied, and the mapfiles are read from the same validated document.
@@ -101,8 +155,8 @@ mapfile -t DISPATCH_DRIVEN < <(registry dispatch-driven)
 [ "${#LANE_SCRIPTS[@]}" -gt 0 ] || die "the registry names no lane scripts"
 [ "${#LANE_UNITS[@]}" -gt 0 ] || die "the registry names no lane units"
 [ "${#DISPATCH_DRIVEN[@]}" -gt 0 ] || die "the registry names no dispatcher-driven timers"
-SCRIPTS+=("${LANE_SCRIPTS[@]}")
-UNITS+=("${LANE_UNITS[@]}")
+mapfile -t SCRIPTS < <(unique_pairs "SCRIPTS" "${HAND_SCRIPTS[@]}" "${LANE_SCRIPTS[@]}")
+mapfile -t UNITS < <(unique_pairs "UNITS" "${HAND_UNITS[@]}" "${LANE_UNITS[@]}")
 
 # State directories the lanes write. Created here, owned by the lane user, because a directory that a
 # previous root-run created is not writable by the unit that now runs as operator - the first live
@@ -186,18 +240,6 @@ install_one() {
         die "${target} does not match ${source} after install"
     fi
     note "installed ${target}"
-}
-
-# script_path PAIR_SOURCE - the repository path for a SCRIPTS entry.
-#
-# The hand-written entries name a file in bin/ (`dispatch.py`), while the registry's install pairs key
-# on the repository-relative path it also uses for chain steps (`bin/dispatch.py`). One helper accepts
-# both rather than teaching two lists two spellings.
-script_path() {
-    case "$1" in
-        bin/*) printf '%s' "${REPO}/$1" ;;
-        *) printf '%s' "${REPO}/bin/$1" ;;
-    esac
 }
 
 for pair in "${SCRIPTS[@]}"; do

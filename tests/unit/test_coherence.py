@@ -285,6 +285,75 @@ class CoherenceFixtureTest(unittest.TestCase):
         self.assertEqual([], model["hard_failures"])
 
     # -------------------------------------------------------------------------------------
+    # The installer's half of the install map: any script array it declares, not one name.
+    # -------------------------------------------------------------------------------------
+
+    def installer_tree(self, installer_text):
+        """The fixture tree plus an installer whose pairs the checker has to read, and its unit.
+
+        The installer itself is declared in the fixture's manifest - the same way the shipped tree
+        declares the tooling nothing runs - because the fixture's demo lane does not call it, and an
+        unmanifested bin/install-runtime.sh would be reported as an orphan on top of the shape under
+        test.
+        """
+        return build_tree(self.root,
+                          files={
+                              "bin/install-runtime.sh": installer_text,
+                              "bin/handy.py":
+                                  '#!/bin/sh\n# bin/handy.py - installed as fleet-filter-handy.\n'
+                                  'echo handy\n',
+                              "systemd/fleet-filter-handy.service":
+                                  "[Unit]\nDescription=the hand-installed script\n\n[Service]\n"
+                                  "Type=oneshot\nExecStart=/usr/local/sbin/fleet-filter-handy\n"},
+                          tools=[{"script": "bin/install-runtime.sh",
+                                  "document": "config/lanes.json",
+                                  "when": "the fixture's installer, whose pair lists the checker "
+                                          "reads"}])
+
+    def test_a_script_named_only_by_a_renamed_script_array_is_reachable(self):
+        """friction-244: the installer renamed SCRIPTS to HAND_SCRIPTS and the checker lost the map.
+
+        bin/install-runtime.sh used to open its pair list with a line reading `SCRIPTS=(`; the
+        friction-240 rewrite renamed the hand-written list to `HAND_SCRIPTS` and assembles `SCRIPTS`
+        with `mapfile`, so no `SCRIPTS=(` line is left to find. A parser hard-coded to that one line
+        reads an empty map and calls every script the registry does not also name an orphan - which is
+        how bin/github-audit.py and bin/prune-scratch.py went red while their units start them by name.
+        The map comes from the installer's script arrays, whatever a script array is called.
+        """
+        root = self.installer_tree('HAND_SCRIPTS=(\n    "handy.py:fleet-filter-handy"\n)\n')
+        document = REGISTRY.load(os.path.join(root, "config", "lanes.json"))
+        self.assertEqual("bin/handy.py",
+                         COH.install_map(root, document)["fleet-filter-handy"])
+        self.assertEqual([], COH.collect(root, records=(), outputs=())["hard_failures"])
+
+    def test_legacy_and_appended_script_arrays_are_read_too(self):
+        """The old spelling and an appended list both contribute; a renamed list is not the only shape.
+
+        The published tree and any future installer layout still carry plain `SCRIPTS=(` and `SCRIPTS+=(`
+        forms, and the check needs every one of them - matching one name exactly is what broke, so the
+        rule under test is "every script array, however it is named or appended", not "the two names we
+        happen to have seen".
+        """
+        root = self.installer_tree(
+            'SCRIPTS=(\n    "handy.py:fleet-filter-handy"\n)\n'
+            'HAND_SCRIPTS+=(\n    "handy.py:fleet-filter-handy"\n)\n')
+        document = REGISTRY.load(os.path.join(root, "config", "lanes.json"))
+        self.assertEqual("bin/handy.py",
+                         COH.install_map(root, document)["fleet-filter-handy"])
+        self.assertEqual([], COH.collect(root, records=(), outputs=())["hard_failures"])
+
+    def test_a_non_script_array_does_not_contribute_install_pairs(self):
+        """A `*_DIRS` array is not a script list: its paths must not become installed names."""
+        root = build_tree(self.root, files={
+            "bin/install-runtime.sh":
+                'HAND_SCRIPTS=(\n    "handy.py:fleet-filter-handy"\n)\n'
+                'STATE_DIRS=(\n    "${FLEET_FILTER_STATE:-/var/lib/fleet-filter}/leases"\n)\n'})
+        document = REGISTRY.load(os.path.join(root, "config", "lanes.json"))
+        mapping = COH.install_map(root, document)
+        self.assertEqual("bin/handy.py", mapping["fleet-filter-handy"])
+        self.assertNotIn("/var/lib/fleet-filter}/leases", mapping)
+
+    # -------------------------------------------------------------------------------------
     # Fail closed, and the shipped tree itself.
     # -------------------------------------------------------------------------------------
 

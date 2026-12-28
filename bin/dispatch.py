@@ -730,7 +730,9 @@ def install_runtime(repo=None, timeout=600, state=None):
     next pass still ran the December 15 copy of this dispatcher, because nothing in the loop looks at
     the installed files. `install-runtime.sh --check` is the comparison (exit 1 when any installed
     file differs); the install itself is sudo installs and a daemon-reload, so it runs only when that
-    check fails - and this is asked at the end of every pass, so it runs once per change.
+    check fails - and every pass asks it, after each item it runs (`install_runtime_after_item`) and
+    again at the end of a pass that ran no lane, so it still runs once per change rather than once per
+    four-hour pass.
 
     Under the checkout lease, like push_private: the split makes two dispatchers tick at once, and
     two concurrent `sudo install` + daemon-reload is not a thing to find out about in production. A
@@ -746,6 +748,27 @@ def install_runtime(repo=None, timeout=600, state=None):
         return _install_runtime(repo=repo, timeout=timeout)
     finally:
         release(CHECKOUT, state=state)
+
+
+def install_runtime_after_item(repo=None, state=None, checkout_held=False, timeout=600):
+    """Install the runtime following one lane, reusing the checkout lease that lane holds (friction-241).
+
+    The moment a lane's commit exists is the moment the timers should start running it, and that moment
+    is inside `run_order`, not after the last item: the pr-review pass of 2026-12-28T012220Z committed
+    bin/loop-state.py at 01:35 and did not install it until the pass ended four hours later, while
+    every other tick answered "the checkout lease is held by another holder" and the goals reader
+    called the goal violated at 01:49. The lane that made the commit already holds the lease, so it
+    installs under the lease it has instead of waiting for a pass that can get one.
+
+    `checkout_held` says which lease the caller is standing on. A checkout-taking item holds CHECKOUT,
+    so asking for a second one would fail exactly as `push_private` would - that path installs
+    directly. A checkout-free lane (cve-worker, unstick) never took one, so it goes through
+    `install_runtime`, which takes a lease like any other caller and refuses with a reason when it
+    cannot. Worker-only passes install nothing at all either way (see `worker_only_pass`).
+    """
+    if checkout_held:
+        return _install_runtime(repo=repo, timeout=timeout)
+    return install_runtime(repo=repo, timeout=timeout, state=state)
 
 
 def _install_runtime(repo=None, timeout=600):
@@ -964,14 +987,17 @@ def kill_group(proc, grace=None):
         pass
 
 
-def closed_row(fields, started, code, detail, name, worked, steps=None):
+def closed_row(fields, started, code, detail, name, worked, steps=None, finished=None):
     """The row that closes one item: its start instant, how long it took, its exit and its outcome.
 
     One shape for every closing row, so `last_run`, the digest and a reader of the journal do not have
     to know which path wrote it. `at` is the instant the item *started*, because that is what the
     cadence reads: a lane that ran for two hours is due by when it began, not when it returned.
+
+    `finished` exists for the caller that does work between the lane and its row - the runtime install
+    of friction-241 - so the row reports the lane's duration and not the lane plus an installer.
     """
-    finished = utcnow()
+    finished = finished or utcnow()
     row = dict(fields)
     row.update({"at": stamp(started), "finished_at": stamp(finished), "cve": worked,
                 "exit": code, "outcome": name,
@@ -1115,6 +1141,16 @@ def invoke(script, repo=None, timeout=None, state=None, extra_args=(), extra_env
     return proc.returncode, _tail(err_text) or _tail(out_text)
 
 
+def worker_only_pass(lanes):
+    """True when a pass names only checkout-free lanes - a worker pass, which installs no runtime.
+
+    `main` and `run_order` both need this answer: the pass-end install and the per-item install of
+    friction-241 are one policy applied at two moments, and the policy is that a worker-only pass
+    installs nothing because the maintenance pass does it. Written twice, the two copies drift.
+    """
+    return bool(lanes) and lanes <= CHECKOUT_FREE_LANES
+
+
 def run_order(order, repo=None, state=None, timeout=None, dry_run=False, lanes=None):
     """Work the order: lease the lane and the checkout, run the chain from the pass snapshot, release.
 
@@ -1130,9 +1166,15 @@ def run_order(order, repo=None, state=None, timeout=None, dry_run=False, lanes=N
     lane rather than for this dispatcher's pid. Each item is recorded twice - `started` before the lane
     runs, and a closing row written *before* the leases are released - and a SIGTERM mid-lane writes the
     `interrupted` row and releases through `PassGuard`.
+
+    A lane that ran cleanly is followed by a runtime install while its checkout lease is still in hand
+    (`install_runtime_after_item`), which is friction-241: the pass used to install once, after its last
+    item, so a commit landed at 01:35 stayed uninstalled while the rest of the pass ran and the next
+    four-hour lane could not install either because the lease it needed was the one this pass held.
     """
     repo = repo or repo_dir()
     state = state or state_dir()
+    installs_runtime = not worker_only_pass(lanes)
     # The operator's number is a floor for each lane, not a ceiling over them: a pass that honoured an
     # override equal to a lane's own session ceiling killed the lane before its release, its attempt
     # count and its parking decision, which is the defect the derivation in lane_timeout() fixes.
@@ -1273,6 +1315,20 @@ def run_order(order, repo=None, state=None, timeout=None, dry_run=False, lanes=N
                         if code != 0:
                             detail = "%s: %s" % (argv[0], detail or "exit %s" % code)
                             break
+                    # friction-241: a lane's commit is live the moment the lane exits, so the runtime is
+                    # installed here - inside the lease this item still holds, before the pass moves on -
+                    # rather than only after the pass's last item. Only a clean lane is published this
+                    # way: a failed or blocked one may have left the working tree mid-edit, and shipping
+                    # half an edit to /usr/local/sbin is a worse default than waiting for the pass-end
+                    # install, which is the behaviour this replaces.
+                    ended = utcnow()
+                    runtime = None
+                    if code == 0 and installs_runtime:
+                        runtime = install_runtime_after_item(repo=repo, state=state,
+                                                             checkout_held=checkout is not None)
+                    if runtime:
+                        print("dispatch: runtime %s after %s (%s)"
+                              % (runtime["status"], item["lane"], runtime["detail"][:120]))
 
                 name = OUTCOME_NAMES.get(code, "failed") if code is not None else "timeout"
                 # The CVE actually worked, not the one the order named. A lane that takes its item from
@@ -1281,8 +1337,12 @@ def run_order(order, repo=None, state=None, timeout=None, dry_run=False, lanes=N
                 if worked is None and item["lane"] not in ITEM_ARGUMENT:
                     worked = item.get("cve")
                 # Closing row first, then the release (inside finish): a kill between the two must not
-                # lose the row, which is what recording after the release did.
-                entry = guard.finish(closed_row(fields, started, code, detail, name, worked, steps))
+                # lose the row, which is what recording after the release did. The row closes at the
+                # instant the lane ended (`ended`), and carries the install separately.
+                row = closed_row(fields, started, code, detail, name, worked, steps, finished=ended)
+                if runtime is not None:
+                    row["runtime"] = runtime
+                entry = guard.finish(row)
             except BaseException:
                 # Any other way out of the lane still writes a closing row and releases: the leases are
                 # the half of this that a crash must not leak.
@@ -1438,7 +1498,7 @@ def main(argv=None):
     lanes = set(args.lane) if args.lane else None
     # A worker-only pass does not need the review selector (that is the maintenance pass's question; the
     # selector call mints a token) and does not install the runtime - the maintenance pass does both.
-    worker_only = bool(lanes) and lanes <= CHECKOUT_FREE_LANES
+    worker_only = worker_only_pass(lanes)
     order = work_order(repo=repo, state=state, consult_selector=not worker_only,
                        record_skips=not args.dry_run and (not lanes or "cve-worker" in lanes))
     if args.force_due:
@@ -1466,7 +1526,10 @@ def main(argv=None):
     pushed = push_private(repo=repo, state=state)
     if pushed:
         print("dispatch: private remote %s (%s)" % (pushed["status"], pushed["detail"][:80]))
-    installed = None if worker_only or why == "checkout-lease-held" else \
+    # A pass that ran an item installed the runtime as part of that item (friction-241), so this is the
+    # pass's own install for the case that ran no lane at all - a stale /usr/local/sbin with every lane
+    # off-cadence still has to be caught here. Worker-only passes install nothing, as before.
+    installed = None if worker_only or why == "checkout-lease-held" or outcomes else \
         install_runtime(repo=repo, state=state)
     if installed:
         print("dispatch: runtime %s (%s)" % (installed["status"], installed["detail"][:120]))
