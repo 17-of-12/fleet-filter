@@ -10,6 +10,11 @@
 # --check     compare the installed files with the repository and exit 1 if any differs, installing
 #             nothing. The dispatcher calls this at the end of every pass so a committed fix reaches
 #             the timers instead of sitting in bin/ behind a stale /usr/local/sbin copy.
+# --list-pairs  print the resolved script pairs as `source<TAB>installed`, one per line, and exit 0.
+#             This is the installer's contract for other tools (bin/coherence.py): it is the only
+#             place the hand lists and the registry are merged, so a checker reading the resolver's
+#             answer cannot drift from the installer when an array is renamed (friction-240/244).
+#             Read-only: skips the registry check, installs nothing, runs no sudo.
 
 set -euo pipefail
 
@@ -18,6 +23,7 @@ SBIN=${SBIN:-/usr/local/sbin}
 UNITDIR=${UNITDIR:-/etc/systemd/system}
 DRY_RUN=0
 CHECK=0
+LIST_PAIRS=0
 CHECK_FAILED=0
 LANE_USER=${FLEET_FILTER_USER:-operator}
 
@@ -28,7 +34,8 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --dry-run) DRY_RUN=1; shift ;;
         --check) CHECK=1; shift ;;
-        --help|-h) sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --list-pairs) LIST_PAIRS=1; shift ;;
+        --help|-h) sed -n '3,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "unknown argument: $1" ;;
     esac
 done
@@ -148,15 +155,48 @@ unique_pairs() {
 # `check` runs first so a registry that disagrees with systemd/ stops the install before anything is
 # copied, and the mapfiles are read from the same validated document.
 registry() { "${PYTHON:-python3}" "${REPO}/bin/lane-registry.py" "$@"; }
-registry check || die "config/lanes.json and systemd/ disagree; run lane-registry.py emit-units"
+# --list-pairs is a read-only query used by bin/coherence.py; a partial or published tree may not have
+# the systemd units the registry check compares, so that check is skipped in this mode while the
+# registry's script/unit answers are still required (empty or failed answers exit 2, never a silent
+# empty map).
+if [ "$LIST_PAIRS" -eq 0 ]; then
+    registry check || die "config/lanes.json and systemd/ disagree; run lane-registry.py emit-units"
+fi
 mapfile -t LANE_SCRIPTS < <(registry scripts)
 mapfile -t LANE_UNITS < <(registry units)
 mapfile -t DISPATCH_DRIVEN < <(registry dispatch-driven)
-[ "${#LANE_SCRIPTS[@]}" -gt 0 ] || die "the registry names no lane scripts"
-[ "${#LANE_UNITS[@]}" -gt 0 ] || die "the registry names no lane units"
-[ "${#DISPATCH_DRIVEN[@]}" -gt 0 ] || die "the registry names no dispatcher-driven timers"
-mapfile -t SCRIPTS < <(unique_pairs "SCRIPTS" "${HAND_SCRIPTS[@]}" "${LANE_SCRIPTS[@]}")
-mapfile -t UNITS < <(unique_pairs "UNITS" "${HAND_UNITS[@]}" "${LANE_UNITS[@]}")
+if [ "${#LANE_SCRIPTS[@]}" -eq 0 ] || [ "${#LANE_UNITS[@]}" -eq 0 ] \
+        || [ "${#DISPATCH_DRIVEN[@]}" -eq 0 ]; then
+    if [ "$LIST_PAIRS" -eq 1 ]; then
+        echo "install-runtime: the registry could not answer --list-pairs" >&2
+        exit 2
+    fi
+    die "the registry names no lane scripts"
+fi
+# Why not `mapfile -t SCRIPTS < <(unique_pairs ...)`: a process substitution's exit status is
+# invisible to mapfile, so a conflicting destination made unique_pairs die inside the subshell while
+# the script continued with the truncated list and exit 0 - measured verbatim in the stage-2
+# reproduction of this form (friction-244). The status has to be observed, so the answer goes to a
+# file first and only a successful run is read back.
+SCRIPTS_FILE=$(mktemp) || die "cannot create scratch file for SCRIPTS"
+unique_pairs "SCRIPTS" "${HAND_SCRIPTS[@]}" "${LANE_SCRIPTS[@]}" >"$SCRIPTS_FILE" \
+    || { rm -f "$SCRIPTS_FILE"; exit 1; }
+mapfile -t SCRIPTS <"$SCRIPTS_FILE"
+rm -f "$SCRIPTS_FILE"
+
+UNITS_FILE=$(mktemp) || die "cannot create scratch file for UNITS"
+unique_pairs "UNITS" "${HAND_UNITS[@]}" "${LANE_UNITS[@]}" >"$UNITS_FILE" \
+    || { rm -f "$UNITS_FILE"; exit 1; }
+mapfile -t UNITS <"$UNITS_FILE"
+rm -f "$UNITS_FILE"
+
+if [ "$LIST_PAIRS" -eq 1 ]; then
+    for pair in "${SCRIPTS[@]}"; do
+        source="$(script_path "${pair%%:*}")"
+        printf '%s\t%s\n' "${source#${REPO}/}" "${pair##*:}"
+    done
+    exit 0
+fi
 
 # State directories the lanes write. Created here, owned by the lane user, because a directory that a
 # previous root-run created is not writable by the unit that now runs as operator - the first live

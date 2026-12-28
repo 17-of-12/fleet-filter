@@ -569,6 +569,27 @@ class TheDriftPassReadsTheGateAsThreeAnswers(unittest.TestCase):
         done = self.run_live(gate_rc=0, publish_rc=1)
         self.assertEqual(1, done.returncode, done.stdout + done.stderr)
         self.assertIn("the publish failed", done.stdout)
+        self.assertIn("publish-public.log", done.stdout)
+
+    def test_an_unreadable_pull_list_refuses_to_publish_blind(self):
+        """An API failure in the release guard is a refusal, not an empty list that publishes past review."""
+        curl = os.path.join(self.stubs, "curl")
+        with open(curl) as handle:
+            original = handle.read()
+        try:
+            with open(curl, "w") as handle:
+                handle.write("#!/bin/bash\nexit 22\n")
+            os.chmod(curl, 0o755)
+            done = self.run_live(gate_rc=0, publish_rc=0)
+        finally:
+            with open(curl, "w") as handle:
+                handle.write(original)
+            os.chmod(curl, 0o755)
+        self.assertEqual(1, done.returncode, done.stdout + done.stderr)
+        self.assertIn("could not list open pull requests; refusing to publish blind",
+                      done.stdout + done.stderr)
+        self.assertFalse(any("--pr" in call for call in self.publish_calls()),
+                         "an unreadable PR list reached the publish call")
 
 
 if __name__ == "__main__":

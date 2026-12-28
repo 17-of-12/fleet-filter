@@ -115,10 +115,12 @@ class TheFrictionPromptCarriesTheSameRule(unittest.TestCase):
         for name in lookups:
             self.assertTrue(run_lookup(name), "no test found for %s" % name)
 
-    def test_the_check_sh_ceiling_survives_in_this_prompt_too(self):
-        """Friction sessions still do not run the whole gate unless they changed the gate."""
-        self.assertIn("plus bin/check.sh --all if the change touches the gate itself",
-                      prose(FRICTION_WORKER))
+    def test_the_check_sh_gate_is_mandatory_before_every_friction_commit(self):
+        """friction-240/244: the filename lookup cannot see a cross-file break, so the gate is required."""
+        self.assertIn("`bin/check.sh --all` before committing", prose(FRICTION_WORKER))
+        self.assertIn("friction-240/244 are why the full gate is now mandatory", prose(FRICTION_WORKER))
+        self.assertIn("record-gate --exit 0", prose(FRICTION_WORKER))
+        self.assertIn("no verdict, so do not commit or change the tree for", prose(FRICTION_WORKER))
 
 
 class TheStageThreeRepublishKeepsTheBudget(unittest.TestCase):

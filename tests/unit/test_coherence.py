@@ -285,11 +285,11 @@ class CoherenceFixtureTest(unittest.TestCase):
         self.assertEqual([], model["hard_failures"])
 
     # -------------------------------------------------------------------------------------
-    # The installer's half of the install map: any script array it declares, not one name.
+    # The installer's half of the install map: the installer's own --list-pairs answer.
     # -------------------------------------------------------------------------------------
 
     def installer_tree(self, installer_text):
-        """The fixture tree plus an installer whose pairs the checker has to read, and its unit.
+        """The fixture tree plus an installer whose --list-pairs answer the checker consumes, and its unit.
 
         The installer itself is declared in the fixture's manifest - the same way the shipped tree
         declares the tooling nothing runs - because the fixture's demo lane does not call it, and an
@@ -310,48 +310,55 @@ class CoherenceFixtureTest(unittest.TestCase):
                                   "when": "the fixture's installer, whose pair lists the checker "
                                           "reads"}])
 
-    def test_a_script_named_only_by_a_renamed_script_array_is_reachable(self):
-        """friction-244: the installer renamed SCRIPTS to HAND_SCRIPTS and the checker lost the map.
+    @staticmethod
+    def pairs_stub(*pairs):
+        """A runnable installer stub that answers --list-pairs with the given source/installed pairs."""
+        lines = ["#!/usr/bin/env bash",
+                 'if [ "${1:-}" != "--list-pairs" ]; then echo "stub: only --list-pairs" >&2; exit 2; fi']
+        for source, installed in pairs:
+            lines.append("printf '%%s\\t%%s\\n' '%s' '%s'" % (source, installed))
+        return "\n".join(lines) + "\n"
 
-        bin/install-runtime.sh used to open its pair list with a line reading `SCRIPTS=(`; the
-        friction-240 rewrite renamed the hand-written list to `HAND_SCRIPTS` and assembles `SCRIPTS`
-        with `mapfile`, so no `SCRIPTS=(` line is left to find. A parser hard-coded to that one line
-        reads an empty map and calls every script the registry does not also name an orphan - which is
-        how bin/github-audit.py and bin/prune-scratch.py went red while their units start them by name.
-        The map comes from the installer's script arrays, whatever a script array is called.
-        """
-        root = self.installer_tree('HAND_SCRIPTS=(\n    "handy.py:fleet-filter-handy"\n)\n')
-        document = REGISTRY.load(os.path.join(root, "config", "lanes.json"))
-        self.assertEqual("bin/handy.py",
-                         COH.install_map(root, document)["fleet-filter-handy"])
-        self.assertEqual([], COH.collect(root, records=(), outputs=())["hard_failures"])
+    def test_the_checker_consumes_the_installers_list_pairs_answer(self):
+        """friction-244: the contract is the installer's resolved pair list, not the name of its array.
 
-    def test_legacy_and_appended_script_arrays_are_read_too(self):
-        """The old spelling and an appended list both contribute; a renamed list is not the only shape.
-
-        The published tree and any future installer layout still carry plain `SCRIPTS=(` and `SCRIPTS+=(`
-        forms, and the check needs every one of them - matching one name exactly is what broke, so the
-        rule under test is "every script array, however it is named or appended", not "the two names we
-        happen to have seen".
+        The old checker regex-matched a bash variable whose name ended in SCRIPTS; friction-240 renamed
+        the hand array to HAND_SCRIPTS and the map vanished, so bin/github-audit.py and
+        bin/prune-scratch.py were reported as orphans. The checker now runs the installer's own
+        --list-pairs and consumes that answer, so no spelling of a bash array is part of the contract.
         """
         root = self.installer_tree(
-            'SCRIPTS=(\n    "handy.py:fleet-filter-handy"\n)\n'
-            'HAND_SCRIPTS+=(\n    "handy.py:fleet-filter-handy"\n)\n')
+            'HAND_SCRIPTS=(\n    "handy.py:fleet-filter-handy"\n)\n' + self.pairs_stub(
+                ("bin/handy.py", "fleet-filter-handy")))
         document = REGISTRY.load(os.path.join(root, "config", "lanes.json"))
         self.assertEqual("bin/handy.py",
                          COH.install_map(root, document)["fleet-filter-handy"])
         self.assertEqual([], COH.collect(root, records=(), outputs=())["hard_failures"])
 
-    def test_a_non_script_array_does_not_contribute_install_pairs(self):
-        """A `*_DIRS` array is not a script list: its paths must not become installed names."""
-        root = build_tree(self.root, files={
-            "bin/install-runtime.sh":
-                'HAND_SCRIPTS=(\n    "handy.py:fleet-filter-handy"\n)\n'
-                'STATE_DIRS=(\n    "${FLEET_FILTER_STATE:-/var/lib/fleet-filter}/leases"\n)\n'})
+    def test_every_pair_the_installer_answers_is_read(self):
+        """The answer is the whole list: a second pair contributes just as the first does."""
+        root = self.installer_tree(self.pairs_stub(
+            ("bin/handy.py", "fleet-filter-handy"),
+            ("bin/install-runtime.sh", "fleet-filter-install-runtime")))
         document = REGISTRY.load(os.path.join(root, "config", "lanes.json"))
         mapping = COH.install_map(root, document)
         self.assertEqual("bin/handy.py", mapping["fleet-filter-handy"])
-        self.assertNotIn("/var/lib/fleet-filter}/leases", mapping)
+        self.assertEqual("bin/install-runtime.sh", mapping["fleet-filter-install-runtime"])
+
+    def test_a_failing_list_pairs_is_a_named_error_not_orphans(self):
+        """A listing that cannot run fails closed with exit 2, never a pass that turns scripts into orphans."""
+        root = self.installer_tree('#!/usr/bin/env bash\necho "stub: cannot list" >&2\nexit 2\n')
+        status, lines = COH.check(root)
+        self.assertEqual(2, status, lines)
+        self.assertTrue(any("cannot list installer pairs" in line for line in lines), lines)
+        self.assertFalse(any("orphan" in line for line in lines), lines)
+
+    def test_a_malformed_list_pairs_line_fails_closed(self):
+        """A line the checker cannot parse is a failed answer, not a silently ignored one."""
+        root = self.installer_tree('#!/usr/bin/env bash\necho "handy.py fleet-filter-handy"\n')
+        status, lines = COH.check(root)
+        self.assertEqual(2, status, lines)
+        self.assertTrue(any("not source<TAB>installed" in line for line in lines), lines)
 
     # -------------------------------------------------------------------------------------
     # Fail closed, and the shipped tree itself.

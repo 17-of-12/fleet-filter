@@ -500,6 +500,17 @@ class Concurrency(unittest.TestCase):
         self.assertEqual(len(rows), 1, first_out)
 
 
+class TheSkipStatesComeFromLoopState(unittest.TestCase):
+    """The dispatcher's skip list is the lifecycle table, not a second hand-kept copy."""
+
+    def test_skip_states_and_loop_state_finished_states_agree(self):
+        """Every FINISHED_STATES name is skipped with a reason, and nothing else is."""
+        finished = DISPATCH.bin_module("loop-state.py").FINISHED_STATES
+        self.assertEqual(set(finished), set(DISPATCH.SKIP_STATES))
+        for state in finished:
+            self.assertTrue(DISPATCH.SKIP_STATES[state].strip(), state)
+
+
 class CheckoutFreeWorker(unittest.TestCase):
     """The cve-worker lane takes only its lane lease, never the checkout lease.
 

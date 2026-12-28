@@ -443,8 +443,8 @@ demand and live one hour.
 
 `bin/install-runtime.sh` fails if an installed copy differs from the repository, because the timers
 execute the installed copies — installed runtime equals committed code only while that check passes.
-`--check` makes that comparison without installing, and the dispatcher calls it after every lane a
-maintenance pass runs, and again at the end of a pass that ran none (friction-241: a pass that
+`--check` makes that comparison without installing, and the dispatcher calls it after every clean lane
+a maintenance pass runs, and again at the end of a pass that ran none (friction-241: a pass that
 installed only at its end left a 01:35 commit uninstalled while the rest of the pass ran, and every
 other tick's install was refused by the held checkout lease; worker-only passes still install
 nothing). The install runs only when an installed file differs, so a committed fix reaches the timers
@@ -530,6 +530,28 @@ suppressed for a continuous stretch, samples no more than 20 minutes apart, no o
   each other honestly.
 * the friction worker and the unstick driver share `$FLEET_FILTER_STATE/shared-session.lock` so two
   checkout-editing sessions never overlap.
+* own-lease exclusion: the driver holds `lane:unstick` while it runs `goals.py check`, which used to
+  suppress the very goals it was measuring (gate-green, private-pushed, published-current). Selection
+  and post-session verification now pass `--ignore-own-lease` (telemetry only: it also disables a
+  live gate run on a cache miss, so the check reads the recorded answer and prints unknown when none
+  exists); heartbeat samples keep the full lease map. Verify with
+  `python3 bin/goals.py check --goal gate-green --ignore-own-lease --json`.
+* install window: `runtime-installed` suppresses an `install-runtime --check` difference while a
+  checkout lease or `lane:unstick` is held, because the dispatcher installs at lane end under the
+  committing pass's lease; failed units and inactive timers still violate immediately. The gate
+  cache key hashes tracked files only (`git status --porcelain --untracked-files=no`), so tmp/
+  scratch churn cannot discard a measured answer. Verify with
+  `python3 bin/goals.py check --goal runtime-installed --json`.
+* the friction worker runs `bin/check.sh --all` inside the worktree lock before every commit and
+  records its measured result with `python3 bin/goals.py record-gate --exit 0 --tail "check.sh --all
+  passed"` in the same locked section, so no merge lands between the gate and the answer; exit 75
+  from the gate is contention (no verdict: wait and retry, never commit around it).
+* `bin/coherence.py` asks `bash bin/install-runtime.sh --list-pairs` for the installed-name map
+  instead of regex-parsing the installer's bash arrays (friction-240/244), and fails closed on a
+  non-zero, empty or malformed answer. `bin/dispatch.py` derives `SKIP_STATES` from
+  `loop-state.FINISHED_STATES`; `bin/publish-if-drift.sh` reads the open pull request list through
+  one fail-closed helper (the guard refuses to publish blind, the stale-drift closer leaves the pull
+  requests for the next tick) and names `publish-public.log` with the last lines on a failed publish.
 
 The lane has its own 15-minute dispatcher (`fleet-filter-unstick-dispatch.timer`). The digest's
 first section and its "Running unattended" section read the goal episodes and history; the old probe, the clean-day certifier, and the ops-watch/stuck-watch timers were retired in the same

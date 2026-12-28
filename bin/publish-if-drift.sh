@@ -109,6 +109,16 @@ fi
 # PR opening below is an API call and does not touch the checkout, so it stays outside the lock,
 # and the hold is at most one gate run plus the export. A busy lock exits 75: a drift run that
 # skips its turn fires again in an hour.
+PUBLISH_LOG="${FLEET_FILTER_PUBLISH_LOG:-$STATE/publish-public.log}"
+# One read of the open pull request list, used by both the stale-drift close (nothing-to-publish
+# branch) and the release guard. Fail closed at the callers: an API error is never an empty list.
+open_pulls_json() {
+    local token=$1
+    curl -sS -m 30 -H "Authorization: Bearer $token" -H "Accept: application/vnd.github+json" \
+        -H "User-Agent: publish-if-drift" \
+        "https://api.github.com/repos/17-of-12/fleet-filter/pulls?state=open&per_page=100"
+}
+
 gate_and_export() {
 # HEAD is what gets exported, so a dirty working tree means the gate would judge a different tree than
 # the one it publishes: uncommitted fixes make it green while HEAD is broken, and an uncommitted
@@ -217,15 +227,19 @@ if echo "$OUT" | grep -q "nothing to publish"; then
     # A drift pull request that is still open now describes content the published tree already has -
     # usually because a release merged into public main past it. Leaving it open is a merge bait that
     # would revert the release, and the review lane keeps selecting it. Close the ones we opened.
-    STALE_DRIFT=$(curl -sS -m 30 -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
-        "https://api.github.com/repos/17-of-12/fleet-filter/pulls?state=open&per_page=100" 2>/dev/null \
-        | python3 -c 'import json, sys
-try:
-    pulls = json.load(sys.stdin)
-except Exception:
-    pulls = []
+    if ! PULLS_JSON=$(open_pulls_json "$TOKEN"); then
+        echo "publish-if-drift: could not list open pull requests; leaving stale drift pull requests for the next tick" >&2
+        exit 0
+    fi
+    if ! STALE_DRIFT=$(printf '%s' "$PULLS_JSON" | python3 -c 'import json, sys
+pulls = json.load(sys.stdin)
+if not isinstance(pulls, list):
+    raise SystemExit(1)
 print(" ".join("%s|%s" % (p["number"], (p.get("head") or {}).get("ref", "")) for p in pulls
-                if isinstance(p, dict) and (p.get("head") or {}).get("ref", "").startswith("release/drift-")))' 2>/dev/null)
+                if isinstance(p, dict) and (p.get("head") or {}).get("ref", "").startswith("release/drift-")))'); then
+        echo "publish-if-drift: could not read the open pull request list; leaving stale drift pull requests for the next tick" >&2
+        exit 0
+    fi
     for stale in $STALE_DRIFT; do
         number=${stale%%|*}
         branch=${stale#*|}
@@ -296,9 +310,7 @@ TOKEN=$(bin/github-token.py) || { echo "publish-if-drift: cannot mint a token"; 
 # Fails closed. The previous version swallowed an API error into an empty list, which turned "I could
 # not see the open pull requests" into "there are none" and published past a review in progress. An
 # unknown answer is not permission.
-if ! OPEN_RELEASE_JSON=$(curl -sS -m 30 -H "Authorization: Bearer $TOKEN" \
-        -H "Accept: application/vnd.github+json" -H "User-Agent: publish-if-drift" \
-        "https://api.github.com/repos/17-of-12/fleet-filter/pulls?state=open&per_page=100"); then
+if ! OPEN_RELEASE_JSON=$(open_pulls_json "$TOKEN"); then
     echo "publish-if-drift: could not list open pull requests; refusing to publish blind" >&2
     exit 1
 fi
@@ -321,37 +333,30 @@ if [ -n "$OPEN_RELEASE" ]; then
     echo "publish-if-drift: ${OPEN_RELEASE} is open; not publishing the same content past its review"
     exit 0
 fi
-BRANCH=$(curl -s -m 30 -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
-    -H "User-Agent: publish-if-drift" \
-    "https://api.github.com/repos/17-of-12/fleet-filter/pulls?state=open&per_page=100" \
-    2>/dev/null | python3 -c '
+BRANCH=$(printf '%s' "$OPEN_RELEASE_JSON" | python3 -c '
 import json, sys
-try:
-    pulls = json.load(sys.stdin)
-    # Same rule as the release lookup above: only dict entries, and inside the try.
-    refs = [p.get("head", {}).get("ref", "") for p in pulls if isinstance(p, dict)]
-except Exception:
-    refs = []
+pulls = json.load(sys.stdin)
+refs = [p.get("head", {}).get("ref", "") for p in pulls if isinstance(p, dict)]
 drift = sorted(r for r in refs if r.startswith("release/drift-"))
-print(drift[-1] if drift else "")' 2>/dev/null)
+print(drift[-1] if drift else "")') || BRANCH=""
 [ -n "$BRANCH" ] || BRANCH="release/drift-$(date -u +%Y%m%d)"
 # The same export that was measured above, so the pull request carries the tree the count describes.
 # publish-public.sh's own three answers (friction-197): 0 published or nothing to do, 75 the gate
 # inside it could not run, 1 anything else. The pipeline into tail collapsed 75 into 1, so a
 # deferred release was journalled as a failed lane (friction-208).
 PUBLISH_RC=0
-bin/publish-public.sh --worktree "$CLONE" --pr --branch "$BRANCH" --token-file "$TOKEN_FILE" \
+PUBLISH_OUT=$(bin/publish-public.sh --worktree "$CLONE" --pr --branch "$BRANCH" --token-file "$TOKEN_FILE" \
     --export-dir "$EXPORT_DIR" \
     --message "Publish the working tree, automatically
 
 The private tree has moved ahead of the published one and the drift check found ${FILES} differing
-path(s). This is the timer doing what used to depend on somebody remembering the export step." 2>&1 \
-    | tail -3 || PUBLISH_RC=$?
+path(s). This is the timer doing what used to depend on somebody remembering the export step." 2>&1) || PUBLISH_RC=$?
 if [ "$PUBLISH_RC" -eq 75 ]; then
-    echo "publish-if-drift: the publish was not measured (exit 75); the next tick retries"
+    echo "publish-if-drift: the publish was not measured (exit 75); the next tick retries; see $PUBLISH_LOG"
     exit 75
 elif [ "$PUBLISH_RC" -ne 0 ]; then
-    echo "publish-if-drift: the publish failed"
+    echo "publish-if-drift: the publish failed; see $PUBLISH_LOG"
+    printf '%s\n' "$PUBLISH_OUT" | tail -3
     exit 1
 fi
 }

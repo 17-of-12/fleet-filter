@@ -209,17 +209,26 @@ acquire = _leases.acquire
 release = _leases.release
 lease_rows = _leases.lease_rows
 
-# The lifecycle states the dispatcher does not pick up, with the rule's own reason. Read off
-# bin/loop-state.py's table rather than invented here: `parked` needs a session to re-open it,
-# `rejected` is a decision, and `released`, `reviewing` and `published` have moved on to the
-# release lanes.
-SKIP_STATES = collections.OrderedDict((
-    ("parked", "the record says parked: only a session that re-opens the record unsticks it"),
-    ("rejected", "the record says rejected: a decision refuses this work"),
-    ("published", "the record says published: the work is done and merged"),
-    ("released", "the record says released: the release lane owns it now, not the worker"),
-    ("reviewing", "the record says reviewing: the release lane owns it now, not the worker"),
-))
+# The lifecycle states the dispatcher does not pick up, with the rule's own reason. The state names
+# come from bin/loop-state.py's FINISHED_STATES, not a second hand-kept list; the reasons below must
+# cover that tuple exactly or the module refuses to load (a new state silently picked up as queued
+# work is how a published record could be re-worked, and a removed one would leave dead rules here).
+_lifecycle = bin_module("loop-state.py")
+_SKIP_REASONS = {
+    "parked": "the record says parked: only a session that re-opens the record unsticks it",
+    "rejected": "the record says rejected: a decision refuses this work",
+    "published": "the record says published: the work is done and merged",
+    "released": "the record says released: the release lane owns it now, not the worker",
+    "reviewing": "the record says reviewing: the release lane owns it now, not the worker",
+}
+_missing = set(_lifecycle.FINISHED_STATES) - set(_SKIP_REASONS)
+_extra = set(_SKIP_REASONS) - set(_lifecycle.FINISHED_STATES)
+if _missing or _extra:
+    raise RuntimeError("dispatch SKIP_STATES disagrees with loop-state.FINISHED_STATES: %s"
+                       % ", ".join(sorted(("missing:" + x) for x in _missing)
+                                   + sorted(("extra:" + x) for x in _extra)))
+SKIP_STATES = collections.OrderedDict((state, _SKIP_REASONS[state])
+                                      for state in _lifecycle.FINISHED_STATES)
 
 # The ceiling a lane's own scripts put on their session(s), per lane and summed over the chain. Read
 # from config/lanes.json through the registry, not copied here: the dispatcher disagreeing with the lane
@@ -730,9 +739,9 @@ def install_runtime(repo=None, timeout=600, state=None):
     next pass still ran the December 15 copy of this dispatcher, because nothing in the loop looks at
     the installed files. `install-runtime.sh --check` is the comparison (exit 1 when any installed
     file differs); the install itself is sudo installs and a daemon-reload, so it runs only when that
-    check fails - and every pass asks it, after each item it runs (`install_runtime_after_item`) and
-    again at the end of a pass that ran no lane, so it still runs once per change rather than once per
-    four-hour pass.
+    check fails - and a maintenance pass asks it after each clean item it runs
+    (`install_runtime_after_item`) and again at the end of a pass that ran no lane, so it still runs
+    once per change rather than once per four-hour pass.
 
     Under the checkout lease, like push_private: the split makes two dispatchers tick at once, and
     two concurrent `sudo install` + daemon-reload is not a thing to find out about in production. A
@@ -1319,8 +1328,10 @@ def run_order(order, repo=None, state=None, timeout=None, dry_run=False, lanes=N
                     # installed here - inside the lease this item still holds, before the pass moves on -
                     # rather than only after the pass's last item. Only a clean lane is published this
                     # way: a failed or blocked one may have left the working tree mid-edit, and shipping
-                    # half an edit to /usr/local/sbin is a worse default than waiting for the pass-end
-                    # install, which is the behaviour this replaces.
+                    # half an edit to /usr/local/sbin is a worse default. Such work then waits: this
+                    # pass installs nothing more (main skips the pass-end install once outcomes is
+                    # non-empty), so the next clean run of that lane - or a pass that ran no lane at
+                    # all - is what ships it.
                     ended = utcnow()
                     runtime = None
                     if code == 0 and installs_runtime:

@@ -417,6 +417,27 @@ class RuntimeAndGateway(GoalCase):
         self.assertEqual("violated", verdict.state)
         self.assertIn("differs", verdict.evidence)
 
+    def test_runtime_installed_suppresses_an_install_window_under_a_lease_not_a_failed_unit(self):
+        """Under a live pass, install-runtime differences are the lane-end window; a failed unit still names itself."""
+        self.goals._run = lambda *args, **kwargs: done(1, "", "install-runtime: differs: /usr/local/sbin/x")
+        self.hold_lease("checkout", reason="dispatch:1")
+        verdict = self.run_check("runtime-installed")
+        self.assertEqual("suppressed", verdict.state)
+        self.assertIn("installing at lane end", verdict.evidence)
+        os.remove(os.path.join(self.state, "leases", "checkout.json"))
+        self.hold_lease("lane:unstick", reason="unstick session")
+        self.assertEqual("suppressed", self.run_check("runtime-installed").state)
+        os.remove(os.path.join(self.state, "leases", "lane:unstick.json"))
+        self.goals._run = lambda *args, **kwargs: done(0)
+        self.ow.failed.add("fleet-filter-test.service")
+        verdict = self.run_check("runtime-installed")
+        self.assertEqual("violated", verdict.state)
+        self.assertIn("fleet-filter-test.service", verdict.evidence)
+        self.hold_lease("checkout", reason="dispatch:1")
+        verdict = self.run_check("runtime-installed")
+        self.assertEqual("violated", verdict.state)
+        self.assertIn("fleet-filter-test.service", verdict.evidence)
+
     def test_gateway_current_maps_findings_unverified_and_missing(self):
         """A finding is violated, the unverified marker is unknown, a missing binary is suppressed."""
         self.assertEqual("suppressed", self.run_check("gateway-current").state)
@@ -576,6 +597,58 @@ class GateAndPush(GoalCase):
                         "-c", "user.name=t", "commit", "-qm", "init"], check=True)
         return subprocess.run(["git", "-C", self.repo, "rev-parse", "HEAD"],
                               capture_output=True, text=True, check=True).stdout.strip()
+
+    def test_worktree_key_ignores_untracked_files_and_sees_tracked_changes(self):
+        """The cache key names the tracked tree: scratch files cannot invalidate a gate answer."""
+        head = self._git_repo_with_one_commit()
+        base = self.goals._worktree_key(self.repo)
+        self.assertEqual(head, base[0])
+        scratch = os.path.join(self.repo, "untracked-scratch.tmp")
+        with open(scratch, "w") as handle:
+            handle.write("scratch\n")
+        self.assertEqual(base, self.goals._worktree_key(self.repo))
+        os.remove(scratch)
+        with open(os.path.join(self.repo, "file.txt"), "a") as handle:
+            handle.write("two\n")
+        changed = self.goals._worktree_key(self.repo)
+        self.assertEqual(head, changed[0])
+        self.assertNotEqual(base[1], changed[1])
+
+    def test_gate_green_reads_only_the_recorded_answer_when_live_gate_is_off(self):
+        """The unstick tick must not launch a gate on a cache miss; it answers unknown and names why."""
+        self.goals._worktree_key = lambda repo: ("b" * 40, "clean")
+
+        def no_gate(repo):
+            """No recorded answer exists, so no live gate may run in this mode."""
+            raise AssertionError("the gate ran with allow_live_gate=False")
+
+        self.goals.run_gate = no_gate
+        verdict = self.goals.check_all(repo=self.repo, state=self.state, now=self.now,
+                                       only="gate-green", allow_live_gate=False)["gate-green"]
+        self.assertEqual("unknown", verdict.state)
+        self.assertIn("no recorded gate answer", verdict.evidence)
+
+    def test_ignore_own_lease_measures_goals_instead_of_suppressing_them(self):
+        """Selecting a goal ignores lane:unstick; the default check still suppresses under it."""
+        self.goals._worktree_key = lambda repo: ("c" * 40, "clean")
+        self.goals.run_gate = lambda repo: (0, "result: all checks passed")
+        self.hold_lease("lane:unstick", reason="own tick")
+        self.assertEqual("suppressed", self.run_check("gate-green").state)
+        verdicts = self.goals.check_all(repo=self.repo, state=self.state, now=self.now,
+                                        only="gate-green",
+                                        ignore_resources=("lane:unstick",))["gate-green"]
+        self.assertEqual("satisfied", verdicts.state)
+
+        def git_satisfied(repo, *args, **kwargs):
+            """A fetch that works and a HEAD level with origin/main."""
+            return done(0) if args[0] == "fetch" else done(0, "0\n")
+
+        self.goals._git = git_satisfied
+        self.assertEqual("suppressed", self.run_check("private-pushed").state)
+        verdict = self.goals.check_all(repo=self.repo, state=self.state, now=self.now,
+                                       only="private-pushed",
+                                       ignore_resources=("lane:unstick",))["private-pushed"]
+        self.assertEqual("satisfied", verdict.state)
 
     def test_record_gate_cli_writes_a_cache_the_next_check_consumes(self):
         """The command form the drift lane calls: a git tree, a measured exit, and a readable cache."""
