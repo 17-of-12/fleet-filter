@@ -837,8 +837,14 @@ class ACommitThatWasNeverPushed(PublishedTree):
     this run moves (never from some other local branch, which is what `AGateRunIsRememberedPerTree` pins as
     a fresh commit), and the tree then decides - reuse the commit when the export still produces it, amend
     it when the tree moved, so the branch keeps "one commit per release" instead of one commit per attempt.
-    The first test below is the entry; the second is the state 232's `--commit-only` produces on purpose;
-    the third is the anti-weakening half, the run that must find nothing to reuse.
+
+    The class holds five tests, and each is one of the shapes the rule has to answer for: the entry
+    itself (a commit made and never pushed, shipped under the same sha), the tree that moved between the
+    two attempts (amend it rather than stack a second release commit), the state 232's `--commit-only`
+    produces on purpose followed by a `--dry-run` (it says `would gate and push`, because a dry run
+    pushes nothing - friction-223's wording rule, filed against this same file), the anti-weakening half
+    (the ordinary republish that must find nothing to reuse) and the boundary (a commit on another branch
+    is not this branch's to inherit).
     """
 
     def head_on_remote(self, branch):
@@ -905,6 +911,26 @@ class ACommitThatWasNeverPushed(PublishedTree):
         self.assertEqual("2", git(self.worktree, "rev-list", "--count", "refs/heads/" + BRANCH_ONE),
                          "the branch carries a dead release commit beside the live one (238)")
         self.assertIn("changes to publish:", out)
+
+    def test_a_dry_run_over_inherited_work_says_would_and_pushes_nothing(self):
+        """Friction-223's half of 238: a --dry-run must not announce a push it does not perform.
+
+        The step 2a note used to read "this run gates and pushes that commit instead of replacing it"
+        even though the guard three lines below was `--dry-run: not committing or pushing`. The wording
+        now splits on DRY_RUN; the fact - the ref already carries this tree at that sha - is stated in
+        both branches, and neither branch pushes when the run is a dry run.
+        """
+        stranded, _ = self.commit_only(self.export_one, BRANCH_ONE, "publish the export, then stop")
+        code, out = self.publish(self.export_one, BRANCH_ONE, "dry-run the release it never pushed",
+                                 flags=("--dry-run",))
+        self.assertEqual(0, code, out)
+        self.assertIn("nothing to commit: %s already carries this tree at %s (238); --dry-run: would "
+                      "gate and push that commit instead of replacing it" % (BRANCH_ONE, stranded), out)
+        self.assertIn("--dry-run: not committing or pushing", out)
+        self.assertFalse(remote_has_branch(self.remote, BRANCH_ONE),
+                         "a --dry-run pushed the branch it was told not to push")
+        self.assertEqual(1, len(self.gate_runs()),
+                         "a --dry-run paid for a second gate on a tree already gated: %r" % self.gate_runs())
 
     def test_a_run_with_nothing_unpushed_never_claims_to_reuse_a_commit(self):
         """The anti-weakening half: the rule fires on unpushed work, not on every republish.
