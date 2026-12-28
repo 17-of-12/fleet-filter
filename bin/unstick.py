@@ -190,8 +190,15 @@ def build_prompt(goal, episode, attempt, pin_dir, repo, state, evidence_paths, p
         "  with reasons.\n"
         "- Report at the end: what you changed, the commands you ran and their output, what you did\n"
         "  not do and why, and anything the environment did that surprised you.\n"
+        "- Before committing a code change run `bin/check.sh --all`: exit 1 means the tree is wrong,\n"
+        "  exit 75 means another lane holds the cargo lock (no verdict - wait 60s and retry; do not\n"
+        "  commit or change the tree because of 75). If the gate passed and you commit with no edits\n"
+        "  after it, record its answer immediately with\n"
+        "  `python3 %s/bin/goals.py record-gate --exit 0 --tail \"check.sh --all passed\"`;\n"
+        "  the pinned verification reads that recorded answer and cannot run a long gate in 300s.\n"
     ) % (goal, title, episode.get("first_violated_at", "?"), attempt, goals.MAX_ATTEMPTS,
-         episode.get("evidence", ""), prior_text, paths, repo, goal, pin_dir, repo, goal, repo, repo)
+         episode.get("evidence", ""), prior_text, paths, repo, goal, pin_dir, repo, goal, repo, repo,
+         repo)
 
 
 def evidence_paths(goal, repo, state):
@@ -329,10 +336,19 @@ def run_predicate(module_path, goal, repo, state):
     env = dict(os.environ)
     env["FLEET_FILTER_REPO"] = repo
     env["FLEET_FILTER_STATE"] = state
+    command = [sys.executable, module_path, "--repo", repo, "--state", state,
+               "check", "--goal", goal, "--json"]
+    # A session that started before this flag existed pinned a goals.py whose argparse rejects it;
+    # passing it blindly would turn an otherwise successful session into predicate-changed. Probe the
+    # pinned file's text (no execution) and only pass the flag when the pinned copy knows it.
     try:
-        done = subprocess.run([sys.executable, module_path, "--repo", repo, "--state", state,
-                               "check", "--goal", goal, "--json"],
-                              capture_output=True, text=True, timeout=300, env=env)
+        with open(module_path, errors="replace") as handle:
+            if "--ignore-own-lease" in handle.read():
+                command.append("--ignore-own-lease")
+    except OSError:
+        pass
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, timeout=300, env=env)
     except subprocess.TimeoutExpired:
         return "unknown", "the predicate check timed out"
     try:
@@ -429,7 +445,8 @@ def select_goal(goals, state, repo, now, only=None, apply=True):
     `apply` is False on the reporting path (--dry-run): it reports what the lane would do without
     spending a goal's one requeue on a diagnostic.
     """
-    results = goals.check_all(repo=repo, state=state, now=now)
+    results = goals.check_all(repo=repo, state=state, now=now,
+                              ignore_resources=("lane:unstick",), allow_live_gate=False)
     goals.update_episodes(results, state=state, now=now)
     candidates = goals.stalled(state, now=now, goal=only)
     if candidates:
@@ -546,7 +563,9 @@ def main(argv=None):
     goal = choice["goal"]
     repairs = pre_repair(goal, repo, state)
     if repairs:
-        verdict = goals.check_all(repo=repo, state=state, now=time.time(), only=goal)[goal]
+        verdict = goals.check_all(repo=repo, state=state, now=time.time(), only=goal,
+                                  ignore_resources=("lane:unstick",),
+                                  allow_live_gate=False)[goal]
         goals.update_episodes({goal: verdict}, state=state, now=time.time())
         if verdict.state == goals.SATISFIED:
             print("unstick: %s recovered by deterministic pre-repair (%s)" % (goal, "; ".join(repairs)))

@@ -174,19 +174,24 @@ Rules:
   to run, what an acceptable cost is - make the call you can defend, choose the conservative option, and
   say in the commit body which call you made and what would change it. Do not stop and wait: record the
   decision and, if a later report disagrees, it arrives as new evidence rather than as a blocked queue.
-- Run the checks that matter for what you changed, not the whole suite. The set is every test file that
-  names a file you changed, looked up by file name and not by path - a test holds the string
-  prs-needing-review.py, not bin/prs-needing-review.py:
+- Run the checks that matter for what you changed AND `bin/check.sh --all` before committing. The
+  targeted set is every test file that names a file you changed, looked up by file name and not by
+  path - a test holds the string prs-needing-review.py, not bin/prs-needing-review.py:
       grep -rl --include='test_*.py' -- "prs-needing-review.py" "${REPO}/tests"
-  plus bin/check.sh --all if the change touches the gate itself. Friction-35 is the reason: a fix
-  changed get()'s exit code, its own new test passed, and the test that pins that contract went red in
-  CI. One grep names it, and one test file was the answer before that.
-- When the fix is staged, commit it with a body that names friction item ${FRICTION_ID} under the
-  worktree lock - the maintenance pass and a cve-worker release can touch this checkout at the same
-  moment (exit 75 means another writer holds the lock: wait sixty seconds and retry once):
-    bin/worktree-lock.sh "friction-${FRICTION_ID}: commit" -- \
-        bash -c 'cd ${REPO} && git add <the files you fixed> && git commit -m "<message>"'
-  and then run:
+  Friction-35 is why the targeted set exists (a fix changed get()'s exit code and the contract pin
+  went red in CI); friction-240/244 are why the full gate is now mandatory as well (a renamed bash
+  array broke a python parser that no filename grep could see, and the red commit reset the loop's
+  clean stretch and cost an unstick session). `bin/check.sh --all` exits 0 passed, 1 the tree is
+  wrong, 75 another lane holds the cargo lock - no verdict, so do not commit or change the tree for
+  75; sleep 60 and retry (up to 15 times).
+- Commit only after that gate passed, with the gate, the commit and the recorded answer in one
+  worktree-locked section so no merge can land between them:
+    bin/worktree-lock.sh "friction-${FRICTION_ID}: gate, commit, record" -- \
+        bash -c 'cd ${REPO} && bin/check.sh --all && git add <the files you fixed> && git commit -F <message file> && python3 bin/goals.py record-gate --exit 0 --tail "check.sh --all passed"'
+  Exit 75 means another writer holds the worktree lock: wait sixty seconds and retry. Write the
+  message to a file and run `python3 bin/commit-lint.py --message-file <file>` before the locked
+  section; a message the linter refuses must not be committed. The body names friction item
+  ${FRICTION_ID}. Then run:
     bin/friction.py action ${FRICTION_ID} --what done --commit <sha>
   If work is needed but unfinished, run the same command with --what attempt instead.
 - Do NOT file a friction item because it is the end of a session. File one only when the environment

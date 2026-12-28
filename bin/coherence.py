@@ -77,6 +77,7 @@ import ast
 import json
 import os
 import re
+import subprocess
 import sys
 
 REPO_ENV = "FLEET_FILTER_REPO"
@@ -471,9 +472,6 @@ def bin_scripts(root):
 # ---------------------------------------------------------------------------------------------
 
 SCRIPT_TOKEN = re.compile(r"bin/([A-Za-z0-9._-]+)")
-# Every script-array assignment in the installer: `HAND_SCRIPTS=(`, `SCRIPTS=(`, `SCRIPTS+=(`.
-# See installer_pairs() for why the name is matched by suffix rather than fixed to `SCRIPTS`.
-SCRIPT_ARRAY_RE = re.compile(r"^([A-Za-z0-9_]*SCRIPTS)\+?=\((.*?)^\)", re.S | re.M)
 INSTALLED_TOKEN = re.compile(r"/usr/local/(?:s?bin)/([A-Za-z0-9._-]+)")
 INSTALLED_FROM = re.compile(r"installed from bin/([A-Za-z0-9._-]+)")
 DIRECT_SCRIPT = re.compile(r"\b(bin|web|detector|controller|scanner|tarpit)/([A-Za-z0-9._-]+\.[A-Za-z0-9]+)")
@@ -493,26 +491,49 @@ def lane_document(root):
     return module.load(os.path.join(root, LANES_RELATIVE)), module
 
 
-def installer_pairs(text):
-    """Every `source:installed` pair in every script array bin/install-runtime.sh declares.
+def installer_pairs(root):
+    """The installer's resolved script pairs, asked of the installer itself.
 
-    Why not one variable name: the check used to search for a single `SCRIPTS=(` block, which made a
-    bash variable name part of the contract between two files. friction-240 renamed the hand-written
-    list to `HAND_SCRIPTS` - `SCRIPTS` is now assembled with `mapfile -t SCRIPTS < <(unique_pairs ...)`,
-    so no `SCRIPTS=(` line survived the rename - and the parser then found nothing while still exiting
-    quietly: `if block:` was false, the map came from the registry and the basenames only, and every
-    hand-installed script that the registry does not also name lost its root. That is how
-    bin/github-audit.py and bin/prune-scratch.py were reported as orphans (friction-244) even though
-    fleet-filter-github-audit.service and fleet-filter-scratch-prune.service start them by name.
-
-    So: any assignment whose name ends in SCRIPTS, plain or `+=`, contributes its pairs. The name of a
-    list belongs to the installer; the pairs inside it are the fact this check needs.
+    friction-240 renamed the hand-written array to `HAND_SCRIPTS` and `SCRIPTS` became a mapfile over
+    `unique_pairs`; a regex reading the bash source lost the map and reported bin/github-audit.py and
+    bin/prune-scratch.py as orphans (friction-244). The name of a bash variable is not the contract;
+    the pairs the installer resolves are. bin/install-runtime.sh --list-pairs prints those pairs as
+    `source<TAB>installed`, using the one unique_pairs implementation, and this check consumes that
+    answer instead of parsing the script's source. A failed listing is a named error, never an empty
+    map - an unreadable answer must not turn every hand-installed script into an orphan.
     """
+    script = os.path.join(root, "bin", "install-runtime.sh")
+    if not os.path.isfile(script):
+        # A minimal tree (a fixture, or an export that ships no installer) has no installer pairs to
+        # contribute; the registry and basename layers of install_map still answer for the scripts it
+        # does ship. A tree that does ship the installer must get a readable answer from it.
+        return {}
+    env = dict(os.environ)
+    env["FLEET_FILTER_REPO"] = root
+    env["PYTHON"] = sys.executable
+    try:
+        done = subprocess.run(["bash", script, "--list-pairs"], capture_output=True, text=True,
+                              timeout=60, env=env)
+    except (OSError, subprocess.TimeoutExpired) as problem:
+        raise ValueError("cannot list installer pairs: %s" % problem)
+    if done.returncode != 0:
+        tail = (done.stderr or done.stdout).strip().splitlines()
+        raise ValueError("cannot list installer pairs: exit %d%s"
+                         % (done.returncode, (": " + tail[-1]) if tail else ""))
     pairs = {}
-    for assignment in SCRIPT_ARRAY_RE.finditer(text):
-        for match in re.finditer(r'"([^":]+):([^"]+)"', assignment.group(2)):
-            source, installed = match.group(1), match.group(2)
-            pairs[installed] = source if source.startswith("bin/") else "bin/" + source
+    for number, line in enumerate(done.stdout.splitlines(), 1):
+        if not line.strip():
+            continue
+        if "\t" not in line:
+            raise ValueError("cannot list installer pairs: line %d is not source<TAB>installed: %r"
+                             % (number, line))
+        source, installed = [part.strip() for part in line.split("\t", 1)]
+        if not source or not installed:
+            raise ValueError("cannot list installer pairs: line %d is empty on one side: %r"
+                             % (number, line))
+        pairs[installed] = source if source.startswith("bin/") else "bin/" + source
+    if not pairs:
+        raise ValueError("cannot list installer pairs: the installer named no script pair")
     return pairs
 
 
@@ -524,12 +545,11 @@ def install_map(root, document):
     that starts /usr/local/bin/ensure-testnet-addrs.sh means bin/ensure-testnet-addrs.sh and the
     tree says so without a table.
 
-    The installer's half is read through installer_pairs(), not by looking for one variable called
-    SCRIPTS - see the note on that helper for the rename that made the name untrustworthy.
+    The installer's half is asked of the installer through installer_pairs() - the pair list is not
+    re-parsed from bash source; see that helper for the rename that broke the regex (friction-244).
     """
     mapping = {}
-    text = read_text(os.path.join(root, "bin", "install-runtime.sh")) or ""
-    mapping.update(installer_pairs(text))
+    mapping.update(installer_pairs(root))
     for script, installed in sorted(load_install_pairs(document).items()):
         mapping[installed] = script
     for script in bin_scripts(root):

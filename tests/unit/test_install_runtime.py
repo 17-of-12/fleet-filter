@@ -253,5 +253,64 @@ class TheCheckReport(InstallerCase):
         self.assertIn("install-runtime: 1 installed file(s) differ from the repository", output)
 
 
+
+def list_pairs(**overrides):
+    """`--list-pairs` as `(CompletedProcess, [(source, installed), ...])`."""
+    result = run_installer(["--list-pairs"], **overrides)
+    rows = []
+    for line in result.stdout.splitlines():
+        if line.strip():
+            rows.append(tuple(line.split("\t", 1)))
+    return result, rows
+
+
+class TheListPairsAnswer(InstallerCase):
+    """The one answer bin/coherence.py consumes instead of parsing the installer's bash arrays."""
+
+    def test_the_answer_is_the_installed_script_pairs(self):
+        """Every script the dry run would install is named once as `source<TAB>installed`."""
+        result, rows = list_pairs(SBIN=self.sbin, UNITDIR=self.unitdir)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertTrue(rows, "the installer named no pair")
+        destinations = [installed for _source, installed in rows]
+        self.assertEqual(len(destinations), len(set(destinations)),
+                         "a destination appeared twice in --list-pairs")
+        dry, pairs = dry_run(self.sbin, self.unitdir)
+        self.assertEqual(0, dry.returncode, dry.stdout + dry.stderr)
+        expected = sorted((os.path.relpath(source, REPO), os.path.basename(destination))
+                          for source, destination, mode in pairs if mode == "0755")
+        self.assertEqual(expected, sorted(rows))
+
+    def test_it_answers_without_the_registry_check(self):
+        """A partial tree whose units disagree still gets its script pairs: the check is skipped.
+
+        bin/coherence.py runs --list-pairs on a tree that may ship no systemd units; running the
+        registry's byte-compare first would make the listing fail for a reason unrelated to the pairs.
+        """
+        root = os.path.join(self.scratch, "partial-tree")
+        os.makedirs(os.path.join(root, "bin"))
+        os.makedirs(os.path.join(root, "config"))
+        os.makedirs(os.path.join(root, "systemd"))
+        shutil.copy(str(INSTALLER), os.path.join(root, "bin", "install-runtime.sh"))
+        shutil.copy(str(BIN / "lane-registry.py"), os.path.join(root, "bin", "lane-registry.py"))
+        shutil.copy(str(REPO / "config" / "lanes.json"), os.path.join(root, "config", "lanes.json"))
+        result, rows = list_pairs(SBIN=os.path.join(root, "sbin"),
+                                  UNITDIR=os.path.join(root, "units"),
+                                  FLEET_FILTER_REPO=root)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("fleet-filter-loop-state", [installed for _source, installed in rows])
+
+    def test_a_registry_that_cannot_answer_exits_two_with_no_pairs(self):
+        """The listing fails closed: no silent empty answer that would turn scripts into orphans."""
+        root = os.path.join(self.scratch, "broken-tree")
+        os.makedirs(os.path.join(root, "bin"))
+        shutil.copy(str(INSTALLER), os.path.join(root, "bin", "install-runtime.sh"))
+        result, rows = list_pairs(SBIN=os.path.join(root, "sbin"),
+                                  UNITDIR=os.path.join(root, "units"),
+                                  FLEET_FILTER_REPO=root)
+        self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+        self.assertEqual([], rows)
+
+
 if __name__ == "__main__":
     unittest.main()

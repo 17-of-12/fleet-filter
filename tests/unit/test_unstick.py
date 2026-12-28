@@ -117,6 +117,8 @@ class PinningAndPrompt(UnstickCase):
         self.assertIn("Do not weaken a gate, a test or a predicate", prompt)
         self.assertIn("worktree-lock.sh", prompt)
         self.assertIn("#1 failed: wall", prompt)
+        self.assertIn("record-gate", prompt)
+        self.assertIn("check.sh --all", prompt)
 
     def test_dry_run_prints_the_prompt_and_spawns_nothing(self):
         """--dry-run selects the goal, prints prompt and pin, and never runs pi."""
@@ -336,6 +338,42 @@ class TheGoalHeartbeat(UnstickCase):
             self.unstick.SESSION_POLL_SECONDS = original_poll
             self.unstick.SAMPLE_INTERVAL_SECONDS = original_interval
         self.assertEqual(0, code)
+
+
+class OwnLeaseAndPredicate(UnstickCase):
+    """The driver's own lane lease must not blind selection, and old pins must not receive new flags."""
+
+    def test_select_goal_ignores_its_own_lease_and_does_not_run_a_live_gate(self):
+        """Selection passes the ignore set and cache-only gate mode to goals.check_all."""
+        seen = {}
+
+        def fake_check_all(**kwargs):
+            """Capture the measurement contract the driver asks for."""
+            seen.update(kwargs)
+            return {}
+
+        with mock.patch.object(self.goals, "check_all", fake_check_all):
+            self.unstick.select_goal(self.goals, self.state, self.repo, 1800000000.0)
+        self.assertEqual(("lane:unstick",), tuple(seen.get("ignore_resources") or ()))
+        self.assertFalse(seen.get("allow_live_gate"))
+
+    def test_run_predicate_passes_the_flag_only_when_the_pinned_copy_knows_it(self):
+        """A session pinned before the flag existed must not be failed by an unknown argparse flag."""
+        new_goals = os.path.join(self.tmp, "new-goals.py")
+        old_goals = os.path.join(self.tmp, "old-goals.py")
+        with open(new_goals, "w") as handle:
+            handle.write('"""has --ignore-own-lease support"""\n')
+        with open(old_goals, "w") as handle:
+            handle.write('"""before the flag"""\n')
+        answer = mock.Mock(returncode=0, stdout='{"queue-moving": {"state": "satisfied", "evidence": "ok"}}',
+                           stderr="")
+        with mock.patch.object(self.unstick.subprocess, "run", return_value=answer) as run:
+            state, evidence = self.unstick.run_predicate(new_goals, "queue-moving", self.repo, self.state)
+            self.assertEqual(("satisfied", "ok"), (state, evidence))
+            self.assertIn("--ignore-own-lease", run.call_args[0][0])
+        with mock.patch.object(self.unstick.subprocess, "run", return_value=answer) as run:
+            self.unstick.run_predicate(old_goals, "queue-moving", self.repo, self.state)
+            self.assertNotIn("--ignore-own-lease", run.call_args[0][0])
 
 
 class AutoReopen(UnstickCase):

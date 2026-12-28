@@ -219,7 +219,7 @@ def _recent_deferred(state, now, lane="publish-drift", within=1800):
     return stamp is not None and 0 <= now - stamp <= within
 
 
-def check_github_reachable(repo, state, now):
+def check_github_reachable(repo, state, now, held=None):
     """Goal 1: the token mints and one repository GET answers - the loop's senses."""
     ow = _helper("ops-watch")
     try:
@@ -229,7 +229,7 @@ def check_github_reachable(repo, state, now):
     return _ok("token minted and the repository GET answered")
 
 
-def check_published_current(repo, state, now):
+def check_published_current(repo, state, now, held=None):
     """Goal 2: the public tree matches private HEAD, or a release / live pass / defer explains the gap."""
     ow = _helper("ops-watch")
     try:
@@ -241,7 +241,7 @@ def check_published_current(repo, state, now):
     commits, sha = lag
     if commits == 0:
         return _ok("public tree is at private HEAD (stamp names %s)" % sha[:12])
-    held = _held_leases(state)
+    held = _held_leases(state) if held is None else held
     for resource in ("checkout", "lane:cve-worker", "lane:unstick"):
         if resource in held:
             return _suppressed("a live pass or session holds %s: %s" % (resource, held[resource]))
@@ -259,10 +259,10 @@ def check_published_current(repo, state, now):
     return _bad("public tree is %d commit(s) behind private HEAD (stamp names %s)" % (commits, sha[:12]))
 
 
-def check_pr_verdicts(repo, state, now):
+def check_pr_verdicts(repo, state, now, held=None):
     """Goal 3: every open pull request has a verdict on its current head or a red gate to fix."""
     ow = _helper("ops-watch")
-    held = _held_leases(state)
+    held = _held_leases(state) if held is None else held
     if "lane:pr-review" in held:
         return _suppressed("pr-review is running: %s" % held["lane:pr-review"])
     try:
@@ -331,9 +331,9 @@ def _last_movement(record, fallback):
     return newest
 
 
-def check_queue_moving(repo, state, now):
+def check_queue_moving(repo, state, now, held=None):
     """Goal 4: queued work moves, and nothing sits parked in blocked/ waiting for nobody."""
-    held = _held_leases(state)
+    held = _held_leases(state) if held is None else held
     if "lane:cve-worker" in held:
         return _suppressed("cve-worker is running: %s" % held["lane:cve-worker"])
     spent, ceiling = _budget_status("worker", state, now)
@@ -382,9 +382,9 @@ def _friction_folded(state):
         return None
 
 
-def check_friction_moving(repo, state, now):
+def check_friction_moving(repo, state, now, held=None):
     """Goal 5: every parked friction item is in a shape some deterministic code path will move."""
-    held = _held_leases(state)
+    held = _held_leases(state) if held is None else held
     if "lane:friction" in held:
         return _suppressed("friction is running: %s" % held["lane:friction"])
     spent, ceiling = _budget_status("friction", state, now)
@@ -459,8 +459,9 @@ def check_friction_moving(repo, state, now):
                "the %dd policy%s" % (len(waiting), park_days,
                                      (": " + ", ".join(waiting)) if waiting else ""))
 
-def check_runtime_installed(repo, state, now):
+def check_runtime_installed(repo, state, now, held=None):
     """Goal 6: installed scripts match the repo, managed timers are active and no unit is failed."""
+    held = _held_leases(state) if held is None else held
     script = _bin_path("install-runtime.sh", repo)
     if not os.path.exists(script):
         return _unknown("no install-runtime.sh at %s" % script)
@@ -470,7 +471,16 @@ def check_runtime_installed(repo, state, now):
         return _unknown("install-runtime --check could not run: %s" % error)
     if done.returncode != 0:
         tail = (done.stdout + done.stderr).strip().splitlines()
-        return _bad("installed runtime differs: %s" % (tail[-1] if tail else "exit %d" % done.returncode))
+        detail = tail[-1] if tail else "exit %d" % done.returncode
+        # The dispatcher installs at lane end under the committing pass's lease (friction-241), and an
+        # unstick session is checkout-free but repairs the same scripts: a --check run during that
+        # window measures the edit in flight, not a stale installation. Failed units and inactive
+        # timers below still violate regardless.
+        for resource in ("checkout", "lane:unstick"):
+            if resource in held:
+                return _suppressed("a pass is installing at lane end (%s): %s"
+                                   % (resource, detail))
+        return _bad("installed runtime differs: %s" % detail)
     lu = _helper("loop-units")
     reg = _helper("lane-registry")
     ow = _helper("ops-watch")
@@ -498,7 +508,7 @@ def check_runtime_installed(repo, state, now):
     return _ok("installed scripts match the repository and every managed timer is active")
 
 
-def check_gateway_current(repo, state, now):
+def check_gateway_current(repo, state, now, held=None):
     """Goal 7: the installed gateway binary is the recorded build of the current gateway source."""
     ow = _helper("ops-watch")
     binary = os.environ.get("FLEET_FILTER_GATEWAY_BINARY") or ow.GATEWAY_BINARY
@@ -527,7 +537,9 @@ def _worktree_key(repo):
     head = _git(repo, "rev-parse", "HEAD")
     if head.returncode != 0:
         return None, None
-    status = _git(repo, "status", "--porcelain")
+    # Untracked files cannot make a broken HEAD green (publish-if-drift documents the same rule), and
+    # tmp/ scratch churn must not invalidate an answer about the tracked tree.
+    status = _git(repo, "status", "--porcelain", "--untracked-files=no")
     dirty = status.stdout if status.returncode == 0 else "?"
     return head.stdout.strip(), hashlib.sha256(dirty.encode()).hexdigest()[:16]
 
@@ -570,7 +582,7 @@ def _write_gate_cache(state, head, dirty, code, tail, now):
         pass
 
 
-def check_gate_green(repo, state, now):
+def check_gate_green(repo, state, now, held=None, allow_live_gate=True):
     """Goal 8: check.sh --all passes on the current tree, cached by (HEAD, dirty) so it runs once."""
     head, dirty = _worktree_key(repo)
     if head is None:
@@ -589,11 +601,16 @@ def check_gate_green(repo, state, now):
         if code == 0:
             return _ok("check.sh --all passed on %s" % head[:8])
         return _bad("check.sh --all failed on %s: %s" % (head[:8], tail))
-    held = _held_leases(state)
+    held = _held_leases(state) if held is None else held
     if "checkout" in held:
         return _suppressed("another pass holds the checkout: %s" % held["checkout"])
     if "lane:unstick" in held:
         return _suppressed("an unstick session is running: %s" % held["lane:unstick"])
+    if not allow_live_gate:
+        # The unstick tick reads the recorded answer; it must not launch a 17-minute gate inside a
+        # 15-minute schedule (or inside the 300s post-session predicate). The next pass records it.
+        return _unknown("no recorded gate answer for %s (%s); waiting for a pass to measure"
+                        % (head[:8], dirty))
     code, tail = run_gate(repo)
     # The gate takes minutes: a writer that committed while it ran moved the tree it judged, so the
     # answer is about a tree that no longer exists. Re-ask the tree before believing the run, and do
@@ -609,9 +626,9 @@ def check_gate_green(repo, state, now):
     return _unknown("check.sh --all did not measure (exit %d): %s" % (code, tail))
 
 
-def check_private_pushed(repo, state, now):
+def check_private_pushed(repo, state, now, held=None):
     """Goal 9: origin/main carries this checkout's commits, measured after a real fetch."""
-    held = _held_leases(state)
+    held = _held_leases(state) if held is None else held
     if held:
         return _suppressed("a pass or session is live: %s" % ", ".join(sorted(held)))
     try:
@@ -660,17 +677,32 @@ def goal_spec(name):
     return None
 
 
-def check_all(repo=None, state=None, now=None, only=None):
-    """Return {goal name: Verdict}; one goal's exception becomes unknown and never blinds the rest."""
+def check_all(repo=None, state=None, now=None, only=None, ignore_resources=(),
+              allow_live_gate=True):
+    """Return {goal name: Verdict}; one goal's exception becomes unknown and never blinds the rest.
+
+    ignore_resources drops the named leases from the held-lease map for this pass only: the unstick
+    driver ignores lane:unstick so its own tick measures the goals it is checking instead of
+    suppressing them, while a heartbeat session keeps the full map. allow_live_gate=False lets the
+    unstick tick read the recorded gate answer without launching a gate inside its schedule.
+    """
     repo = repo or REPO
     state = state_dir(state)
     now = time.time() if now is None else now
+    held = _held_leases(state)
+    if ignore_resources:
+        ignored = set(ignore_resources)
+        held = {resource: reason for resource, reason in held.items() if resource not in ignored}
     results = collections.OrderedDict()
     for spec in GOALS:
         if only and spec["name"] != only:
             continue
         try:
-            results[spec["name"]] = spec["check"](repo, state, now)
+            if spec["name"] == "gate-green":
+                results[spec["name"]] = spec["check"](repo, state, now, held=held,
+                                                       allow_live_gate=allow_live_gate)
+            else:
+                results[spec["name"]] = spec["check"](repo, state, now, held=held)
         except Exception as error:
             results[spec["name"]] = _unknown("check raised: %s" % error)
     return results
@@ -920,6 +952,8 @@ def main(argv=None):
     check = sub.add_parser("check", help="evaluate every goal and record episodes")
     check.add_argument("--goal", default=None)
     check.add_argument("--json", action="store_true")
+    check.add_argument("--ignore-own-lease", action="store_true",
+                       help="ignore lane:unstick and read the recorded gate answer only")
     sub.add_parser("stalled", help="list goals eligible for a repair attempt").add_argument(
         "--json", action="store_true")
     reopen_parser = sub.add_parser("reopen", help="reset a stuck goal's retry budget")
@@ -941,7 +975,9 @@ def main(argv=None):
         if args.goal and goal_spec(args.goal) is None:
             print("goals: unknown goal %r" % args.goal, file=sys.stderr)
             return 2
-        results = check_all(repo=repo, state=state, only=args.goal)
+        ignore = ("lane:unstick",) if args.ignore_own_lease else ()
+        results = check_all(repo=repo, state=state, only=args.goal,
+                            ignore_resources=ignore, allow_live_gate=not args.ignore_own_lease)
         update_episodes(results, state=state)
         if args.json:
             print(json.dumps({name: {"state": v.state, "evidence": v.evidence}
