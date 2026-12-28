@@ -55,6 +55,13 @@ recover by hand. The script now passes and prints a bounded `LOCK_WAIT` (60s, `-
 the three answers apart (0 pushes, 75 defers and keeps, 1 resets and refuses), the two numbers on the
 announce line against the two numbers handed to `bin/check.sh`, the flag/variable pair, and the `--help`
 surface.
+
+Friction item 238 is the sixth group, `ACommitThatWasNeverPushed`. Its entry is the same event seen from
+the other end - "the first attempt was killed at 900s with commit e3e491c0 already made and no push, and
+the retry re-committed the same tree as 7a639df5 - two full gate cycles for one review fix" - and the
+defect is not the gate's length but the throwaway: step 0 moved the branch back onto the remote's head and
+the retry wrote the same bytes under a second sha. The group pins what a run now does with a commit the
+clone carries and the remote never got.
 """
 
 import os
@@ -813,6 +820,134 @@ class AGateThatCouldNotRun(PublishedTree):
         self.assertIn("Exit status is 0 when the push succeeded or there was nothing to publish, "
                       "1 on any failure, and 75", out,
                       "--help does not document the exit code a deferred release answers with (197)")
+
+
+class ACommitThatWasNeverPushed(PublishedTree):
+    """Friction item 238: a run that ends with a commit and no push leaves one commit, not one per attempt.
+
+    What the entry recorded, in its own words: "publish-public.sh runs bin/check.sh --all in the public
+    clone (ceiling 1200s) after committing and before pushing, so the first attempt was killed at 900s
+    with commit e3e491c0 already made and no push, and the retry re-committed the same tree as 7a639df5 -
+    two full gate cycles for one review fix". Both commits were checked on the host that filed it:
+    `e3e491c0` and `7a639df5` are both tree `fa052946dc16`, and `a42a6ec0`, the remote's tip at the time,
+    is the parent of the first. So the first commit existed, was right, had been paid for, and was named by
+    the run that made it - and the next run deleted it with `git checkout -B "$BRANCH" origin/"$BRANCH"`.
+
+    The rule the fix records, and the call that came with it: unpushed work is inherited only from the ref
+    this run moves (never from some other local branch, which is what `AGateRunIsRememberedPerTree` pins as
+    a fresh commit), and the tree then decides - reuse the commit when the export still produces it, amend
+    it when the tree moved, so the branch keeps "one commit per release" instead of one commit per attempt.
+    The first test below is the entry; the second is the state 232's `--commit-only` produces on purpose;
+    the third is the anti-weakening half, the run that must find nothing to reuse.
+    """
+
+    def head_on_remote(self, branch):
+        """The sha the remote holds for `branch`; the test's own copy of what a push moved."""
+        return remote_git_out(self.remote, "rev-parse", "refs/heads/" + branch)
+
+    def commit_only(self, export_dir, branch, message):
+        """The first half of a publish (232): commit and gate, stop before the push, answer 75."""
+        code, out = self.publish(export_dir, branch, message, flags=("--commit-only",))
+        self.assertEqual(75, code,
+                         "the commit-only half did not answer 75: %s" % out)
+        self.assertIn("commit-only: this run stops before the push", out,
+                      "the run did not say which half it stopped at: %s" % out)
+        return git(self.worktree, "log", "--format=%H", "-1"), out
+
+    def test_the_first_attempt_was_killed_after_the_commit_and_the_retry_ships_that_commit(self):
+        """The entry itself: a commit made and never pushed is shipped, not re-committed under a new sha.
+
+        `e3e491c0` was deleted by the retry and `7a639df5` took its place with the same tree; here the
+        stranded commit is the one that ends up on the remote, the gate is not run a second time (the pass
+        the first run recorded still answers for that tree, 154), and the run says which commit it reused
+        and why.
+        """
+        stranded, _ = self.commit_only(self.export_one, BRANCH_ONE, "publish the export, then stop")
+        self.assertFalse(remote_has_branch(self.remote, BRANCH_ONE),
+                         "a --commit-only run pushed the branch it was told not to push")
+        self.assertEqual(1, len(self.gate_runs()), "the commit-only half did not gate its commit")
+
+        code, out = self.publish(self.export_one, BRANCH_ONE, "finish the release it never pushed")
+        self.assertEqual(0, code, out)
+        self.assertEqual(stranded, self.head_on_remote(BRANCH_ONE),
+                         "the retry pushed a different commit than the one the first run made and named: "
+                         "the entry's e3e491c0 became 7a639df5 exactly this way")
+        self.assertIn("nothing to commit: %s already carries this tree at %s (238)"
+                      % (BRANCH_ONE, stranded), out)
+        self.assertIn("commit: reuses %s (238)" % stranded, out)
+        self.assertNotIn("nothing to publish", out,
+                         "a half-finished release was reported as a finished one: %s" % out)
+        self.assertIn("gate: bin/check.sh --all not re-run", out,
+                      "the retry ran the gate again on the tree the first run had already gated")
+        self.assertEqual(1, len(self.gate_runs()),
+                         "two gate cycles were paid for one tree: %r" % self.gate_runs())
+        self.assertIn("pushed branch %s" % BRANCH_ONE, out)
+
+    def test_a_tree_that_moved_replaces_the_unpushed_commit_instead_of_stacking_a_second_one(self):
+        """The export changed between the two attempts: amend the unpushed commit, keep one per release.
+
+        Committing normally would leave the abandoned commit in front of the live one on the branch the
+        pull request is opened from, so the fix amends in place. The sha the first run printed does not
+        survive this branch of the rule - amending always mints one - and it was never pushed, so no ref
+        on the remote ever carried it.
+        """
+        stranded, _ = self.commit_only(self.export_one, BRANCH_ONE, "publish the export, then stop")
+        code, out = self.publish(self.export_two, BRANCH_ONE, "publish a tree that moved")
+        self.assertEqual(0, code, out)
+        self.assertIn("commit: replaces %s (238)" % stranded[:12], out)
+        self.assertNotEqual(stranded, self.head_on_remote(BRANCH_ONE),
+                            "the amended tree was not committed: %s" % out)
+        self.assertEqual(self.tree_of(BRANCH_ONE),
+                         git(self.worktree, "rev-parse", "--verify",
+                             "refs/heads/%s^{tree}" % BRANCH_ONE),
+                         "the branch's tree is not the export the run shipped")
+        # One commit per release: the branch holds the seed and exactly one release commit, not two.
+        self.assertEqual("2", git(self.worktree, "rev-list", "--count", "refs/heads/" + BRANCH_ONE),
+                         "the branch carries a dead release commit beside the live one (238)")
+        self.assertIn("changes to publish:", out)
+
+    def test_a_run_with_nothing_unpushed_never_claims_to_reuse_a_commit(self):
+        """The anti-weakening half: the rule fires on unpushed work, not on every republish.
+
+        A branch whose local tip equals the remote's has nothing to inherit, and a --pr run whose branch
+        name has not been minted yet has no ref to inherit from at all - 154's suite pins that second case
+        as a fresh commit, and this pins the first.
+        """
+        code, out = self.publish(self.export_one, BRANCH_ONE, "publish once, push it")
+        self.assertEqual(0, code, out)
+        self.assertNotIn("(238)", out,
+                         "a run with nothing unpushed talked about 238: %s" % out)
+        self.assertIn("committed ", out)
+        pushed = self.head_on_remote(BRANCH_ONE)
+
+        code, out = self.publish(self.export_one, BRANCH_ONE, "publish the same tree again")
+        self.assertEqual(0, code, out)
+        self.assertIn("nothing to publish", out, "the ordinary repeat lost its answer: %s" % out)
+        self.assertNotIn("(238)", out, "a finished release was described as an inherited one: %s" % out)
+        self.assertEqual(pushed, self.head_on_remote(BRANCH_ONE),
+                         "an unchanged republish moved the branch it had nothing to change")
+
+    def test_a_commit_on_another_branch_is_not_inherited_by_the_branch_being_published(self):
+        """Work is inherited from the ref this run moves, never from whichever branch the clone is on.
+
+        The call recorded with the fix: carrying a commit across refs would widen 232's `--push-only` from
+        "the commit this clone carries" to "a commit from somewhere else", and 154's suite already pins the
+        same tree on a second branch as a new commit with a cached gate. This is that boundary, stated.
+        """
+        stranded, _ = self.commit_only(self.export_one, BRANCH_ONE, "publish the export, then stop")
+
+        code, out = self.publish(self.export_one, BRANCH_TWO, "publish the same tree onto another branch")
+        self.assertEqual(0, code, out)
+        self.assertNotIn("(238)", out,
+                         "a publish of another branch inherited a commit that is not its own: %s" % out)
+        self.assertNotEqual(stranded, self.head_on_remote(BRANCH_TWO),
+                            "the second branch was pointed at the first branch's commit")
+        self.assertEqual(stranded, git(self.worktree, "log", "--format=%H", "-1", "refs/heads/" + BRANCH_ONE),
+                         "the first branch lost its commit to a publish of another branch")
+        self.assertIn("gate: cached pass for tree", out,
+                      "154's cached pass should answer for this tree without a second gate run")
+        self.assertEqual(1, len(self.gate_runs()), "the second branch paid for a gate already recorded")
+
 
 
 if __name__ == "__main__":
