@@ -443,9 +443,12 @@ demand and live one hour.
 
 `bin/install-runtime.sh` fails if an installed copy differs from the repository, because the timers
 execute the installed copies — installed runtime equals committed code only while that check passes.
-`--check` makes that comparison without installing, and the dispatcher calls it at the end of every
-pass: the install runs only when an installed file differs, so a committed fix reaches the timers on
-the pass after it lands instead of waiting for somebody to remember the install (2026-12-18: the
+`--check` makes that comparison without installing, and the dispatcher calls it after every lane a
+maintenance pass runs, and again at the end of a pass that ran none (friction-241: a pass that
+installed only at its end left a 01:35 commit uninstalled while the rest of the pass ran, and every
+other tick's install was refused by the held checkout lease; worker-only passes still install
+nothing). The install runs only when an installed file differs, so a committed fix reaches the timers
+in the pass that lands it instead of waiting for somebody to remember the install (2026-12-18: the
 work-order fix was in `bin/dispatch.py` while the next pass ran the December 15 installed copy).
 
 It does **not** enable anything. On a fresh host, enable the timers explicitly - and note which are not

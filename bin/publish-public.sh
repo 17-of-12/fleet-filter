@@ -97,6 +97,22 @@
 #   - because a push that waits costs one timer tick and a push nobody measured costs a review round. What
 #   would change it: reports of releases deferring on contention that would have cleared, in which case
 #   the wait goes up (or the shared target directory is split, 194's other open question), not the rule.
+# * ...and the gate sets its own umask, because the caller's umask was failing it for a reason that has
+#   nothing to do with the tree (friction item 243). What the entry measured on one tree:
+#   `tests/unit/test_gateway_reload.py` is 10 passed at umask 022 and 1 failed at umask 077. That suite
+#   starts its fake gateway with `sudo`, so the responder writes `gateway.pid` with the *caller's* umask -
+#   at 077 a root-owned 0600 file the unprivileged test cannot read - and a session wearing 077, the mode
+#   this project's own tooling uses for a token file (bin/publish-if-drift.sh writes its token with
+#   `umask 077`), got a refused publish decided by a mode nothing in the export sets. The answer is meant
+#   to be a fact about the tree, so the environment has to be the gate's own: step 3b runs
+#   `bin/check.sh --all` in a subshell that sets `umask 0022` before it opens the gate log, so the run's
+#   children and its artefact carry one mode instead of whatever the caller wore. Two calls, recorded
+#   because they are scope calls. 0022 is fixed rather than a new `FLEET_FILTER_*` knob: a knob is how a
+#   caller puts the variance back, and nothing has asked to tune it. And it is normalised here, in the
+#   publish gate, rather than in bin/check.sh - the same class one level up for anyone who runs the gate
+#   by hand from a masked shell. Reopen it on a red `bin/check.sh --all` measured in the private checkout
+#   (the fix then moves into check.sh and this line retires with it), or on a deployment that needs
+#   group-only modes, the one reason to grow the variable.
 # * ...and the scratch a run leaves is now removed by a step that checks it was removed (friction item
 #   201). What the entry recorded: a publish that printed eight `cannot delete non-empty directory` lines
 #   - for tmp/tmp04qof49c, tmp/tmp03o6g4vg and tmp itself - still exited 0, so every publish
@@ -257,6 +273,27 @@
 #   else". What would change it: a report of a run killed with its commit on one branch while the next
 #   publish targets another - which `--push-only` answers today for the branch that was named, and would
 #   mean teaching step 3a to prefer a local branch that already exists over minting a new name.
+# * ...and a --pr publish run by a lane that is not the publish lane declines the gate (friction item
+#   239). What the entry recorded: the review lane's stage-3 republish of `release/drift-20261227`
+#   printed `gate: bin/check.sh --all ... ceiling 1200s per step`, spent the session's whole 900s
+#   window inside step 3b and died with the release commit made and unpushed - a push done by hand -
+#   while the same prompt states eight lines above the command it prescribes: "do not run
+#   bin/check.sh --all; CI runs it". For a `--pr` run that sentence is simply true, and this step knew
+#   it already ("CI runs this command on this tree; so does this, before the push"): the `gate` job of
+#   `.github/workflows/checks.yml` runs `bin/check.sh --all` on the exported tree, and
+#   `bin/publish-review.py` lists `gate` in its REQUIRED_CHECKS and will not merge until it reports,
+#   so step 3b measures a tree CI is going to measure either way and the caller pays for one answer
+#   twice. The call, recorded because it is one: the *caller* declines, the script keeps its default.
+#   `bin/pr-review-worker.sh` now prescribes `--no-gate --allow-ungated-replace` for its stage-3
+#   republish - the second flag being 122's override, because a run that gates nothing may not move a
+#   head the record passed without saying so - and `bin/release-cve.sh` and `bin/publish-if-drift.sh`
+#   keep the gated default, because for them the publish *is* the job and 154, 197 and 232 were all
+#   written from their runs. Why not make `--pr` ungated in here instead: that would ungate those two
+#   lanes by implication, and 239 is a cost complaint from a lane that was told not to pay, not a
+#   verdict on the gate. What would change it: a report of a review-lane release that shipped a tree
+#   CI then refused - the pre-push warning earning its keep - in which case the answer is a cheaper
+#   tier for that caller (232's `--commit-only`/`--push-only` pair around the budget, or a `check.sh`
+#   selection beside `--all`), not a flag each lane has to remember to pass.
 #
 # Usage
 # -----
@@ -271,7 +308,8 @@
 #   bin/publish-public.sh --worktree DIR --pr --branch BR --message MSG --allow-stale-base
 #                                                          # republish onto a branch that moved off main (171)
 #   bin/publish-public.sh --worktree DIR --pr --branch BR --message MSG --no-gate --allow-ungated-replace
-#                                                          # ship ungated over a head that was gated (122)
+#                                                          # ship ungated over a head that was gated (122),
+#                                                          # which is what the review lane's stage 3 runs (239)
 #   bin/publish-public.sh --worktree DIR --message MSG --gate-lock-wait 60
 #                                                          # how long the gate may wait for the cargo lock (197)
 #   bin/publish-public.sh --worktree DIR --message MSG --remote-timeout 300
@@ -471,6 +509,16 @@ seconds_error "FLEET_FILTER_PUBLISH_REMOTE_TIMEOUT" "$REMOTE_TIMEOUT"
 # cleared. --gate-lock-wait is this variable's flag form.
 GATE_LOCK_WAIT="${FLEET_FILTER_EXPORT_GATE_LOCK_WAIT:-60}"
 seconds_error "FLEET_FILTER_EXPORT_GATE_LOCK_WAIT" "$GATE_LOCK_WAIT"
+
+# The file mode the export gate runs under, fixed rather than read from the environment (friction item 243).
+# The gate's answer is supposed to be a fact about the tree; while it inherited the caller's umask, a caller
+# at 077 - the way bin/publish-if-drift.sh protects a token file - turned a root-spawned test fixture's
+# 0600 pid file into an unreadable file and refused a tree that was fine (10 passed at 022, 1 failed at 077,
+# one tree). 0022 is what a plain shell on this host runs with and what the container suite pins its writes
+# to, so it is the mode the gate's fixtures were written against; it is not a knob, because a knob is how a
+# caller reintroduces the variance the entry is about. Applied to the gate's own subshell in step 3b, so the
+# run's other writes - the transcript, the clone - still answer to whoever ran them.
+GATE_UMASK=0022
 
 die() {  # one line on stderr, the same line in the transcript, and the run ends 1 (232)
     local line="publish-public: $*"
@@ -1441,11 +1489,15 @@ if [ "$GATE" = 1 ]; then
         #                     the old behaviour - is the loss 197's session paid for.
         #   any other failed   -> the tree is the problem: print the failing lines, reset the clone, die 1.
         GATE_RC=0
-        ( cd "$WORKTREE" && env -u FLEET_FILTER_REPO -u FLEET_FILTER_STATE \
+        # `umask "$GATE_UMASK"` first, and the log opened after it (friction-243): a redirect is created
+        # with the umask in force when it is opened, so putting the umask inside the subshell and the
+        # redirect after it gives both the gate's children and the gate's own artefact the same, fixed
+        # mode instead of the caller's.
+        ( umask "$GATE_UMASK" && exec >"$EXPORT_GATE_LOG" 2>&1 && cd "$WORKTREE" &&
+                env -u FLEET_FILTER_REPO -u FLEET_FILTER_STATE \
                 VENV="${VENV:-${REPO_ROOT}/.venv}" \
                 FLEET_FILTER_COMMIT_RANGE="origin/main..HEAD" \
-                TIMEOUT="$GATE_TIMEOUT" LOCK_WAIT="$GATE_LOCK_WAIT" bin/check.sh --all ) \
-                >"$EXPORT_GATE_LOG" 2>&1 || GATE_RC=$?
+                TIMEOUT="$GATE_TIMEOUT" LOCK_WAIT="$GATE_LOCK_WAIT" bin/check.sh --all ) || GATE_RC=$?
         if [ "$GATE_RC" = 0 ]; then
             # Only a pass is recorded. A failed gate kills the publish anyway, so caching the failure
             # would save nothing the caller has not already paid for - and one flake (0d17858 fixed two)

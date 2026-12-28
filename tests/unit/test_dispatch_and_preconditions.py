@@ -1842,6 +1842,131 @@ class RuntimeInstall(unittest.TestCase):
         self.assertFalse(self.log.exists(), "the install ran while another holder owned the checkout")
 
 
+class RuntimeInstallFollowsEachItem(unittest.TestCase):
+    """friction-241: a pass installed the runtime after its last item, so a mid-pass commit waited hours.
+
+    The observed shape: the pr-review pass of 2026-12-28T012220Z committed bin/loop-state.py at 01:35
+    and was still running - chained into publish-drift under a 14400s ceiling - when the
+    runtime-installed goal went violated at 01:49. `install_runtime()` was called once, at the end of
+    `main`, and every other tick answered "the checkout lease is held by another holder; the runtime
+    install waits for a pass that owns it" - the lease the install needed was the one the running pass
+    held. The fix asks the lane that just committed, which already holds that lease, to install.
+
+    The evidence these tests read is the pass's own: what the second lane found in the install log when
+    it ran (an install placed after the pass would leave nothing to find), the duration the first lane's
+    journal row reports, and what a worker-only pass still refuses to do.
+    """
+
+    # A lane's only work is to create the difference the installer's --check measures - the shape of a
+    # lane that committed something into bin/.
+    LANE = 'touch "$FLEET_FILTER_STATE/differs"\nexit 0\n'
+    # The drift lane reads the pass's own install log, so it can say what existed when it ran.
+    DRIFT = ('cp "$FLEET_FILTER_STATE/installs.log" '
+             '"$FLEET_FILTER_STATE/seen-by-drift.log"\n')
+    # The installer sleeps so that a row closed after the install is distinguishable from a row closed
+    # when the lane ended; it records every install and consumes the difference, as the real one does.
+    INSTALLER = ('if [ "${{1:-}}" = "--check" ]; then\n'
+                 '  if [ -f "{state}/differs" ]; then exit 1; fi\n'
+                 '  exit 0\n'
+                 'fi\n'
+                 'sleep 2\n'
+                 'echo install >> {state}/installs.log\n'
+                 'rm -f {state}/differs\n'
+                 'exit 0\n')
+
+    def setUp(self):
+        """A scratch checkout with two checkout-taking lanes and one checkout-free lane, plus the stub."""
+        self.state = scratch()
+        self.addCleanup(shutil.rmtree, str(self.state), True)
+        self.repo = Path(self.state) / "repo"
+        self.log = Path(self.state) / "installs.log"
+        for script in ("bin/pr-review-worker.sh", "bin/cve-worker-drain.sh"):
+            write_script(self.repo / script, self.LANE)
+        write_script(self.repo / "bin" / "publish-if-drift.sh", self.DRIFT)
+        write_script(self.repo / "bin" / "install-runtime.sh",
+                     self.INSTALLER.format(state=self.state))
+        write_script(self.repo / "bin" / "selector.py", "import sys\nsys.exit(1)\n")
+
+    def replace(self, script, body):
+        """Swap one lane script's body, so a test can say what that lane did."""
+        write_script(self.repo / script, body)
+
+    def run_pass(self, *lanes):
+        """Work one pass over the named lanes and return (rows, stdout) without running the pass tail."""
+        order = DISPATCH.Order(items=[DISPATCH._entry("schedule", lane, "scheduled: test")
+                                      for lane in lanes], skipped=[], notes=[])
+        with mock.patch.dict(os.environ, lane_env(self.repo, self.state)), \
+                contextlib.redirect_stdout(io.StringIO()) as printed:
+            code, outcomes, why = DISPATCH.run_order(order, repo=str(self.repo),
+                                                     state=str(self.state), lanes=set(lanes))
+        self.assertEqual(0, code, "%s: %s" % (why, printed.getvalue()))
+        return outcomes, printed.getvalue()
+
+    def test_a_lane_that_committed_is_followed_by_the_install_not_by_the_pass_end(self):
+        """The second lane reads an install log the first lane's install had already written."""
+        # The second lane is a `cp` of the install log: with no install between the two items - the
+        # behaviour this replaces - the file does not exist yet, the lane exits 1 and run_pass fails.
+        outcomes, printed = self.run_pass("pr-review", "publish-drift")
+        rows = {row["lane"]: row for row in outcomes}
+        self.assertEqual(["install"],
+                         (Path(self.state) / "seen-by-drift.log").read_text().split(),
+                         "publish-drift ran before anything was installed: %s" % printed)
+        self.assertEqual("installed", rows["pr-review"]["runtime"]["status"], rows["pr-review"])
+        self.assertEqual(["install"], self.log.read_text().split(),
+                         "the pass installed once per item instead of once for the difference")
+
+    def test_the_row_reports_the_lane_and_not_the_lane_plus_the_installer(self):
+        """The installer sleeps 2s; the row's seconds stay the lane's and the install is its own field."""
+        outcomes, _printed = self.run_pass("pr-review")
+        self.assertEqual(1, len(outcomes), _printed)
+        row = outcomes[0]
+        self.assertEqual("pr-review", row["lane"])
+        self.assertEqual("ran", row["outcome"], row)
+        self.assertLess(row["seconds"], 2,
+                        "the row counted the runtime install as lane time: %s" % row)
+        self.assertEqual("installed", row["runtime"]["status"], row)
+
+    def test_a_failed_lane_does_not_publish_its_own_work_in_progress(self):
+        """Only a clean lane is followed by an install; a failed one waits for the pass-end install."""
+        self.replace("bin/pr-review-worker.sh", "exit 4\n")
+        order = DISPATCH.Order(items=[DISPATCH._entry("schedule", "pr-review", "scheduled: test")],
+                               skipped=[], notes=[])
+        with mock.patch.dict(os.environ, lane_env(self.repo, self.state)), \
+                contextlib.redirect_stdout(io.StringIO()) as printed:
+            code, outcomes, why = DISPATCH.run_order(order, repo=str(self.repo),
+                                                     state=str(self.state), lanes={"pr-review"})
+        self.assertEqual(1, code, why)
+        self.assertNotIn("runtime", outcomes[0], outcomes[0])
+        self.assertFalse(self.log.exists(),
+                         "a lane that failed installed the runtime anyway: %s" % printed.getvalue())
+
+    def test_a_worker_only_pass_still_installs_nothing(self):
+        """The policy the pass-end call enforced is the policy the per-item call keeps."""
+        outcomes, printed = self.run_pass("cve-worker")
+        self.assertEqual("ran", outcomes[0]["outcome"], printed)
+        self.assertNotIn("runtime", outcomes[0], outcomes[0])
+        self.assertFalse(self.log.exists(),
+                         "a worker-only pass installed the runtime: %s" % printed)
+
+    def test_the_install_reuses_the_lease_the_lane_holds_instead_of_asking_for_another(self):
+        """A lane that holds CHECKOUT installs; a lane that never took one is refused while it is held."""
+        (Path(self.state) / "differs").write_text("1")
+        other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+        self.addCleanup(other.kill)
+        self.addCleanup(other.wait)
+        DISPATCH.acquire(DISPATCH.CHECKOUT, "dispatch:other", pid=other.pid, ttl=600,
+                         state=str(self.state))
+        held = DISPATCH.install_runtime_after_item(repo=str(self.repo), state=str(self.state),
+                                                   checkout_held=True)
+        self.assertEqual("installed", held["status"], held)
+        self.assertEqual(["install"], self.log.read_text().split(), held)
+        free = DISPATCH.install_runtime_after_item(repo=str(self.repo), state=str(self.state),
+                                                   checkout_held=False)
+        self.assertEqual("skipped", free["status"], free)
+        self.assertEqual(["install"], self.log.read_text().split(),
+                         "a lane with no checkout lease installed over another holder")
+
+
 class PruneSparesLivePasses(unittest.TestCase):
     """A long worker session's snapshot is not deleted by the ten-minute maintenance passes."""
 

@@ -314,9 +314,20 @@ STAGE 3 - act, on verified findings only.
                  | bin/commit-lint.py --message-file - --compose)"'
   Exit 75 means a writer holds the lock: wait sixty seconds and retry once, and if it is refused
   again, do not commit without the lock - record the refusal in the notes and fail the pull request.
-  Then re-publish the SAME branch:
+  Then re-publish the SAME branch - with the gate declined, and name why in the same breath
+  (friction-239): the BUDGET above refuses to run bin/check.sh --all because CI runs it, and this
+  script's export gate IS that command, run a second time on a tree CI is about to measure anyway -
+  the run that filed 239 spent its whole 900s window inside step 3b and left its release commit to be
+  pushed by hand. The gate stays on for the lanes whose job is the publish (bin/release-cve.sh,
+  bin/publish-if-drift.sh); it is off here because this lane already answered "does it pass" with
+  "CI runs it". The second flag is the same call's other half: 122 refuses to let a run that gates
+  nothing move a head the record passed unless the caller names the override, and every republish of
+  an open pull request moves such a head. Nothing merges unmeasured: a merge waits on CI's gate
+  check, the same check the --merge-only below waits for, so the tree is still measured before it
+  lands - by the run that costs this session nothing.
     bin/publish-public.sh --worktree tmp/public-clone --pr --branch <head branch> \
-        --token-file <file with a fresh token from bin/github-token.py> --message "<what changed>"
+        --token-file <file with a fresh token from bin/github-token.py> --message "<what changed>" \
+        --no-gate --allow-ungated-replace
     bin/publish-open-pr.py --branch <branch> --title "<same title>"      # reuses the open PR
   REFUTED: do not "fix" it; record the measurement in the notes.
   Then, with all three voices, pinning the verdict to the commit the review read - the packet's own

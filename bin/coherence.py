@@ -471,6 +471,9 @@ def bin_scripts(root):
 # ---------------------------------------------------------------------------------------------
 
 SCRIPT_TOKEN = re.compile(r"bin/([A-Za-z0-9._-]+)")
+# Every script-array assignment in the installer: `HAND_SCRIPTS=(`, `SCRIPTS=(`, `SCRIPTS+=(`.
+# See installer_pairs() for why the name is matched by suffix rather than fixed to `SCRIPTS`.
+SCRIPT_ARRAY_RE = re.compile(r"^([A-Za-z0-9_]*SCRIPTS)\+?=\((.*?)^\)", re.S | re.M)
 INSTALLED_TOKEN = re.compile(r"/usr/local/(?:s?bin)/([A-Za-z0-9._-]+)")
 INSTALLED_FROM = re.compile(r"installed from bin/([A-Za-z0-9._-]+)")
 DIRECT_SCRIPT = re.compile(r"\b(bin|web|detector|controller|scanner|tarpit)/([A-Za-z0-9._-]+\.[A-Za-z0-9]+)")
@@ -490,21 +493,43 @@ def lane_document(root):
     return module.load(os.path.join(root, LANES_RELATIVE)), module
 
 
+def installer_pairs(text):
+    """Every `source:installed` pair in every script array bin/install-runtime.sh declares.
+
+    Why not one variable name: the check used to search for a single `SCRIPTS=(` block, which made a
+    bash variable name part of the contract between two files. friction-240 renamed the hand-written
+    list to `HAND_SCRIPTS` - `SCRIPTS` is now assembled with `mapfile -t SCRIPTS < <(unique_pairs ...)`,
+    so no `SCRIPTS=(` line survived the rename - and the parser then found nothing while still exiting
+    quietly: `if block:` was false, the map came from the registry and the basenames only, and every
+    hand-installed script that the registry does not also name lost its root. That is how
+    bin/github-audit.py and bin/prune-scratch.py were reported as orphans (friction-244) even though
+    fleet-filter-github-audit.service and fleet-filter-scratch-prune.service start them by name.
+
+    So: any assignment whose name ends in SCRIPTS, plain or `+=`, contributes its pairs. The name of a
+    list belongs to the installer; the pairs inside it are the fact this check needs.
+    """
+    pairs = {}
+    for assignment in SCRIPT_ARRAY_RE.finditer(text):
+        for match in re.finditer(r'"([^":]+):([^"]+)"', assignment.group(2)):
+            source, installed = match.group(1), match.group(2)
+            pairs[installed] = source if source.startswith("bin/") else "bin/" + source
+    return pairs
+
+
 def install_map(root, document):
     """installed name -> repository script, from both install lists the tree ships.
 
-    bin/install-runtime.sh's SCRIPTS block covers the control-node runtime and config/lanes.json's
+    bin/install-runtime.sh's script arrays cover the control-node runtime and config/lanes.json's
     install pairs cover the lanes; a name in neither is also matched by basename, because a unit
     that starts /usr/local/bin/ensure-testnet-addrs.sh means bin/ensure-testnet-addrs.sh and the
     tree says so without a table.
+
+    The installer's half is read through installer_pairs(), not by looking for one variable called
+    SCRIPTS - see the note on that helper for the rename that made the name untrustworthy.
     """
     mapping = {}
     text = read_text(os.path.join(root, "bin", "install-runtime.sh")) or ""
-    block = re.search(r"^SCRIPTS=\((.*?)^\)", text, re.S | re.M)
-    if block:
-        for match in re.finditer(r'"([^":]+):([^"]+)"', block.group(1)):
-            source, installed = match.group(1), match.group(2)
-            mapping[installed] = source if source.startswith("bin/") else "bin/" + source
+    mapping.update(installer_pairs(text))
     for script, installed in sorted(load_install_pairs(document).items()):
         mapping[installed] = script
     for script in bin_scripts(root):
