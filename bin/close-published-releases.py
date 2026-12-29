@@ -101,12 +101,31 @@ def call(path, value):
 
 
 def open_releases(value):
-    """Every open pull request on a release branch."""
-    request = urllib.request.Request(API + "/pulls?state=open&per_page=100",
-                                     headers={"Authorization": "Bearer " + value,
-                                              "Accept": "application/vnd.github+json"})
-    with urllib.request.urlopen(request, timeout=30) as response:
-        return json.load(response)
+    """Every open pull request, following pages while a full page comes back.
+
+    "Every" is load-bearing twice over here: this list is what closes the leftover pull requests, and
+    since the branch sweep it is also the only thing standing between prune_branches and deleting the
+    branch of a live pull request - `open_heads` is built from it. A single `per_page=100` request
+    cannot answer for more than 100 open pull requests, which is the same defect the commit above
+    fixed in branch_pulls ("one page of ten is not 'every'") while leaving its own guard single-page,
+    and the empty-vs-broken distinction matches that read too: a page that is not a list is refused
+    rather than returned as nothing.
+    """
+    pulls = []
+    for page in range(1, 11):
+        request = urllib.request.Request(
+            API + "/pulls?state=open&per_page=100&page=%d" % page,
+            headers={"Authorization": "Bearer " + value,
+                     "Accept": "application/vnd.github+json",
+                     "User-Agent": "close-published-releases"})
+        with urllib.request.urlopen(request, timeout=30) as response:
+            rows = json.load(response)
+        if not isinstance(rows, list):
+            raise ValueError("the open pull requests answer was not a list")
+        pulls.extend(rows)
+        if len(rows) < 100:
+            break
+    return pulls
 
 
 def close_pull(number, value, body):
