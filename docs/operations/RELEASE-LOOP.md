@@ -553,6 +553,14 @@ suppressed for a continuous stretch, samples no more than 20 minutes apart, no o
   one fail-closed helper (the guard refuses to publish blind, the stale-drift closer leaves the pull
   requests for the next tick) and names `publish-public.log` with the last lines on a failed publish.
 
+* the public branch list is policed by `bin/close-published-releases.py` on the reconcile lane:
+  after closing leftovers it deletes `release/` and `dependabot/` branches that no open pull request
+  owns, whose `release/cve-*` record already reads `published` (or whose pull request history is
+  entirely closed for drift/re-cut/dependabot branches). `main`, `gh-pages`, open pull request heads
+  and a closed `release/cve-*` branch whose release has not landed yet, kept for its re-cut, are
+  never touched.
+  Verify with `bin/close-published-releases.py --dry-run`.
+
 The lane has its own 15-minute dispatcher (`fleet-filter-unstick-dispatch.timer`). The digest's
 first section and its "Running unattended" section read the goal episodes and history; the old probe, the clean-day certifier, and the ops-watch/stuck-watch timers were retired in the same
 change.

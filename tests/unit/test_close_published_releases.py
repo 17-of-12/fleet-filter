@@ -36,6 +36,7 @@ class ClosesLeftovers(unittest.TestCase):
             closed = []
             with mock.patch.object(CLOSER, "token", return_value="t"), \
                     mock.patch.object(CLOSER, "open_releases", return_value=pulls), \
+                    mock.patch.object(CLOSER, "prune_branches", return_value=0), \
                     mock.patch.object(CLOSER, "close_pull",
                                       side_effect=lambda number, value, body: closed.append(number)):
                 out = io.StringIO()
@@ -50,6 +51,19 @@ class ClosesLeftovers(unittest.TestCase):
             {"CVE-2026-151056": "published"})
         self.assertEqual(code, 0)
         self.assertEqual(closed, [169])
+
+    def test_main_calls_the_branch_sweep_after_closing(self):
+        """The reconcile pass that closes leftovers also polices the public branch list."""
+        with tempfile.TemporaryDirectory() as state_dir:
+            calls = []
+            with mock.patch.object(CLOSER, "token", return_value="t"), \
+                    mock.patch.object(CLOSER, "open_releases", return_value=[]), \
+                    mock.patch.object(CLOSER, "prune_branches",
+                                      side_effect=lambda *a, **kw: calls.append((a, kw)) or 0):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    CLOSER.main(["--state", state_dir, "--close-published-only"])
+        self.assertEqual(1, len(calls))
+        self.assertTrue(calls[0][1].get("open_heads") is not None)
 
     def test_an_unpublished_release_pr_is_left_alone(self):
         """A release that still has work to do keeps its pull request."""
@@ -136,6 +150,82 @@ class StaleReleases(unittest.TestCase):
         """Age is the first gate: a release PR inside the limit is the review lane's."""
         runs = [{"name": "gate", "conclusion": "failure", "started_at": "2026-12-20T23:00:00Z"}]
         self.assertFalse(self._stalled(runs, created="2026-12-20T22:00:00Z")[0])
+
+
+class BranchPolice(unittest.TestCase):
+    """Stale public branches are deleted; open, waiting and non-loop branches are left alone."""
+
+    BRANCHES = [
+        {"name": "main"}, {"name": "gh-pages"},
+        {"name": "release/cve-2026-0001"},
+        {"name": "release/cve-2026-0002"},
+        {"name": "release/drift-20261216"},
+        {"name": "dependabot/pip/example"},
+        {"name": "release/cve-2026-0003"},
+        {"name": "feature/human-branch"},
+    ]
+
+    def _prune(self, state_dir, dry_run=False, delete_status=204):
+        """Run prune_branches over the fixture branches and return (failed, deleted, text)."""
+        pulls = {
+            "release/drift-20261216": [{"state": "closed"}],
+            "dependabot/pip/example": [{"state": "closed"}],
+            "release/cve-2026-0002": [{"state": "closed"}],
+        }
+        deleted = []
+        failures = []
+
+        def deleter(value, branch):
+            """Record one delete call and answer the configured status."""
+            if delete_status in (204, 404):
+                deleted.append(branch)
+            else:
+                failures.append(branch)
+            return delete_status
+
+        with mock.patch.object(CLOSER, "list_branches", return_value=self.BRANCHES), \
+                mock.patch.object(CLOSER, "branch_pulls",
+                                  side_effect=lambda value, branch: pulls.get(branch, [])), \
+                mock.patch.object(CLOSER, "delete_branch", side_effect=deleter):
+            out = io.StringIO()
+            err = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                failed = CLOSER.prune_branches("t", state_dir, dry_run=dry_run,
+                                               open_heads={"release/cve-2026-0003"})
+        return failed, deleted, failures, out.getvalue() + err.getvalue()
+
+    def _state_dir(self, tmp):
+        """Seed lifecycle records: one published CVE, one still in flight."""
+        os.makedirs(os.path.join(tmp, "lifecycle"), exist_ok=True)
+        with open(os.path.join(tmp, "lifecycle", "CVE-2026-0001.json"), "w") as handle:
+            json.dump({"state": "published"}, handle)
+        with open(os.path.join(tmp, "lifecycle", "CVE-2026-0002.json"), "w") as handle:
+            json.dump({"state": "reviewing"}, handle)
+        return tmp
+
+    def test_only_branches_with_no_live_owner_and_nothing_waiting_are_deleted(self):
+        """Published CVEs, closed drift/dependabot branches go; main, open, requeued and human stay."""
+        with tempfile.TemporaryDirectory() as tmp:
+            failed, deleted, _failures, _text = self._prune(self._state_dir(tmp))
+        self.assertEqual(0, failed)
+        self.assertEqual(sorted(deleted), ["dependabot/pip/example", "release/cve-2026-0001",
+                                           "release/drift-20261216"])
+
+    def test_a_dry_run_names_the_branches_and_deletes_nothing(self):
+        """The reconcile lane's dry run reports what would go without touching a ref."""
+        with tempfile.TemporaryDirectory() as tmp:
+            failed, deleted, _failures, text = self._prune(self._state_dir(tmp), dry_run=True)
+        self.assertEqual(0, failed)
+        self.assertEqual([], deleted)
+        self.assertIn("would delete branch release/cve-2026-0001", text)
+
+    def test_a_refused_delete_is_counted_not_swallowed(self):
+        """A 422 from the refs API fails the lane's status instead of pretending the branch is gone."""
+        with tempfile.TemporaryDirectory() as tmp:
+            failed, deleted, _failures, text = self._prune(self._state_dir(tmp), delete_status=422)
+        self.assertEqual(3, failed)
+        self.assertEqual([], deleted)
+        self.assertIn("HTTP 422", text)
 
 
 class LostReleases(unittest.TestCase):
