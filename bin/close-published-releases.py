@@ -143,16 +143,31 @@ def list_branches(value):
 
 
 def branch_pulls(value, branch):
-    """Every pull request GitHub associates with one head branch, open or closed."""
-    query = urllib.parse.urlencode({"state": "all", "head": "17-of-12:" + branch, "per_page": 10})
-    request = urllib.request.Request(
-        API + "/pulls?" + query,
-        headers={"Authorization": "Bearer " + value,
-                 "Accept": "application/vnd.github+json",
-                 "User-Agent": "close-published-releases"})
-    with urllib.request.urlopen(request, timeout=30) as response:
-        rows = json.load(response)
-    return rows if isinstance(rows, list) else []
+    """Every pull request GitHub associates with one head branch, open or closed.
+
+    One page of ten is not "every": an open pull request sitting beyond the first page used to make
+    the branch read as "every pull request on it is closed", which is exactly the case prune_branches
+    refuses to delete. Paginated the way list_branches above it is, so the two reads of the same
+    repository agree on what "all" means, and a page that is not a list is refused rather than
+    silently emptied.
+    """
+    pulls = []
+    for page in range(1, 11):
+        query = urllib.parse.urlencode({"state": "all", "head": "17-of-12:" + branch,
+                                        "per_page": 100, "page": page})
+        request = urllib.request.Request(
+            API + "/pulls?" + query,
+            headers={"Authorization": "Bearer " + value,
+                     "Accept": "application/vnd.github+json",
+                     "User-Agent": "close-published-releases"})
+        with urllib.request.urlopen(request, timeout=30) as response:
+            rows = json.load(response)
+        if not isinstance(rows, list):
+            raise ValueError("the pull requests answer for %s was not a list" % branch)
+        pulls.extend(rows)
+        if len(rows) < 100:
+            break
+    return pulls
 
 
 def delete_branch(value, branch):
