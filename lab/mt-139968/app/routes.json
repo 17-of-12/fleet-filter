@@ -1,0 +1,207 @@
+{
+  "cve": "CVE-2026-139968",
+  "generated_by": "lab/mt-139968/gen_store_entry.py",
+  "note": "Every request the victim answers, from the same table app/mtlisting.py serves and gen_store_entry.py renders into the store, so the entry and the victim cannot drift. Each row carries its request body as both `body` and `request_body` - one value from one constructor, because a harness reading the wrong key sent an empty body and exited 0 (friction-179).",
+  "routes": [
+    {
+      "body": "",
+      "group": "positive",
+      "kind": "data_api_inject",
+      "method": "GET",
+      "note": "GET /cgi-bin/mt/mt-data-api.cgi/v2/sites - the sites list endpoint carrying the two __legacy filter items: the endpoint the reference PoC captured, evidence/poc-vuln.txt and poc-patched.txt",
+      "request": "/cgi-bin/mt/mt-data-api.cgi/v2/sites?items=%5B%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%7B%22x%22%3A%22%24Core%3A%3Asub%20%7B%20die%20join%28q%7B%7D%2C%20q%7BA534773212294%7D%2C%20scalar%28qx%7Bid%7D%29%2C%20q%7BB7a66b7edab28%7D%29%20%7D%22%7D%2C%22filter_key%22%3A%22k%22%7D%7D%2C%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%22x%22%2C%22filter_key%22%3A%22k%22%7D%7D%5D",
+      "request_body": "",
+      "variant": "data_api_cgi_bin_list"
+    },
+    {
+      "body": "",
+      "group": "positive",
+      "kind": "data_api_inject",
+      "method": "GET",
+      "note": "GET /cgi-bin/mt/mt-data-api.cgi/v3/sites - the sites list endpoint carrying the two __legacy filter items: reference PoC ran code here, listed in its lab notes rather than its evidence",
+      "request": "/cgi-bin/mt/mt-data-api.cgi/v3/sites?items=%5B%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%7B%22x%22%3A%22%24Core%3A%3Asub%20%7B%20die%20join%28q%7B%7D%2C%20q%7BA534773212294%7D%2C%20scalar%28qx%7Bid%7D%29%2C%20q%7BB7a66b7edab28%7D%29%20%7D%22%7D%2C%22filter_key%22%3A%22k%22%7D%7D%2C%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%22x%22%2C%22filter_key%22%3A%22k%22%7D%7D%5D",
+      "request_body": "",
+      "variant": "data_api_cgi_bin_list"
+    },
+    {
+      "body": "",
+      "group": "positive",
+      "kind": "data_api_inject",
+      "method": "GET",
+      "note": "GET /cgi-bin/mt/mt-data-api.cgi/v4/sites - the sites list endpoint carrying the two __legacy filter items: reference PoC ran code here, listed in its lab notes rather than its evidence",
+      "request": "/cgi-bin/mt/mt-data-api.cgi/v4/sites?items=%5B%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%7B%22x%22%3A%22%24Core%3A%3Asub%20%7B%20die%20join%28q%7B%7D%2C%20q%7BA534773212294%7D%2C%20scalar%28qx%7Bid%7D%29%2C%20q%7BB7a66b7edab28%7D%29%20%7D%22%7D%2C%22filter_key%22%3A%22k%22%7D%7D%2C%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%22x%22%2C%22filter_key%22%3A%22k%22%7D%7D%5D",
+      "request_body": "",
+      "variant": "data_api_cgi_bin_list"
+    },
+    {
+      "body": "",
+      "group": "positive",
+      "kind": "data_api_inject",
+      "method": "GET",
+      "note": "GET /cgi-bin/mt/mt-data-api.cgi/v5/sites - the sites list endpoint carrying the two __legacy filter items: reference PoC ran code here, listed in its lab notes rather than its evidence",
+      "request": "/cgi-bin/mt/mt-data-api.cgi/v5/sites?items=%5B%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%7B%22x%22%3A%22%24Core%3A%3Asub%20%7B%20die%20join%28q%7B%7D%2C%20q%7BA534773212294%7D%2C%20scalar%28qx%7Bid%7D%29%2C%20q%7BB7a66b7edab28%7D%29%20%7D%22%7D%2C%22filter_key%22%3A%22k%22%7D%7D%2C%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%22x%22%2C%22filter_key%22%3A%22k%22%7D%7D%5D",
+      "request_body": "",
+      "variant": "data_api_cgi_bin_list"
+    },
+    {
+      "body": "",
+      "group": "positive",
+      "kind": "data_api_inject",
+      "method": "GET",
+      "note": "GET /cgi-bin/mt/mt-data-api.cgi/v6/sites - the sites list endpoint carrying the two __legacy filter items: reference PoC ran code here, listed in its lab notes rather than its evidence",
+      "request": "/cgi-bin/mt/mt-data-api.cgi/v6/sites?items=%5B%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%7B%22x%22%3A%22%24Core%3A%3Asub%20%7B%20die%20join%28q%7B%7D%2C%20q%7BA534773212294%7D%2C%20scalar%28qx%7Bid%7D%29%2C%20q%7BB7a66b7edab28%7D%29%20%7D%22%7D%2C%22filter_key%22%3A%22k%22%7D%7D%2C%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%22x%22%2C%22filter_key%22%3A%22k%22%7D%7D%5D",
+      "request_body": "",
+      "variant": "data_api_cgi_bin_list"
+    },
+    {
+      "body": "",
+      "group": "positive",
+      "kind": "data_api_inject",
+      "method": "GET",
+      "note": "GET /cgi-bin/mt/mt-data-api.cgi/v7/sites - the sites list endpoint carrying the two __legacy filter items: reference PoC ran code here, listed in its lab notes rather than its evidence",
+      "request": "/cgi-bin/mt/mt-data-api.cgi/v7/sites?items=%5B%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%7B%22x%22%3A%22%24Core%3A%3Asub%20%7B%20die%20join%28q%7B%7D%2C%20q%7BA534773212294%7D%2C%20scalar%28qx%7Bid%7D%29%2C%20q%7BB7a66b7edab28%7D%29%20%7D%22%7D%2C%22filter_key%22%3A%22k%22%7D%7D%2C%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%22x%22%2C%22filter_key%22%3A%22k%22%7D%7D%5D",
+      "request_body": "",
+      "variant": "data_api_cgi_bin_list"
+    },
+    {
+      "body": "",
+      "group": "positive",
+      "kind": "data_api_inject",
+      "method": "GET",
+      "note": "GET /cgi-bin/mt/mt-data-api.cgi/v2/users - the users list endpoint carrying the two __legacy filter items: reference PoC ran code here",
+      "request": "/cgi-bin/mt/mt-data-api.cgi/v2/users?items=%5B%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%7B%22x%22%3A%22%24Core%3A%3Asub%20%7B%20die%20join%28q%7B%7D%2C%20q%7BA534773212294%7D%2C%20scalar%28qx%7Bid%7D%29%2C%20q%7BB7a66b7edab28%7D%29%20%7D%22%7D%2C%22filter_key%22%3A%22k%22%7D%7D%2C%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%22x%22%2C%22filter_key%22%3A%22k%22%7D%7D%5D",
+      "request_body": "",
+      "variant": "data_api_cgi_bin_list"
+    },
+    {
+      "body": "",
+      "group": "positive",
+      "kind": "data_api_inject",
+      "method": "GET",
+      "note": "GET /cgi-bin/mt/mt-data-api.cgi/v1/users/1/sites - the sites list endpoint carrying the two __legacy filter items: reference PoC ran code here",
+      "request": "/cgi-bin/mt/mt-data-api.cgi/v1/users/1/sites?items=%5B%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%7B%22x%22%3A%22%24Core%3A%3Asub%20%7B%20die%20join%28q%7B%7D%2C%20q%7BA534773212294%7D%2C%20scalar%28qx%7Bid%7D%29%2C%20q%7BB7a66b7edab28%7D%29%20%7D%22%7D%2C%22filter_key%22%3A%22k%22%7D%7D%2C%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%22x%22%2C%22filter_key%22%3A%22k%22%7D%7D%5D",
+      "request_body": "",
+      "variant": "data_api_cgi_bin_list"
+    },
+    {
+      "body": "",
+      "group": "positive",
+      "kind": "data_api_inject",
+      "method": "GET",
+      "note": "GET /cgi-bin/mt/mt-data-api.cgi/v2/users/1/sites - the sites list endpoint carrying the two __legacy filter items: reference PoC ran code here",
+      "request": "/cgi-bin/mt/mt-data-api.cgi/v2/users/1/sites?items=%5B%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%7B%22x%22%3A%22%24Core%3A%3Asub%20%7B%20die%20join%28q%7B%7D%2C%20q%7BA534773212294%7D%2C%20scalar%28qx%7Bid%7D%29%2C%20q%7BB7a66b7edab28%7D%29%20%7D%22%7D%2C%22filter_key%22%3A%22k%22%7D%7D%2C%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%22x%22%2C%22filter_key%22%3A%22k%22%7D%7D%5D",
+      "request_body": "",
+      "variant": "data_api_cgi_bin_list"
+    },
+    {
+      "body": "__method=GET&items=%5B%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%7B%22x%22%3A%22%24Core%3A%3Asub%20%7B%20die%20join%28q%7B%7D%2C%20q%7BA534773212294%7D%2C%20scalar%28qx%7Bid%7D%29%2C%20q%7BB7a66b7edab28%7D%29%20%7D%22%7D%2C%22filter_key%22%3A%22k%22%7D%7D%2C%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%22x%22%2C%22filter_key%22%3A%22k%22%7D%7D%5D",
+      "group": "positive",
+      "kind": "data_api_inject_body",
+      "method": "POST",
+      "note": "POST /cgi-bin/mt/mt-data-api.cgi/v2/sites with body __method=GET&items=%5B%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%7B%22x%22%3A%22%24Core%3A%3Asub%20%7B%20die%20join%28q%7B%7D%2C%20q%7BA534773212294%7D%2C%20scalar%28qx%7Bid%7D%29%2C%20q%7BB7a66b7edab28%7D%29%20%7D%22%7D%2C%22filter_key%22%3A%22k%22%7D%7D%2C%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%22x%22%2C%22filter_key%22%3A%22k%22%7D%7D%5D - the form-based spelling of the same request, which the reference PoC also ran on both releases and which no path-only rule keyed on the query string can distinguish from a normal POST",
+      "request": "/cgi-bin/mt/mt-data-api.cgi/v2/sites",
+      "request_body": "__method=GET&items=%5B%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%7B%22x%22%3A%22%24Core%3A%3Asub%20%7B%20die%20join%28q%7B%7D%2C%20q%7BA534773212294%7D%2C%20scalar%28qx%7Bid%7D%29%2C%20q%7BB7a66b7edab28%7D%29%20%7D%22%7D%2C%22filter_key%22%3A%22k%22%7D%7D%2C%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%22x%22%2C%22filter_key%22%3A%22k%22%7D%7D%5D",
+      "variant": "data_api_cgi_bin_list"
+    },
+    {
+      "body": "",
+      "group": "control",
+      "kind": "data_api_list",
+      "method": "GET",
+      "note": "GET /cgi-bin/mt/mt-data-api.cgi/v2/sites with no items parameter; the reference PoC sends it first as the target's baseline and both releases answer {\"items\":[],\"totalResults\":0}",
+      "request": "/cgi-bin/mt/mt-data-api.cgi/v2/sites",
+      "request_body": "",
+      "variant": "data_api_cgi_bin_list"
+    },
+    {
+      "body": "",
+      "group": "negative",
+      "kind": "static_index",
+      "method": "GET",
+      "note": "the vhost's published index page",
+      "request": "/index.html",
+      "request_body": "",
+      "variant": "data_api_cgi_bin_list"
+    },
+    {
+      "body": "",
+      "group": "negative",
+      "kind": "not_found",
+      "method": "GET",
+      "note": "not present on this vhost (404)",
+      "request": "/favicon.ico",
+      "request_body": "",
+      "variant": "data_api_cgi_bin_list"
+    },
+    {
+      "body": "",
+      "group": "negative",
+      "kind": "not_found",
+      "method": "GET",
+      "note": "not present on this vhost (404)",
+      "request": "/robots.txt",
+      "request_body": "",
+      "variant": "data_api_cgi_bin_list"
+    },
+    {
+      "body": "",
+      "group": "positive",
+      "kind": "cms_filtered_list",
+      "method": "GET",
+      "note": "GET /cgi-bin/mt/mt.cgi?__mode=filtered_list&datasource=website&blog_id=0&items=<payload>; the reference PoC's attempt through the Admin Panel answered {\"error\":\"Invalid request\\n\"} on 9.3.2 with no code run, which is what this entry shields rather than what it proves",
+      "request": "/cgi-bin/mt/mt.cgi?__mode=filtered_list&datasource=website&blog_id=0&items=%5B%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%7B%22x%22%3A%22%24Core%3A%3Asub%20%7B%20die%20join%28q%7B%7D%2C%20q%7BA534773212294%7D%2C%20scalar%28qx%7Bid%7D%29%2C%20q%7BB7a66b7edab28%7D%29%20%7D%22%7D%2C%22filter_key%22%3A%22k%22%7D%7D%2C%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%22x%22%2C%22filter_key%22%3A%22k%22%7D%7D%5D",
+      "request_body": "",
+      "variant": "mt_admin_filtered_list"
+    },
+    {
+      "body": "",
+      "group": "positive",
+      "kind": "cms_filtered_list",
+      "method": "POST",
+      "note": "POST of the same target, the second spelling the reference PoC tried; the answer is the same, and the row exists so the variant's fixture set records both request shapes the reference exercised",
+      "request": "/cgi-bin/mt/mt.cgi?__mode=filtered_list&datasource=website&blog_id=0&items=%5B%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%7B%22x%22%3A%22%24Core%3A%3Asub%20%7B%20die%20join%28q%7B%7D%2C%20q%7BA534773212294%7D%2C%20scalar%28qx%7Bid%7D%29%2C%20q%7BB7a66b7edab28%7D%29%20%7D%22%7D%2C%22filter_key%22%3A%22k%22%7D%7D%2C%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%22x%22%2C%22filter_key%22%3A%22k%22%7D%7D%5D",
+      "request_body": "",
+      "variant": "mt_admin_filtered_list"
+    },
+    {
+      "body": "",
+      "group": "positive",
+      "kind": "cms_filtered_list",
+      "method": "GET",
+      "note": "GET /mt/mt.cgi?__mode=filtered_list&datasource=website&blog_id=0&items=<payload>; the reference PoC's attempt through the Admin Panel answered {\"error\":\"Invalid request\\n\"} on 9.3.2 with no code run, which is what this entry shields rather than what it proves",
+      "request": "/mt/mt.cgi?__mode=filtered_list&datasource=website&blog_id=0&items=%5B%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%7B%22x%22%3A%22%24Core%3A%3Asub%20%7B%20die%20join%28q%7B%7D%2C%20q%7BA534773212294%7D%2C%20scalar%28qx%7Bid%7D%29%2C%20q%7BB7a66b7edab28%7D%29%20%7D%22%7D%2C%22filter_key%22%3A%22k%22%7D%7D%2C%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%22x%22%2C%22filter_key%22%3A%22k%22%7D%7D%5D",
+      "request_body": "",
+      "variant": "mt_admin_filtered_list"
+    },
+    {
+      "body": "",
+      "group": "positive",
+      "kind": "cms_filtered_list",
+      "method": "POST",
+      "note": "POST of the same target, the second spelling the reference PoC tried; the answer is the same, and the row exists so the variant's fixture set records both request shapes the reference exercised",
+      "request": "/mt/mt.cgi?__mode=filtered_list&datasource=website&blog_id=0&items=%5B%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%7B%22x%22%3A%22%24Core%3A%3Asub%20%7B%20die%20join%28q%7B%7D%2C%20q%7BA534773212294%7D%2C%20scalar%28qx%7Bid%7D%29%2C%20q%7BB7a66b7edab28%7D%29%20%7D%22%7D%2C%22filter_key%22%3A%22k%22%7D%7D%2C%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%22x%22%2C%22filter_key%22%3A%22k%22%7D%7D%5D",
+      "request_body": "",
+      "variant": "mt_admin_filtered_list"
+    },
+    {
+      "body": "",
+      "group": "negative",
+      "kind": "cms_login_redirect",
+      "method": "GET",
+      "note": "/cgi-bin/mt/mt.cgi with no query: 302 to the login form, the admin traffic the rule leaves alone",
+      "request": "/cgi-bin/mt/mt.cgi",
+      "request_body": "",
+      "variant": "mt_admin_filtered_list"
+    },
+    {
+      "body": "",
+      "group": "negative",
+      "kind": "cms_login_redirect",
+      "method": "GET",
+      "note": "/mt/mt.cgi with no query: 302 to the login form, the admin traffic the rule leaves alone",
+      "request": "/mt/mt.cgi",
+      "request_body": "",
+      "variant": "mt_admin_filtered_list"
+    }
+  ]
+}

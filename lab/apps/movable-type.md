@@ -4,9 +4,9 @@ Applications this lane knows things about. Read the whole file before building a
 victim: everything here is a fact the generic skill cannot give you, because it was learned from an
 image that did not behave the way the advisory said it would.
 
-    Application : Movable Type (Six Apart) — mt-data-api.cgi Data API
-    Lanes       : CVE-2026-144980 (this file's first entry)
-    Last run    : 2026-12-23, worktree cve/CVE-2026-144980, in progress
+    Application : Movable Type (Six Apart) — mt-data-api.cgi Data API and mt.cgi
+    Lanes       : CVE-2026-144980 (this file's first entry), CVE-2026-139968
+    Last run    : 2026-12-28, worktree cve/CVE-2026-139968
 
 ## The build that worked
 
@@ -242,3 +242,119 @@ Done since the last row: `bin/release-cve.sh --cve CVE-2026-144980 --open-only` 
 main and published PR #199; the first adversarial review returned FAIL (see *Review loop* above);
 this commit carries the fixes. Remaining: republish the export so PR #199's head carries this
 commit, a second review to `pass`, and `bin/publish-review.py --pr 199 --merge-only`.
+
+## CVE-2026-139968: the Listing Framework `eval` (2026-12-28, worktree cve/CVE-2026-139968)
+
+The second MT lane. CVE-2026-144980 enforces the `/mt/` and `/mt-bin/` `mt-data-api.cgi` mounts
+(tier 1) and logs `/mt/mt.cgi` (tier 2); this one covers the two shapes that left unshielded — the
+installer's `/cgi-bin/mt/mt-data-api.cgi` mount and the `mt.cgi?__mode=filtered_list` half of the
+same Listing Framework (MTC-32015, CWE-94, fixed in 9.3.3; KEV since 2026-12-28 under BOD 26-04).
+The sections above belong to the 144980 lane and still apply; where this section overrides one, it
+says so. The ledger entry is `lab/exploits/CVE-2026-139968/manifest.json` and the corpus row is the
+`## CVE-2026-139968` section of `docs/EXPLOIT-CORPUS.md`; this section is what that row's "Seven
+are in ../lab/apps/movable-type.md" points at — the first 139968 sessions wrote the store, the
+evidence and the corpus row but never this file, which is the wall at the bottom of this section.
+
+### The build that worked
+
+    # from the worktree root; every container fact comes from lab/mt-139968/arms.tsv
+    .venv/bin/python lab/mt-139968/gen_store_entry.py            # one table -> entry, routes.json,
+    #                                                            # arms/*.json, arms.tsv, probes
+    ./lab/mt-139968/provision.sh                                 # ssh ff-apache02, podman, both arms
+    ./lab/mt-139968/provision.sh --build-only                    # images only (a flag the first
+    #                                                            # version's arg guard ignored)
+    ./lab/mt-139968/provision.sh --vuln-only
+    .venv/bin/python lab/mt-139968/poc.py --mode both            # writes data/lab/poc-runs/<CVE>-<stamp>/
+    .venv/bin/python lab/mt-139968/poc.py --mode exploit --arm vuln   # the reference request only
+    .venv/bin/python lab/mt-139968/gw-ab.py --direct             # gateway A/B on 8838/8839
+
+Images: `localhost/ff-mt-139968:9.3.2-vuln` → `ff-mt-139968-vuln` on **ff-apache02:8192**
+(`c74ecf8a10798aee…`), `localhost/ff-mt-139968:9.3.3-patched` → `ff-mt-139968-patched` on
+**:8193** (`0c1daea057d4e701…`). One Containerfile, one build arg (`ARG ARM` mirrored into
+`ENV MT_ARM`, wall 5 above applies verbatim); the twins differ by the field the CVE is about —
+whether `validate_item` rejects a `__legacy` item. The base is `docker.io/library/alpine:3.20` with
+`apk add --no-cache python3 perl` — the 144980 lane's `python:3.12-alpine` has no perl and this
+CVE's whole effect is Perl running. The port pair 8192/8193 continues the `lab/manifest.json`
+allocation (topped out at 8191) after checking `ss -ltn` and every worktree's `arms.tsv`. The
+Containerfile runs `--self-test` and `--execute` inside the image at build time and cross-checks
+`ARM_FLAGS[arm]` against `app/arms/<arm>.json`, so the `id` output in the vulnerable body is the
+container's own perl and a stale arm file fails the build instead of the session.
+
+### The request that proved it, and its negative control
+
+    GET /cgi-bin/mt/mt-data-api.cgi/v2/sites?items=%5B%7B%22type%22%3A%22__legacy%22,...%5D
+
+(copied byte for byte from `github.com/al4n4n/achilles-heel`; the full encoding is in
+`data/lab/poc-runs/CVE-2026-139968-20261228T225848Z/run-command.txt`). The vuln arm answers
+`HTTP 500 {"error":{"code":500,"message":"A534773212294uid=0(root) gid=0(root) …\nB7a66b7edab28 at
+(eval 1) line 1.\n"}}` — the `qx{id}` output between the PoC's two markers; the patched arm answers
+the same request `HTTP 400 {"error":{"code":400,"message":"Invalid filter terms: Invalid
+parameter.\n"}}`, so the version boundary stops the exploit, not the gateway. Three byte-level
+things to get right when re-running:
+
+* read the injected output from the JSON-decoded `error.message`, not the raw bytes — the command's
+  trailing newline is escaped as `\n`, so regexing the raw body returns nothing;
+* the reference spells urlencode's space `+`; a different artifact of theirs shows `%20`, and a
+  probe claiming byte fidelity uses the `+` form;
+* their die location is `(eval 214)` because real Movable Type has compiled 213 things first; ours
+  is `(eval 1)` because the arm evaluates one string. Record ours; don't borrow their number.
+
+The gateway A/B in the same run directory: with the entry (`761c541504ec3f65…`) 15 of 20 probes
+answered inline with 15 spool claims; with the entry excluded (`c1714a307deb0ea7…`) 0 inline, 0
+claims. The strict form — full store minus this one, not `--only`.
+
+### The seven walls this lane hit (the ones the corpus row points at)
+
+1. `gen_store_entry.py --write` **appended** the rendered entry instead of splicing over the block
+   it had located, so the store held three entries with the same id, `--check-sync` still passed
+   (it compares the first one), and `bin/store-sync.py` was the only thing that noticed. The write
+   path now splices the rendered block over the located range and appends only when absent
+   (`0b1fa0e9`).
+2. `X-MT-Version` was read from a module-level default, so the patched arm announced `9.3.2`.
+3. `arms.tsv`'s `base_image` field carried a prose suffix that `provision.sh` would have passed
+   verbatim to `podman build --build-arg`.
+4. `ssh` inside a `while read` loop ate the rest of the loop input — needs `ssh -n`; the probe loop
+   printed one row and silently dropped the second arm.
+5. An unquoted POST body let the remote shell treat `items=…&…` as a job separator
+   (`curl: no URL specified!`); single-quote the body in the remote command.
+6. `--build-only` was named in the usage message but missing from the argument guard, so the
+   rebuild **exited 0 having built nothing** and the containers were recreated from the pre-fix
+   images — the exit-0-did-nothing class again, in the same session as wall 7.
+7. `bin/gateway-reload.sh` with no arguments reloads the policy of *whichever worktree's gateway
+   unit is running*: the live unit had been started from `tmp/worktrees/CVE-2026-155980`, so the
+   reload confirmed `unchanged` against that worktree's policy and this worktree's listener never
+   got this store (`friction-168` — the second documented command in this project that exited 0
+   having done nothing). For a worktree-launched gateway always pass
+   `bin/gateway-reload.sh --pid var/deploy/gateway.pid --log var/deploy/gateway.log`, or stop the
+   stray unit with `bin/gateway-stop.sh --pid <pid>` first. This is the line the manifest's
+   `deployment.reason_old_policy_replaced` points at.
+
+And an eighth the lane itself became: **the first 139968 sessions shipped the store entry, the
+evidence, the manifest and the corpus row — and never updated this file**, even though the corpus
+row and the manifest both cite it ("the runbook now says to pass --pid/--log…", "Seven are in
+../lab/apps/movable-type.md") and both claims were false until this section landed. A manifest
+sentence that promises a fact in a sibling document is a promise the same commit has to keep.
+
+### Standing facts for the next MT run
+
+* `bin/lab-session.py` runs the controller's spool drain only when the probe list has a group named
+  exactly `after`; lanes that predate it (144980's own deployment session) record `drains: 0`.
+  `lab/mt-139968/session-probes.json` renders three after-rows: the exploit path from a claimed
+  address (answered `404 exploit-probe`), `/` from that address (the `403 generic` quarantine
+  profile), and `/favicon.ico` from an unclaimed address (still proxied by the origin).
+* The victim pair is emulated — MT ships no images and 9.3.2 needs a licence — so the vuln arm
+  composes its 500 body from a captured `qx{id}` rather than evaluating the payload per request.
+  The entry proves the request shape and the version boundary, not the Perl semantics; the
+  reference's own run took 9.011 s on real 9.3.2, so timings measure the gateway, not the victim.
+* Any edit to `app/mtlisting.py` invalidates `app/arms/*.json` (`app_sha256`); run
+  `gen_store_entry.py --write-app` before `provision.sh` (wall 7 of the 144980 section applies).
+* Rebuilding the images changes `image_digest`; the run directory measured `dae9c29e…`/`2bc51ac7…`
+  while the running pair is `c74ecf8a…`/`0c1daea0…` (identical `app/mtlisting.py`, rebuilt at
+  `0b1fa0e9`). The manifest reconciles the two; re-measuring after a rebuild is what turns the
+  digest from a citation into a check.
+* A store change strands the three shipped topology policies and the site ticker — re-render
+  `behind-lb-plain`, `behind-lb-tls`, `edge-tls` and `bin/render-site-ticker.py` in the same commit
+  as the entry (wall 13 of the 144980 section; this lane's `7c607898` carries it).
+* `data/lab/poc-runs/*/arms.json` carries a `store_sha256` of the store *at poc time*; it is not
+  rendered into the manifest and goes unchecked. `bin/store-sync.py --repo .` sweeps the
+  generators; sweep every lane's `arms.json` the same way before quoting its digests.
