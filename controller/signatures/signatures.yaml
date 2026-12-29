@@ -8773,13 +8773,13 @@ signatures:
             - /robots.txt
         verify: >-
           MEASURED 2026-12-28T22:58:48Z in data/lab/poc-runs/CVE-2026-139968-20261228T225848Z
-          (lab/mt-139968/poc.py). vuln arm (9.3.2, ff-apache02:8192): 20/20 declared rows matched; the the
-          reference exploit request request answered 500 (214 bytes, body sha256
+          (lab/mt-139968/poc.py). vuln arm (9.3.2, ff-apache02:8192): 20/20 declared rows matched; the
+          reference exploit request answered 500 (214 bytes, body sha256
           bbe0ca0089ebd4c6781854aa163aa70a736009f521cfb852afb02e624510b468); the executed command printed
           'uid=0(root) gid=0(root)
           groups=0(root),1(bin),2(daemon),3(sys),4(adm),6(disk),10(wheel),11(floppy),20(dialout),26(tape),27(video)'
-          patched arm (9.3.3, ff-apache02:8193): 20/20 declared rows matched; the the reference exploit
-          request request answered 400 (77 bytes, body sha256
+          patched arm (9.3.3, ff-apache02:8193): 20/20 declared rows matched; the reference exploit request
+          answered 400 (77 bytes, body sha256
           506239428245603133d2788bf3e121bac8e1f1f7e505de2fd2646f3f303d01ba). Through the gateway with this
           entry, 15 of 20 probes were answered inline and 15 spool claims were filed (policy sha256
           761c541504ec3f6502e7d65c7118297ae7f01667409e5b4d695ce7d75f99052e); through the same gateway without
@@ -8819,13 +8819,13 @@ signatures:
             - /mt/mt.cgi
         verify: >-
           MEASURED 2026-12-28T22:58:48Z in data/lab/poc-runs/CVE-2026-139968-20261228T225848Z
-          (lab/mt-139968/poc.py). vuln arm (9.3.2, ff-apache02:8192): 20/20 declared rows matched; the the
-          reference exploit request request answered 500 (214 bytes, body sha256
+          (lab/mt-139968/poc.py). vuln arm (9.3.2, ff-apache02:8192): 20/20 declared rows matched; the
+          reference exploit request answered 500 (214 bytes, body sha256
           bbe0ca0089ebd4c6781854aa163aa70a736009f521cfb852afb02e624510b468); the executed command printed
           'uid=0(root) gid=0(root)
           groups=0(root),1(bin),2(daemon),3(sys),4(adm),6(disk),10(wheel),11(floppy),20(dialout),26(tape),27(video)'
-          patched arm (9.3.3, ff-apache02:8193): 20/20 declared rows matched; the the reference exploit
-          request request answered 400 (77 bytes, body sha256
+          patched arm (9.3.3, ff-apache02:8193): 20/20 declared rows matched; the reference exploit request
+          answered 400 (77 bytes, body sha256
           506239428245603133d2788bf3e121bac8e1f1f7e505de2fd2646f3f303d01ba). Through the gateway with this
           entry, 15 of 20 probes were answered inline and 15 spool claims were filed (policy sha256
           761c541504ec3f6502e7d65c7118297ae7f01667409e5b4d695ce7d75f99052e); through the same gateway without

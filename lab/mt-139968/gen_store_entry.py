@@ -360,7 +360,7 @@ def verify_text(variant, measurements):
     parts = []
     for role in ("vuln", "patched"):
         arm = measurements.get("arms", {}).get(role, {})
-        parts.append("%s arm (%s, %s:%s): %s/%s declared rows matched; the %s request answered %s "
+        parts.append("%s arm (%s, %s:%s): %s/%s declared rows matched; %s answered %s "
                      "(%s bytes, body sha256 %s)%s"
                      % (role, arm.get("version", "?"), arm.get("host", "?"), arm.get("port", "?"),
                         arm.get("matched", "?"), arm.get("rows", "?"),
