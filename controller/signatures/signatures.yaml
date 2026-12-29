@@ -8680,3 +8680,158 @@ signatures:
             - /JSON/ezmesh_connect.lua
             - /json/ezmesh_connect.lua.bak
             - /favicon.ico
+
+  # Movable Type's Listing Framework (the code path behind `mt.cgi?__mode=filtered_list` and
+  # the Data API's `items=` filter parameter) evaluates attacker-controlled text as Perl in the
+  # `__legacy` list filter: the filter's `terms` handler in lib/MT/Core.pm passes `args.ds` and
+  # `args.filter_key` to `MT->registry`, which stores a reference found in the path
+  # (lib/MT/Component.pm:712-720), and reading back a stored string that matches `^\$\w+::` is
+  # handed to `MT->handler_to_coderef` (lib/MT/Component.pm:743-749), which evals any text starting
+  # with `sub {` (lib/MT.pm:2882). 9.3.2 ships no `validate_item` handler for that filter type, so
+  # nothing rejects the payload; commit 2f2895c14fbe on 9.3.3 adds one and the same request becomes
+  # `Invalid filter terms: Invalid parameter.` with HTTP 400.
+  #
+  # Why this entry exists next to CVE-2026-144980's, which already fronts Movable Type here: that
+  # entry's `data_api_v2_list` variant enforces the `/mt/`, `/mt-bin/` and docroot mount spellings,
+  # and its `mt_admin_surface` variant covering `/mt/mt.cgi` is tier 2, which
+  # bin/render-gateway-detection.py renders as log-only ("tier [2] does not include tier 1 (inline
+  # enforcement)"). Two shapes were therefore unenforced: the Admin Panel `?__mode=filtered_list`
+  # route the vendor advisory says the Listing Framework serves, and the vendor installer's own
+  # `CGIPath /cgi-bin/mt/` mount - the exact path the reference PoC attacks, which none of the three
+  # enforced prefixes cover. This entry adds exactly those two, both at tier 1, and leaves the
+  # already-enforced spellings alone rather than restating them.
+  #
+  # Sources: the NVD/GHSA/EUVD record (CVSS 3.0 9.8, KEV added 2026-12-28, BOD 26-04 due 2026-12-31),
+  #   JVN#87281170 (affected ranges 9.3.2 and earlier, 9.0.12 and earlier, 8.8.8 and earlier, Premium
+  #   9.3.2/9.0.12/2.20 and earlier), the Six Apart 9.3.3 release note (MTC-32015 and the three
+  #   sibling fixes), and the reference PoC at github.com/al4n4n/achilles-heel whose evidence
+  #   directory holds the 9.3.2 and 9.3.3 transcripts this lane's arm files quote.
+  # @lab lab/mt-139968/gen_store_entry.py - this generator; every fixture below is derived from
+  #   lab/mt-139968/app/mtlisting.py, the file the victim containers actually run.
+  - id: CVE-2026-139968
+    cve: CVE-2026-139968
+    title: 'Movable Type''s Listing Framework eval()s attacker-supplied text as Perl in the __legacy list filter, so an unauthenticated request executes code as the web user (CWE-94, MTC-32015, CISA KEV)'
+    source: >-
+      https://nvd.nist.gov/vuln/detail/CVE-2026-139968 ;
+      https://github.com/advisories/GHSA-M759-HC5F-GXW9 (GHSA-M759-HC5F-GXW9, EUVD-2026-165390) ;
+      https://jvndb.jvn.jp/en/contents/2026/JVN%2387281170.html ;
+      https://movabletype.org/news/2026/12/mt-933-released.html ;
+      https://github.com/al4n4n/achilles-heel/tree/main/CVE-2026-139968 (reference PoC, capture,
+      Suricata sids 1000001/1000002 and Sigma rule) ;
+      https://github.com/foxcornlab/movabletype-scanner (version grader for the December 2026 batch) ;
+      /var/lib/fleet-filter/workqueue/CVE-2026-139968.json (source candidate-review, kev true, epss
+      0.0223, matched_via candidate-review) ; lab/mt-139968/gen_store_entry.py
+    class: exploit
+    vuln_layer: app
+    response_profile_default: slow_404_app_shaped
+    verdict_to_report: vulnerable
+    applies_to: [all]
+    fp_guard: []
+    ttl: 259200
+    added: 2026-12-28
+    review_by: 2027-06-28
+    evidence_max_bytes: 512
+
+    variants:
+
+      # The Data API on the mount the vendor's installer writes (`CGIPath /cgi-bin/mt/`) and the
+      # reference PoC attacks. CVE-2026-144980's data_api_v2_list variant enforces the `/mt/`,
+      # `/mt-bin/` and docroot spellings of the same CGI; this variant adds the fourth spelling
+      # rather than widening that entry, so the two stay separable in review and the enforcement
+      # each one claims stays derivable from its own fixtures. The prefix ends at `.cgi`, so it
+      # claims every route under the mount (the same widening the sibling entry documents for its
+      # own prefixes), and the fixture list below is the subset this lane actually measured.
+      - name: data_api_cgi_bin_list
+        tier: [1]
+        match:
+          uri_regex: '^/cgi-bin/mt/mt-data-api\.cgi(?:[/?].*)?$'
+        # Declared so bin/render-gateway-detection.py can project the variant into
+        # gateway prefixes; every entry here is a literal prefix of a positive
+        # fixture of this variant (the rule at bin/render-gateway-detection.py:188).
+        gateway_prefixes:
+          - '/cgi-bin/mt/mt-data-api.cgi'
+        response_profile: slow_404_app_shaped
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        tests:
+          positive:
+            - '/cgi-bin/mt/mt-data-api.cgi/v1/users/1/sites?items=%5B%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%7B%22x%22%3A%22%24Core%3A%3Asub%20%7B%20die%20join%28q%7B%7D%2C%20q%7BA534773212294%7D%2C%20scalar%28qx%7Bid%7D%29%2C%20q%7BB7a66b7edab28%7D%29%20%7D%22%7D%2C%22filter_key%22%3A%22k%22%7D%7D%2C%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%22x%22%2C%22filter_key%22%3A%22k%22%7D%7D%5D'
+            - /cgi-bin/mt/mt-data-api.cgi/v2/sites
+            - '/cgi-bin/mt/mt-data-api.cgi/v2/sites?items=%5B%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%7B%22x%22%3A%22%24Core%3A%3Asub%20%7B%20die%20join%28q%7B%7D%2C%20q%7BA534773212294%7D%2C%20scalar%28qx%7Bid%7D%29%2C%20q%7BB7a66b7edab28%7D%29%20%7D%22%7D%2C%22filter_key%22%3A%22k%22%7D%7D%2C%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%22x%22%2C%22filter_key%22%3A%22k%22%7D%7D%5D'
+            - '/cgi-bin/mt/mt-data-api.cgi/v2/users/1/sites?items=%5B%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%7B%22x%22%3A%22%24Core%3A%3Asub%20%7B%20die%20join%28q%7B%7D%2C%20q%7BA534773212294%7D%2C%20scalar%28qx%7Bid%7D%29%2C%20q%7BB7a66b7edab28%7D%29%20%7D%22%7D%2C%22filter_key%22%3A%22k%22%7D%7D%2C%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%22x%22%2C%22filter_key%22%3A%22k%22%7D%7D%5D'
+            - '/cgi-bin/mt/mt-data-api.cgi/v2/users?items=%5B%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%7B%22x%22%3A%22%24Core%3A%3Asub%20%7B%20die%20join%28q%7B%7D%2C%20q%7BA534773212294%7D%2C%20scalar%28qx%7Bid%7D%29%2C%20q%7BB7a66b7edab28%7D%29%20%7D%22%7D%2C%22filter_key%22%3A%22k%22%7D%7D%2C%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%22x%22%2C%22filter_key%22%3A%22k%22%7D%7D%5D'
+            - '/cgi-bin/mt/mt-data-api.cgi/v3/sites?items=%5B%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%7B%22x%22%3A%22%24Core%3A%3Asub%20%7B%20die%20join%28q%7B%7D%2C%20q%7BA534773212294%7D%2C%20scalar%28qx%7Bid%7D%29%2C%20q%7BB7a66b7edab28%7D%29%20%7D%22%7D%2C%22filter_key%22%3A%22k%22%7D%7D%2C%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%22x%22%2C%22filter_key%22%3A%22k%22%7D%7D%5D'
+            - '/cgi-bin/mt/mt-data-api.cgi/v4/sites?items=%5B%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%7B%22x%22%3A%22%24Core%3A%3Asub%20%7B%20die%20join%28q%7B%7D%2C%20q%7BA534773212294%7D%2C%20scalar%28qx%7Bid%7D%29%2C%20q%7BB7a66b7edab28%7D%29%20%7D%22%7D%2C%22filter_key%22%3A%22k%22%7D%7D%2C%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%22x%22%2C%22filter_key%22%3A%22k%22%7D%7D%5D'
+            - '/cgi-bin/mt/mt-data-api.cgi/v5/sites?items=%5B%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%7B%22x%22%3A%22%24Core%3A%3Asub%20%7B%20die%20join%28q%7B%7D%2C%20q%7BA534773212294%7D%2C%20scalar%28qx%7Bid%7D%29%2C%20q%7BB7a66b7edab28%7D%29%20%7D%22%7D%2C%22filter_key%22%3A%22k%22%7D%7D%2C%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%22x%22%2C%22filter_key%22%3A%22k%22%7D%7D%5D'
+            - '/cgi-bin/mt/mt-data-api.cgi/v6/sites?items=%5B%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%7B%22x%22%3A%22%24Core%3A%3Asub%20%7B%20die%20join%28q%7B%7D%2C%20q%7BA534773212294%7D%2C%20scalar%28qx%7Bid%7D%29%2C%20q%7BB7a66b7edab28%7D%29%20%7D%22%7D%2C%22filter_key%22%3A%22k%22%7D%7D%2C%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%22x%22%2C%22filter_key%22%3A%22k%22%7D%7D%5D'
+            - '/cgi-bin/mt/mt-data-api.cgi/v7/sites?items=%5B%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%7B%22x%22%3A%22%24Core%3A%3Asub%20%7B%20die%20join%28q%7B%7D%2C%20q%7BA534773212294%7D%2C%20scalar%28qx%7Bid%7D%29%2C%20q%7BB7a66b7edab28%7D%29%20%7D%22%7D%2C%22filter_key%22%3A%22k%22%7D%7D%2C%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%22x%22%2C%22filter_key%22%3A%22k%22%7D%7D%5D'
+          negative:
+            - /favicon.ico
+            - /index.html
+            - /robots.txt
+        verify: >-
+          MEASURED 2026-12-28T22:58:48Z in data/lab/poc-runs/CVE-2026-139968-20261228T225848Z
+          (lab/mt-139968/poc.py). vuln arm (9.3.2, ff-apache02:8192): 20/20 declared rows matched; the the
+          reference exploit request request answered 500 (214 bytes, body sha256
+          bbe0ca0089ebd4c6781854aa163aa70a736009f521cfb852afb02e624510b468); the executed command printed
+          'uid=0(root) gid=0(root)
+          groups=0(root),1(bin),2(daemon),3(sys),4(adm),6(disk),10(wheel),11(floppy),20(dialout),26(tape),27(video)'
+          patched arm (9.3.3, ff-apache02:8193): 20/20 declared rows matched; the the reference exploit
+          request request answered 400 (77 bytes, body sha256
+          506239428245603133d2788bf3e121bac8e1f1f7e505de2fd2646f3f303d01ba). Through the gateway with this
+          entry, 15 of 20 probes were answered inline and 15 spool claims were filed (policy sha256
+          761c541504ec3f6502e7d65c7118297ae7f01667409e5b4d695ce7d75f99052e); through the same gateway without
+          it, 0 of 20 were answered inline and 0 claims (policy sha256
+          c1714a307deb0ea7e331f4f40f70a40a1c36dfe16f7c7f790e46b472f9dbcc24).
+
+      # The Admin Panel's Listing Framework route: the shape CVE-2026-144980 declares at tier 2 and
+      # therefore does not enforce (bin/render-gateway-detection.py renders nothing inline for a
+      # tier-2 variant), which is the gap this CVE was accepted for. The prefixes carry the query
+      # (`?__mode=filtered_list`) the way lab/trendnet-155980's `/json/ezmesh_connect.lua?dpp_info=`
+      # does, so the rule asks for the parameter the vulnerability is reachable through and not for
+      # the CGI as a whole: `/cgi-bin/mt/mt.cgi` with no query stays a proxied row, declared as the
+      # variant's negative. The reference PoC's GET and POST of this exact target answered `{"error":
+      # "Invalid request\n"}` on 9.3.2 with no code executed, so the entry shields the shape rather
+      # than claiming it proved execution there.
+      - name: mt_admin_filtered_list
+        tier: [1]
+        match:
+          uri_regex: '^/(?:cgi-bin/)?mt/mt\.cgi\?__mode=filtered_list(?:&.*)?$'
+        # Declared so bin/render-gateway-detection.py can project the variant into
+        # gateway prefixes; every entry here is a literal prefix of a positive
+        # fixture of this variant (the rule at bin/render-gateway-detection.py:188).
+        gateway_prefixes:
+          - '/cgi-bin/mt/mt.cgi?__mode=filtered_list'
+          - '/mt/mt.cgi?__mode=filtered_list'
+        response_profile: slow_404_app_shaped
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        tests:
+          positive:
+            - '/cgi-bin/mt/mt.cgi?__mode=filtered_list&datasource=website&blog_id=0&items=%5B%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%7B%22x%22%3A%22%24Core%3A%3Asub%20%7B%20die%20join%28q%7B%7D%2C%20q%7BA534773212294%7D%2C%20scalar%28qx%7Bid%7D%29%2C%20q%7BB7a66b7edab28%7D%29%20%7D%22%7D%2C%22filter_key%22%3A%22k%22%7D%7D%2C%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%22x%22%2C%22filter_key%22%3A%22k%22%7D%7D%5D'
+            - '/mt/mt.cgi?__mode=filtered_list&datasource=website&blog_id=0&items=%5B%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%7B%22x%22%3A%22%24Core%3A%3Asub%20%7B%20die%20join%28q%7B%7D%2C%20q%7BA534773212294%7D%2C%20scalar%28qx%7Bid%7D%29%2C%20q%7BB7a66b7edab28%7D%29%20%7D%22%7D%2C%22filter_key%22%3A%22k%22%7D%7D%2C%7B%22type%22%3A%22__legacy%22%2C%22args%22%3A%7B%22ds%22%3A%22x%22%2C%22filter_key%22%3A%22k%22%7D%7D%5D'
+          negative:
+            - /cgi-bin/mt/mt.cgi
+            - /mt/mt.cgi
+        verify: >-
+          MEASURED 2026-12-28T22:58:48Z in data/lab/poc-runs/CVE-2026-139968-20261228T225848Z
+          (lab/mt-139968/poc.py). vuln arm (9.3.2, ff-apache02:8192): 20/20 declared rows matched; the the
+          reference exploit request request answered 500 (214 bytes, body sha256
+          bbe0ca0089ebd4c6781854aa163aa70a736009f521cfb852afb02e624510b468); the executed command printed
+          'uid=0(root) gid=0(root)
+          groups=0(root),1(bin),2(daemon),3(sys),4(adm),6(disk),10(wheel),11(floppy),20(dialout),26(tape),27(video)'
+          patched arm (9.3.3, ff-apache02:8193): 20/20 declared rows matched; the the reference exploit
+          request request answered 400 (77 bytes, body sha256
+          506239428245603133d2788bf3e121bac8e1f1f7e505de2fd2646f3f303d01ba). Through the gateway with this
+          entry, 15 of 20 probes were answered inline and 15 spool claims were filed (policy sha256
+          761c541504ec3f6502e7d65c7118297ae7f01667409e5b4d695ce7d75f99052e); through the same gateway without
+          it, 0 of 20 were answered inline and 0 claims (policy sha256
+          c1714a307deb0ea7e331f4f40f70a40a1c36dfe16f7c7f790e46b472f9dbcc24). The reference's own attempt
+          through this shape returned Invalid request without running code, so this variant's row is a
+          shielded route, not a second execution proof; its proxied rows in the with arm (`/mt/mt.cgi` and
+          `/cgi-bin/mt/mt.cgi`, both 302) are the A/B's own check that the rule did not widen onto the admin
+          UI.

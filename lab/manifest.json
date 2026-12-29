@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "updated": "2026-12-26",
+ "updated": "2026-12-28",
  "hosts": [
   {
    "name": "ff-apache01",
@@ -573,7 +573,7 @@
      "ports": [
       8137
      ],
-     "note": "Added 2026-12-14 from the same Containerfile with ARM=patched (digest sha256:59e94638b51ac06a82727e49ad590a8dd6fa53eeaa7ba3f45f3887371d134af7): the same 1.01ALB12 build with api_page quoted before interpolation (the arm spec's one differing field; PR #140 dropped the ^[A-Za-z0-9_.-]{1,64}$ validator and the X-Ncc2-Api-Validation header this note advertised \u2014 app/ncc2.py implements neither), so the same 58 routes answer and no command runs (`echo 'x;id' >> ...`, empty stdout, no `uid=` line in the log). The device is End of Support and no fixed firmware exists, so this arm is the mitigation twin rather than a release - the fact the CVE-2026-151073 ledger entry states rather than leaves to be inferred."
+     "note": "Added 2026-12-14 from the same Containerfile with ARM=patched (digest sha256:59e94638b51ac06a82727e49ad590a8dd6fa53eeaa7ba3f45f3887371d134af7): the same 1.01ALB12 build with api_page quoted before interpolation (the arm spec's one differing field; PR #140 dropped the ^[A-Za-z0-9_.-]{1,64}$ validator and the X-Ncc2-Api-Validation header this note advertised — app/ncc2.py implements neither), so the same 58 routes answer and no command runs (`echo 'x;id' >> ...`, empty stdout, no `uid=` line in the log). The device is End of Support and no fixed firmware exists, so this arm is the mitigation twin rather than a release - the fact the CVE-2026-151073 ledger entry states rather than leaves to be inferred."
     },
     {
      "container": "ff-asaftd-131524-vuln",
@@ -882,6 +882,26 @@
       8191
      ],
      "note": "The mitigation twin of ff-trendnet-155980-vuln: same app and same 58 routes, dpp_info shell-quoted before interpolation (`wifi_dpp --uri 'A1B2C3D4E5;echo pwned'`), so the route still answers 200 and no second command runs; TRENDnet publishes no fixed firmware for this model, so the version is 2.18B03-patched rather than a release that never existed"
+    },
+    {
+     "container": "ff-mt-139968-vuln",
+     "image": "localhost/ff-mt-139968:9.3.2-vuln",
+     "version": "9.3.2",
+     "cve": "CVE-2026-139968",
+     "ports": [
+      8192
+     ],
+     "note": "Six Apart Movable Type 9.3.2 vhost (emulated: lab/mt-139968/app/mtlisting.py, stdlib http.server over the same mt.cgi + mt-data-api.cgi surface lab/mt-144980 models, plus the Listing Framework inject that runs the payload through the container's real perl); built by lab/mt-139968/provision.sh on 2026-12-28 with sudo -n podman build/run, image c74ecf8a10798aee68d6b686ac97ed7619a7753ca4c1d963ba2101fb0e534d7d, the recipe the lane ships and lab/apps/movable-type.md records"
+    },
+    {
+     "container": "ff-mt-139968-patched",
+     "image": "localhost/ff-mt-139968:9.3.3-patched",
+     "version": "9.3.3",
+     "cve": "CVE-2026-139968",
+     "ports": [
+      8193
+     ],
+     "note": "The fixed twin of ff-mt-139968-vuln: the same app with the vendor's 9.3.3 filter validation turned on (lab/apps/movable-type.md documents that Movable Type publishes no container image, so 9.3.3 here is the emulated app plus the real perl), image 0c1daea057d4e701137a5c6f1b8951deb734ce83ec6ab081dac0ec0d79b4d9f7; the reference payload that 500s and executes on 9.3.2 answers 400 Invalid filter terms here and runs nothing"
     }
    ]
   },

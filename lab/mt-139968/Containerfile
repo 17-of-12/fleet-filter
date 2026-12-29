@@ -1,0 +1,75 @@
+# CVE-2026-139968 - Movable Type's Listing Framework evaluates attacker-supplied text as Perl in the
+# `__legacy` list filter (CWE-94, MTC-32015, CVSS:3.0 9.8, CISA KEV added 2026-12-28 with BOD 26-04
+# due 2026-12-31). Fixed in Movable Type 9.3.3 by commit 2f2895c14fbe, which adds the missing
+# `validate_item` handler; JVN#87281170 also lists 9.0.13, 8.8.9 and Premium 2.21.
+#
+# Six Apart publishes no container image and 9.3.2 is not downloadable without a licence, so this
+# vhost is synthetic: app/mtlisting.py, the same file gen_store_entry.py renders the store entry and
+# the arm files from. That is why the build assertions below matter more here than in a lane whose
+# base image is the product: with a synthetic victim, the only thing separating "the lane measured the
+# CVE" from "the lane rendered a page" is the build proving the arm answers the declared requests the
+# way the arm file says - and, for this CVE, proving the interpreter really prints what the arm file
+# claims it printed.
+#
+# The base image differs from lab/mt-144980/Containerfile on purpose. The vulnerable behaviour *is*
+# Perl running, so the image needs a real perl: python:3.12-alpine (the sibling lane's base) has none,
+# which is why that lane could only serve table answers. alpine:3.20 + `apk add --no-cache python3
+# perl` gives both, and its busybox `id` prints a full `groups=` list - the value app/mtlisting.py
+# declares in PERL_QX and this build re-measures (see lab/apps/movable-type.md's alpine note and
+# lab/exploits/CVE-2026-155980/manifest.json correction 1, filed against a declared `id` string that
+# the container's own `id` did not print).
+ARG BASE_IMAGE=docker.io/library/alpine:3.20
+FROM ${BASE_IMAGE}
+
+ARG ARM=vuln
+LABEL org.opencontainers.image.title="ff-mt-139968-${ARM}" \
+      org.opencontainers.image.description="Movable Type Listing Framework ${ARM} arm for CVE-2026-139968" \
+      ff.victim="ff-mt-139968-${ARM}" \
+      ff.product="movable-type" \
+      ff.cve="CVE-2026-139968" \
+      ff.arm="${ARM}"
+
+RUN apk add --no-cache python3 perl
+
+COPY app /opt/app
+WORKDIR /opt/app
+
+# Three checks, baked in, all run for the arm being built and none reachable by editing one file:
+#
+#   1. `--self-test` recomputes every declared response from the route table and diffs it against
+#      app/arms/<arm>.json - the file gen_store_entry.py rendered and the ledger quotes. An image
+#      built from an app/ that drifted away from its arm files fails here (lab/apps/pingam.md's
+#      failure class: app/ edited, arm not regenerated, discovered at session time).
+#   2. `--execute` additionally starts the vhost on an ephemeral port and fetches every declared
+#      request over a real socket, which catches what a pure function check cannot: a handler that
+#      drops the query string, a HEAD that sends a body anyway, a status line built from the wrong
+#      field. It lives in the image and not only in provision.sh because provision.sh can be run
+#      against a stale stage directory; this cannot.
+#   3. `--execute` also runs `/usr/bin/perl -e 'print scalar(qx{id})'` and compares the result with
+#      the PERL_QX table the arm answers are built from. This is the check that makes "the vulnerable
+#      arm executed the attacker's Perl and reported its output" a measured statement about this
+#      image, not a caption on a Python file: if the interpreter in the image prints something else,
+#      the build stops instead of shipping an arm whose body nobody ran.
+RUN set -eu; \
+    python3 /opt/app/mtlisting.py --arm "${ARM}" --self-test | tee /opt/app/build-selftest.txt; \
+    python3 /opt/app/mtlisting.py --arm "${ARM}" --execute | tee -a /opt/app/build-selftest.txt; \
+    from_app=$(python3 -c "import sys; sys.path.insert(0,'/opt/app'); import mtlisting; \
+               print(mtlisting.ARM_FLAGS[sys.argv[1]]['legacy_validate_item'])" "${ARM}"); \
+    from_arm=$(python3 -c "import json,sys; \
+               print(json.load(open('/opt/app/arms/' + sys.argv[1] + '.json'))['legacy_validate_item'])" \
+               "${ARM}"); \
+    echo "arm ${ARM}: legacy_validate_item app=${from_app} arm_file=${from_arm}" \
+      | tee -a /opt/app/build-selftest.txt; \
+    [ "$from_app" = "$from_arm" ] || { \
+      echo "arm ${ARM}: app says ${from_app}, app/arms/${ARM}.json says ${from_arm}" >&2; exit 1; }
+
+EXPOSE 8080
+# ARG values exist only during the build and an exec-form CMD is not a shell, so `${ARM}` in a CMD
+# would expand to nothing at runtime (lab/mt-144980/Containerfile records the resulting
+# `error: argument --arm: expected one argument`). The build arg is copied into an ENV - the one
+# mechanism that carries a build arg into the running container - and the CMD reads that. MT_BIND is
+# 0.0.0.0 because `podman run -p 8192:8080` forwards to the container's routable address, not its
+# loopback.
+ENV MT_ARM=${ARM}
+ENV MT_BIND=0.0.0.0
+CMD ["sh", "-c", "exec python3 /opt/app/mtlisting.py --arm \"$MT_ARM\" --bind \"$MT_BIND\" --serve 8080"]
