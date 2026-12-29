@@ -34,6 +34,8 @@ import signal
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
 
 REPO = "17-of-12/fleet-filter"
@@ -119,6 +121,114 @@ def close_pull(number, value, body):
                      "Content-Type": "application/json", "User-Agent": "close-published-releases"})
         with urllib.request.urlopen(request, timeout=30) as response:
             response.read()
+
+
+def list_branches(value):
+    """Every branch on the public repository, following pages while a full page comes back."""
+    branches = []
+    for page in range(1, 11):
+        request = urllib.request.Request(
+            API + "/branches?per_page=100&page=%d" % page,
+            headers={"Authorization": "Bearer " + value,
+                     "Accept": "application/vnd.github+json",
+                     "User-Agent": "close-published-releases"})
+        with urllib.request.urlopen(request, timeout=30) as response:
+            rows = json.load(response)
+        if not isinstance(rows, list):
+            raise ValueError("the branches answer was not a list")
+        branches.extend(rows)
+        if len(rows) < 100:
+            break
+    return branches
+
+
+def branch_pulls(value, branch):
+    """Every pull request GitHub associates with one head branch, open or closed."""
+    query = urllib.parse.urlencode({"state": "all", "head": "17-of-12:" + branch, "per_page": 10})
+    request = urllib.request.Request(
+        API + "/pulls?" + query,
+        headers={"Authorization": "Bearer " + value,
+                 "Accept": "application/vnd.github+json",
+                 "User-Agent": "close-published-releases"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        rows = json.load(response)
+    return rows if isinstance(rows, list) else []
+
+
+def delete_branch(value, branch):
+    """DELETE one branch ref; return the HTTP status (204 deleted, 404 already gone)."""
+    request = urllib.request.Request(
+        API + "/git/refs/heads/" + branch, method="DELETE",
+        headers={"Authorization": "Bearer " + value,
+                 "Accept": "application/vnd.github+json",
+                 "User-Agent": "close-published-releases"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            response.read()
+            return response.status
+    except urllib.error.HTTPError as error:
+        return error.code
+
+
+def prune_branches(value, state_dir, dry_run=False, open_heads=()):
+    """Delete public branches that no open pull request owns and that nothing is waiting on.
+
+    The public branch list reached 27 on 2026-12-29: every one was either a merged dependabot
+    branch, a release branch whose CVE record already reads published (the PR was closed by this
+    script but its branch stayed), a stale drift branch, or a superseded re-cut branch. None was
+    needed. The rules are deliberately conservative:
+      * main, gh-pages and any branch of an open pull request are never touched;
+      * only `release/` and `dependabot/` branches are candidates (a human branch is not ours);
+      * a release/cve-* branch whose record does not read `published` is kept even when its pull
+        request is closed - close-published-releases keeps it for the re-cut (or a fresh session)
+        when it ages a stale release out;
+      * any other candidate is deleted only when GitHub has pull request history for it and every
+        associated pull request is closed (merged or abandoned).
+    `failed` counts refusals so the lane's exit status stays honest; dry runs print and delete
+    nothing.
+    """
+    failed = 0
+    try:
+        branches = list_branches(value)
+    except Exception as problem:
+        print("close-published-releases: cannot list branches: %s" % problem, file=sys.stderr)
+        return 1
+    open_heads = set(open_heads or ())
+    for row in branches:
+        if not isinstance(row, dict):
+            continue
+        name = row.get("name") or ""
+        if name in ("main", "gh-pages") or name in open_heads:
+            continue
+        if not (name.startswith("release/") or name.startswith("dependabot/")):
+            continue
+        cve = cve_of({"head": {"ref": name}})
+        if name.startswith("release/cve-"):
+            if record_state(cve, state_dir) != "published":
+                continue
+            reason = "%s is published" % cve
+        else:
+            try:
+                pulls = branch_pulls(value, name)
+            except Exception as problem:
+                print("close-published-releases: cannot read pull requests for %s: %s" % (name, problem),
+                      file=sys.stderr)
+                failed += 1
+                continue
+            if not pulls or any((p or {}).get("state") == "open" for p in pulls):
+                continue
+            reason = "every pull request on it is closed"
+        if dry_run:
+            print("close-published-releases: would delete branch %s (%s)" % (name, reason))
+            continue
+        status = delete_branch(value, name)
+        if status in (204, 404):
+            print("close-published-releases: deleted branch %s (%s)" % (name, reason))
+        else:
+            print("close-published-releases: could not delete branch %s: HTTP %s" % (name, status),
+                  file=sys.stderr)
+            failed += 1
+    return failed
 
 
 def released_without_pr(records_dir, pulls, now, min_age_minutes=30):
@@ -319,6 +429,9 @@ def main(argv=None):
         print("close-published-releases: closed #%s (%s): %s is already published"
               % (number, (pull.get("head") or {}).get("ref"), cve))
 
+    failed += prune_branches(value, args.state, dry_run=args.dry_run,
+                             open_heads={(p.get("head") or {}).get("ref") for p in pulls
+                                         if isinstance(p, dict)})
     if args.close_published_only:
         return 1 if failed else 0
     # The stale-release aging publish-if-drift.sh used to carry inline: once a release pull request is
