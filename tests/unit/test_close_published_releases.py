@@ -9,6 +9,8 @@ import os
 import pathlib
 import tempfile
 import time
+import urllib.error
+import urllib.parse
 import unittest
 from unittest import mock
 
@@ -226,6 +228,119 @@ class BranchPolice(unittest.TestCase):
         self.assertEqual(3, failed)
         self.assertEqual([], deleted)
         self.assertIn("HTTP 422", text)
+
+
+class NetworkReads(unittest.TestCase):
+    """The three network helpers run as code here; only the socket is mocked (friction item 35).
+
+    BranchPolice above patches list_branches, branch_pulls and delete_branch, so every test in that
+    class passes whether the helpers page or not - and the one suite that does patch open_releases
+    covers the other three by name only. These cases call the real functions over a fake urlopen so
+    the pagination the code promises is what the test measures: each one names the URLs the code
+    actually asked for, so a single-page read of any of the four endpoints fails it.
+    """
+
+    class _Response:
+        """A urlopen answer: a JSON body for json.load and the status delete_branch returns."""
+
+        def __init__(self, payload, status=200):
+            self.body = json.dumps(payload).encode()
+            self.status = status
+
+        def read(self):
+            """The encoded body, which is all json.load and delete_branch ever take from it."""
+            return self.body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+    def _route(self, pages):
+        """Serve each request from {url: response-or-error}; return (urlopen, requests_asked)."""
+        asked = []
+
+        def urlopen(request, timeout=30):
+            if request.full_url not in pages:
+                raise AssertionError("unexpected request: %s" % request.full_url)
+            asked.append((request.get_method(), request.full_url))
+            answer = pages[request.full_url]
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        return urlopen, asked
+
+    def _patches(self, urlopen):
+        """Run the block with the module's urlopen replaced by the router."""
+        return mock.patch.object(CLOSER.urllib.request, "urlopen", side_effect=urlopen)
+
+    def _pulls_url(self, query):
+        """The URL one /pulls page of this query resolves to."""
+        return CLOSER.API + "/pulls?" + query
+
+    def test_branch_pulls_pages_past_a_full_first_page(self):
+        """100 closed PRs on page one cannot be the answer when page two holds three more."""
+        first = [{"number": n, "state": "closed"} for n in range(100)]
+        second = [{"number": n, "state": "closed"} for n in range(100, 103)]
+        pages = {
+            self._pulls_url("state=all&head=17-of-12%3Arelease%2Fcve-2026-0001"
+                            "&per_page=100&page=1"): self._Response(first),
+            self._pulls_url("state=all&head=17-of-12%3Arelease%2Fcve-2026-0001"
+                            "&per_page=100&page=2"): self._Response(second),
+        }
+        urlopen, asked = self._route(pages)
+        with self._patches(urlopen):
+            pulls = CLOSER.branch_pulls("t", "release/cve-2026-0001")
+        self.assertEqual(103, len(pulls))
+        self.assertEqual([("GET", url) for url in sorted(pages)], asked)
+
+    def test_open_releases_pages_past_a_full_first_page(self):
+        """The list prune_branches refuses to delete beside is not a single page either."""
+        first = [{"number": n, "head": {"ref": "release/cve-2026-%04d" % n}} for n in range(100)]
+        second = [{"number": n, "head": {"ref": "release/cve-2026-%04d" % n}} for n in range(100, 102)]
+        pages = {self._pulls_url("state=open&per_page=100&page=1"): self._Response(first),
+                 self._pulls_url("state=open&per_page=100&page=2"): self._Response(second)}
+        urlopen, asked = self._route(pages)
+        with self._patches(urlopen):
+            pulls = CLOSER.open_releases("t")
+        self.assertEqual(102, len(pulls))
+        self.assertEqual([("GET", url) for url in sorted(pages)], asked)
+
+    def test_list_branches_pages_past_a_full_first_page(self):
+        """A 27-branch repository fits one page today; the sweep must still see the 28th."""
+        first = [{"name": "release/drift-2026%04d" % n} for n in range(100)]
+        second = [{"name": "release/drift-20261228"}, {"name": "release/drift-20261229"}]
+        pages = {CLOSER.API + "/branches?per_page=100&page=1": self._Response(first),
+                 CLOSER.API + "/branches?per_page=100&page=2": self._Response(second)}
+        urlopen, asked = self._route(pages)
+        with self._patches(urlopen):
+            branches = CLOSER.list_branches("t")
+        self.assertEqual(102, len(branches))
+        self.assertEqual([("GET", url) for url in sorted(pages)], asked)
+
+    def test_a_page_that_is_not_a_list_is_refused_rather_than_read_as_empty(self):
+        """An error shaped like a body raises instead of becoming "no pull requests exist"."""
+        pages = {self._pulls_url("state=all&head=17-of-12%3Arelease%2Fcve-2026-0001"
+                                 "&per_page=100&page=1"): self._Response({"message": "Not Found"})}
+        urlopen, _asked = self._route(pages)
+        with self._patches(urlopen):
+            with self.assertRaises(ValueError):
+                CLOSER.branch_pulls("t", "release/cve-2026-0001")
+
+    def test_delete_branch_returns_the_status_it_was_answered(self):
+        """204 and 404 are both gone and 422 comes back as 422, as prune_branches' caller reads it."""
+        url = CLOSER.API + "/git/refs/heads/release/drift-20261216"
+        for status in (204, 404):
+            urlopen, asked = self._route({url: self._Response("", status=status)})
+            with self._patches(urlopen):
+                self.assertEqual(status, CLOSER.delete_branch("t", "release/drift-20261216"))
+            self.assertEqual([("DELETE", url)], asked)
+        refused = urllib.error.HTTPError(url, 422, "Unprocessable Entity", dict(), None)
+        urlopen, _asked = self._route({url: refused})
+        with self._patches(urlopen):
+            self.assertEqual(422, CLOSER.delete_branch("t", "release/drift-20261216"))
 
 
 class LostReleases(unittest.TestCase):
