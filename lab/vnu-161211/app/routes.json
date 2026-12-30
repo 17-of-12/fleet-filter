@@ -1,0 +1,326 @@
+{
+ "routes": [
+  {
+   "method": "GET",
+   "target": "/",
+   "variants": [],
+   "note": "the checker's own page (the form whose fields become the requests below)",
+   "body": "",
+   "content_type": ""
+  },
+  {
+   "method": "GET",
+   "target": "/index.html",
+   "variants": [],
+   "note": "the same page under its static name; on a Tomcat deployment (vnu.war) this path is served as a static file before the servlet runs, which is why the exploit spellings the entry claims are the root-relative ones and not /index.html?schema=...",
+   "body": "",
+   "content_type": ""
+  },
+  {
+   "method": "GET",
+   "target": "/favicon.ico",
+   "variants": [],
+   "note": "the service ships neither: 404 on both arms",
+   "body": "",
+   "content_type": ""
+  },
+  {
+   "method": "GET",
+   "target": "/robots.txt",
+   "variants": [],
+   "note": "the service ships neither: 404 on both arms",
+   "body": "",
+   "content_type": ""
+  },
+  {
+   "method": "GET",
+   "target": "/?content-type=text%2fhtml&charset=utf-8",
+   "variants": [],
+   "note": "the honest API call: no schema, no preset, so the empty document validates against the default and the answer is the empty result set",
+   "body": "",
+   "content_type": ""
+  },
+  {
+   "method": "GET",
+   "target": "/?content-type=text%2Fhtml&charset=utf-8",
+   "variants": [],
+   "note": "the same request with the upper-case %2F spelling: the gateway's fold_uri lowercases the percent-escape before comparing, so both spellings fold onto one request and a lane that declares only one of them mis-measures the other (the CVE-2026-142748 finding that every gateway_prefix must be declared lowercase, lab/apps/apache.md)",
+   "body": "",
+   "content_type": ""
+  },
+  {
+   "method": "GET",
+   "target": "/?schema=",
+   "variants": [],
+   "note": "the empty value: the vendor's rule allows it ('reject every request whose schema or preset parameter is non-empty and isn't ... a preset'), so it is declared as a negative rather than quietly omitted - the gateway's `/ ?schema=file:`-shaped prefixes do not cover it, and neither should they",
+   "body": "",
+   "content_type": ""
+  },
+  {
+   "method": "GET",
+   "target": "/?schema=http://s.validator.nu:8080/html5/rnc.rnc",
+   "variants": [],
+   "note": "the schema URL the presets file publishes for the default preset: builtin on both arms, and the reason this entry leaves remote http: schema URLs unclaimed instead of guessing which URLs a deployment serves",
+   "body": "",
+   "content_type": ""
+  },
+  {
+   "method": "GET",
+   "target": "/?schema=https://vnu.example.invalid/html5.rnc",
+   "variants": [],
+   "note": "a non-builtin remote schema URL: the fix refuses it, the vulnerable arm cannot read it, and the signature does not claim it either - named as the entry's gap rather than widened to a bare `/?schema=` prefix, which would also claim the builtin URL above",
+   "body": "",
+   "content_type": ""
+  },
+  {
+   "method": "GET",
+   "target": "/?schema=html5",
+   "variants": [],
+   "note": "a preset *name* in the schema parameter: builtin on both arms (the emulator resolves the name through the presets table), so it is a negative and not a claim",
+   "body": "",
+   "content_type": ""
+  },
+  {
+   "method": "GET",
+   "target": "/?preset=",
+   "variants": [],
+   "note": "the empty preset value: allowed by the fix's rule",
+   "body": "",
+   "content_type": ""
+  },
+  {
+   "method": "GET",
+   "target": "/?preset=html5",
+   "variants": [],
+   "note": "the preset name the fix still serves",
+   "body": "",
+   "content_type": ""
+  },
+  {
+   "method": "GET",
+   "target": "/?preset=xhtml1",
+   "variants": [],
+   "note": "the second preset name in the presets table",
+   "body": "",
+   "content_type": ""
+  },
+  {
+   "method": "GET",
+   "target": "/?preset=html5withruby",
+   "variants": [],
+   "note": "the third preset name in the presets table",
+   "body": "",
+   "content_type": ""
+  },
+  {
+   "method": "POST",
+   "target": "/",
+   "variants": [],
+   "note": "an empty POST to the root: a body no variant of this entry matches",
+   "body": "",
+   "content_type": ""
+  },
+  {
+   "method": "POST",
+   "target": "/",
+   "variants": [],
+   "note": "the form post with neither parameter: a body no variant matches",
+   "body": "--ff161211\r\nContent-Disposition: form-data; name=\"content-type\"\r\n\r\ntext/html\r\n--ff161211\r\nContent-Disposition: form-data; name=\"charset\"\r\n\r\nutf-8\r\n--ff161211\r\nContent-Disposition: form-data; name=\"txt\"\r\n\r\n<html><title>fleet-filter</title></html>\r\n--ff161211--\r\n",
+   "content_type": "multipart/form-data; boundary=ff161211"
+  },
+  {
+   "method": "POST",
+   "target": "/",
+   "variants": [],
+   "note": "the urlencoded body spelling of the exploit - the entry's body-side gap: one literal marker cannot cover both `name=\"schema\"` (multipart) and `schema=` (urlencoded) without also matching `xschema=` and the empty value, so the urlencoded spelling is named as a gap in lab/exploits/CVE-2026-161211/manifest.json instead of being quietly dropped",
+   "body": "schema=file%3A%2F%2F%2Fetc%2fpasswd",
+   "content_type": "application/x-www-form-urlencoded; charset=UTF-8"
+  },
+  {
+   "method": "GET",
+   "target": "/schemas/html5.rnc",
+   "variants": [],
+   "note": "serves the default preset's schema bytes",
+   "body": "",
+   "content_type": ""
+  },
+  {
+   "method": "GET",
+   "target": "/schemas/evil.sch",
+   "variants": [],
+   "note": "serves the attacker's Schematron - the artefact the `schema=file:///opt/app/schemas/evil.sch` and `schema=http://127.0.0.1:8080/schemas/evil.sch` requests both compile",
+   "body": "",
+   "content_type": ""
+  },
+  {
+   "method": "GET",
+   "target": "/?schema=file:///etc/passwd",
+   "variants": [
+    "schema_preset_query"
+   ],
+   "note": "the reference local-file-disclosure request: the checker reads the file as its schema and the answer carries the file's bytes, its sha256 and an excerpt",
+   "body": "",
+   "content_type": ""
+  },
+  {
+   "method": "POST",
+   "target": "/?schema=file:///etc/passwd",
+   "variants": [
+    "schema_preset_query"
+   ],
+   "note": "the same query on a POST: the shape an access log actually shows (the log carries the target, never the body), and the reason the uri variant and the body variants have to exist separately",
+   "body": "<html><title>fleet-filter</title></html>",
+   "content_type": "text/html; charset=utf-8"
+  },
+  {
+   "method": "GET",
+   "target": "/?schema=file:///opt/app/schemas/evil.sch",
+   "variants": [
+    "schema_preset_query"
+   ],
+   "note": "the reference RCE request: the Schematron's ${java:java.lang.Runtime.getRuntime().exec('id')} is evaluated by the emulator through /bin/sh, and the command's stdout - measured from the image, see MEASURED_COMMANDS - is what the answer reports",
+   "body": "",
+   "content_type": ""
+  },
+  {
+   "method": "GET",
+   "target": "/?schema=data:application/xml,%3Cgrammar%20xmlns%3D%22http%3A%2F%2Frelaxng.org%2Fns%2F2001%2Fdatatypes%22%2F%3E",
+   "variants": [
+    "schema_preset_query"
+   ],
+   "note": "the `data:` URL spelling the advisory names ('including data: URLs'): the schema is the request itself, so neither a fetch nor a file is needed to reach the compiler",
+   "body": "",
+   "content_type": ""
+  },
+  {
+   "method": "GET",
+   "target": "/?schema=../../../etc/passwd",
+   "variants": [
+    "schema_preset_query"
+   ],
+   "note": "the relative-path spelling; resolved against /opt/app the way the servlet resolves a relative schema location, it is /etc/passwd",
+   "body": "",
+   "content_type": ""
+  },
+  {
+   "method": "GET",
+   "target": "/?schema=..%2f..%2f..%2fetc%2fpasswd",
+   "variants": [
+    "schema_preset_query"
+   ],
+   "note": "the same traversal percent-encoded, which is how a browser's form submission spells it",
+   "body": "",
+   "content_type": ""
+  },
+  {
+   "method": "GET",
+   "target": "/?schema=http://127.0.0.1:8080/schemas/evil.sch",
+   "variants": [
+    "schema_preset_query"
+   ],
+   "note": "the loopback schema URL: the internal read the CVE's fetch-by-design makes possible. The emulator answers it from the table (a non-builtin http: URL is not fetched from the CLI; the lane's measurement of a real socket is --execute, which fetches every declared route from a live server and compares the bytes)",
+   "body": "",
+   "content_type": ""
+  },
+  {
+   "method": "GET",
+   "target": "/?content-type=text%2fhtml&schema=file:///etc/passwd",
+   "variants": [
+    "schema_preset_query"
+   ],
+   "note": "the form post's own parameter order (content-type first), which a fixed-location prefix engine can only cover as a literal of its own",
+   "body": "",
+   "content_type": ""
+  },
+  {
+   "method": "GET",
+   "target": "/?content-type=text%2Fhtml&charset=utf-8&schema=file:///etc/passwd",
+   "variants": [
+    "schema_preset_query"
+   ],
+   "note": "content-type and charset in front of schema: the full field set the checker's form submits, spelled in the query string, and the upper-case %2F case-folded twin of the row above",
+   "body": "",
+   "content_type": ""
+  },
+  {
+   "method": "GET",
+   "target": "/?preset=file:///etc/passwd",
+   "variants": [
+    "schema_preset_query"
+   ],
+   "note": "the exploit on the second parameter: a preset that is not a name but a location, which is how the same bug is reachable through `preset=`",
+   "body": "",
+   "content_type": ""
+  },
+  {
+   "method": "GET",
+   "target": "/?preset=../../etc/passwd",
+   "variants": [
+    "schema_preset_query"
+   ],
+   "note": "the traversal spelling of the preset parameter",
+   "body": "",
+   "content_type": ""
+  },
+  {
+   "method": "GET",
+   "target": "/?preset=..%2f..%2fetc%2fpasswd",
+   "variants": [
+    "schema_preset_query"
+   ],
+   "note": "the same traversal, percent-encoded",
+   "body": "",
+   "content_type": ""
+  },
+  {
+   "method": "GET",
+   "target": "/?preset=data:application/xml,%3Cgrammar%20xmlns%3D%22http%3A%2F%2Frelaxng.org%2Fns%2F2001%2Fdatatypes%22%2F%3E",
+   "variants": [
+    "schema_preset_query"
+   ],
+   "note": "the data: URL spelling of the preset parameter",
+   "body": "",
+   "content_type": ""
+  },
+  {
+   "method": "POST",
+   "target": "/",
+   "variants": [
+    "schema_multipart_body"
+   ],
+   "note": "the vendor-named request for the schema parameter: the checker's form post, whose fields never appear in an access log",
+   "body": "--ff161211\r\nContent-Disposition: form-data; name=\"schema\"\r\n\r\nfile:///opt/app/schemas/evil.sch\r\n--ff161211\r\nContent-Disposition: form-data; name=\"txt\"\r\n\r\n<html><title>fleet-filter</title></html>\r\n--ff161211--\r\n",
+   "content_type": "multipart/form-data; boundary=ff161211"
+  },
+  {
+   "method": "POST",
+   "target": "/",
+   "variants": [
+    "schema_multipart_body"
+   ],
+   "note": "the same field carrying the builtin schema URL: claimed by the `name=\"schema\"` marker along with the exploit, and declared here as the positive it is rather than left to be discovered as a surprise false positive",
+   "body": "--ff161211\r\nContent-Disposition: form-data; name=\"schema\"\r\n\r\nhttp://s.validator.nu:8080/html5/rnc.rnc\r\n--ff161211\r\nContent-Disposition: form-data; name=\"txt\"\r\n\r\n<html><title>fleet-filter</title></html>\r\n--ff161211--\r\n",
+   "content_type": "multipart/form-data; boundary=ff161211"
+  },
+  {
+   "method": "POST",
+   "target": "/",
+   "variants": [
+    "preset_multipart_body"
+   ],
+   "note": "the honest form post of the preset parameter - the entry's accepted false positive, stated rather than hidden: the `name=\"preset\"` marker cannot separate `preset=html5` from `preset=file:///etc/passwd` the way the vendor's rule would, exactly the trade lab/trendnet-155980 declares for its `dpp_info=` marker",
+   "body": "--ff161211\r\nContent-Disposition: form-data; name=\"preset\"\r\n\r\nhtml5\r\n--ff161211\r\nContent-Disposition: form-data; name=\"txt\"\r\n\r\n<html><title>fleet-filter</title></html>\r\n--ff161211--\r\n",
+   "content_type": "multipart/form-data; boundary=ff161211"
+  },
+  {
+   "method": "POST",
+   "target": "/",
+   "variants": [
+    "preset_multipart_body"
+   ],
+   "note": "the exploit form post of the preset parameter",
+   "body": "--ff161211\r\nContent-Disposition: form-data; name=\"preset\"\r\n\r\nfile:///etc/passwd\r\n--ff161211\r\nContent-Disposition: form-data; name=\"txt\"\r\n\r\n<html><title>fleet-filter</title></html>\r\n--ff161211--\r\n",
+   "content_type": "multipart/form-data; boundary=ff161211"
+  }
+ ]
+}

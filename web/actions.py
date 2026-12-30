@@ -11,9 +11,11 @@ Three rules make the write safe enough to expose in a browser:
 1. **The target must be registered.** The host is looked up in the registry rather than taken on
    trust, so the SSH destination can never be shaped by the request body into something else.
 2. **The actor must be a real identity.** The actor comes from the `X-Forwarded-User` header Apache
-   sets after basic authentication. An unauthenticated caller arrives as `anonymous`, and
-   `anonymous` is refused - the controller's audit line is the record of who disabled enforcement,
-   and recording `anonymous` there would defeat the point of the TTL-and-reason design.
+   sets after basic authentication, and `web/app.py` only believes that header when the request also
+   carries the shared proxy secret Apache sets (C1/G-01). An unauthenticated caller arrives as
+   `anonymous`, and `anonymous` is refused - the controller's audit line is the record of who
+   disabled enforcement, and recording `anonymous` there would defeat the point of the TTL-and-reason
+   design.
 3. **Arguments are validated before they are quoted.** `shlex.quote` protects the remote shell, but
    validating `state` against a closed set and `ttl` against an integer range first means a
    malformed request is rejected with a reason instead of being shipped to a remote host to fail.

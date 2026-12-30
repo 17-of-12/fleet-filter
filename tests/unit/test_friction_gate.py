@@ -9,6 +9,7 @@ import datetime
 import importlib.util
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -238,13 +239,24 @@ class AResolvedReportIsClosed(unittest.TestCase):
         self.queue = os.path.join(self.tmp, "friction-queue")
         os.makedirs(self.queue)
 
-    def file_one(self, repro):
-        """File one accepted report with this reproduction command, and queue it for work."""
-        self.module.add("worker", "the command fails on this host", "tool", "bin/x.sh:1", "",
-                        self.tmp, repro=repro)
+    def file_one(self, repro, kind="tool"):
+        """File one accepted report with this reproduction command, and queue it for work.
+
+        The filing happens from inside the repository tree (Q4-02): `proof.cwd` is where the gate
+        re-runs the proof, so a report filed outside it is refused, and the record's directory is
+        the repository root for the rest of these tests. `kind="gate"` keeps the verdict at accept,
+        so a pass that cannot close the item leaves it at the queue root instead of parking it.
+        """
+        old = os.getcwd()
+        os.chdir(ROOT)
+        try:
+            self.module.add("worker", "the command fails on this host", "tool", "bin/x.sh:1", "",
+                            self.tmp, repro=repro)
+        finally:
+            os.chdir(old)
         self.module.decide(1, "accept", "the report names a command that fails", self.tmp)
         with open(os.path.join(self.queue, "friction-1.json"), "w") as handle:
-            json.dump({"id": "friction-1", "friction_id": 1, "kind": "tool",
+            json.dump({"id": "friction-1", "friction_id": 1, "kind": kind,
                        "what": "the command fails on this host", "where": "bin/x.sh:1",
                        "lane": "worker", "reported_at": "2026-12-01T00:00:00Z",
                        "definition_of_done": "the command exits 0"}, handle)
@@ -258,8 +270,9 @@ class AResolvedReportIsClosed(unittest.TestCase):
         self.assertEqual(self.module.status(1, self.module.read()), "done")
         # A mock that always answers False would also answer False for an item whose recorded command was
         # never read, so pin the wiring it hides: the gate has to ask about this item's own proof.repro,
-        # in the directory recorded with it (proof.cwd), and the closure has to name the commit it ran at.
-        asked.assert_called_once_with("exit 1", cwd=os.getcwd())
+        # in the directory recorded with it (proof.cwd, which Q4-02 confines to the tree), and the
+        # closure has to name the commit it ran at.
+        asked.assert_called_once_with("exit 1", cwd=ROOT)
         head = subprocess.run(["git", "-C", self.gate.REPO, "rev-parse", "--short", "HEAD"],
                               capture_output=True, text=True).stdout.strip()
         self.assertEqual(self.module.fold(self.module.read()).get(1, {}).get("commit"), head,
@@ -287,6 +300,68 @@ class AResolvedReportIsClosed(unittest.TestCase):
         self.assertNotEqual(self.module.status(1, self.module.read()), "done",
                             "a command that still fails must not close the item")
 
+    def test_the_gate_reruns_the_stored_proof_as_argv_without_a_shell(self):
+        """The scheduled re-execution runs the proof as argv, and only the proof's own exit closes it.
+
+        The command fails now and passes after the fix, in one command each - no shell in between:
+        the stored string is tokenised, executed directly, and its status is the only thing that
+        moves the item. (Under the old `shell=True` re-execution this test could not tell a command
+        that was re-run from a shell program that was interpreted.)
+        """
+        probe = os.path.join(self.tmp, "probe.sh")
+        with open(probe, "w") as handle:
+            handle.write("exit 7\n")
+        self.file_one("bash %s" % probe, kind="gate")
+        rows = self.gate.audit_queue(self.module, self.queue, Counter(), True)
+        self.assertEqual([row for row in rows if row["action"] == "done"], [],
+                         "a failing proof must not close the item")
+        with open(probe, "w") as handle:
+            handle.write("exit 0\n")
+        rows = self.gate.audit_queue(self.module, self.queue, Counter(), True)
+        self.assertIn("done", [row["action"] for row in rows])
+        self.assertEqual(self.module.status(1, self.module.read()), "done")
+
+    def test_a_stored_proof_that_is_not_one_command_is_not_rerun(self):
+        """An old record whose repro is a shell line is not executed in any form (Q4-02).
+
+        The ledger row is written with a compound proof the way a pre-fix record would hold it, and
+        the audit must answer "cannot judge" - no done, no re-judgement of the failure, and no marker
+        file the shell would have created if it had run the line.
+        """
+        marker = os.path.join(self.tmp, "shell-ran")
+        self.module.add("worker", "the command fails on this host", "tool", "bin/x.sh:1", "",
+                        self.tmp)
+        self.module.decide(1, "accept", "the report names a command that fails", self.tmp)
+        self.module.revise(1, {"proof": {"repro": "true; touch %s" % shlex.quote(marker),
+                                         "exit": 1, "cwd": ROOT}}, self.tmp)
+        with open(os.path.join(self.queue, "friction-1.json"), "w") as handle:
+            json.dump({"id": "friction-1", "friction_id": 1, "kind": "gate",
+                       "what": "the command fails on this host", "where": "bin/x.sh:1"}, handle)
+        rows = self.gate.audit_queue(self.module, self.queue, Counter(), True)
+        self.assertEqual(rows, [], "a proof the gate cannot judge leaves the item alone")
+        self.assertNotEqual(self.module.status(1, self.module.read()), "done")
+        self.assertFalse(os.path.exists(marker), "the gate ran a shell line through a shell")
+
+    def test_a_proof_cwd_outside_the_tree_is_not_re_run(self):
+        """A recorded directory that resolves outside the repository is not a directory to run in."""
+        outside = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, outside, True)
+        self.assertFalse(self.gate.ledger_module().inside_repo(outside))
+        # "true" would answer False (no longer fails) if it were run; the refusal answers None.
+        self.assertIsNone(self.gate.repro_still_fails("true", cwd=outside))
+
+    def test_a_shell_shaped_stored_repro_cannot_be_judged(self):
+        """Chains, pipes and `sh -c` strings answer "cannot judge", never a verdict (Q4-02)."""
+        for line in ("true; touch /tmp/nope", "true | cat", "sh -c 'exit 0'"):
+            with self.subTest(repro=line):
+                self.assertIsNone(self.gate.repro_still_fails(line, cwd=ROOT))
+        # And the same judgements a normal command gets: inside the tree, a passing command closes,
+        # a failing one does not.
+        # A missing program is "cannot judge" too: an item is not closed because the gate could
+        # not run its proof. And the ordinary judgements still work, as argv, inside the tree.
+        self.assertIsNone(self.gate.repro_still_fails("no-such-tool-ff-test", cwd=ROOT))
+        self.assertFalse(self.gate.repro_still_fails("true", cwd=ROOT))
+        self.assertTrue(self.gate.repro_still_fails("false", cwd=ROOT))
 class AParkMissingItsDeferIsRestored(unittest.TestCase):
     """A park is only a decision if the defer that half of it is written down.
 
@@ -421,9 +496,18 @@ class AParkedGaveUpIsRejudged(unittest.TestCase):
         os.chmod(self.script, 0o755)
 
     def park_gave_up(self, with_proof=True):
-        """One filed, accepted item parked by the worker with `gave-up`, the way the worker does it."""
-        self.module.add("worker", "one sighting only", "tool", "bin/y.sh:1", "", self.tmp,
-                        repro=("sh %s" % self.script) if with_proof else None)
+        """One filed, accepted item parked by the worker with `gave-up`, the way the worker does it.
+
+        The filing happens from inside the repository tree (Q4-02): `proof.cwd` is where the gate
+        re-runs the proof, so a report filed outside it is refused.
+        """
+        old = os.getcwd()
+        os.chdir(ROOT)
+        try:
+            self.module.add("worker", "one sighting only", "tool", "bin/y.sh:1", "", self.tmp,
+                            repro=("sh %s" % self.script) if with_proof else None)
+        finally:
+            os.chdir(old)
         self.module.decide(1, "accept", "names a verifiable failure", self.tmp)
         self.module.action(1, "gave-up", state=self.tmp)
         with open(os.path.join(self.queue, "blocked", "friction-1.json"), "w") as handle:
@@ -496,8 +580,13 @@ class AParkedGaveUpIsRejudged(unittest.TestCase):
         # Three lanes, because one lane may file at most three reports in two hours and this test
         # needs three unevidenced items to spend the root queue's whole repro allowance.
         for number, lane in ((2, "reviewer"), (3, "cve"), (4, "dispatch")):
-            self.module.add(lane, "one sighting only, again", "tool", "bin/z%d.sh:1" % number,
-                            "", self.tmp, repro="sh %s" % self.script)
+            old = os.getcwd()
+            os.chdir(ROOT)
+            try:
+                self.module.add(lane, "one sighting only, again", "tool", "bin/z%d.sh:1" % number,
+                                "", self.tmp, repro="sh %s" % self.script)
+            finally:
+                os.chdir(old)
             self.module.decide(number, "accept", "names a verifiable failure", self.tmp)
             with open(os.path.join(self.queue, "friction-%d.json" % number), "w") as handle:
                 json.dump({"id": "friction-%d" % number, "friction_id": number,

@@ -131,6 +131,17 @@ struct Config {
     bind: SocketAddr,
     /// Backend the gateway forwards to. HTTP/1.1 always, regardless of what the client used.
     backend: String,
+    /// G-06/B5: `[routing] forward_headers` - whether the gateway adds the forwarding headers it
+    /// owns (`X-Request-Id`, `X-Forwarded-For`, `X-Forwarded-Proto`, `X-Forwarded-Version`,
+    /// `Forwarded`) to the upstream request.
+    ///
+    /// The key existed in the schema and was parsed into [`policy::Routing`] but was never
+    /// consulted on the request path, so `forward_headers = false` was a dead knob: a policy
+    /// could declare it and the gateway would keep forwarding. Every shipped policy sets `true`,
+    /// which keeps this behaviour byte-identical. Stripping the client's own copies of those
+    /// headers (and hop-by-hop headers) is unconditional either way - the knob only decides
+    /// whether the gateway adds its own.
+    forward_headers: bool,
     /// Maximum concurrently served connections; past this a socket is closed, not queued.
     max_connections: usize,
     /// Maximum concurrently served connections from ONE client address.
@@ -491,6 +502,12 @@ impl Config {
             bundle.as_ref().map(|p| p.routing.default_backend.clone()),
             "http://127.0.0.1:8088",
         );
+        // G-06/B5: the knob is now consulted. There is no flag for it - the bundle is the source
+        // of truth for a routing property - and a flag-only run keeps the `true` default.
+        let forward_headers = bundle
+            .as_ref()
+            .map(|p| p.routing.forward_headers)
+            .unwrap_or(true);
         let max_connections = pick_usize(
             args.max_connections,
             bundle.as_ref().map(|p| p.limits.max_connections),
@@ -739,6 +756,7 @@ impl Config {
         Ok(Config {
             bind: addr,
             backend,
+            forward_headers,
             max_connections,
             max_connections_per_source,
             authorities,
@@ -910,8 +928,12 @@ fn connection_tokens(headers: &HeaderMap) -> Vec<HeaderName> {
 /// they mean.
 /// The request body as it reaches the proxy: either still streaming from the client, or already
 /// collected because a body marker had to be checked before the inline/proxy decision.
-enum RequestBody {
-    Incoming(Incoming),
+///
+/// Generic over the body type (`B = Incoming` in production) so the request-handling decisions are
+/// testable with a body built in-process; the collection and budget logic never depends on the
+/// concrete type, only on the [`hyper::body::Body`] trait.
+enum RequestBody<B = Incoming> {
+    Incoming(B),
     /// A body already read into memory, with the reservation that accounts for it. Carrying the
     /// guard here rather than dropping it is what keeps the budget truthful: the bytes exist until
     /// the upstream request is finished, so the reservation has to live exactly that long.
@@ -1126,6 +1148,7 @@ static BUFFERED_BYTES: AtomicUsize = AtomicUsize::new(0);
 const MAX_BUFFERED_BYTES: usize = 64 * 1024 * 1024;
 
 /// Held while a collected body is alive; subtracts on drop, including on every error path.
+#[derive(Debug)]
 struct BufferReservation {
     bytes: usize,
 }
@@ -1159,6 +1182,62 @@ fn reserve_buffer(bytes: usize, budget: usize) -> Option<BufferReservation> {
             Ok(_) => return Some(BufferReservation { bytes }),
             Err(observed) => current = observed,
         }
+    }
+}
+
+/// Why collecting a request body into memory was refused (G-02/B1).
+///
+/// Each variant maps to one gateway status so both collection paths - the body-marker branch and
+/// the streaming proxy branch - answer identically: 413 for a body over the per-request cap, 503
+/// when the aggregate budget is already committed, 400 when the stream broke mid-read.
+#[derive(Debug)]
+enum BodyCollectRefusal {
+    /// The declared length is already over the per-request cap, or the capped read crossed it.
+    TooLarge,
+    /// The aggregate buffered-byte budget would be crossed; refused before any byte is read.
+    BudgetExhausted,
+    /// The stream broke mid-read; carries the underlying error text for the log/body.
+    ReadFailed(String),
+}
+
+/// Reserve the aggregate budget, then collect the body under the per-request cap (G-02/B1).
+///
+/// The reservation is taken *before* the first byte is read, which is the ordering this helper
+/// exists to enforce: `Limited::collect()` allocates as it reads, so a budget checked afterwards
+/// only discovers the over-commit once the memory is already spent, and a burst of concurrent
+/// bodies can cross `MAX_BUFFERED_BYTES` while each one still looks acceptable. Reserving the
+/// declared length when the client states one, and the per-request cap when it does not, is the
+/// same conservative estimate the streaming path always used; a body that turns out smaller keeps
+/// the difference accounted for until its reservation is dropped, which over-states the budget
+/// rather than under-stating it.
+async fn reserve_then_collect<B>(
+    body: B,
+    max_body_bytes: usize,
+) -> Result<(Bytes, BufferReservation), BodyCollectRefusal>
+where
+    B: Body + Unpin,
+    B::Error: Into<BoxError>,
+{
+    let declared = body.size_hint().upper();
+    if declared_body_over_limit(declared, max_body_bytes) {
+        return Err(BodyCollectRefusal::TooLarge);
+    }
+    // The sum matters as much as each term: reserve before reading, so concurrent bodies
+    // cannot collectively cross the budget while every one of them looks acceptable.
+    let reservation = reserve_buffer(
+        declared.unwrap_or(max_body_bytes as u64) as usize,
+        MAX_BUFFERED_BYTES,
+    )
+    .ok_or(BodyCollectRefusal::BudgetExhausted)?;
+    match Limited::new(body, max_body_bytes).collect().await {
+        Ok(collected) => Ok((collected.to_bytes(), reservation)),
+        // The two ways `Limited::collect()` fails are distinguishable, and they mean
+        // different things to the client: the cap was crossed (413) versus the stream
+        // itself broke (400).
+        Err(error) if error.downcast_ref::<LengthLimitError>().is_some() => {
+            Err(BodyCollectRefusal::TooLarge)
+        }
+        Err(error) => Err(BodyCollectRefusal::ReadFailed(error.to_string())),
     }
 }
 
@@ -1264,12 +1343,16 @@ async fn serve_connection<T>(
 /// backend is contacted, so a quarantined client can be answered locally; a detection is memoised
 /// and reported before the response is built, so a claim still exists even if the client hangs up
 /// before reading the answer.
-async fn handle_request(
-    request: Request<Incoming>,
+async fn handle_request<B>(
+    request: Request<B>,
     config: &Config,
     peer: SocketAddr,
     negotiated: Option<policy::TlsFloor>,
-) -> Response<GatewayBody> {
+) -> Response<GatewayBody>
+where
+    B: Body + Unpin,
+    B::Error: Into<BoxError>,
+{
     let (parts, body) = request.into_parts();
     // PTN-07: the scheme the client reached us over. TLS connections know their floor; a plaintext
     // connection is `http`. This is what X-Forwarded-Proto must carry, and it is not the same fact
@@ -1349,29 +1432,21 @@ async fn handle_request(
     // re-read, and the same `Limited` cap applies, so a body over the limit is refused on this path
     // exactly as it is on the streaming one. The two branches each consume `body` once: the compiler
     // will not let this drift into a double read, which is the property that matters here.
+    //
+    // G-02/B1: the aggregate budget is reserved *before* the body is collected, through the same
+    // [`reserve_then_collect`] helper the streaming path uses. This branch used to reserve only
+    // after `collect()` had already returned, so the bytes were allocated by the time the budget
+    // was consulted and a burst of marker bodies could grow the process past `MAX_BUFFERED_BYTES`
+    // before any refusal. The refusal statuses (413 / 400 / 503) are unchanged.
     let (body, body_detection) = if !config.detect_body_markers.is_empty() {
-        match Limited::new(body, config.max_body_bytes).collect().await {
-            Ok(everything) => {
-                let bytes = everything.to_bytes();
+        match reserve_then_collect(body, config.max_body_bytes).await {
+            Ok((bytes, reservation)) => {
                 let found = config.detect_body_markers.iter().find_map(|marker| {
                     contains_bytes(&bytes, marker.as_bytes()).then(|| format!("body:{marker}"))
                 });
-                let reservation = match reserve_buffer(bytes.len(), MAX_BUFFERED_BYTES) {
-                    Some(reservation) => reservation,
-                    None => {
-                        return gateway_status_response(
-                            &parts.method,
-                            parts.uri.path(),
-                            parts.version,
-                            &new_id(),
-                            StatusCode::SERVICE_UNAVAILABLE,
-                            "buffer_budget_exhausted",
-                        );
-                    }
-                };
                 (RequestBody::Collected(bytes, reservation), found)
             }
-            Err(error) if error.downcast_ref::<LengthLimitError>().is_some() => {
+            Err(BodyCollectRefusal::TooLarge) => {
                 return gateway_status_response(
                     &parts.method,
                     parts.uri.path(),
@@ -1381,7 +1456,17 @@ async fn handle_request(
                     "body_exceeds_max_body_bytes",
                 );
             }
-            Err(_) => {
+            Err(BodyCollectRefusal::BudgetExhausted) => {
+                return gateway_status_response(
+                    &parts.method,
+                    parts.uri.path(),
+                    parts.version,
+                    &new_id(),
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "buffer_budget_exhausted",
+                );
+            }
+            Err(BodyCollectRefusal::ReadFailed(_)) => {
                 return gateway_status_response(
                     &parts.method,
                     parts.uri.path(),
@@ -1430,8 +1515,26 @@ async fn handle_request(
         }
         // T1/T3: with inline deception the gateway answers the detected request itself, from the
         // profile named for detections, and never opens a backend connection.
-        if config.quarantined == Quarantined::Inline {
-            return serve_inline(config, &parts, Some(classification), true).await;
+        //
+        // G-03/B2: `reject` answers the *first* detected request locally as well. It used to fall
+        // through to `proxy_request`, so the one request that proved the attack was forwarded to
+        // the backend the gateway had just quarantined it from; only later requests - caught by
+        // the memo written just above - were rejected. Both arms below answer locally; the memo
+        // keeps every later request rejected the same way.
+        match config.quarantined {
+            Quarantined::Inline => {
+                return serve_inline(config, &parts, Some(classification), true).await;
+            }
+            Quarantined::Reject => {
+                return local_reject(
+                    &parts,
+                    classify::Classification {
+                        verdict: classify::Verdict::Tarpitted,
+                        source: classify::Source::Memo,
+                    },
+                );
+            }
+            Quarantined::Proxy => {}
         }
         return proxy_request(
             parts,
@@ -1756,109 +1859,31 @@ fn local_reject(
 /// `scheme` is the transport the client reached us over (`https` when TLS was negotiated, `http`
 /// otherwise) and is what `X-Forwarded-Proto` and `Forwarded;proto=` must carry (PTN-07). The
 /// HTTP *version* is a different fact and is carried separately in `X-Forwarded-Version`.
-async fn proxy_request(
-    parts: hyper::http::request::Parts,
-    body: RequestBody,
-    config: &Config,
+/// Build the upstream request from the parsed client request: same method and target, filtered
+/// headers, plus the forwarding headers the gateway owns when `[routing] forward_headers` allows.
+///
+/// G-06/B5: `forward_headers` used to be parsed into [`policy::Routing`] and then ignored - every
+/// policy got the forwarding headers whatever it declared. It now decides exactly what its name
+/// and its doc comment always said: whether `X-Request-Id`, `X-Forwarded-For`,
+/// `X-Forwarded-Proto`, `X-Forwarded-Version` and `Forwarded` are added to the upstream request.
+/// Every shipped policy sets `true`, so deployed behaviour is unchanged. What is *not* optional
+/// either way: the client's own copies of those names, the hop-by-hop headers, and anything its
+/// `Connection` header declares hop-specific are stripped unconditionally (PTN-16), because a
+/// policy that stops the gateway adding its own headers must not become a policy that forwards a
+/// client's spoofed ones.
+#[allow(clippy::too_many_arguments)]
+fn build_upstream_request(
+    parts: &hyper::http::request::Parts,
+    backend: &str,
+    target: &str,
     client: &str,
     by: &str,
     scheme: &str,
-    classification: Option<classify::Classification>,
-) -> Response<GatewayBody> {
-    let request_id = new_id();
-    let max_body_bytes = config.max_body_bytes;
-    let backend = config.backend.as_str();
-    // PTN-01: the request target the backend must see is path *and* query. `parts.uri.path()`
-    // alone silently rewrites `GET /search.php?q=abc` into `GET /search.php`, which breaks every
-    // query-driven route, callback and signed URL, and leaves the policy having judged a request
-    // the backend never received.
-    let target = request_target(&parts);
-
-    // PTN-02: bound the body by the bytes actually read, not by the length the client declared.
-    // The previous code asked the body's size hint, and if the hint was absent (chunked, HTTP/2
-    // without a declared length) or under the cap it called `collect()`, which then read an
-    // unbounded amount - and on any read error `unwrap_or_default()` turned a failed body into an
-    // empty one that was still forwarded with the client's original Content-Length attached.
-    // `Limited` counts real bytes and fails at the first one over the cap, so the gateway can say
-    // 413 instead of inventing a request the client did not send.
-    let (body_bytes, _reservation): (Bytes, Option<BufferReservation>) = match body {
-        RequestBody::Collected(bytes, reservation) => (bytes, Some(reservation)),
-        RequestBody::Incoming(body) => {
-            let declared = body.size_hint().upper();
-            if declared_body_over_limit(declared, max_body_bytes) {
-                return gateway_status_response(
-                    &parts.method,
-                    &target,
-                    parts.version,
-                    &request_id,
-                    StatusCode::PAYLOAD_TOO_LARGE,
-                    "body_exceeds_max_body_bytes",
-                );
-            }
-            // The sum matters as much as each term: reserve before reading, so concurrent bodies
-            // cannot collectively cross the budget while every one of them looks acceptable.
-            let reservation = match reserve_buffer(
-                declared.unwrap_or(max_body_bytes as u64) as usize,
-                MAX_BUFFERED_BYTES,
-            ) {
-                Some(reservation) => reservation,
-                None => {
-                    return gateway_status_response(
-                        &parts.method,
-                        &target,
-                        parts.version,
-                        &request_id,
-                        StatusCode::SERVICE_UNAVAILABLE,
-                        "buffer_budget_exhausted",
-                    );
-                }
-            };
-            match Limited::new(body, max_body_bytes).collect().await {
-                Ok(collected) => (collected.to_bytes(), Some(reservation)),
-                // The two ways `Limited::collect()` fails are distinguishable, and they mean
-                // different things to the client: the cap was crossed (413) versus the stream
-                // itself broke (400).
-                Err(error) if error.downcast_ref::<LengthLimitError>().is_some() => {
-                    return gateway_status_response(
-                        &parts.method,
-                        &target,
-                        parts.version,
-                        &request_id,
-                        StatusCode::PAYLOAD_TOO_LARGE,
-                        "body_exceeds_max_body_bytes",
-                    );
-                }
-                Err(error) => {
-                    return gateway_status_response(
-                        &parts.method,
-                        &target,
-                        parts.version,
-                        &request_id,
-                        StatusCode::BAD_REQUEST,
-                        &format!("body_read_failed: {error}"),
-                    );
-                }
-            }
-        }
-    };
-
-    // Build the upstream request: same method and target, filtered headers, plus the forwarding
-    // headers the gateway owns.
-    let client_protocol = if parts.version == Version::HTTP_2 {
-        "h2".to_string()
-    } else {
-        version_label(parts.version)
-    };
-    // The upstream `Host` must be the authority the client used, which is what `ProxyPreserveHost
-    // On` on the backend means. Over HTTP/1.1 that value is an ordinary header and is copied with
-    // the rest; over HTTP/2 it lives in the `:authority` pseudo-header, which hyper exposes as
-    // `uri.authority()` and deliberately does NOT put in `parts.headers`. Copying headers alone
-    // therefore sends an h2-originated request upstream with no Host at all, and Apache answers
-    // redirects with its own address instead of the client's. Measured before the fix: the h1 path
-    // produced `Location: http://198.51.100.111:8443/googleapi/` while the h2 path produced
-    // `Location: http://198.51.100.110:8088/googleapi/` for the same request.
-    let upstream_host = request_authority(&parts);
-
+    client_protocol: &str,
+    request_id: &str,
+    forward_headers: bool,
+    body: Bytes,
+) -> Result<Request<GatewayBody>, String> {
     let mut builder = Request::builder().method(parts.method.clone()).uri(format!(
         "{}{}",
         backend.trim_end_matches('/'),
@@ -1874,25 +1899,125 @@ async fn proxy_request(
         }
         builder = builder.header(name.clone(), value.clone());
     }
-    if let Some(host) = upstream_host {
+    // The upstream `Host` must be the authority the client used, which is what `ProxyPreserveHost
+    // On` on the backend means. Over HTTP/1.1 that value is an ordinary header and is copied with
+    // the rest; over HTTP/2 it lives in the `:authority` pseudo-header, which hyper exposes as
+    // `uri.authority()` and deliberately does NOT put in `parts.headers`. Copying headers alone
+    // therefore sends an h2-originated request upstream with no Host at all, and Apache answers
+    // redirects with its own address instead of the client's. Measured before the fix: the h1 path
+    // produced `Location: http://198.51.100.111:8443/googleapi/` while the h2 path produced
+    // `Location: http://198.51.100.110:8088/googleapi/` for the same request.
+    if let Some(host) = request_authority(parts) {
         builder = builder.header(hyper::header::HOST, safe_header(&host));
     }
-    builder = builder
-        .header("x-request-id", safe_header(&request_id))
-        .header("x-forwarded-for", safe_header(client))
-        // PTN-07: `X-Forwarded-Proto` carries a *scheme*, and RFC 9110 §7.6.7 defines the
-        // `Forwarded;proto=` parameter the same way. Sending `h2` or `HTTP/1.1` there is not a
-        // style choice: a framework that trusts it cannot tell whether the client came in over TLS,
-        // so it gets redirects, `Secure` cookie flags and canonical URLs wrong. The version is a
-        // separate fact and stays observable in `X-Forwarded-Version`.
-        .header("x-forwarded-proto", safe_header(scheme))
-        .header("x-forwarded-version", safe_header(&client_protocol))
-        .header(
-            "forwarded",
-            safe_header(&format!("for={client};by={by};proto={scheme}")),
-        );
+    if forward_headers {
+        builder = builder
+            .header("x-request-id", safe_header(request_id))
+            .header("x-forwarded-for", safe_header(client))
+            // PTN-07: `X-Forwarded-Proto` carries a *scheme*, and RFC 9110 §7.6.7 defines the
+            // `Forwarded;proto=` parameter the same way. Sending `h2` or `HTTP/1.1` there is not a
+            // style choice: a framework that trusts it cannot tell whether the client came in over TLS,
+            // so it gets redirects, `Secure` cookie flags and canonical URLs wrong. The version is a
+            // separate fact and stays observable in `X-Forwarded-Version`.
+            .header("x-forwarded-proto", safe_header(scheme))
+            .header("x-forwarded-version", safe_header(client_protocol))
+            .header(
+                "forwarded",
+                safe_header(&format!("for={client};by={by};proto={scheme}")),
+            );
+    }
+    builder
+        .body(full_body(body))
+        .map_err(|error| format!("upstream_request_build_failed: {error}"))
+}
 
-    let upstream = match builder.body(full_body(body_bytes)) {
+async fn proxy_request<B>(
+    parts: hyper::http::request::Parts,
+    body: RequestBody<B>,
+    config: &Config,
+    client: &str,
+    by: &str,
+    scheme: &str,
+    classification: Option<classify::Classification>,
+) -> Response<GatewayBody>
+where
+    B: Body + Unpin,
+    B::Error: Into<BoxError>,
+{
+    let request_id = new_id();
+    let max_body_bytes = config.max_body_bytes;
+    let backend = config.backend.as_str();
+    // PTN-01: the request target the backend must see is path *and* query. `parts.uri.path()`
+    // alone silently rewrites `GET /search.php?q=abc` into `GET /search.php`, which breaks every
+    // query-driven route, callback and signed URL, and leaves the policy having judged a request
+    // the backend never received.
+    let target = request_target(&parts);
+
+    // PTN-02: bound the body by the bytes actually read, not by the length the client declared.
+    // The previous code asked the body's size hint, and if the hint was absent (chunked, HTTP/2
+    // without a declared length) or under the cap it called `collect()`, which then read an
+    // unbounded amount - and on any read error `unwrap_or_default()` turned a failed body into an
+    // empty one that was still forwarded with the client's original Content-Length attached.
+    // `Limited` counts real bytes and fails at the first one over the cap, so the gateway can say
+    // 413 instead of inventing a request the client did not send. G-02/B1: this is the same
+    // reserve-then-collect helper the body-marker path now uses, so the aggregate budget is
+    // reserved before the first byte is read on both paths.
+    let (body_bytes, _reservation): (Bytes, Option<BufferReservation>) = match body {
+        RequestBody::Collected(bytes, reservation) => (bytes, Some(reservation)),
+        RequestBody::Incoming(body) => match reserve_then_collect(body, max_body_bytes).await {
+            Ok((bytes, reservation)) => (bytes, Some(reservation)),
+            Err(BodyCollectRefusal::TooLarge) => {
+                return gateway_status_response(
+                    &parts.method,
+                    &target,
+                    parts.version,
+                    &request_id,
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    "body_exceeds_max_body_bytes",
+                );
+            }
+            Err(BodyCollectRefusal::BudgetExhausted) => {
+                return gateway_status_response(
+                    &parts.method,
+                    &target,
+                    parts.version,
+                    &request_id,
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "buffer_budget_exhausted",
+                );
+            }
+            Err(BodyCollectRefusal::ReadFailed(error)) => {
+                return gateway_status_response(
+                    &parts.method,
+                    &target,
+                    parts.version,
+                    &request_id,
+                    StatusCode::BAD_REQUEST,
+                    &format!("body_read_failed: {error}"),
+                );
+            }
+        },
+    };
+
+    // Build the upstream request: same method and target, filtered headers, plus the forwarding
+    // headers the gateway owns (G-06/B5: only when `[routing] forward_headers` allows).
+    let client_protocol = if parts.version == Version::HTTP_2 {
+        "h2".to_string()
+    } else {
+        version_label(parts.version)
+    };
+    let upstream = match build_upstream_request(
+        &parts,
+        backend,
+        &target,
+        client,
+        by,
+        scheme,
+        &client_protocol,
+        &request_id,
+        config.forward_headers,
+        body_bytes,
+    ) {
         Ok(request) => request,
         Err(error) => {
             return gateway_status_response(
@@ -1901,7 +2026,7 @@ async fn proxy_request(
                 parts.version,
                 &request_id,
                 StatusCode::BAD_GATEWAY,
-                &format!("upstream_request_build_failed: {error}"),
+                &error,
             )
         }
     };
@@ -2504,6 +2629,8 @@ mod tests {
     //! the decisions that can be answered without one.
 
     use super::*;
+
+    use std::sync::atomic::AtomicBool;
 
     use super::{detection_target, match_detection};
 
@@ -3140,5 +3267,425 @@ mod tests {
         assert_eq!(body.size_hint().exact(), Some(12));
         let collected = body.collect().await.expect("body yields without error");
         assert_eq!(collected.to_bytes().as_ref(), b"fleet-filter");
+    }
+
+    /// A body that records whether it was ever polled and can declare any size hint it likes.
+    ///
+    /// The `polled` flag is the whole point: G-02/B1 is an *ordering* bug, and the only honest
+    /// regression test for an ordering is one that can tell whether the read happened at all.
+    struct ProbeBody {
+        polled: Arc<AtomicBool>,
+        size: hyper::body::SizeHint,
+    }
+
+    impl hyper::body::Body for ProbeBody {
+        type Data = Bytes;
+        type Error = std::io::Error;
+
+        fn poll_frame(
+            self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<Option<Result<hyper::body::Frame<Bytes>, std::io::Error>>> {
+            self.polled.store(true, Ordering::Relaxed);
+            std::task::Poll::Ready(None)
+        }
+
+        fn is_end_stream(&self) -> bool {
+            false
+        }
+
+        fn size_hint(&self) -> hyper::body::SizeHint {
+            self.size
+        }
+    }
+
+    impl ProbeBody {
+        /// A body with no bytes and an exact zero length - a request with no body.
+        fn empty() -> ProbeBody {
+            ProbeBody {
+                polled: Arc::new(AtomicBool::new(false)),
+                size: hyper::body::SizeHint::with_exact(0),
+            }
+        }
+    }
+
+    /// G-02/B1: the aggregate budget must be reserved *before* a single byte is collected.
+    ///
+    /// The body-marker path used to reserve only after `Limited::collect()` had returned, so the
+    /// memory the reservation accounts for was already spent by the time the budget was
+    /// consulted: a burst of marker bodies could cross `MAX_BUFFERED_BYTES` before any refusal,
+    /// which is the OOM the budget exists to prevent. Both collection paths now share
+    /// [`reserve_then_collect`], and this test pins the ordering on it directly.
+    #[tokio::test]
+    async fn the_body_budget_is_reserved_before_a_single_byte_is_collected() {
+        // Hold the entire aggregate budget as another in-flight request would.
+        let held =
+            reserve_buffer(MAX_BUFFERED_BYTES, MAX_BUFFERED_BYTES).expect("hold the whole budget");
+        let polled = Arc::new(AtomicBool::new(false));
+        let body = ProbeBody {
+            polled: Arc::clone(&polled),
+            size: hyper::body::SizeHint::new(),
+        };
+        let outcome = reserve_then_collect(body, 1024).await;
+        assert!(
+            matches!(outcome, Err(BodyCollectRefusal::BudgetExhausted)),
+            "a fully committed budget must refuse the request: {outcome:?}"
+        );
+        assert!(
+            !polled.load(Ordering::Relaxed),
+            "the body must not be polled at all once the reservation fails"
+        );
+        drop(held);
+
+        // A declared length over the per-request cap is refused before reading too.
+        let mut size = hyper::body::SizeHint::new();
+        size.set_exact(2048);
+        let polled = Arc::new(AtomicBool::new(false));
+        let body = ProbeBody {
+            polled: Arc::clone(&polled),
+            size,
+        };
+        let outcome = reserve_then_collect(body, 1024).await;
+        assert!(
+            matches!(outcome, Err(BodyCollectRefusal::TooLarge)),
+            "a declared length over the cap must refuse the request: {outcome:?}"
+        );
+        assert!(!polled.load(Ordering::Relaxed));
+
+        // The happy path: with budget available the body is collected, the reservation comes back
+        // with it, and dropping the reservation returns the accounted bytes to the budget.
+        let before = BUFFERED_BYTES.load(Ordering::Relaxed);
+        let polled = Arc::new(AtomicBool::new(false));
+        let body = ProbeBody {
+            polled: Arc::clone(&polled),
+            size: hyper::body::SizeHint::new(),
+        };
+        let (bytes, reservation) = reserve_then_collect(body, 1024)
+            .await
+            .expect("an available budget collects the body");
+        assert!(
+            polled.load(Ordering::Relaxed),
+            "the body is read once reserved"
+        );
+        assert!(bytes.is_empty());
+        assert_eq!(
+            BUFFERED_BYTES.load(Ordering::Relaxed),
+            before + 1024,
+            "the unknown-length estimate is charged for as long as the reservation lives"
+        );
+        drop(reservation);
+        assert_eq!(
+            BUFFERED_BYTES.load(Ordering::Relaxed),
+            before,
+            "dropping the reservation returns the bytes"
+        );
+    }
+
+    /// G-03/B2: `on_quarantined = reject` must reject the *first* detected request locally.
+    ///
+    /// The backend names a port nothing listens on: a fall-through to `proxy_request` would
+    /// answer 502 `backend_unreachable`, so a local 503 is proof the exploit request never
+    /// left the gateway - which is the owner rule `reject` exists to enforce.
+    #[tokio::test]
+    async fn a_first_detected_request_is_rejected_locally_under_reject() {
+        let args = Args {
+            bind: Some("127.0.0.1:8443".to_string()),
+            backend: Some("http://127.0.0.1:9".to_string()),
+            on_quarantined: Some("reject".to_string()),
+            detect_prefix: vec!["/wp-login.php".to_string()],
+            ..Args::default()
+        };
+        let config = Config::build_with(&args, None).expect("flag-only reject config builds");
+        let peer: SocketAddr = "198.51.100.9:40001".parse().unwrap();
+        for attempt in 1..=2 {
+            let request = Request::builder()
+                .method(Method::POST)
+                .uri("http://198.51.100.111/wp-login.php")
+                .body(ProbeBody::empty())
+                .expect("request builds");
+            let response = handle_request(request, &config, peer, None).await;
+            assert_eq!(
+                response.status(),
+                StatusCode::SERVICE_UNAVAILABLE,
+                "attempt {attempt}: a detected request under reject is answered locally, not proxied"
+            );
+            assert_eq!(
+                response.headers()["x-fleet-filter-class"],
+                "tarpitted",
+                "attempt {attempt}"
+            );
+            let body = response
+                .into_body()
+                .collect()
+                .await
+                .expect("body collects")
+                .to_bytes();
+            assert!(
+                String::from_utf8_lossy(&body).contains("classification=tarpitted"),
+                "attempt {attempt}: the local answer names the classification"
+            );
+        }
+    }
+
+    /// G-03/B2 plus the existing quarantined path: a client the rendered map already quarantines
+    /// is rejected locally on the first request and on every repeat.
+    #[tokio::test]
+    async fn a_quarantined_client_is_rejected_and_stays_rejected() {
+        let dir = std::env::temp_dir().join(format!("ff-gateway-g03-{}-map", std::process::id()));
+        fs::create_dir_all(&dir).expect("temp dir created");
+        let map_path = dir.join("tarpit-ips.map");
+        fs::write(&map_path, "198.51.100.9 1\n").expect("map written");
+        let args = Args {
+            bind: Some("127.0.0.1:8443".to_string()),
+            backend: Some("http://127.0.0.1:9".to_string()),
+            on_quarantined: Some("reject".to_string()),
+            map: Some(map_path.to_string_lossy().into_owned()),
+            ..Args::default()
+        };
+        let config = Config::build_with(&args, None).expect("config with a map builds");
+        let peer: SocketAddr = "198.51.100.9:40002".parse().unwrap();
+        for attempt in 1..=2 {
+            let request = Request::builder()
+                .method(Method::GET)
+                .uri("http://198.51.100.111/index.html")
+                .body(ProbeBody::empty())
+                .expect("request builds");
+            let response = handle_request(request, &config, peer, None).await;
+            assert_eq!(
+                response.status(),
+                StatusCode::SERVICE_UNAVAILABLE,
+                "attempt {attempt}: a quarantined client is rejected locally"
+            );
+            assert_eq!(
+                response.headers()["x-fleet-filter-class"],
+                "tarpitted",
+                "attempt {attempt}: the map's verdict is what answered"
+            );
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// G-03/B2: the detection -> memo flow keeps later requests rejected. The first request
+    /// trips a detection and is rejected on the spot; the next request from the same client -
+    /// one no prefix matches - is still rejected because the detection was memoised.
+    #[tokio::test]
+    async fn a_memoised_detection_keeps_rejecting_later_requests() {
+        let dir = std::env::temp_dir().join(format!("ff-gateway-g03-{}-memo", std::process::id()));
+        fs::create_dir_all(&dir).expect("temp dir created");
+        let map_path = dir.join("tarpit-ips.map");
+        // An address that is *not* this client: the quarantine must come from the memo, not the map.
+        fs::write(&map_path, "203.0.113.1 1\n").expect("map written");
+        let args = Args {
+            bind: Some("127.0.0.1:8443".to_string()),
+            backend: Some("http://127.0.0.1:9".to_string()),
+            on_quarantined: Some("reject".to_string()),
+            map: Some(map_path.to_string_lossy().into_owned()),
+            detect_prefix: vec!["/probe".to_string()],
+            ..Args::default()
+        };
+        let config = Config::build_with(&args, None).expect("config builds");
+        let peer: SocketAddr = "198.51.100.9:40003".parse().unwrap();
+
+        let request = Request::builder()
+            .method(Method::GET)
+            .uri("http://198.51.100.111/probe")
+            .body(ProbeBody::empty())
+            .expect("request builds");
+        let response = handle_request(request, &config, peer, None).await;
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(response.headers()["x-fleet-filter-class"], "tarpitted");
+
+        let request = Request::builder()
+            .method(Method::GET)
+            .uri("http://198.51.100.111/index.html")
+            .body(ProbeBody::empty())
+            .expect("request builds");
+        let response = handle_request(request, &config, peer, None).await;
+        assert_eq!(
+            response.status(),
+            StatusCode::SERVICE_UNAVAILABLE,
+            "the memo keeps a detected client rejected after the first request"
+        );
+        assert_eq!(response.headers()["x-fleet-filter-class"], "tarpitted");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// G-06/B5: `forward_headers` now controls which forwarding headers the gateway adds.
+    /// `true` keeps the shipped behaviour exactly; `false` adds none of them - while the strip
+    /// of the client's own copies, the hop-by-hop headers and `Connection`-declared tokens
+    /// stays unconditional in both directions.
+    #[test]
+    fn the_forward_headers_knob_controls_which_headers_the_gateway_adds() {
+        let (parts, _) = Request::builder()
+            .method(Method::GET)
+            .uri("/index.html?q=1")
+            .header("host", "example.test")
+            .header("x-forwarded-for", "1.2.3.4") // a client-spoofed copy
+            .header("connection", "x-secret")
+            .header("x-secret", "value")
+            .body(())
+            .expect("request builds")
+            .into_parts();
+
+        let with = build_upstream_request(
+            &parts,
+            "http://backend.test",
+            "/index.html?q=1",
+            "203.0.113.9",
+            "gateway.test",
+            "https",
+            "HTTP/1.1",
+            "t1-0",
+            true,
+            Bytes::new(),
+        )
+        .expect("the forwarding build succeeds");
+        assert_eq!(with.headers()["x-request-id"], "t1-0");
+        assert_eq!(with.headers()["x-forwarded-for"], "203.0.113.9");
+        assert_eq!(with.headers()["x-forwarded-proto"], "https");
+        assert_eq!(with.headers()["x-forwarded-version"], "HTTP/1.1");
+        assert_eq!(
+            with.headers()["forwarded"],
+            "for=203.0.113.9;by=gateway.test;proto=https"
+        );
+        assert_eq!(with.headers()["host"], "example.test");
+
+        let without = build_upstream_request(
+            &parts,
+            "http://backend.test",
+            "/index.html?q=1",
+            "203.0.113.9",
+            "gateway.test",
+            "https",
+            "HTTP/1.1",
+            "t1-0",
+            false,
+            Bytes::new(),
+        )
+        .expect("the non-forwarding build succeeds");
+        for name in [
+            "x-request-id",
+            "x-forwarded-for",
+            "x-forwarded-proto",
+            "x-forwarded-version",
+            "forwarded",
+        ] {
+            assert!(
+                without.headers().get(name).is_none(),
+                "forward_headers=false must not add {name}"
+            );
+        }
+        // Unconditional in both directions: the client's spoofed XFF and its Connection-declared
+        // token never survive, and the real Host does.
+        assert!(without.headers().get("x-secret").is_none());
+        assert!(without.headers().get("connection").is_none());
+        assert_eq!(without.headers()["host"], "example.test");
+    }
+
+    /// G-06/B5: the bundle's `[routing] forward_headers` reaches the request path through
+    /// `Config`: omitted keeps the shipped `true`, an explicit `false` is honoured, and a
+    /// flag-only run keeps `true`.
+    #[test]
+    fn the_bundle_forward_headers_setting_reaches_the_config() {
+        fn bundle(forward_headers: Option<&str>) -> String {
+            let key = match forward_headers {
+                Some(value) => format!("forward_headers = {value}\n"),
+                None => String::new(),
+            };
+            format!(
+                "[policy]\n\
+                 schema_version = 1\n\
+                 version = \"test\"\n\
+                 generated_at = \"2026-01-01T00:00:00Z\"\n\
+                 source_commit = \"0000000\"\n\
+                 mode = \"serve\"\n\
+                 \n\
+                 [listener]\n\
+                 bind = \"127.0.0.1:8443\"\n\
+                 alpn = [\"http/1.1\"]\n\
+                 \n\
+                 [limits]\n\
+                 max_connections = 16\n\
+                 max_connections_per_source = 4\n\
+                 max_body_bytes = 65536\n\
+                 max_headers = 64\n\
+                 \n\
+                 [routing]\n\
+                 default_backend = \"http://127.0.0.1:8080\"\n\
+                 {key}\n\
+                 \n\
+                 [quarantine]\n\
+                 map_ttl = 60\n\
+                 map_memo_ttl = 300\n\
+                 fallback = \"allow\"\n\
+                 on_quarantined = \"proxy\"\n\
+                 \n\
+                 [spool]\n\
+                 min_interval = 60\n\
+                 max_entries = 100\n\
+                 \n\
+                 [detection]\n\
+                 prefixes = []\n\
+                 signatures = []\n\
+                 \n\
+                 [posture]\n\
+                 active = \"standard\"\n\
+                 methods = [\"GET\"]\n\
+                 header_names = []\n\
+                 content_types = []\n\
+                 max_path_bytes = 4096\n\
+                 max_query_bytes = 4096\n\
+                 max_path_segments = 128\n\
+                 min_tls_version = \"1.2\"\n\
+                 admission_cap_per_authority = 0\n"
+            )
+        }
+        let dir = std::env::temp_dir().join(format!("ff-gateway-g06-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("temp dir created");
+        let write = |name: &str, content: String| -> String {
+            let path = dir.join(name);
+            fs::write(&path, content).expect("bundle written");
+            path.to_string_lossy().into_owned()
+        };
+
+        let omitted = write("omitted.toml", bundle(None));
+        let config = Config::build_with(
+            &Args {
+                policy: Some(omitted),
+                ..Args::default()
+            },
+            None,
+        )
+        .expect("a bundle without the key builds");
+        assert!(
+            config.forward_headers,
+            "omitting the key keeps the shipped behaviour"
+        );
+
+        let explicit = write("explicit.toml", bundle(Some("false")));
+        let config = Config::build_with(
+            &Args {
+                policy: Some(explicit),
+                ..Args::default()
+            },
+            None,
+        )
+        .expect("a bundle with the key builds");
+        assert!(
+            !config.forward_headers,
+            "an explicit false must reach the request path"
+        );
+
+        let config = Config::build_with(
+            &Args {
+                bind: Some("127.0.0.1:8443".to_string()),
+                backend: Some("http://127.0.0.1:8080".to_string()),
+                ..Args::default()
+            },
+            None,
+        )
+        .expect("a flag-only configuration builds");
+        assert!(config.forward_headers, "a flag-only run keeps the default");
+        let _ = fs::remove_dir_all(&dir);
     }
 }

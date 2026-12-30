@@ -31,6 +31,13 @@ What is checked
   reports nothing and exits 0; breaking one installed file - the one both lists named - reports exactly
   one difference, not two. Both directions come from the same fixture, because a check that only ever
   prints "differs" is as unproven as one that only ever prints "matches".
+* **The comparison is the committed tree** (FF-02/A2) - `--check` measures the installed copies
+  against the HEAD blobs, so a dirty working tree is pending work (reported, never a reason to
+  install), an installed copy matching only a dirty edit is still a difference, and a real install
+  over a dirty tree is refused before anything is copied.
+* **The publisher's inputs install root-owned** (M5/A1) - the renderer layout and the hosts table
+  are part of the dry run and the check under their own label, and the policy-publish unit names
+  installed paths instead of the checkout.
 
 Both invocation styles have to work, because `bin/check.sh` runs this file as a command and CI runs it
 under pytest: `python tests/unit/test_install_runtime.py` and
@@ -45,6 +52,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 BIN = REPO / "bin"
@@ -55,6 +63,11 @@ SYSTEMD = REPO / "systemd"
 # Breaking this exact destination is what makes the count test the same measurement the incident
 # reported: the pre-fix script walks the pair list, so it names this file twice.
 DUPLICATED_DESTINATION = "fleet-filter-loop-state"
+
+# The policy publisher's inputs install under their own label (M5/A1), so they are never mistaken
+# for $SBIN script pairs by the counters above - and the fixtures that populate the destinations
+# have to fill them too.
+PUBLISH_LINE = re.compile(r"install-runtime: policy-publisher input: would install (\S+) -> (\S+) \((\d+)\)")
 
 
 def scratch_dir(prefix):
@@ -102,9 +115,12 @@ def run_installer(args, **overrides):
                           env=env)
 
 
-def dry_run(sbin, unitdir):
+def dry_run(sbin, unitdir, publish=None, repo=None):
     """Every `(source, destination, mode)` the installer announces for one `SBIN` and `UNITDIR`."""
-    result = run_installer(["--dry-run"], SBIN=sbin, UNITDIR=unitdir)
+    overrides = dict(publish or {})
+    if repo is not None:
+        overrides["FLEET_FILTER_REPO"] = str(repo)
+    result = run_installer(["--dry-run"], SBIN=sbin, UNITDIR=unitdir, **overrides)
     pairs = [match.groups() for match in
              (re.match(r"install-runtime: would install (\S+) -> (\S+) \((\d+)\)", line)
               for line in result.stdout.splitlines())
@@ -112,24 +128,50 @@ def dry_run(sbin, unitdir):
     return result, pairs
 
 
-def check(sbin, unitdir):
+def committed_blob(repo, rel):
+    """The bytes of a tracked path at HEAD, or None when git cannot answer for it.
+
+    --check compares installed files to the committed tree (FF-02/A2), so a fixture that fills the
+    installed destinations fills them with the committed bytes: on a dirty working tree a
+    working-tree copy would read as a difference the check itself does not report.
+    """
+    result = subprocess.run(["git", "-C", str(repo), "show", "HEAD:" + rel], capture_output=True)
+    return result.stdout if result.returncode == 0 else None
+
+
+def check(sbin, unitdir, publish=None, repo=None):
     """`--check` one `SBIN` and `UNITDIR`, as `(exit_code, stdout)`, installing nothing."""
-    result = run_installer(["--check"], SBIN=sbin, UNITDIR=unitdir)
+    overrides = dict(publish or {})
+    if repo is not None:
+        overrides["FLEET_FILTER_REPO"] = str(repo)
+    result = run_installer(["--check"], SBIN=sbin, UNITDIR=unitdir, **overrides)
     return result.returncode, result.stdout
 
 
-def populate(sbin, unitdir):
-    """Fill `sbin` and `unitdir` with byte-identical copies of everything the installer installs.
+def populate(sbin, unitdir, publish=None, repo=None):
+    """Fill `sbin` and `unitdir` with the committed copies of everything the installer installs.
 
     The layout comes from the installer's own dry run rather than from a parsed copy of its arrays, so
     the fixture is exactly the set the check will walk - and the pairs are returned for the tests that
-    need to name a destination.
+    need to name a destination. The bytes are the HEAD blobs (see committed_blob), because that is
+    what `--check` measures on a git checkout; the publisher's inputs (M5/A1) are filled the same
+    way, from their own labelled dry-run lines.
     """
-    result, pairs = dry_run(sbin, unitdir)
+    repo = Path(repo or REPO)
+    result, pairs = dry_run(sbin, unitdir, publish=publish, repo=repo)
     assert result.returncode == 0, result.stdout + result.stderr
-    for source, destination, _mode in pairs:
+    announced = [(source, destination) for source, destination, _mode in pairs]
+    announced += [(source, destination) for source, destination, _mode in
+                  (match.groups() for match in
+                   (PUBLISH_LINE.match(line) for line in result.stdout.splitlines()) if match)]
+    for source, destination in announced:
         os.makedirs(os.path.dirname(destination), exist_ok=True)
-        shutil.copyfile(source, destination)
+        blob = committed_blob(repo, os.path.relpath(source, str(repo)))
+        if blob is None:
+            shutil.copyfile(source, destination)
+        else:
+            with open(destination, "wb") as handle:
+                handle.write(blob)
     return pairs
 
 
@@ -148,6 +190,12 @@ class InstallerCase(unittest.TestCase):
         cls.scratch = scratch_dir(cls.scratch_prefix)
         cls.sbin = os.path.join(cls.scratch, "sbin")
         cls.unitdir = os.path.join(cls.scratch, "unitdir")
+        # The publisher's inputs install root-owned under their own paths (M5/A1); the fixture
+        # redirects them into the scratch tree so a check never reads a real /usr/local or /etc.
+        cls.publish_root = os.path.join(cls.scratch, "publish-root")
+        cls.publish_hosts = os.path.join(cls.scratch, "etc", "fleet-filter", "hosts.yaml")
+        cls.publish = {"FLEET_FILTER_PUBLISH_ROOT": cls.publish_root,
+                       "FLEET_FILTER_PUBLISH_HOSTS": cls.publish_hosts}
 
     @classmethod
     def tearDownClass(cls):
@@ -162,7 +210,7 @@ class TheAnnouncedInstallList(InstallerCase):
     def setUpClass(cls):
         """Run the dry run once for the class; every assertion here reads that one answer."""
         super().setUpClass()
-        cls.result, cls.pairs = dry_run(cls.sbin, cls.unitdir)
+        cls.result, cls.pairs = dry_run(cls.sbin, cls.unitdir, cls.publish)
 
     def test_the_dry_run_succeeds_and_names_something(self):
         """A dry run that dies or says nothing can support no other assertion here."""
@@ -217,11 +265,11 @@ class TheCheckReport(InstallerCase):
     def setUpClass(cls):
         """Install a copy of everything into scratch, so a difference is the only variable left."""
         super().setUpClass()
-        cls.pairs = populate(cls.sbin, cls.unitdir)
+        cls.pairs = populate(cls.sbin, cls.unitdir, cls.publish)
 
     def test_a_matching_installation_reports_no_difference(self):
         """The green half: with every destination byte-identical, the check says so and exits 0."""
-        exit_code, output = check(self.sbin, self.unitdir)
+        exit_code, output = check(self.sbin, self.unitdir, self.publish)
         self.assertEqual(0, exit_code, output)
         self.assertIn("install-runtime: installed files match the repository", output)
         self.assertNotIn("differs:", output)
@@ -241,7 +289,7 @@ class TheCheckReport(InstallerCase):
         try:
             with open(target, "ab") as handle:
                 handle.write(b"\n")
-            exit_code, output = check(self.sbin, self.unitdir)
+            exit_code, output = check(self.sbin, self.unitdir, self.publish)
         finally:
             with open(target, "wb") as handle:
                 handle.write(original)
@@ -251,6 +299,135 @@ class TheCheckReport(InstallerCase):
         self.assertEqual([target], reported,
                          "the check named a different set of files than the one file that differs")
         self.assertIn("install-runtime: 1 installed file(s) differ from the repository", output)
+
+
+class TheCommittedTreeComparison(InstallerCase):
+    """`--check` measures the committed tree: a dirty working tree is pending, not a difference.
+
+    FF-02/A2: the false runtime-installed violation came from comparing the installed copies with a
+    half-edited working tree. The fixture here is a `git worktree` of this checkout at HEAD - a full,
+    clean tree sharing the object store - so the dirty half of each test is an edit inside the
+    worktree and never touches the checkout the suite runs from.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        """A clean worktree of this checkout at HEAD, plus the destinations this class owns."""
+        super().setUpClass()
+        cls.tree = os.path.join(cls.scratch, "clean-tree")
+        result = subprocess.run(["git", "-C", str(REPO), "worktree", "add", "--detach", "-q",
+                                 cls.tree, "HEAD"], capture_output=True, text=True)
+        if result.returncode != 0:
+            raise unittest.SkipTest("git worktree is not available here: %s"
+                                    % (result.stderr or result.stdout).strip())
+        # Shadow the shared destinations so this class's edits and installs stay inside its own tree.
+        cls.sbin = os.path.join(cls.scratch, "ct-sbin")
+        cls.unitdir = os.path.join(cls.scratch, "ct-unitdir")
+        cls.publish_root = os.path.join(cls.scratch, "ct-publish-root")
+        cls.publish_hosts = os.path.join(cls.scratch, "ct-etc", "fleet-filter", "hosts.yaml")
+        cls.publish = {"FLEET_FILTER_PUBLISH_ROOT": cls.publish_root,
+                       "FLEET_FILTER_PUBLISH_HOSTS": cls.publish_hosts}
+
+    @classmethod
+    def tearDownClass(cls):
+        """Remove the worktree registration before the scratch tree goes away."""
+        tree = getattr(cls, "tree", None)
+        if tree:
+            subprocess.run(["git", "-C", str(REPO), "worktree", "remove", "--force", tree],
+                           capture_output=True, text=True)
+        super().tearDownClass()
+
+    def dirty_edit(self):
+        """Append an uncommitted line to a tracked file inside the worktree."""
+        tracked = os.path.join(self.tree, "bin", "loop-state.py")
+        with open(tracked, "a") as handle:
+            handle.write("\n# an edit nobody committed\n")
+        return tracked
+
+    def test_a_clean_tree_reports_no_difference_and_no_pending(self):
+        """The committed comparison on a clean tree is the old green answer, with no pending note."""
+        populate(self.sbin, self.unitdir, self.publish, repo=self.tree)
+        exit_code, output = check(self.sbin, self.unitdir, self.publish, repo=self.tree)
+        self.assertEqual(0, exit_code, output)
+        self.assertIn("install-runtime: installed files match the repository", output)
+        self.assertNotIn("pending", output)
+        self.assertNotIn("differs:", output)
+
+    def test_a_dirty_worktree_is_pending_not_a_difference(self):
+        """The regression the goal carried: uncommitted edits read as a stale installation.
+
+        The installed copies match HEAD (they were populated from it); the working tree now carries
+        an edit. The check reports the edit as pending and exits 0 - the install waits for the
+        commit, it is not a reason to install.
+        """
+        populate(self.sbin, self.unitdir, self.publish, repo=self.tree)
+        self.dirty_edit()
+        exit_code, output = check(self.sbin, self.unitdir, self.publish, repo=self.tree)
+        self.assertEqual(0, exit_code, output)
+        self.assertIn("pending commit, not a reason to install", output)
+        self.assertIn("1 tracked file(s) carry uncommitted edits", output)
+        self.assertNotIn("differs:", output)
+
+    def test_an_installed_copy_matching_only_a_dirty_edit_is_still_a_difference(self):
+        """The other direction: an installed file that matches the half-committed working tree but
+        not the commit is the stale installation the goal exists to catch."""
+        populate(self.sbin, self.unitdir, self.publish, repo=self.tree)
+        self.dirty_edit()
+        target = os.path.join(self.sbin, DUPLICATED_DESTINATION)
+        shutil.copyfile(os.path.join(self.tree, "bin", "loop-state.py"), target)
+        exit_code, output = check(self.sbin, self.unitdir, self.publish, repo=self.tree)
+        self.assertEqual(1, exit_code, output)
+        reported = [line.split("differs:", 1)[1].strip()
+                    for line in output.splitlines() if "differs:" in line]
+        self.assertIn(target, reported)
+
+    def test_a_real_install_refuses_a_dirty_worktree(self):
+        """The installer itself refuses the dirty tree before anything is copied or any sudo runs."""
+        self.dirty_edit()
+        fresh_sbin = os.path.join(self.scratch, "refused-sbin")
+        overrides = dict(self.publish, FLEET_FILTER_REPO=self.tree,
+                         SBIN=fresh_sbin, UNITDIR=os.path.join(self.scratch, "refused-unitdir"))
+        result = run_installer([], **overrides)
+        self.assertNotEqual(0, result.returncode, result.stdout)
+        self.assertIn("refusing to install from a dirty working tree", result.stderr)
+        self.assertFalse(os.path.exists(fresh_sbin),
+                         "the refused install copied files anyway")
+
+
+class ThePublisherInputsAreInstalled(InstallerCase):
+    """M5/A1: the policy publisher's inputs install root-owned, and the unit names them, not the
+    agent-writable checkout."""
+
+    def test_the_dry_run_names_the_renderer_and_the_hosts_table(self):
+        """The installer walks the renderer layout and the hosts table under their own label."""
+        result = run_installer(["--dry-run"], SBIN=self.sbin, UNITDIR=self.unitdir, **self.publish)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        announced = [(source, destination)
+                     for source, destination, _mode in
+                     (match.groups() for match in
+                      (PUBLISH_LINE.match(line) for line in result.stdout.splitlines()) if match)]
+        sources = {os.path.basename(source) for source, _destination in announced}
+        self.assertEqual({"render-topology.py", "render-gateway-detection.py",
+                          "signatures.yaml", "hosts.yaml"}, sources)
+        for _source, destination in announced:
+            self.assertTrue(destination.startswith(self.publish_root)
+                            or destination == self.publish_hosts,
+                            "%s installs outside the publisher's root-owned paths" % destination)
+
+    def test_the_unit_names_installed_paths_and_no_checkout(self):
+        """The hardened unit: installed --renderer/--hosts, the hardening the gateway unit uses, and
+        no FLEET_FILTER_REPO - the writable-checkout input the old unit carried. Only the unit's
+        directives count: its comments name the old arrangement to explain why it is gone."""
+        directives = "\n".join(
+            line for line in (SYSTEMD / "fleet-filter-policy-publish.service").read_text().splitlines()
+            if not line.lstrip().startswith("#"))
+        self.assertIn("--renderer /usr/local/lib/fleet-filter/bin/render-topology.py", directives)
+        self.assertIn("--hosts /etc/fleet-filter/hosts.yaml", directives)
+        self.assertNotIn("FLEET_FILTER_REPO", directives)
+        self.assertNotIn("/home/", directives)
+        for directive in ("NoNewPrivileges=yes", "ProtectSystem=strict", "ProtectHome=yes",
+                          "PrivateTmp=yes", "ReadWritePaths=/var/lib/fleet-filter/publish"):
+            self.assertIn(directive, directives, "the policy-publish unit lacks %s" % directive)
 
 
 
@@ -275,7 +452,7 @@ class TheListPairsAnswer(InstallerCase):
         destinations = [installed for _source, installed in rows]
         self.assertEqual(len(destinations), len(set(destinations)),
                          "a destination appeared twice in --list-pairs")
-        dry, pairs = dry_run(self.sbin, self.unitdir)
+        dry, pairs = dry_run(self.sbin, self.unitdir, self.publish)
         self.assertEqual(0, dry.returncode, dry.stdout + dry.stderr)
         expected = sorted((os.path.relpath(source, REPO), os.path.basename(destination))
                           for source, destination, mode in pairs if mode == "0755")

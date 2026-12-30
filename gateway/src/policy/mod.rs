@@ -1253,6 +1253,27 @@ mod tests {
         );
     }
 
+    /// G-06/B5: `forward_headers` is optional and defaults to `true` - the behaviour every
+    /// bundle written before the key was honoured actually got - and an explicit `false` is
+    /// parsed through so the request path can act on it instead of ignoring the knob.
+    #[test]
+    fn forward_headers_defaults_to_true_and_accepts_an_explicit_false() {
+        let omitted = Policy::parse(&sample().replace("forward_headers = true\n", ""))
+            .expect("a bundle without the key parses");
+        assert!(
+            omitted.routing.forward_headers,
+            "omitting the key must reproduce the behaviour every shipped policy has"
+        );
+
+        let explicit =
+            Policy::parse(&sample().replace("forward_headers = true", "forward_headers = false"))
+                .expect("a bundle with the key parses");
+        assert!(
+            !explicit.routing.forward_headers,
+            "an explicit false must survive parsing for the request path"
+        );
+    }
+
     /// A profile name that does not exist must fail at load, not on the first quarantined request.
     #[test]
     fn an_unknown_deception_profile_is_rejected() {

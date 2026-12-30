@@ -438,6 +438,41 @@ class RuntimeAndGateway(GoalCase):
         self.assertEqual("violated", verdict.state)
         self.assertIn("fleet-filter-test.service", verdict.evidence)
 
+    def test_runtime_installed_reports_pending_for_uncommitted_work(self):
+        """FF-02/A2: a dirty working tree is pending work, not a violation.
+
+        --check now compares installed files to the committed tree, so a passing check plus uncommitted
+        tracked edits is the next commit's work in flight: the goal reports it as pending (a stated
+        wait) instead of the false violation a working-tree comparison used to produce.
+        """
+        self.goals._run = lambda *args, **kwargs: done(0, " M bin/some-script.py\n")
+        verdict = self.run_check("runtime-installed")
+        self.assertEqual("suppressed", verdict.state)
+        self.assertIn("pending commit", verdict.evidence)
+        self.assertIn("matches the committed tree", verdict.evidence)
+
+    def test_pending_work_does_not_excuse_a_failed_unit_or_an_inactive_timer(self):
+        """The pending excuse covers the installation only: timers and units are judged as before."""
+        self.goals._run = lambda *args, **kwargs: done(0, " M bin/some-script.py\n")
+        self.ow.timer_states["fleet-filter-test.timer"] = "inactive"
+        verdict = self.run_check("runtime-installed")
+        self.assertEqual("violated", verdict.state)
+        self.assertIn("fleet-filter-test.timer is inactive", verdict.evidence)
+        self.ow.timer_states["fleet-filter-test.timer"] = "active"
+        self.ow.failed.add("fleet-filter-test.service")
+        verdict = self.run_check("runtime-installed")
+        self.assertEqual("violated", verdict.state)
+        self.assertIn("fleet-filter-test.service", verdict.evidence)
+
+    def test_runtime_installed_stays_violated_when_the_committed_tree_differs(self):
+        """A dirty tree does not launder a real disagreement: --check exit 1 is still the violation."""
+        self.goals._run = lambda *args, **kwargs: done(
+            1, "install-runtime: 1 tracked file(s) carry uncommitted edits: pending commit, "
+               "not a reason to install\ninstall-runtime: differs: /usr/local/sbin/x", "")
+        verdict = self.run_check("runtime-installed")
+        self.assertEqual("violated", verdict.state)
+        self.assertIn("differs", verdict.evidence)
+
     def test_gateway_current_maps_findings_unverified_and_missing(self):
         """A finding is violated, the unverified marker is unknown, a missing binary is suppressed."""
         self.assertEqual("suppressed", self.run_check("gateway-current").state)
@@ -505,8 +540,8 @@ class GateAndPush(GoalCase):
         self.assertEqual("suppressed", self.run_check("gate-green").state)
 
     def test_private_pushed_satisfied_violated_unknown_and_suppressed(self):
-        """A zero commit count satisfies the goal, being ahead violates it, a failed fetch is
-        unknown, and a live lease suppresses the check."""
+        """A zero commit count satisfies the goal, being ahead violates it, and a fetch that cannot
+        run is unknown - with a lease held as without one (friction-250)."""
         def git_satisfied(repo, *args, **kwargs):
             """A fetch that works and a HEAD level with origin/main."""
             if args[0] == "fetch":
@@ -533,8 +568,47 @@ class GateAndPush(GoalCase):
 
         self.goals._git = git_unreachable
         self.assertEqual("unknown", self.run_check("private-pushed").state)
+        # A fetch that could not run stays unknown under a live lease instead of becoming an excuse
+        # for it: the old check answered suppressed here without measuring anything at all.
         self.hold_lease("checkout", reason="held by dispatch")
-        self.assertEqual("suppressed", self.run_check("private-pushed").state)
+        self.assertEqual("unknown", self.run_check("private-pushed").state)
+
+    def test_private_pushed_measures_the_fact_before_any_lease_decides_it(self):
+        """friction-250: a level HEAD is satisfied whatever is held, and a gap is excused only by a
+        resource that can hold a commit in this checkout - the reason names that resource."""
+        def git_answer(count):
+            """Build the git fake that answers one fetch and the given ahead-count."""
+            def git(repo, *args, **kwargs):
+                """A fetch that works, then the configured rev-list count."""
+                return done(0) if args[0] == "fetch" else done(0, "%d\n" % count)
+
+            return git
+
+        def hold_only(resource, reason):
+            """Hold exactly one lease, dropping whatever the previous case left behind."""
+            directory = os.path.join(self.state, "leases")
+            for existing in sorted(os.listdir(directory)):
+                os.remove(os.path.join(directory, existing))
+            self.hold_lease(resource, reason=reason)
+
+        # The live host on 2026-12-30 held checkout, lane:cve-worker and lane:friction while HEAD
+        # equalled origin/main, and the goal answered suppressed with the fact at 0 commits ahead:
+        # six hours of that answer is a violation no session can clear. The measurement comes first.
+        self.goals._git = git_answer(0)
+        for resource in ("checkout", "lane:cve-worker", "lane:friction"):
+            self.hold_lease(resource, reason="dispatch:1")
+        self.assertEqual("satisfied", self.run_check("private-pushed").state)
+
+        # A gap is judged, and excused only by the leases that can put a commit in this checkout.
+        self.goals._git = git_answer(3)
+        for resource in self.goals.PRIVATE_PUSH_RESOURCES:
+            hold_only(resource, "dispatch:1")
+            verdict = self.run_check("private-pushed")
+            self.assertEqual("suppressed", verdict.state)
+            self.assertIn(resource, verdict.evidence)
+        # A lane that never commits here cannot explain this checkout being ahead.
+        hold_only("lane:publish-drift", "dispatch:1")
+        self.assertEqual("violated", self.run_check("private-pushed").state)
 
 
     def test_gate_green_is_suppressed_while_an_unstick_session_is_running(self):
@@ -639,16 +713,20 @@ class GateAndPush(GoalCase):
                                         ignore_resources=("lane:unstick",))["gate-green"]
         self.assertEqual("satisfied", verdicts.state)
 
-        def git_satisfied(repo, *args, **kwargs):
-            """A fetch that works and a HEAD level with origin/main."""
-            return done(0) if args[0] == "fetch" else done(0, "0\n")
+        def git_ahead(repo, *args, **kwargs):
+            """A fetch that works and a HEAD two commits ahead of origin/main."""
+            return done(0) if args[0] == "fetch" else done(0, "2\n")
 
-        self.goals._git = git_satisfied
+        self.goals._git = git_ahead
+        # The session's own lease can hold a commit here, so the default answer is an excuse naming
+        # it; selecting the goal measures the gap instead (friction-250: with the tree level, the
+        # default answer is now satisfied rather than suppressed).
         self.assertEqual("suppressed", self.run_check("private-pushed").state)
         verdict = self.goals.check_all(repo=self.repo, state=self.state, now=self.now,
                                        only="private-pushed",
                                        ignore_resources=("lane:unstick",))["private-pushed"]
-        self.assertEqual("satisfied", verdict.state)
+        self.assertEqual("violated", verdict.state)
+        self.assertIn("2 commit(s)", verdict.evidence)
 
     def test_record_gate_cli_writes_a_cache_the_next_check_consumes(self):
         """The command form the drift lane calls: a git tree, a measured exit, and a readable cache."""

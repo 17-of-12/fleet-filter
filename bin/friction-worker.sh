@@ -201,8 +201,11 @@ Rules:
 - Report at the end: what you changed, the commands you ran and their output, what you did not do and
   why, and anything the environment did that surprised you - a surprise is a new friction item, filed
   with bin/friction.py add --lane worker --kind <tool|doc|gate|host|prompt> --what '...' --where 'path:line'
-  --repro '<the command that fails>'. The adder runs the command and refuses the report if it exits 0,
-  so what you file is a failure you saw, not one you inferred.
+  --repro '<the command that fails>'. The adder runs the command as argv with no shell and refuses the
+  report if it exits 0, so what you file is a failure you saw, not one you inferred. --repro is one
+  command only - no pipes, `&&`/`;` chains, redirects, `$(...)` or `sh -c '...'` (Q4-02: the stored
+  proof is re-run by the gate without a shell) - and it runs from inside the repository checkout,
+  which is where you file it from.
 PROMPT_END
 )
 

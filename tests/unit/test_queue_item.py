@@ -15,6 +15,7 @@ on it; and no producer carries its own copy of the schema.
 import importlib.util
 import datetime
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -220,6 +221,70 @@ class AMalformedItemIsRefused(Scratch):
         problems = self.schema.check_path(str(path))
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("could not be read", problems[0])
+
+
+class TheCveIdIsAIdAndNotAPath(Scratch):
+    """Q4-04: the CVE id is validated as `CVE-YYYY-NNNNN` at every boundary it crosses.
+
+    The id becomes the item's filename, the worker's worktree path (`tmp/worktrees/<cve>`) and its
+    branch (`cve/<cve>`), so a malformed id is a traversal waiting to happen. The rule is one regex
+    in bin/queue-item.py: every producer builds through it (`build_item` -> `validate_item`) and
+    every consumer reads through it, so the worker and the drain cannot be handed an id the schema
+    would refuse.
+    """
+
+    def test_a_malformed_id_is_refused_by_the_builder(self):
+        """The producer fails at the moment it tries to queue nonsense, not two hours later."""
+        for bad in ("CVE-1", "cve-2026-123456", "CVE-2026-123", "CVE-20261-23456",
+                    "../../etc/passwd", "CVE-2026-123456\n", "CVE-2026-", "CVE--123456",
+                    "CVE-2026-123456/../../x"):
+            with self.subTest(cve=bad):
+                with self.assertRaises(ValueError):
+                    self.schema.build_item(bad, "dispatch")
+
+    def test_the_validator_names_the_malformed_id(self):
+        """One rule, read the same way by the builder, the writer, the CLI and every consumer."""
+        item = self.schema.build_item(CVE, "dispatch")
+        item["cve"] = "CVE-2026-123"
+        problems = self.schema.validate_item(item)
+        self.assertTrue(any("not a CVE id" in p for p in problems), problems)
+        # Four digits or more: a seven-digit sequence is still a CVE id, and the shape must not
+        # refuse it.
+        item["cve"] = "CVE-2026-1234567"
+        self.assertEqual(self.schema.validate_item(item), [])
+
+    def test_the_cli_refuses_to_build_an_item_for_a_malformed_id(self):
+        """The traversal-shaped id exits 2 with the reason and writes no file."""
+        result = self.queue_item("--cve", "../../etc/passwd", "--source", "dispatch")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("not a CVE id", result.stderr)
+        self.assertEqual(list(self.queue.iterdir()), [], "a malformed id wrote an item file")
+
+    def test_an_item_file_with_a_malformed_id_is_refused_by_every_reader(self):
+        """--validate and --field cve - the worker's own read - answer with the same refusal."""
+        path = self.queue / "malformed.json"
+        item = self.schema.build_item(CVE, "dispatch")
+        item["cve"] = "CVE-2026-123"
+        path.write_text(json.dumps(item))
+        result = self.queue_item("--validate", str(path))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("not a CVE id", result.stderr)
+        result = self.queue_item("--item", str(path), "--field", "cve")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("not a CVE id", result.stderr)
+
+    def test_the_worker_refuses_an_item_whose_id_is_not_an_id(self):
+        """The worker asks the validator before it builds a worktree or a branch from the id."""
+        path = self.queue / "malformed-worker.json"
+        item = self.schema.build_item(CVE, "dispatch")
+        item["cve"] = "../../etc/passwd"
+        path.write_text(json.dumps(item))
+        result = self.worker("--item", str(path), "--validate")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("not a CVE id", result.stderr)
+        self.assertFalse((self.tmp / "worktrees").exists() and
+                         any(".." in name for name in os.listdir(str(self.tmp / "worktrees"))),
+                         "a malformed id reached the worktree path")
 
 
 class TheDrainParksWhatItCannotWork(Scratch):

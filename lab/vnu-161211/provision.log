@@ -1,0 +1,481 @@
+## 2026-12-30T06:05:15Z provision
+repo_head=3f0018b42a73fe747c031770f44efff518da3c2a
+branch=cve/CVE-2026-161211
+store_sha256=
+Containerfile_sha256=f934eafb3116d1d19dda51b306ad7ddbbc6ac11722165ee3711eb9cfdfd517a5
+arms_tsv_sha256=0e0072fe432eafdd0d51941f6b99b042bd843f8aa1726c47026aa3fe47bb9457
+vuln ff-vnu-161211-vuln localhost/ff-vnu-161211:26.12.21-vuln 10.20.0.226:8194 arm_sha256=a20bf0b378339bd65da14d13fa022a37b7390e56b9ac3fbec7db509fc692a6cd
+patched ff-vnu-161211-patched localhost/ff-vnu-161211:26.12.22-patched 10.20.0.226:8195 arm_sha256=99a171b9b95b4c0dfe4a7d9b696d3640be12777d3c4e12aba6d6ea661420bd3e
+## 2026-12-30T06:07:54Z provision
+repo_head=0ef9abd5924f0638eaa426bc502e2ec756d27b08
+branch=cve/CVE-2026-161211
+store_sha256=c585e5b24b33d186324972e399e023ae486df93ba0b4bd54b91a051015ef622b
+Containerfile_sha256=f934eafb3116d1d19dda51b306ad7ddbbc6ac11722165ee3711eb9cfdfd517a5
+arms_tsv_sha256=0e0072fe432eafdd0d51941f6b99b042bd843f8aa1726c47026aa3fe47bb9457
+vuln ff-vnu-161211-vuln localhost/ff-vnu-161211:26.12.21-vuln 10.20.0.226:8194 arm_sha256=a20bf0b378339bd65da14d13fa022a37b7390e56b9ac3fbec7db509fc692a6cd
+patched ff-vnu-161211-patched localhost/ff-vnu-161211:26.12.22-patched 10.20.0.226:8195 arm_sha256=99a171b9b95b4c0dfe4a7d9b696d3640be12777d3c4e12aba6d6ea661420bd3e
+## 2026-12-30T06:10:13Z provision
+repo_head=680b73cb915da8c30ffa639a86cdf81cbd9b0ae8
+branch=cve/CVE-2026-161211
+store_sha256=c585e5b24b33d186324972e399e023ae486df93ba0b4bd54b91a051015ef622b
+Containerfile_sha256=f934eafb3116d1d19dda51b306ad7ddbbc6ac11722165ee3711eb9cfdfd517a5
+arms_tsv_sha256=0e0072fe432eafdd0d51941f6b99b042bd843f8aa1726c47026aa3fe47bb9457
+vuln ff-vnu-161211-vuln localhost/ff-vnu-161211:26.12.21-vuln 10.20.0.226:8194 arm_sha256=a20bf0b378339bd65da14d13fa022a37b7390e56b9ac3fbec7db509fc692a6cd
+patched ff-vnu-161211-patched localhost/ff-vnu-161211:26.12.22-patched 10.20.0.226:8195 arm_sha256=99a171b9b95b4c0dfe4a7d9b696d3640be12777d3c4e12aba6d6ea661420bd3e
+## operator@10.20.0.226 sudo -n podman build --build-arg BASE_IMAGE=docker.io/library/alpine:3.20 --build-arg ARM=vuln --build-arg EXPECTED_VERSION=26.12.21 --build-arg VICTIM=ff-vnu-161211-vuln -t localhost/ff-vnu-161211:26.12.21-vuln /tmp/ff-vnu-161211-stage
+## exit 0
+STEP 1/13: FROM docker.io/library/alpine:3.20
+STEP 2/13: ARG ARM
+--> Using cache f829b672544929d704e44d147d8074674d7110ce2111e4bcc54b9eb8a644cf46
+--> f829b672544
+STEP 3/13: ARG EXPECTED_VERSION
+--> 2467a4e7d67
+STEP 4/13: ARG VICTIM
+--> 2390b4e2040
+STEP 5/13: LABEL org.opencontainers.image.title="${VICTIM}"       org.opencontainers.image.description="Nu Html Checker (vnu) ${ARM} arm for CVE-2026-161211"       ff.victim="${VICTIM}"       ff.product="the_nu_html_checker"       ff.cve="CVE-2026-161211"       ff.arm="${ARM}"       ff.version="${EXPECTED_VERSION}"       ff.emulated="true"
+--> f5bff9fcd78
+STEP 6/13: RUN apk add --no-cache python3
+fetch https://dl-cdn.alpinelinux.org/alpine/v3.20/main/x86_64/APKINDEX.tar.gz
+fetch https://dl-cdn.alpinelinux.org/alpine/v3.20/community/x86_64/APKINDEX.tar.gz
+(1/17) Installing libbz2 (1.0.8-r6)
+(2/17) Installing libexpat (2.8.1-r0)
+(3/17) Installing libffi (3.4.6-r0)
+(4/17) Installing gdbm (1.23-r1)
+(5/17) Installing xz-libs (5.8.3-r0)
+(6/17) Installing libgcc (13.2.1_git20240309-r1)
+(7/17) Installing libstdc++ (13.2.1_git20240309-r1)
+(8/17) Installing mpdecimal (4.0.0-r0)
+(9/17) Installing ncurses-terminfo-base (6.4_p20240420-r2)
+(10/17) Installing libncursesw (6.4_p20240420-r2)
+(11/17) Installing libpanelw (6.4_p20240420-r2)
+(12/17) Installing readline (8.2.10-r0)
+(13/17) Installing sqlite-libs (3.45.3-r3)
+(14/17) Installing python3 (3.12.13-r0)
+(15/17) Installing python3-pycache-pyc0 (3.12.13-r0)
+(16/17) Installing pyc (3.12.13-r0)
+(17/17) Installing python3-pyc (3.12.13-r0)
+Executing busybox-1.36.1-r31.trigger
+OK: 50 MiB in 31 packages
+--> 500a50015ed
+STEP 7/13: COPY app /opt/app
+--> 229011299f1
+STEP 8/13: WORKDIR /opt/app
+--> b92b930c13b
+STEP 9/13: RUN set -eu;     version=$(python3 -c "import sys; sys.path.insert(0, '/opt/app'); import vnu;               print(vnu.ARM_FLAGS['${ARM}']['version'])");     [ "$version" = "${EXPECTED_VERSION}" ] || {       echo "app code reports $version, arms.tsv says ${EXPECTED_VERSION}" >&2; exit 1; };     app_sha=$(python3 -c "import sys; sys.path.insert(0, '/opt/app'); import vnu;               print(vnu.app_sha256())");     file_sha=$(sha256sum /opt/app/vnu.py | cut -d' ' -f1);     [ "$app_sha" = "$file_sha" ] || {       echo "arm file cites app_sha256 $app_sha, the shipped vnu.py is $file_sha" >&2; exit 1; };     {       echo "arm ${ARM} version ${version} (arms.tsv EXPECTED_VERSION verified)";       echo "app_sha256 ${app_sha} (matches the shipped /opt/app/vnu.py)";     } > /opt/app/build-version.txt;     python3 /opt/app/vnu.py --arm "${ARM}" --self-test > /opt/app/build-selftest.txt 2>&1;     python3 /opt/app/vnu.py --arm "${ARM}" --execute > /opt/app/build-execute.txt 2>&1;     cp /opt/app/build-execute.txt /opt/app/build-probe.txt;     declared=$(python3 -c "import hashlib;                 print(hashlib.sha256(open('/opt/app/files/etc-passwd.txt','rb').read()).hexdigest())");     image=$(sha256sum /etc/passwd | cut -d' ' -f1);     [ "$declared" = "$image" ] || {       echo "disclosed /etc/passwd: image says $image, app/files/etc-passwd.txt is $declared" >&2;       exit 1; };     echo "etc/passwd sha256 $image (the file the vuln arm discloses is this image's own)"       >> /opt/app/build-probe.txt;     if [ "${ARM}" = vuln ]; then       response=$(python3 /opt/app/vnu.py --arm vuln --dump-response                    'GET /?schema=file:///opt/app/schemas/evil.sch');       measured=$(python3 -c "import sys; sys.path.insert(0,'/opt/app'); import vnu;                  print(vnu.MEASURED_COMMANDS['id'])");       echo "$response" | grep -qF "$measured" || {         echo "the vuln arm's answer does not contain this image's measured id output" >&2; exit 1; };       echo "exploit-vuln: EXPLOITED (the answer to the Schematron request carried this image's id)"         >> /opt/app/build-probe.txt;     else       response=$(python3 /opt/app/vnu.py --arm patched --dump-response                    'GET /?schema=file:///opt/app/schemas/evil.sch');       echo "$response" | grep -qF 'Only built-in schemas are supported.' || {         echo "the patched arm did not answer with the vendor's 26.12.22 refusal" >&2; exit 1; };       echo "exploit-patched: NOT-VULNERABLE (the answer is the 26.12.22 refusal)"         >> /opt/app/build-probe.txt;     fi
+--> f69e7c592d9
+STEP 10/13: EXPOSE 8080
+--> 9ff94358bb3
+STEP 11/13: ENV VNU_ARM=${ARM}
+--> baa08593a8f
+STEP 12/13: ENV VNU_BIND=0.0.0.0
+--> ab91796eb1e
+STEP 13/13: CMD ["sh", "-c", "exec python3 /opt/app/vnu.py --arm \"$VNU_ARM\" --bind \"$VNU_BIND\" --serve 8080"]
+COMMIT localhost/ff-vnu-161211:26.12.21-vuln
+--> f7a336ccbe7
+Successfully tagged localhost/ff-vnu-161211:26.12.21-vuln
+f7a336ccbe7197620de3ba95bf0aa1354d7147a319c127d2d461ed8447cb3bf5
+## operator@10.20.0.226 sudo -n podman build --build-arg BASE_IMAGE=docker.io/library/alpine:3.20 --build-arg ARM=patched --build-arg EXPECTED_VERSION=26.12.22 --build-arg VICTIM=ff-vnu-161211-patched -t localhost/ff-vnu-161211:26.12.22-patched /tmp/ff-vnu-161211-stage
+## exit 0
+STEP 1/13: FROM docker.io/library/alpine:3.20
+STEP 2/13: ARG ARM
+--> Using cache f829b672544929d704e44d147d8074674d7110ce2111e4bcc54b9eb8a644cf46
+--> f829b672544
+STEP 3/13: ARG EXPECTED_VERSION
+--> Using cache 2467a4e7d67ba0d3512adfaf8111c56a3f5f678f44eb928ed195036b2b09ecef
+--> 2467a4e7d67
+STEP 4/13: ARG VICTIM
+--> Using cache 2390b4e2040aba8a857511c7d507a7515d50168f5a49b657bdcaea1bf0f1952f
+--> 2390b4e2040
+STEP 5/13: LABEL org.opencontainers.image.title="${VICTIM}"       org.opencontainers.image.description="Nu Html Checker (vnu) ${ARM} arm for CVE-2026-161211"       ff.victim="${VICTIM}"       ff.product="the_nu_html_checker"       ff.cve="CVE-2026-161211"       ff.arm="${ARM}"       ff.version="${EXPECTED_VERSION}"       ff.emulated="true"
+--> Using cache f5bff9fcd78f1fbfa29c54ae6cb025f68fba3f066fef834e186f295f4ff47d82
+--> f5bff9fcd78
+STEP 6/13: RUN apk add --no-cache python3
+fetch https://dl-cdn.alpinelinux.org/alpine/v3.20/main/x86_64/APKINDEX.tar.gz
+fetch https://dl-cdn.alpinelinux.org/alpine/v3.20/community/x86_64/APKINDEX.tar.gz
+(1/17) Installing libbz2 (1.0.8-r6)
+(2/17) Installing libexpat (2.8.1-r0)
+(3/17) Installing libffi (3.4.6-r0)
+(4/17) Installing gdbm (1.23-r1)
+(5/17) Installing xz-libs (5.8.3-r0)
+(6/17) Installing libgcc (13.2.1_git20240309-r1)
+(7/17) Installing libstdc++ (13.2.1_git20240309-r1)
+(8/17) Installing mpdecimal (4.0.0-r0)
+(9/17) Installing ncurses-terminfo-base (6.4_p20240420-r2)
+(10/17) Installing libncursesw (6.4_p20240420-r2)
+(11/17) Installing libpanelw (6.4_p20240420-r2)
+(12/17) Installing readline (8.2.10-r0)
+(13/17) Installing sqlite-libs (3.45.3-r3)
+(14/17) Installing python3 (3.12.13-r0)
+(15/17) Installing python3-pycache-pyc0 (3.12.13-r0)
+(16/17) Installing pyc (3.12.13-r0)
+(17/17) Installing python3-pyc (3.12.13-r0)
+Executing busybox-1.36.1-r31.trigger
+OK: 50 MiB in 31 packages
+--> ede69c3e624
+STEP 7/13: COPY app /opt/app
+--> ceb2db37e95
+STEP 8/13: WORKDIR /opt/app
+--> 5b79f44b3b6
+STEP 9/13: RUN set -eu;     version=$(python3 -c "import sys; sys.path.insert(0, '/opt/app'); import vnu;               print(vnu.ARM_FLAGS['${ARM}']['version'])");     [ "$version" = "${EXPECTED_VERSION}" ] || {       echo "app code reports $version, arms.tsv says ${EXPECTED_VERSION}" >&2; exit 1; };     app_sha=$(python3 -c "import sys; sys.path.insert(0, '/opt/app'); import vnu;               print(vnu.app_sha256())");     file_sha=$(sha256sum /opt/app/vnu.py | cut -d' ' -f1);     [ "$app_sha" = "$file_sha" ] || {       echo "arm file cites app_sha256 $app_sha, the shipped vnu.py is $file_sha" >&2; exit 1; };     {       echo "arm ${ARM} version ${version} (arms.tsv EXPECTED_VERSION verified)";       echo "app_sha256 ${app_sha} (matches the shipped /opt/app/vnu.py)";     } > /opt/app/build-version.txt;     python3 /opt/app/vnu.py --arm "${ARM}" --self-test > /opt/app/build-selftest.txt 2>&1;     python3 /opt/app/vnu.py --arm "${ARM}" --execute > /opt/app/build-execute.txt 2>&1;     cp /opt/app/build-execute.txt /opt/app/build-probe.txt;     declared=$(python3 -c "import hashlib;                 print(hashlib.sha256(open('/opt/app/files/etc-passwd.txt','rb').read()).hexdigest())");     image=$(sha256sum /etc/passwd | cut -d' ' -f1);     [ "$declared" = "$image" ] || {       echo "disclosed /etc/passwd: image says $image, app/files/etc-passwd.txt is $declared" >&2;       exit 1; };     echo "etc/passwd sha256 $image (the file the vuln arm discloses is this image's own)"       >> /opt/app/build-probe.txt;     if [ "${ARM}" = vuln ]; then       response=$(python3 /opt/app/vnu.py --arm vuln --dump-response                    'GET /?schema=file:///opt/app/schemas/evil.sch');       measured=$(python3 -c "import sys; sys.path.insert(0,'/opt/app'); import vnu;                  print(vnu.MEASURED_COMMANDS['id'])");       echo "$response" | grep -qF "$measured" || {         echo "the vuln arm's answer does not contain this image's measured id output" >&2; exit 1; };       echo "exploit-vuln: EXPLOITED (the answer to the Schematron request carried this image's id)"         >> /opt/app/build-probe.txt;     else       response=$(python3 /opt/app/vnu.py --arm patched --dump-response                    'GET /?schema=file:///opt/app/schemas/evil.sch');       echo "$response" | grep -qF 'Only built-in schemas are supported.' || {         echo "the patched arm did not answer with the vendor's 26.12.22 refusal" >&2; exit 1; };       echo "exploit-patched: NOT-VULNERABLE (the answer is the 26.12.22 refusal)"         >> /opt/app/build-probe.txt;     fi
+--> c0a75c7117a
+STEP 10/13: EXPOSE 8080
+--> e1b0490cd5a
+STEP 11/13: ENV VNU_ARM=${ARM}
+--> b0a55e375ea
+STEP 12/13: ENV VNU_BIND=0.0.0.0
+--> e77c0dcbadf
+STEP 13/13: CMD ["sh", "-c", "exec python3 /opt/app/vnu.py --arm \"$VNU_ARM\" --bind \"$VNU_BIND\" --serve 8080"]
+COMMIT localhost/ff-vnu-161211:26.12.22-patched
+--> f125361c144
+Successfully tagged localhost/ff-vnu-161211:26.12.22-patched
+f125361c144f57f6965ba47333ee9724271d5011ee191a500ec9d880b3e38a7f
+## 2026-12-30T06:12:14Z provision
+repo_head=680b73cb915da8c30ffa639a86cdf81cbd9b0ae8
+branch=cve/CVE-2026-161211
+store_sha256=c585e5b24b33d186324972e399e023ae486df93ba0b4bd54b91a051015ef622b
+Containerfile_sha256=f934eafb3116d1d19dda51b306ad7ddbbc6ac11722165ee3711eb9cfdfd517a5
+arms_tsv_sha256=0e0072fe432eafdd0d51941f6b99b042bd843f8aa1726c47026aa3fe47bb9457
+vuln ff-vnu-161211-vuln localhost/ff-vnu-161211:26.12.21-vuln 10.20.0.226:8194 arm_sha256=a20bf0b378339bd65da14d13fa022a37b7390e56b9ac3fbec7db509fc692a6cd
+patched ff-vnu-161211-patched localhost/ff-vnu-161211:26.12.22-patched 10.20.0.226:8195 arm_sha256=99a171b9b95b4c0dfe4a7d9b696d3640be12777d3c4e12aba6d6ea661420bd3e
+## operator@10.20.0.226 sudo -n podman build --build-arg BASE_IMAGE=docker.io/library/alpine:3.20 --build-arg ARM=vuln --build-arg EXPECTED_VERSION=26.12.21 --build-arg VICTIM=ff-vnu-161211-vuln -t localhost/ff-vnu-161211:26.12.21-vuln /tmp/ff-vnu-161211-stage
+## exit 0
+STEP 1/13: FROM docker.io/library/alpine:3.20
+STEP 2/13: ARG ARM
+--> Using cache f829b672544929d704e44d147d8074674d7110ce2111e4bcc54b9eb8a644cf46
+--> f829b672544
+STEP 3/13: ARG EXPECTED_VERSION
+--> Using cache 2467a4e7d67ba0d3512adfaf8111c56a3f5f678f44eb928ed195036b2b09ecef
+--> 2467a4e7d67
+STEP 4/13: ARG VICTIM
+--> Using cache 2390b4e2040aba8a857511c7d507a7515d50168f5a49b657bdcaea1bf0f1952f
+--> 2390b4e2040
+STEP 5/13: LABEL org.opencontainers.image.title="${VICTIM}"       org.opencontainers.image.description="Nu Html Checker (vnu) ${ARM} arm for CVE-2026-161211"       ff.victim="${VICTIM}"       ff.product="the_nu_html_checker"       ff.cve="CVE-2026-161211"       ff.arm="${ARM}"       ff.version="${EXPECTED_VERSION}"       ff.emulated="true"
+--> Using cache f5bff9fcd78f1fbfa29c54ae6cb025f68fba3f066fef834e186f295f4ff47d82
+--> f5bff9fcd78
+STEP 6/13: RUN apk add --no-cache python3
+--> Using cache 500a50015edc5ac8f537a2bd84035a5efa344f60e6f3b478fa4f064e074b3b18
+--> 500a50015ed
+STEP 7/13: COPY app /opt/app
+--> Using cache 229011299f1e6e9e0453900f3f31a1be9a06d74797ceedfd6bccea10a1f4b011
+--> 229011299f1
+STEP 8/13: WORKDIR /opt/app
+--> Using cache b92b930c13b14ade35fd1fffc1f9da723cde920af55281911686421431c24397
+--> b92b930c13b
+STEP 9/13: RUN set -eu;     version=$(python3 -c "import sys; sys.path.insert(0, '/opt/app'); import vnu;               print(vnu.ARM_FLAGS['${ARM}']['version'])");     [ "$version" = "${EXPECTED_VERSION}" ] || {       echo "app code reports $version, arms.tsv says ${EXPECTED_VERSION}" >&2; exit 1; };     app_sha=$(python3 -c "import sys; sys.path.insert(0, '/opt/app'); import vnu;               print(vnu.app_sha256())");     file_sha=$(sha256sum /opt/app/vnu.py | cut -d' ' -f1);     [ "$app_sha" = "$file_sha" ] || {       echo "arm file cites app_sha256 $app_sha, the shipped vnu.py is $file_sha" >&2; exit 1; };     {       echo "arm ${ARM} version ${version} (arms.tsv EXPECTED_VERSION verified)";       echo "app_sha256 ${app_sha} (matches the shipped /opt/app/vnu.py)";     } > /opt/app/build-version.txt;     python3 /opt/app/vnu.py --arm "${ARM}" --self-test > /opt/app/build-selftest.txt 2>&1;     python3 /opt/app/vnu.py --arm "${ARM}" --execute > /opt/app/build-execute.txt 2>&1;     cp /opt/app/build-execute.txt /opt/app/build-probe.txt;     declared=$(python3 -c "import hashlib;                 print(hashlib.sha256(open('/opt/app/files/etc-passwd.txt','rb').read()).hexdigest())");     image=$(sha256sum /etc/passwd | cut -d' ' -f1);     [ "$declared" = "$image" ] || {       echo "disclosed /etc/passwd: image says $image, app/files/etc-passwd.txt is $declared" >&2;       exit 1; };     echo "etc/passwd sha256 $image (the file the vuln arm discloses is this image's own)"       >> /opt/app/build-probe.txt;     if [ "${ARM}" = vuln ]; then       response=$(python3 /opt/app/vnu.py --arm vuln --dump-response                    'GET /?schema=file:///opt/app/schemas/evil.sch');       measured=$(python3 -c "import sys; sys.path.insert(0,'/opt/app'); import vnu;                  print(vnu.MEASURED_COMMANDS['id'])");       echo "$response" | grep -qF "$measured" || {         echo "the vuln arm's answer does not contain this image's measured id output" >&2; exit 1; };       echo "exploit-vuln: EXPLOITED (the answer to the Schematron request carried this image's id)"         >> /opt/app/build-probe.txt;     else       response=$(python3 /opt/app/vnu.py --arm patched --dump-response                    'GET /?schema=file:///opt/app/schemas/evil.sch');       echo "$response" | grep -qF 'Only built-in schemas are supported.' || {         echo "the patched arm did not answer with the vendor's 26.12.22 refusal" >&2; exit 1; };       echo "exploit-patched: NOT-VULNERABLE (the answer is the 26.12.22 refusal)"         >> /opt/app/build-probe.txt;     fi
+--> Using cache f69e7c592d98da1595df3da412812c426a9735e8f2a47c9af9f1097d52d3b7ee
+--> f69e7c592d9
+STEP 10/13: EXPOSE 8080
+--> Using cache 9ff94358bb3f4e77e7ee4b25aab5f0dd408c48b6a4b115ed5e7ba9a83e16a280
+--> 9ff94358bb3
+STEP 11/13: ENV VNU_ARM=${ARM}
+--> Using cache baa08593a8f7ac3e81301384f592f1e942f742c60076db8bcd1c2a5ee8a1f7dc
+--> baa08593a8f
+STEP 12/13: ENV VNU_BIND=0.0.0.0
+--> Using cache ab91796eb1e7a8a9c1d2c5e73f3802f3a392d539ecd13401de8ff0aaf2969e45
+--> ab91796eb1e
+STEP 13/13: CMD ["sh", "-c", "exec python3 /opt/app/vnu.py --arm \"$VNU_ARM\" --bind \"$VNU_BIND\" --serve 8080"]
+--> Using cache f7a336ccbe7197620de3ba95bf0aa1354d7147a319c127d2d461ed8447cb3bf5
+COMMIT localhost/ff-vnu-161211:26.12.21-vuln
+--> f7a336ccbe7
+Successfully tagged localhost/ff-vnu-161211:26.12.21-vuln
+f7a336ccbe7197620de3ba95bf0aa1354d7147a319c127d2d461ed8447cb3bf5
+## operator@10.20.0.226 sudo -n podman build --build-arg BASE_IMAGE=docker.io/library/alpine:3.20 --build-arg ARM=patched --build-arg EXPECTED_VERSION=26.12.22 --build-arg VICTIM=ff-vnu-161211-patched -t localhost/ff-vnu-161211:26.12.22-patched /tmp/ff-vnu-161211-stage
+## exit 0
+STEP 1/13: FROM docker.io/library/alpine:3.20
+STEP 2/13: ARG ARM
+--> Using cache f829b672544929d704e44d147d8074674d7110ce2111e4bcc54b9eb8a644cf46
+--> f829b672544
+STEP 3/13: ARG EXPECTED_VERSION
+--> Using cache 2467a4e7d67ba0d3512adfaf8111c56a3f5f678f44eb928ed195036b2b09ecef
+--> 2467a4e7d67
+STEP 4/13: ARG VICTIM
+--> Using cache 2390b4e2040aba8a857511c7d507a7515d50168f5a49b657bdcaea1bf0f1952f
+--> 2390b4e2040
+STEP 5/13: LABEL org.opencontainers.image.title="${VICTIM}"       org.opencontainers.image.description="Nu Html Checker (vnu) ${ARM} arm for CVE-2026-161211"       ff.victim="${VICTIM}"       ff.product="the_nu_html_checker"       ff.cve="CVE-2026-161211"       ff.arm="${ARM}"       ff.version="${EXPECTED_VERSION}"       ff.emulated="true"
+--> Using cache f5bff9fcd78f1fbfa29c54ae6cb025f68fba3f066fef834e186f295f4ff47d82
+--> f5bff9fcd78
+STEP 6/13: RUN apk add --no-cache python3
+--> Using cache ede69c3e6240c62bf37b02614e89d619d5d6e25060526c35f79969e89f16f7e2
+--> ede69c3e624
+STEP 7/13: COPY app /opt/app
+--> Using cache ceb2db37e95dd33e088cab3f0440739cbbd22d4241b08a972b364273698b3f0f
+--> ceb2db37e95
+STEP 8/13: WORKDIR /opt/app
+--> Using cache 5b79f44b3b69868fe5a59e932d9de99c5b6fe444519a0f6caba45bbfb537cae3
+--> 5b79f44b3b6
+STEP 9/13: RUN set -eu;     version=$(python3 -c "import sys; sys.path.insert(0, '/opt/app'); import vnu;               print(vnu.ARM_FLAGS['${ARM}']['version'])");     [ "$version" = "${EXPECTED_VERSION}" ] || {       echo "app code reports $version, arms.tsv says ${EXPECTED_VERSION}" >&2; exit 1; };     app_sha=$(python3 -c "import sys; sys.path.insert(0, '/opt/app'); import vnu;               print(vnu.app_sha256())");     file_sha=$(sha256sum /opt/app/vnu.py | cut -d' ' -f1);     [ "$app_sha" = "$file_sha" ] || {       echo "arm file cites app_sha256 $app_sha, the shipped vnu.py is $file_sha" >&2; exit 1; };     {       echo "arm ${ARM} version ${version} (arms.tsv EXPECTED_VERSION verified)";       echo "app_sha256 ${app_sha} (matches the shipped /opt/app/vnu.py)";     } > /opt/app/build-version.txt;     python3 /opt/app/vnu.py --arm "${ARM}" --self-test > /opt/app/build-selftest.txt 2>&1;     python3 /opt/app/vnu.py --arm "${ARM}" --execute > /opt/app/build-execute.txt 2>&1;     cp /opt/app/build-execute.txt /opt/app/build-probe.txt;     declared=$(python3 -c "import hashlib;                 print(hashlib.sha256(open('/opt/app/files/etc-passwd.txt','rb').read()).hexdigest())");     image=$(sha256sum /etc/passwd | cut -d' ' -f1);     [ "$declared" = "$image" ] || {       echo "disclosed /etc/passwd: image says $image, app/files/etc-passwd.txt is $declared" >&2;       exit 1; };     echo "etc/passwd sha256 $image (the file the vuln arm discloses is this image's own)"       >> /opt/app/build-probe.txt;     if [ "${ARM}" = vuln ]; then       response=$(python3 /opt/app/vnu.py --arm vuln --dump-response                    'GET /?schema=file:///opt/app/schemas/evil.sch');       measured=$(python3 -c "import sys; sys.path.insert(0,'/opt/app'); import vnu;                  print(vnu.MEASURED_COMMANDS['id'])");       echo "$response" | grep -qF "$measured" || {         echo "the vuln arm's answer does not contain this image's measured id output" >&2; exit 1; };       echo "exploit-vuln: EXPLOITED (the answer to the Schematron request carried this image's id)"         >> /opt/app/build-probe.txt;     else       response=$(python3 /opt/app/vnu.py --arm patched --dump-response                    'GET /?schema=file:///opt/app/schemas/evil.sch');       echo "$response" | grep -qF 'Only built-in schemas are supported.' || {         echo "the patched arm did not answer with the vendor's 26.12.22 refusal" >&2; exit 1; };       echo "exploit-patched: NOT-VULNERABLE (the answer is the 26.12.22 refusal)"         >> /opt/app/build-probe.txt;     fi
+--> Using cache c0a75c7117ac43afc271fbfe2376a6af2df716ed680b3507883b2fea66ac7174
+--> c0a75c7117a
+STEP 10/13: EXPOSE 8080
+--> Using cache e1b0490cd5ae783c81e90b79b533af7e23dd3d1913e0d38a58d21a79b8ecadb8
+--> e1b0490cd5a
+STEP 11/13: ENV VNU_ARM=${ARM}
+--> Using cache b0a55e375ea194afc2d8f8eba321a1f3c4e4ec3271bc286371e750f86bbca312
+--> b0a55e375ea
+STEP 12/13: ENV VNU_BIND=0.0.0.0
+--> Using cache e77c0dcbadf5cf90fcba6c8a2bf62b53b6d7be451000536ec3d1ac26951ba47d
+--> e77c0dcbadf
+STEP 13/13: CMD ["sh", "-c", "exec python3 /opt/app/vnu.py --arm \"$VNU_ARM\" --bind \"$VNU_BIND\" --serve 8080"]
+--> Using cache f125361c144f57f6965ba47333ee9724271d5011ee191a500ec9d880b3e38a7f
+COMMIT localhost/ff-vnu-161211:26.12.22-patched
+--> f125361c144
+Successfully tagged localhost/ff-vnu-161211:26.12.22-patched
+f125361c144f57f6965ba47333ee9724271d5011ee191a500ec9d880b3e38a7f
+## 2026-12-30T06:14:37Z provision
+repo_head=680b73cb915da8c30ffa639a86cdf81cbd9b0ae8
+branch=cve/CVE-2026-161211
+store_sha256=c585e5b24b33d186324972e399e023ae486df93ba0b4bd54b91a051015ef622b
+Containerfile_sha256=f934eafb3116d1d19dda51b306ad7ddbbc6ac11722165ee3711eb9cfdfd517a5
+arms_tsv_sha256=0e0072fe432eafdd0d51941f6b99b042bd843f8aa1726c47026aa3fe47bb9457
+vuln ff-vnu-161211-vuln localhost/ff-vnu-161211:26.12.21-vuln 10.20.0.226:8194 arm_sha256=a20bf0b378339bd65da14d13fa022a37b7390e56b9ac3fbec7db509fc692a6cd
+patched ff-vnu-161211-patched localhost/ff-vnu-161211:26.12.22-patched 10.20.0.226:8195 arm_sha256=99a171b9b95b4c0dfe4a7d9b696d3640be12777d3c4e12aba6d6ea661420bd3e
+## 2026-12-30T06:15:27Z provision
+repo_head=680b73cb915da8c30ffa639a86cdf81cbd9b0ae8
+branch=cve/CVE-2026-161211
+store_sha256=c585e5b24b33d186324972e399e023ae486df93ba0b4bd54b91a051015ef622b
+Containerfile_sha256=f934eafb3116d1d19dda51b306ad7ddbbc6ac11722165ee3711eb9cfdfd517a5
+arms_tsv_sha256=0e0072fe432eafdd0d51941f6b99b042bd843f8aa1726c47026aa3fe47bb9457
+patched ff-vnu-161211-patched localhost/ff-vnu-161211:26.12.22-patched 10.20.0.226:8195 arm_sha256=99a171b9b95b4c0dfe4a7d9b696d3640be12777d3c4e12aba6d6ea661420bd3e
+## operator@10.20.0.226 sudo -n podman build --build-arg BASE_IMAGE=docker.io/library/alpine:3.20 --build-arg ARM=patched --build-arg EXPECTED_VERSION=26.12.22 --build-arg VICTIM=ff-vnu-161211-patched -t localhost/ff-vnu-161211:26.12.22-patched /tmp/ff-vnu-161211-stage
+## exit 0
+STEP 1/13: FROM docker.io/library/alpine:3.20
+STEP 2/13: ARG ARM
+--> Using cache f829b672544929d704e44d147d8074674d7110ce2111e4bcc54b9eb8a644cf46
+--> f829b672544
+STEP 3/13: ARG EXPECTED_VERSION
+--> Using cache 2467a4e7d67ba0d3512adfaf8111c56a3f5f678f44eb928ed195036b2b09ecef
+--> 2467a4e7d67
+STEP 4/13: ARG VICTIM
+--> Using cache 2390b4e2040aba8a857511c7d507a7515d50168f5a49b657bdcaea1bf0f1952f
+--> 2390b4e2040
+STEP 5/13: LABEL org.opencontainers.image.title="${VICTIM}"       org.opencontainers.image.description="Nu Html Checker (vnu) ${ARM} arm for CVE-2026-161211"       ff.victim="${VICTIM}"       ff.product="the_nu_html_checker"       ff.cve="CVE-2026-161211"       ff.arm="${ARM}"       ff.version="${EXPECTED_VERSION}"       ff.emulated="true"
+--> Using cache f5bff9fcd78f1fbfa29c54ae6cb025f68fba3f066fef834e186f295f4ff47d82
+--> f5bff9fcd78
+STEP 6/13: RUN apk add --no-cache python3
+--> Using cache ede69c3e6240c62bf37b02614e89d619d5d6e25060526c35f79969e89f16f7e2
+--> ede69c3e624
+STEP 7/13: COPY app /opt/app
+--> Using cache ceb2db37e95dd33e088cab3f0440739cbbd22d4241b08a972b364273698b3f0f
+--> ceb2db37e95
+STEP 8/13: WORKDIR /opt/app
+--> Using cache 5b79f44b3b69868fe5a59e932d9de99c5b6fe444519a0f6caba45bbfb537cae3
+--> 5b79f44b3b6
+STEP 9/13: RUN set -eu;     version=$(python3 -c "import sys; sys.path.insert(0, '/opt/app'); import vnu;               print(vnu.ARM_FLAGS['${ARM}']['version'])");     [ "$version" = "${EXPECTED_VERSION}" ] || {       echo "app code reports $version, arms.tsv says ${EXPECTED_VERSION}" >&2; exit 1; };     app_sha=$(python3 -c "import sys; sys.path.insert(0, '/opt/app'); import vnu;               print(vnu.app_sha256())");     file_sha=$(sha256sum /opt/app/vnu.py | cut -d' ' -f1);     [ "$app_sha" = "$file_sha" ] || {       echo "arm file cites app_sha256 $app_sha, the shipped vnu.py is $file_sha" >&2; exit 1; };     {       echo "arm ${ARM} version ${version} (arms.tsv EXPECTED_VERSION verified)";       echo "app_sha256 ${app_sha} (matches the shipped /opt/app/vnu.py)";     } > /opt/app/build-version.txt;     python3 /opt/app/vnu.py --arm "${ARM}" --self-test > /opt/app/build-selftest.txt 2>&1;     python3 /opt/app/vnu.py --arm "${ARM}" --execute > /opt/app/build-execute.txt 2>&1;     cp /opt/app/build-execute.txt /opt/app/build-probe.txt;     declared=$(python3 -c "import hashlib;                 print(hashlib.sha256(open('/opt/app/files/etc-passwd.txt','rb').read()).hexdigest())");     image=$(sha256sum /etc/passwd | cut -d' ' -f1);     [ "$declared" = "$image" ] || {       echo "disclosed /etc/passwd: image says $image, app/files/etc-passwd.txt is $declared" >&2;       exit 1; };     echo "etc/passwd sha256 $image (the file the vuln arm discloses is this image's own)"       >> /opt/app/build-probe.txt;     if [ "${ARM}" = vuln ]; then       response=$(python3 /opt/app/vnu.py --arm vuln --dump-response                    'GET /?schema=file:///opt/app/schemas/evil.sch');       measured=$(python3 -c "import sys; sys.path.insert(0,'/opt/app'); import vnu;                  print(vnu.MEASURED_COMMANDS['id'])");       echo "$response" | grep -qF "$measured" || {         echo "the vuln arm's answer does not contain this image's measured id output" >&2; exit 1; };       echo "exploit-vuln: EXPLOITED (the answer to the Schematron request carried this image's id)"         >> /opt/app/build-probe.txt;     else       response=$(python3 /opt/app/vnu.py --arm patched --dump-response                    'GET /?schema=file:///opt/app/schemas/evil.sch');       echo "$response" | grep -qF 'Only built-in schemas are supported.' || {         echo "the patched arm did not answer with the vendor's 26.12.22 refusal" >&2; exit 1; };       echo "exploit-patched: NOT-VULNERABLE (the answer is the 26.12.22 refusal)"         >> /opt/app/build-probe.txt;     fi
+--> Using cache c0a75c7117ac43afc271fbfe2376a6af2df716ed680b3507883b2fea66ac7174
+--> c0a75c7117a
+STEP 10/13: EXPOSE 8080
+--> Using cache e1b0490cd5ae783c81e90b79b533af7e23dd3d1913e0d38a58d21a79b8ecadb8
+--> e1b0490cd5a
+STEP 11/13: ENV VNU_ARM=${ARM}
+--> Using cache b0a55e375ea194afc2d8f8eba321a1f3c4e4ec3271bc286371e750f86bbca312
+--> b0a55e375ea
+STEP 12/13: ENV VNU_BIND=0.0.0.0
+--> Using cache e77c0dcbadf5cf90fcba6c8a2bf62b53b6d7be451000536ec3d1ac26951ba47d
+--> e77c0dcbadf
+STEP 13/13: CMD ["sh", "-c", "exec python3 /opt/app/vnu.py --arm \"$VNU_ARM\" --bind \"$VNU_BIND\" --serve 8080"]
+--> Using cache f125361c144f57f6965ba47333ee9724271d5011ee191a500ec9d880b3e38a7f
+COMMIT localhost/ff-vnu-161211:26.12.22-patched
+--> f125361c144
+Successfully tagged localhost/ff-vnu-161211:26.12.22-patched
+f125361c144f57f6965ba47333ee9724271d5011ee191a500ec9d880b3e38a7f
+## 2026-12-30T06:16:21Z provision
+repo_head=680b73cb915da8c30ffa639a86cdf81cbd9b0ae8
+branch=cve/CVE-2026-161211
+store_sha256=c585e5b24b33d186324972e399e023ae486df93ba0b4bd54b91a051015ef622b
+Containerfile_sha256=f934eafb3116d1d19dda51b306ad7ddbbc6ac11722165ee3711eb9cfdfd517a5
+arms_tsv_sha256=0e0072fe432eafdd0d51941f6b99b042bd843f8aa1726c47026aa3fe47bb9457
+patched ff-vnu-161211-patched localhost/ff-vnu-161211:26.12.22-patched 10.20.0.226:8195 arm_sha256=99a171b9b95b4c0dfe4a7d9b696d3640be12777d3c4e12aba6d6ea661420bd3e
+## operator@10.20.0.226 sudo -n podman build --build-arg BASE_IMAGE=docker.io/library/alpine:3.20 --build-arg ARM=patched --build-arg EXPECTED_VERSION=26.12.22 --build-arg VICTIM=ff-vnu-161211-patched -t localhost/ff-vnu-161211:26.12.22-patched /tmp/ff-vnu-161211-stage
+## exit 0
+STEP 1/13: FROM docker.io/library/alpine:3.20
+STEP 2/13: ARG ARM
+--> Using cache f829b672544929d704e44d147d8074674d7110ce2111e4bcc54b9eb8a644cf46
+--> f829b672544
+STEP 3/13: ARG EXPECTED_VERSION
+--> Using cache 2467a4e7d67ba0d3512adfaf8111c56a3f5f678f44eb928ed195036b2b09ecef
+--> 2467a4e7d67
+STEP 4/13: ARG VICTIM
+--> Using cache 2390b4e2040aba8a857511c7d507a7515d50168f5a49b657bdcaea1bf0f1952f
+--> 2390b4e2040
+STEP 5/13: LABEL org.opencontainers.image.title="${VICTIM}"       org.opencontainers.image.description="Nu Html Checker (vnu) ${ARM} arm for CVE-2026-161211"       ff.victim="${VICTIM}"       ff.product="the_nu_html_checker"       ff.cve="CVE-2026-161211"       ff.arm="${ARM}"       ff.version="${EXPECTED_VERSION}"       ff.emulated="true"
+--> Using cache f5bff9fcd78f1fbfa29c54ae6cb025f68fba3f066fef834e186f295f4ff47d82
+--> f5bff9fcd78
+STEP 6/13: RUN apk add --no-cache python3
+--> Using cache ede69c3e6240c62bf37b02614e89d619d5d6e25060526c35f79969e89f16f7e2
+--> ede69c3e624
+STEP 7/13: COPY app /opt/app
+--> Using cache ceb2db37e95dd33e088cab3f0440739cbbd22d4241b08a972b364273698b3f0f
+--> ceb2db37e95
+STEP 8/13: WORKDIR /opt/app
+--> Using cache 5b79f44b3b69868fe5a59e932d9de99c5b6fe444519a0f6caba45bbfb537cae3
+--> 5b79f44b3b6
+STEP 9/13: RUN set -eu;     version=$(python3 -c "import sys; sys.path.insert(0, '/opt/app'); import vnu;               print(vnu.ARM_FLAGS['${ARM}']['version'])");     [ "$version" = "${EXPECTED_VERSION}" ] || {       echo "app code reports $version, arms.tsv says ${EXPECTED_VERSION}" >&2; exit 1; };     app_sha=$(python3 -c "import sys; sys.path.insert(0, '/opt/app'); import vnu;               print(vnu.app_sha256())");     file_sha=$(sha256sum /opt/app/vnu.py | cut -d' ' -f1);     [ "$app_sha" = "$file_sha" ] || {       echo "arm file cites app_sha256 $app_sha, the shipped vnu.py is $file_sha" >&2; exit 1; };     {       echo "arm ${ARM} version ${version} (arms.tsv EXPECTED_VERSION verified)";       echo "app_sha256 ${app_sha} (matches the shipped /opt/app/vnu.py)";     } > /opt/app/build-version.txt;     python3 /opt/app/vnu.py --arm "${ARM}" --self-test > /opt/app/build-selftest.txt 2>&1;     python3 /opt/app/vnu.py --arm "${ARM}" --execute > /opt/app/build-execute.txt 2>&1;     cp /opt/app/build-execute.txt /opt/app/build-probe.txt;     declared=$(python3 -c "import hashlib;                 print(hashlib.sha256(open('/opt/app/files/etc-passwd.txt','rb').read()).hexdigest())");     image=$(sha256sum /etc/passwd | cut -d' ' -f1);     [ "$declared" = "$image" ] || {       echo "disclosed /etc/passwd: image says $image, app/files/etc-passwd.txt is $declared" >&2;       exit 1; };     echo "etc/passwd sha256 $image (the file the vuln arm discloses is this image's own)"       >> /opt/app/build-probe.txt;     if [ "${ARM}" = vuln ]; then       response=$(python3 /opt/app/vnu.py --arm vuln --dump-response                    'GET /?schema=file:///opt/app/schemas/evil.sch');       measured=$(python3 -c "import sys; sys.path.insert(0,'/opt/app'); import vnu;                  print(vnu.MEASURED_COMMANDS['id'])");       echo "$response" | grep -qF "$measured" || {         echo "the vuln arm's answer does not contain this image's measured id output" >&2; exit 1; };       echo "exploit-vuln: EXPLOITED (the answer to the Schematron request carried this image's id)"         >> /opt/app/build-probe.txt;     else       response=$(python3 /opt/app/vnu.py --arm patched --dump-response                    'GET /?schema=file:///opt/app/schemas/evil.sch');       echo "$response" | grep -qF 'Only built-in schemas are supported.' || {         echo "the patched arm did not answer with the vendor's 26.12.22 refusal" >&2; exit 1; };       echo "exploit-patched: NOT-VULNERABLE (the answer is the 26.12.22 refusal)"         >> /opt/app/build-probe.txt;     fi
+--> Using cache c0a75c7117ac43afc271fbfe2376a6af2df716ed680b3507883b2fea66ac7174
+--> c0a75c7117a
+STEP 10/13: EXPOSE 8080
+--> Using cache e1b0490cd5ae783c81e90b79b533af7e23dd3d1913e0d38a58d21a79b8ecadb8
+--> e1b0490cd5a
+STEP 11/13: ENV VNU_ARM=${ARM}
+--> Using cache b0a55e375ea194afc2d8f8eba321a1f3c4e4ec3271bc286371e750f86bbca312
+--> b0a55e375ea
+STEP 12/13: ENV VNU_BIND=0.0.0.0
+--> Using cache e77c0dcbadf5cf90fcba6c8a2bf62b53b6d7be451000536ec3d1ac26951ba47d
+--> e77c0dcbadf
+STEP 13/13: CMD ["sh", "-c", "exec python3 /opt/app/vnu.py --arm \"$VNU_ARM\" --bind \"$VNU_BIND\" --serve 8080"]
+--> Using cache f125361c144f57f6965ba47333ee9724271d5011ee191a500ec9d880b3e38a7f
+COMMIT localhost/ff-vnu-161211:26.12.22-patched
+--> f125361c144
+Successfully tagged localhost/ff-vnu-161211:26.12.22-patched
+f125361c144f57f6965ba47333ee9724271d5011ee191a500ec9d880b3e38a7f
+## 2026-12-30T06:18:10Z provision
+repo_head=680b73cb915da8c30ffa639a86cdf81cbd9b0ae8
+branch=cve/CVE-2026-161211
+store_sha256=c585e5b24b33d186324972e399e023ae486df93ba0b4bd54b91a051015ef622b
+Containerfile_sha256=f934eafb3116d1d19dda51b306ad7ddbbc6ac11722165ee3711eb9cfdfd517a5
+arms_tsv_sha256=0e0072fe432eafdd0d51941f6b99b042bd843f8aa1726c47026aa3fe47bb9457
+patched ff-vnu-161211-patched localhost/ff-vnu-161211:26.12.22-patched 10.20.0.226:8195 arm_sha256=99a171b9b95b4c0dfe4a7d9b696d3640be12777d3c4e12aba6d6ea661420bd3e
+## operator@10.20.0.226 sudo -n podman build --build-arg BASE_IMAGE=docker.io/library/alpine:3.20 --build-arg ARM=patched --build-arg EXPECTED_VERSION=26.12.22 --build-arg VICTIM=ff-vnu-161211-patched -t localhost/ff-vnu-161211:26.12.22-patched /tmp/ff-vnu-161211-stage
+## exit 0
+STEP 1/13: FROM docker.io/library/alpine:3.20
+STEP 2/13: ARG ARM
+--> Using cache f829b672544929d704e44d147d8074674d7110ce2111e4bcc54b9eb8a644cf46
+--> f829b672544
+STEP 3/13: ARG EXPECTED_VERSION
+--> Using cache 2467a4e7d67ba0d3512adfaf8111c56a3f5f678f44eb928ed195036b2b09ecef
+--> 2467a4e7d67
+STEP 4/13: ARG VICTIM
+--> Using cache 2390b4e2040aba8a857511c7d507a7515d50168f5a49b657bdcaea1bf0f1952f
+--> 2390b4e2040
+STEP 5/13: LABEL org.opencontainers.image.title="${VICTIM}"       org.opencontainers.image.description="Nu Html Checker (vnu) ${ARM} arm for CVE-2026-161211"       ff.victim="${VICTIM}"       ff.product="the_nu_html_checker"       ff.cve="CVE-2026-161211"       ff.arm="${ARM}"       ff.version="${EXPECTED_VERSION}"       ff.emulated="true"
+--> Using cache f5bff9fcd78f1fbfa29c54ae6cb025f68fba3f066fef834e186f295f4ff47d82
+--> f5bff9fcd78
+STEP 6/13: RUN apk add --no-cache python3
+--> Using cache ede69c3e6240c62bf37b02614e89d619d5d6e25060526c35f79969e89f16f7e2
+--> ede69c3e624
+STEP 7/13: COPY app /opt/app
+--> Using cache ceb2db37e95dd33e088cab3f0440739cbbd22d4241b08a972b364273698b3f0f
+--> ceb2db37e95
+STEP 8/13: WORKDIR /opt/app
+--> Using cache 5b79f44b3b69868fe5a59e932d9de99c5b6fe444519a0f6caba45bbfb537cae3
+--> 5b79f44b3b6
+STEP 9/13: RUN set -eu;     version=$(python3 -c "import sys; sys.path.insert(0, '/opt/app'); import vnu;               print(vnu.ARM_FLAGS['${ARM}']['version'])");     [ "$version" = "${EXPECTED_VERSION}" ] || {       echo "app code reports $version, arms.tsv says ${EXPECTED_VERSION}" >&2; exit 1; };     app_sha=$(python3 -c "import sys; sys.path.insert(0, '/opt/app'); import vnu;               print(vnu.app_sha256())");     file_sha=$(sha256sum /opt/app/vnu.py | cut -d' ' -f1);     [ "$app_sha" = "$file_sha" ] || {       echo "arm file cites app_sha256 $app_sha, the shipped vnu.py is $file_sha" >&2; exit 1; };     {       echo "arm ${ARM} version ${version} (arms.tsv EXPECTED_VERSION verified)";       echo "app_sha256 ${app_sha} (matches the shipped /opt/app/vnu.py)";     } > /opt/app/build-version.txt;     python3 /opt/app/vnu.py --arm "${ARM}" --self-test > /opt/app/build-selftest.txt 2>&1;     python3 /opt/app/vnu.py --arm "${ARM}" --execute > /opt/app/build-execute.txt 2>&1;     cp /opt/app/build-execute.txt /opt/app/build-probe.txt;     declared=$(python3 -c "import hashlib;                 print(hashlib.sha256(open('/opt/app/files/etc-passwd.txt','rb').read()).hexdigest())");     image=$(sha256sum /etc/passwd | cut -d' ' -f1);     [ "$declared" = "$image" ] || {       echo "disclosed /etc/passwd: image says $image, app/files/etc-passwd.txt is $declared" >&2;       exit 1; };     echo "etc/passwd sha256 $image (the file the vuln arm discloses is this image's own)"       >> /opt/app/build-probe.txt;     if [ "${ARM}" = vuln ]; then       response=$(python3 /opt/app/vnu.py --arm vuln --dump-response                    'GET /?schema=file:///opt/app/schemas/evil.sch');       measured=$(python3 -c "import sys; sys.path.insert(0,'/opt/app'); import vnu;                  print(vnu.MEASURED_COMMANDS['id'])");       echo "$response" | grep -qF "$measured" || {         echo "the vuln arm's answer does not contain this image's measured id output" >&2; exit 1; };       echo "exploit-vuln: EXPLOITED (the answer to the Schematron request carried this image's id)"         >> /opt/app/build-probe.txt;     else       response=$(python3 /opt/app/vnu.py --arm patched --dump-response                    'GET /?schema=file:///opt/app/schemas/evil.sch');       echo "$response" | grep -qF 'Only built-in schemas are supported.' || {         echo "the patched arm did not answer with the vendor's 26.12.22 refusal" >&2; exit 1; };       echo "exploit-patched: NOT-VULNERABLE (the answer is the 26.12.22 refusal)"         >> /opt/app/build-probe.txt;     fi
+--> Using cache c0a75c7117ac43afc271fbfe2376a6af2df716ed680b3507883b2fea66ac7174
+--> c0a75c7117a
+STEP 10/13: EXPOSE 8080
+--> Using cache e1b0490cd5ae783c81e90b79b533af7e23dd3d1913e0d38a58d21a79b8ecadb8
+--> e1b0490cd5a
+STEP 11/13: ENV VNU_ARM=${ARM}
+--> Using cache b0a55e375ea194afc2d8f8eba321a1f3c4e4ec3271bc286371e750f86bbca312
+--> b0a55e375ea
+STEP 12/13: ENV VNU_BIND=0.0.0.0
+--> Using cache e77c0dcbadf5cf90fcba6c8a2bf62b53b6d7be451000536ec3d1ac26951ba47d
+--> e77c0dcbadf
+STEP 13/13: CMD ["sh", "-c", "exec python3 /opt/app/vnu.py --arm \"$VNU_ARM\" --bind \"$VNU_BIND\" --serve 8080"]
+--> Using cache f125361c144f57f6965ba47333ee9724271d5011ee191a500ec9d880b3e38a7f
+COMMIT localhost/ff-vnu-161211:26.12.22-patched
+--> f125361c144
+Successfully tagged localhost/ff-vnu-161211:26.12.22-patched
+f125361c144f57f6965ba47333ee9724271d5011ee191a500ec9d880b3e38a7f
+## 2026-12-30T06:18:22Z container state
+patched  ff-vnu-161211-patched  running f125361c144f57f6965ba47333ee9724271d5011ee191a500ec9d880b3e38a7f 50db2f13682cf1fedafc7643e9eaa5c59ca40561b7b2c1172aea4a27f5b8ffa1
+## 2026-12-30T06:18:22Z the image's own --execute transcript
+--- patched
+self-test patched: 36 declared routes, 0 problems
+execute patched: 36 routes fetched from 127.0.0.1:39569, 0 mismatches
+id: uid=0(root) gid=0(root) groups=0(root),1(bin),2(daemon),3(sys),4(adm),6(disk),10(wheel),11(floppy),20(dialout),26(tape),27(video)
+etc/passwd sha256 31a94f06f17bc3b9085fccab1d0fa6ee9e79c4a1e4d91f617fa5de95863be015 (the file the vuln arm discloses is this image's own)
+exploit-patched: NOT-VULNERABLE (the answer is the 26.12.22 refusal)
+## 2026-12-30T07:28:27Z provision
+repo_head=8a3f6819734622a114ec6051c4544f04896383ef
+branch=cve/CVE-2026-161211
+store_sha256=bf3ff789d9652a470ecb2f906f7bb649956eb70778039e951ce664d131c4db61
+Containerfile_sha256=f934eafb3116d1d19dda51b306ad7ddbbc6ac11722165ee3711eb9cfdfd517a5
+arms_tsv_sha256=0e0072fe432eafdd0d51941f6b99b042bd843f8aa1726c47026aa3fe47bb9457
+vuln ff-vnu-161211-vuln localhost/ff-vnu-161211:26.12.21-vuln 10.20.0.226:8194 arm_sha256=95db39a2b006bab83ae837ae4782724c81c930017f5c444db69bffc14c3d9544
+patched ff-vnu-161211-patched localhost/ff-vnu-161211:26.12.22-patched 10.20.0.226:8195 arm_sha256=a67e6c7671ac16541006a6618a5057ee414b8492d2d0f0b3a7a277c631affc2e
+## operator@10.20.0.226 sudo -n podman build --build-arg BASE_IMAGE=docker.io/library/alpine:3.20 --build-arg ARM=vuln --build-arg EXPECTED_VERSION=26.12.21 --build-arg VICTIM=ff-vnu-161211-vuln -t localhost/ff-vnu-161211:26.12.21-vuln /tmp/ff-vnu-161211-stage
+## exit 0
+STEP 1/13: FROM docker.io/library/alpine:3.20
+STEP 2/13: ARG ARM
+--> Using cache f829b672544929d704e44d147d8074674d7110ce2111e4bcc54b9eb8a644cf46
+--> f829b672544
+STEP 3/13: ARG EXPECTED_VERSION
+--> Using cache 2467a4e7d67ba0d3512adfaf8111c56a3f5f678f44eb928ed195036b2b09ecef
+--> 2467a4e7d67
+STEP 4/13: ARG VICTIM
+--> Using cache 2390b4e2040aba8a857511c7d507a7515d50168f5a49b657bdcaea1bf0f1952f
+--> 2390b4e2040
+STEP 5/13: LABEL org.opencontainers.image.title="${VICTIM}"       org.opencontainers.image.description="Nu Html Checker (vnu) ${ARM} arm for CVE-2026-161211"       ff.victim="${VICTIM}"       ff.product="the_nu_html_checker"       ff.cve="CVE-2026-161211"       ff.arm="${ARM}"       ff.version="${EXPECTED_VERSION}"       ff.emulated="true"
+--> Using cache f5bff9fcd78f1fbfa29c54ae6cb025f68fba3f066fef834e186f295f4ff47d82
+--> f5bff9fcd78
+STEP 6/13: RUN apk add --no-cache python3
+--> Using cache 500a50015edc5ac8f537a2bd84035a5efa344f60e6f3b478fa4f064e074b3b18
+--> 500a50015ed
+STEP 7/13: COPY app /opt/app
+--> 665c61689e5
+STEP 8/13: WORKDIR /opt/app
+--> 1ed7c37ec09
+STEP 9/13: RUN set -eu;     version=$(python3 -c "import sys; sys.path.insert(0, '/opt/app'); import vnu;               print(vnu.ARM_FLAGS['${ARM}']['version'])");     [ "$version" = "${EXPECTED_VERSION}" ] || {       echo "app code reports $version, arms.tsv says ${EXPECTED_VERSION}" >&2; exit 1; };     app_sha=$(python3 -c "import sys; sys.path.insert(0, '/opt/app'); import vnu;               print(vnu.app_sha256())");     file_sha=$(sha256sum /opt/app/vnu.py | cut -d' ' -f1);     [ "$app_sha" = "$file_sha" ] || {       echo "arm file cites app_sha256 $app_sha, the shipped vnu.py is $file_sha" >&2; exit 1; };     {       echo "arm ${ARM} version ${version} (arms.tsv EXPECTED_VERSION verified)";       echo "app_sha256 ${app_sha} (matches the shipped /opt/app/vnu.py)";     } > /opt/app/build-version.txt;     python3 /opt/app/vnu.py --arm "${ARM}" --self-test > /opt/app/build-selftest.txt 2>&1;     python3 /opt/app/vnu.py --arm "${ARM}" --execute > /opt/app/build-execute.txt 2>&1;     cp /opt/app/build-execute.txt /opt/app/build-probe.txt;     declared=$(python3 -c "import hashlib;                 print(hashlib.sha256(open('/opt/app/files/etc-passwd.txt','rb').read()).hexdigest())");     image=$(sha256sum /etc/passwd | cut -d' ' -f1);     [ "$declared" = "$image" ] || {       echo "disclosed /etc/passwd: image says $image, app/files/etc-passwd.txt is $declared" >&2;       exit 1; };     echo "etc/passwd sha256 $image (the file the vuln arm discloses is this image's own)"       >> /opt/app/build-probe.txt;     if [ "${ARM}" = vuln ]; then       response=$(python3 /opt/app/vnu.py --arm vuln --dump-response                    'GET /?schema=file:///opt/app/schemas/evil.sch');       measured=$(python3 -c "import sys; sys.path.insert(0,'/opt/app'); import vnu;                  print(vnu.MEASURED_COMMANDS['id'])");       echo "$response" | grep -qF "$measured" || {         echo "the vuln arm's answer does not contain this image's measured id output" >&2; exit 1; };       echo "exploit-vuln: EXPLOITED (the answer to the Schematron request carried this image's id)"         >> /opt/app/build-probe.txt;     else       response=$(python3 /opt/app/vnu.py --arm patched --dump-response                    'GET /?schema=file:///opt/app/schemas/evil.sch');       echo "$response" | grep -qF 'Only built-in schemas are supported.' || {         echo "the patched arm did not answer with the vendor's 26.12.22 refusal" >&2; exit 1; };       echo "exploit-patched: NOT-VULNERABLE (the answer is the 26.12.22 refusal)"         >> /opt/app/build-probe.txt;     fi
+--> 66126c15601
+STEP 10/13: EXPOSE 8080
+--> d8e5486f3fd
+STEP 11/13: ENV VNU_ARM=${ARM}
+--> 9912c243911
+STEP 12/13: ENV VNU_BIND=0.0.0.0
+--> 17cd6fec63b
+STEP 13/13: CMD ["sh", "-c", "exec python3 /opt/app/vnu.py --arm \"$VNU_ARM\" --bind \"$VNU_BIND\" --serve 8080"]
+COMMIT localhost/ff-vnu-161211:26.12.21-vuln
+--> 758f32d70aa
+Successfully tagged localhost/ff-vnu-161211:26.12.21-vuln
+758f32d70aa4a0c3602d1ed4602c1fa20a34aa9ef4ebe082b6a8f1d8ea27af68
+## operator@10.20.0.226 sudo -n podman build --build-arg BASE_IMAGE=docker.io/library/alpine:3.20 --build-arg ARM=patched --build-arg EXPECTED_VERSION=26.12.22 --build-arg VICTIM=ff-vnu-161211-patched -t localhost/ff-vnu-161211:26.12.22-patched /tmp/ff-vnu-161211-stage
+## exit 0
+STEP 1/13: FROM docker.io/library/alpine:3.20
+STEP 2/13: ARG ARM
+--> Using cache f829b672544929d704e44d147d8074674d7110ce2111e4bcc54b9eb8a644cf46
+--> f829b672544
+STEP 3/13: ARG EXPECTED_VERSION
+--> Using cache 2467a4e7d67ba0d3512adfaf8111c56a3f5f678f44eb928ed195036b2b09ecef
+--> 2467a4e7d67
+STEP 4/13: ARG VICTIM
+--> Using cache 2390b4e2040aba8a857511c7d507a7515d50168f5a49b657bdcaea1bf0f1952f
+--> 2390b4e2040
+STEP 5/13: LABEL org.opencontainers.image.title="${VICTIM}"       org.opencontainers.image.description="Nu Html Checker (vnu) ${ARM} arm for CVE-2026-161211"       ff.victim="${VICTIM}"       ff.product="the_nu_html_checker"       ff.cve="CVE-2026-161211"       ff.arm="${ARM}"       ff.version="${EXPECTED_VERSION}"       ff.emulated="true"
+--> Using cache f5bff9fcd78f1fbfa29c54ae6cb025f68fba3f066fef834e186f295f4ff47d82
+--> f5bff9fcd78
+STEP 6/13: RUN apk add --no-cache python3
+--> Using cache ede69c3e6240c62bf37b02614e89d619d5d6e25060526c35f79969e89f16f7e2
+--> ede69c3e624
+STEP 7/13: COPY app /opt/app
+--> 771be01baf3
+STEP 8/13: WORKDIR /opt/app
+--> bb0db540728
+STEP 9/13: RUN set -eu;     version=$(python3 -c "import sys; sys.path.insert(0, '/opt/app'); import vnu;               print(vnu.ARM_FLAGS['${ARM}']['version'])");     [ "$version" = "${EXPECTED_VERSION}" ] || {       echo "app code reports $version, arms.tsv says ${EXPECTED_VERSION}" >&2; exit 1; };     app_sha=$(python3 -c "import sys; sys.path.insert(0, '/opt/app'); import vnu;               print(vnu.app_sha256())");     file_sha=$(sha256sum /opt/app/vnu.py | cut -d' ' -f1);     [ "$app_sha" = "$file_sha" ] || {       echo "arm file cites app_sha256 $app_sha, the shipped vnu.py is $file_sha" >&2; exit 1; };     {       echo "arm ${ARM} version ${version} (arms.tsv EXPECTED_VERSION verified)";       echo "app_sha256 ${app_sha} (matches the shipped /opt/app/vnu.py)";     } > /opt/app/build-version.txt;     python3 /opt/app/vnu.py --arm "${ARM}" --self-test > /opt/app/build-selftest.txt 2>&1;     python3 /opt/app/vnu.py --arm "${ARM}" --execute > /opt/app/build-execute.txt 2>&1;     cp /opt/app/build-execute.txt /opt/app/build-probe.txt;     declared=$(python3 -c "import hashlib;                 print(hashlib.sha256(open('/opt/app/files/etc-passwd.txt','rb').read()).hexdigest())");     image=$(sha256sum /etc/passwd | cut -d' ' -f1);     [ "$declared" = "$image" ] || {       echo "disclosed /etc/passwd: image says $image, app/files/etc-passwd.txt is $declared" >&2;       exit 1; };     echo "etc/passwd sha256 $image (the file the vuln arm discloses is this image's own)"       >> /opt/app/build-probe.txt;     if [ "${ARM}" = vuln ]; then       response=$(python3 /opt/app/vnu.py --arm vuln --dump-response                    'GET /?schema=file:///opt/app/schemas/evil.sch');       measured=$(python3 -c "import sys; sys.path.insert(0,'/opt/app'); import vnu;                  print(vnu.MEASURED_COMMANDS['id'])");       echo "$response" | grep -qF "$measured" || {         echo "the vuln arm's answer does not contain this image's measured id output" >&2; exit 1; };       echo "exploit-vuln: EXPLOITED (the answer to the Schematron request carried this image's id)"         >> /opt/app/build-probe.txt;     else       response=$(python3 /opt/app/vnu.py --arm patched --dump-response                    'GET /?schema=file:///opt/app/schemas/evil.sch');       echo "$response" | grep -qF 'Only built-in schemas are supported.' || {         echo "the patched arm did not answer with the vendor's 26.12.22 refusal" >&2; exit 1; };       echo "exploit-patched: NOT-VULNERABLE (the answer is the 26.12.22 refusal)"         >> /opt/app/build-probe.txt;     fi
+--> 2f985372453
+STEP 10/13: EXPOSE 8080
+--> f54b594a0f4
+STEP 11/13: ENV VNU_ARM=${ARM}
+--> 516cf74aad9
+STEP 12/13: ENV VNU_BIND=0.0.0.0
+--> 132f32491e3
+STEP 13/13: CMD ["sh", "-c", "exec python3 /opt/app/vnu.py --arm \"$VNU_ARM\" --bind \"$VNU_BIND\" --serve 8080"]
+COMMIT localhost/ff-vnu-161211:26.12.22-patched
+--> bdc61dff51f
+Successfully tagged localhost/ff-vnu-161211:26.12.22-patched
+bdc61dff51f67330b3a0980d513019e8669cfeab4322ff2365b631ec7c77cc9c
+## 2026-12-30T07:28:53Z container state
+vuln  ff-vnu-161211-vuln  running 758f32d70aa4a0c3602d1ed4602c1fa20a34aa9ef4ebe082b6a8f1d8ea27af68 0008bed5f4259a696cb47614be26a3b0a85548ad93c5417a69b2b0920daac793
+patched  ff-vnu-161211-patched  running bdc61dff51f67330b3a0980d513019e8669cfeab4322ff2365b631ec7c77cc9c 2a4a807087f625cccb9b3b8e0f1f2fe7ad9fac6b4963a0f88c460340aaaa8b74
+## 2026-12-30T07:28:54Z the image's own --execute transcript
+--- vuln
+self-test vuln: 36 declared routes, 0 problems
+execute vuln: 36 routes fetched from 127.0.0.1:46647, 0 mismatches
+id: uid=0(root) gid=0(root) groups=0(root),1(bin),2(daemon),3(sys),4(adm),6(disk),10(wheel),11(floppy),20(dialout),26(tape),27(video)
+etc/passwd sha256 31a94f06f17bc3b9085fccab1d0fa6ee9e79c4a1e4d91f617fa5de95863be015 (the file the vuln arm discloses is this image's own)
+exploit-vuln: EXPLOITED (the answer to the Schematron request carried this image's id)
+--- patched
+self-test patched: 36 declared routes, 0 problems
+execute patched: 36 routes fetched from 127.0.0.1:44605, 0 mismatches
+id: uid=0(root) gid=0(root) groups=0(root),1(bin),2(daemon),3(sys),4(adm),6(disk),10(wheel),11(floppy),20(dialout),26(tape),27(video)
+etc/passwd sha256 31a94f06f17bc3b9085fccab1d0fa6ee9e79c4a1e4d91f617fa5de95863be015 (the file the vuln arm discloses is this image's own)
+exploit-patched: NOT-VULNERABLE (the answer is the 26.12.22 refusal)

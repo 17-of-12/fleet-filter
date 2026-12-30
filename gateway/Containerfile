@@ -21,7 +21,16 @@
 # build layer and recompiled all 65 crates - three minutes to learn something the compiler could
 # say in seconds. The stub-crate trick is what separates "dependencies changed" from "code changed".
 
-FROM docker.io/library/oraclelinux:8 AS builder
+# The base image is pinned by digest (M4/FF-05, 2026-12-30). The digest is the one this project
+# already records for `oraclelinux:8` - container/config.yaml and scanner/config.yaml both carry it
+# as `base_image_digest` (resolved from the tag by `podman inspect` on 2026-11-14) - so the gateway,
+# the canary and the scanner builds agree on one base and a host stores the layer once. Pinning by
+# digest rather than tag is what makes "the build ran oraclelinux:8" a claim about bytes instead of
+# a claim about a moving label; if that digest is ever retired upstream the build fails loudly here
+# instead of silently sliding to a newer base.
+ARG BASE_IMAGE=docker.io/library/oraclelinux:8@sha256:9225108d00fb6611ebc4a5eced166f27d9dcfeaa539fb127be79425f0da5e745
+
+FROM ${BASE_IMAGE} AS builder
 ARG RUST_PKG=rust-1.92.0
 ARG CARGO_PKG=cargo-1.92.0
 ARG RUSTFMT_PKG=rustfmt-1.92.0
@@ -60,7 +69,7 @@ RUN find src -type f -exec touch {} + \
  && cp target/release/fleet-filter-gateway /fleet-filter-gateway \
  && cp Cargo.lock /Cargo.lock && rustc --version > /toolchain.txt
 
-FROM docker.io/library/oraclelinux:8 AS runtime
+FROM ${BASE_IMAGE} AS runtime
 COPY --from=builder /fleet-filter-gateway /usr/local/bin/fleet-filter-gateway
 COPY --from=builder /Cargo.lock /usr/share/fleet-filter-gateway/Cargo.lock
 COPY --from=builder /toolchain.txt /usr/share/fleet-filter-gateway/TOOLCHAIN

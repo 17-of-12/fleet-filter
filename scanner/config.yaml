@@ -58,8 +58,28 @@ scan:
 # How the container is meant to be run on a host. `none` is the point: a file audit needs no network,
 # and a scanner that needs network egress from every web host is a bigger attack surface than the
 # finding it produces. Active probes (TLS, HTTP) run centrally from build01 instead.
+#
+# The user/capability block is the M3 hardening record (2026-12-30): it mirrors the USER directive
+# in scanner/Containerfile and the run flags bin/webtree-scan-host.sh generates. uid 985 (gid 985,
+# `fleet-filter-scan`) is reserved for the scanner in the project's uid bookkeeping - 980 is the
+# canary, 984 the gateway account, 983 the host's wazuh group, 1001 a host login (see the mapping
+# table in scanner/Containerfile). On a rootful runtime the host must make the report/state
+# directory writable by 985; on rootless podman the runner keeps the invoking user's id instead
+# (bin/webtree-scan-host.sh --userns=keep-id), and SCAN_UID/SCAN_GID override the pair per host.
 runtime:
   network: none
+  user: 985
+  group: 985
+  cap_drop: [ALL]
+  read_only_root: true
+  tmpfs:
+    - /tmp
+  no_new_privileges: true
+  # A file holding the recorded `registry/repo@sha256:...` reference. When present, image selection
+  # is digest-pinned and fails closed if no runtime store holds the reference (no tag fallback).
+  # bin/build-scanner.sh writes the in-repo candidate (dist/fleet-filter-scanner.digest) after a
+  # successful push; hosts should install it at the path below.
+  image_digest_record: /etc/fleet-filter/scanner-image.digest
   read_only_mounts:
     - /var/www/html
   state_path: /var/lib/fleet-filter/webtree-state.json

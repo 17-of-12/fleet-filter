@@ -15,6 +15,23 @@
 #                   rather than rebuilt, so its provenance is the upstream release itself.
 #   * our code      bin/webtree-audit.py and scanner/rules/, staged in by bin/build-scanner.sh.
 #
+# Non-root runtime user (M3 hardening, 2026-12-30): the runtime stage ends with `USER 985:985`.
+# uid/gid mapping (the same bookkeeping container/config.yaml does for the canary's 980):
+#   980  fleet-filter-apache   the canary container user (container/Containerfile)
+#   983  (host `wazuh` group)  not ours - recorded so it is not reused by accident
+#   984  fleet-filter-gw       the Stage 2 gateway account on the hosts
+#   985  fleet-filter-scan     this image's runtime user
+#   1001 druser                a host login account on lab-web01 - never reuse for a container
+# Consequences the host must respect, because the scanner writes two files into $OUT_DIR
+# (/var/lib/fleet-filter by default) as this uid:
+#   * the report/state directory must be writable by uid 985 (chown, a group with write, or an
+#     ACL); a directory owned only by the login account works on rootless podman, where
+#     bin/webtree-scan-host.sh runs the container with the invoking user's id via --userns=keep-id,
+#     but NOT on a rootful runtime, where 985 is the real uid. SCAN_UID/SCAN_GID in
+#     bin/webtree-scan-host.sh override the pair on hosts that cannot grant 985.
+#   * the docroot must be world-readable (the Apache docroot convention: root:apache 0755 and
+#     world-readable files), which uid 985 satisfies without any grant.
+#
 # tlsx and the other active-probe tools are deliberately absent: this container runs with
 # --network=none, and a TLS or HTTP prober inside a network-isolated container can only ever see
 # itself. Those probes run centrally from build01 (bin/webtree-scan.py, bin/ciphersuite-probe).
@@ -87,6 +104,16 @@ COPY allowlist/ /opt/fleet-filter/allowlist/
 COPY config.yaml /opt/fleet-filter/config.yaml
 COPY fixtures/ /opt/fleet-filter/fixtures/
 RUN chmod 0755 /opt/fleet-filter/webtree-audit.py /usr/bin/yara /usr/bin/yarac /usr/local/bin/gitleaks
+
+# The container user. Created explicitly rather than reused (the pattern container/Containerfile
+# uses for 980), so the uid in scanner/config.yaml's runtime section, this directive, and the
+# SCAN_UID/SCAN_GID defaults in bin/webtree-scan-host.sh are one value, not three that agree by
+# luck. Everything the image reads is world-readable, and the only writes go to bind-mounted host
+# paths, so the user needs no ownership of anything inside the image.
+RUN set -eux; \
+    getent group 985 >/dev/null || groupadd -g 985 fleet-filter-scan; \
+    getent passwd 985 >/dev/null || useradd -u 985 -g 985 -d /nonexistent -s /sbin/nologin fleet-filter-scan
+USER 985:985
 
 WORKDIR /opt/fleet-filter
 ENTRYPOINT ["/opt/fleet-filter/webtree-audit.py"]

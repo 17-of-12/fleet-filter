@@ -252,13 +252,20 @@ check(line == "HTTP/1.1 403 Forbidden",
 # --- the gated write path, exercised through the handler --------------------------------------------
 # An enabled console with an unregistered host must render the rejection, not raise: this is the
 # path that used to depend on `actions.execute` being importable and never raising.
-gated = app.Console(app.Cache(MISSING_DB), REGISTRY, allow_actions=True, secret="tok-" + "x" * 24)
+PROXY_SECRET = "proxy-" + "s" * 24
+BASIC_EMPTY_PW = "Basic " + base64.b64encode(b"admin:").decode("ascii")
+gated = app.Console(app.Cache(MISSING_DB), REGISTRY, allow_actions=True,
+                    secret="tok-" + "x" * 24, proxy_secret=PROXY_SECRET)
 
 
-def post(body="", **extra):
-    """POST to the write path with a correct Content-Length and the console's own host header."""
+def post(body="", proxy=True, user="admin", **extra):
+    """POST to the write path as Apache would: content length, host, proxy secret and identity."""
     payload = body.encode("ascii")
     headers = {"Host": "console.example.edu", "Content-Length": str(len(payload))}
+    if proxy:
+        headers[app.PROXY_SECRET_HEADER] = PROXY_SECRET
+    if user is not None:
+        headers["X-Forwarded-User"] = user
     headers.update(extra)
     return respond("/actions/bypass", method="POST", headers=headers, body=payload, console=gated)
 
@@ -299,6 +306,145 @@ line, _, payload = respond("/actions/bypass", method="POST",
                            body=b"", console=readonly)
 check(line == "HTTP/1.1 403 Forbidden" and b"read-only" in payload,
       "the read-only answer still wins over the token check")
+
+# --- C1/G-01/M2: the app trust boundary is the proxy secret, not the forwarded header --------------
+# Direct loopback requests used to be able to forge an actor with a bare Basic username or an
+# X-Forwarded-User header. With a configured secret, identity and the write path require it.
+line, _, payload = respond("/actions/bypass", method="POST",
+                           headers={"Host": "console.example.edu", "Content-Length": "0",
+                                    app.PROXY_SECRET_HEADER: PROXY_SECRET,
+                                    "X-Forwarded-User": "admin"},
+                           body=b"", console=gated)
+check(line == "HTTP/1.1 403 Forbidden" and b"CSRF" in payload,
+      "C1: valid proxy secret and user but missing Origin/CSRF is still rejected")
+
+line, _, payload = respond("/actions/bypass", method="POST",
+                           headers={"Host": "console.example.edu", "Content-Length": "0",
+                                    app.PROXY_SECRET_HEADER: PROXY_SECRET,
+                                    "X-Forwarded-User": "admin",
+                                    "X-CSRF-Token": gated.csrf_token,
+                                    "Origin": "https://other.example.edu"},
+                           body=b"", console=gated)
+check(line == "HTTP/1.1 403 Forbidden" and b"Cross-origin" in payload,
+      "C1: valid proxy secret and user but a foreign Origin is still rejected")
+
+line, _, payload = respond("/actions/bypass", method="POST",
+                           headers={"Host": "console.example.edu", "Content-Length": "0",
+                                    "X-Forwarded-User": "admin", "X-CSRF-Token": gated.csrf_token},
+                           body=b"", console=gated)
+check(line == "HTTP/1.1 403 Forbidden" and b"Proxy authentication required" in payload,
+      "C1: a forged X-Forwarded-User without the proxy secret is refused")
+
+line, _, payload = respond("/actions/bypass", method="POST",
+                           headers={"Host": "console.example.edu", "Content-Length": "0",
+                                    app.PROXY_SECRET_HEADER: "wrong-secret",
+                                    "X-Forwarded-User": "admin",
+                                    "X-CSRF-Token": gated.csrf_token},
+                           body=b"", console=gated)
+check(line == "HTTP/1.1 403 Forbidden" and b"Proxy authentication required" in payload,
+      "C1: a wrong proxy secret is refused")
+
+line, _, payload = respond("/actions/bypass", method="POST",
+                           headers={"Host": "console.example.edu", "Content-Length": "0",
+                                    "Authorization": BASIC_EMPTY_PW,
+                                    "X-CSRF-Token": gated.csrf_token},
+                           body=b"", console=gated)
+check(line == "HTTP/1.1 403 Forbidden" and b"Proxy authentication required" in payload,
+      "C1: a direct Basic username without a password is refused")
+
+# A deployment with no configured secret must fail closed for actions rather than trusting headers.
+unconfigured = app.Console(app.Cache(MISSING_DB), REGISTRY, allow_actions=True,
+                           secret=gated.csrf_token)
+line, _, payload = respond("/actions/bypass", method="POST",
+                           headers={"Host": "console.example.edu", "Content-Length": "0",
+                                    "X-Forwarded-User": "admin",
+                                    "X-CSRF-Token": gated.csrf_token,
+                                    "Origin": "https://console.example.edu"},
+                           body=b"", console=unconfigured)
+check(line == "HTTP/1.1 403 Forbidden" and b"Proxy authentication is not configured" in payload,
+      "C1: an unconfigured proxy secret fails closed for the write path")
+
+# A valid proxy secret with no forwarded identity is refused: every action has to name its actor.
+line, _, payload = respond("/actions/bypass", method="POST",
+                           headers={"Host": "console.example.edu", "Content-Length": "0",
+                                    app.PROXY_SECRET_HEADER: PROXY_SECRET,
+                                    "X-CSRF-Token": gated.csrf_token},
+                           body=b"", console=gated)
+check(line == "HTTP/1.1 403 Forbidden" and b"Unauthenticated action" in payload,
+      "C1: a proxy-authenticated request with no actor is refused")
+
+# Valid proxy secret + authenticated user reaches the action, and the recorded actor is that user.
+captured = {}
+real_execute = app.console_actions.execute
+
+
+def fake_execute(form, installs, actor):
+    """Record the actor the console selected without opening an SSH connection."""
+    captured["actor"] = actor
+    return {"state": "on", "host": "lab-web01.lab", "actor": actor, "ttl": 60,
+            "rc": 0, "output": "bypass on"}
+
+
+app.console_actions.execute = fake_execute
+try:
+    line, _, payload = post("host=nowhere&state=on&csrf=%s" % gated.csrf_token)
+    check(line == "HTTP/1.1 200 OK" and b"Bypass result" in payload,
+          "C1: valid proxy secret and authenticated user is accepted")
+    check(captured.get("actor") == "admin",
+          "C1: the actor recorded is the user Apache authenticated")
+    captured.clear()
+    real_basic = "Basic " + base64.b64encode(b"real:pw").decode("ascii")
+    line, _, _ = post("host=nowhere&state=on&csrf=%s" % gated.csrf_token, user="forgeable",
+                      **{"Authorization": real_basic})
+    check(line == "HTTP/1.1 200 OK" and captured.get("actor") == "real",
+          "C1: PTN-12 precedence still selects the authenticated credential over the forwarded header")
+finally:
+    app.console_actions.execute = real_execute
+
+# Health stays usable by monitoring whatever the proxy secret configuration is.
+line, _, payload = respond("/health", console=gated)
+check(line == "HTTP/1.1 200 OK" and json.loads(payload.decode())["status"] == "ok",
+      "C1: /health answers 200 without credentials or the proxy secret")
+line, _, payload = respond("/health", headers={app.PROXY_SECRET_HEADER: PROXY_SECRET}, console=gated)
+check(line == "HTTP/1.1 200 OK" and json.loads(payload.decode())["status"] == "ok",
+      "C1: /health still answers 200 when Apache forwards the proxy secret")
+line, _, payload = respond("/health", headers={"X-Forwarded-User": "forged"}, console=gated)
+check(line == "HTTP/1.1 200 OK" and b"forged" not in payload,
+      "C1: a forged identity does not change the unauthenticated /health answer")
+line, _, payload = respond("/health", console=unconfigured)
+check(line == "HTTP/1.1 200 OK",
+      "C1: /health is usable even when no deployment secret is configured")
+
+# The identity shown on a read page is trusted only with a matching proxy secret.
+line, _, payload = respond("/", headers={"X-Forwarded-User": "admin"}, console=gated)
+check(line == "HTTP/1.1 200 OK" and b"authenticated as anonymous" in payload,
+      "C1: a forged X-Forwarded-User does not become the rendered identity")
+line, _, payload = respond("/", headers={app.PROXY_SECRET_HEADER: PROXY_SECRET,
+                                        "X-Forwarded-User": "admin"}, console=gated)
+check(b"authenticated as admin" in payload,
+      "C1: with the proxy secret the forwarded authenticated user is rendered")
+
+# Secret loading: environment wins over file, an absent file means unconfigured (fail closed).
+with tempfile.NamedTemporaryFile("w", delete=False) as handle:
+    handle.write("file-secret\n")
+    secret_file = handle.name
+try:
+    check(app.load_proxy_secret({"PT_UI_PROXY_SECRET": "env-secret",
+                                  "PT_UI_PROXY_SECRET_FILE": secret_file}) == "env-secret",
+          "C1: PT_UI_PROXY_SECRET wins over the secret file")
+    check(app.load_proxy_secret({"PT_UI_PROXY_SECRET_FILE": secret_file}) == "file-secret",
+          "C1: the secret file is read and stripped")
+    check(app.load_proxy_secret({"PT_UI_PROXY_SECRET_FILE": secret_file + ".missing"}) is None,
+          "C1: a missing secret file resolves to no secret, not an error")
+    check(app.load_proxy_secret({}) is None,
+          "C1: with nothing configured there is no proxy secret")
+finally:
+    os.unlink(secret_file)
+
+built_console, built_handler = app.build_app(MISSING_DB, REGISTRY, allow_actions=True,
+                                             proxy_secret=PROXY_SECRET)
+check(built_console.proxy_secret == PROXY_SECRET and built_handler.console.proxy_secret == PROXY_SECRET,
+      "C1: build_app passes the proxy secret through to the handler's console")
 
 # --- a render failure is a response, not a dropped connection ---------------------------------------
 junk_fd, junk_path = tempfile.mkstemp(prefix="pt-app-test-junk-")
@@ -448,15 +594,50 @@ with tempfile.TemporaryDirectory() as work:
 
 # --- the auth header contract the console depends on --------------------------------------------------
 basic = "Basic " + base64.b64encode(b"admin:pw").decode("ascii")
-check(app.authenticated_user({"X-Forwarded-User": "admin", "Authorization": basic}) == "admin",
+proxied = {app.PROXY_SECRET_HEADER: PROXY_SECRET}
+
+
+def proxied_headers(**extra):
+    """Headers Apache sends: the shared proxy secret plus whatever identity header is under test."""
+    headers = dict(proxied)
+    headers.update(extra)
+    return headers
+
+
+check(app.authenticated_user(proxied_headers(**{"X-Forwarded-User": "admin",
+                                                "Authorization": basic}), PROXY_SECRET) == "admin",
       "PTN-12: the authenticated Basic credential wins over a client-settable forwarded header")
-check(app.authenticated_user({"X-Forwarded-User": "forgeable",
-                             "Authorization": "Basic " + base64.b64encode(b"real:pw").decode()}) == "real",
+check(app.authenticated_user(proxied_headers(
+        **{"X-Forwarded-User": "forgeable",
+           "Authorization": "Basic " + base64.b64encode(b"real:pw").decode()}), PROXY_SECRET) == "real",
       "PTN-12: a forged X-Forwarded-User cannot rename the authenticated actor")
-check(app.authenticated_user({"X-Forwarded-User": "admin"}) == "admin",
+check(app.authenticated_user(proxied_headers(**{"X-Forwarded-User": "admin"}), PROXY_SECRET) == "admin",
       "the forwarded identity Apache sets is the actor the console records")
-check(app.authenticated_user({"X-Forwarded-User": "(null)", "Authorization": basic}) == "admin",
+check(app.authenticated_user(proxied_headers(
+        **{"X-Forwarded-User": "(null)", "Authorization": basic}), PROXY_SECRET) == "admin",
       "Apache's `(null)` placeholder falls back to the Basic credential")
+check(app.authenticated_user({"X-Forwarded-User": "admin"}) == "anonymous",
+      "C1: an unproxied X-Forwarded-User is not an identity")
+check(app.authenticated_user({app.PROXY_SECRET_HEADER: "wrong", "X-Forwarded-User": "admin"},
+                             PROXY_SECRET) == "anonymous",
+      "C1: a mismatched proxy secret invalidates the forwarded identity")
+check(app.authenticated_user({"X-Forwarded-User": "admin"}, None) == "anonymous",
+      "C1: no proxy secret argument trusts no identity")
+check(app.authenticated_user({"Authorization": basic}) == "anonymous",
+      "C1: a direct Basic credential is rejected without the proxy secret")
+check(app.authenticated_user(proxied_headers(**{"Authorization": BASIC_EMPTY_PW}),
+                             PROXY_SECRET) == "anonymous",
+      "C1: a Basic username with an empty password is rejected even through the proxy")
+check(app.authenticated_user(proxied_headers(**{"Authorization": BASIC_EMPTY_PW,
+                                                "X-Forwarded-User": "admin"}),
+                             PROXY_SECRET) == "admin",
+      "C1: an empty-password Basic credential falls back to the forwarded authenticated user")
+check(app.proxy_authenticated(proxied, PROXY_SECRET) is True,
+      "C1: the matching proxy secret authenticates the request")
+check(app.proxy_authenticated(proxied, None) is False,
+      "C1: an unconfigured secret authenticates nothing (fail closed)")
+check(app.proxy_authenticated({}, PROXY_SECRET) is False,
+      "C1: a missing proxy secret header is not authenticated")
 
 
 if __name__ == "__main__":

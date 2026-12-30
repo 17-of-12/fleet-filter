@@ -10,6 +10,7 @@
 set -euo pipefail
 
 REPO="${FLEET_FILTER_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # The repository venv when it exists, otherwise the interpreter on PATH: the installed copies run from
 # /usr/local/sbin and the published tree has no .venv at all.
@@ -22,6 +23,7 @@ REPO="${FLEET_FILTER_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 
 BRANCH="${FLEET_FILTER_PAGES_BRANCH:-gh-pages}"
 WORK="${FLEET_FILTER_PAGES_WORK:-$REPO/tmp/pages-work}"
+REMOTE="${FLEET_FILTER_PAGES_REMOTE:-https://github.com/17-of-12/fleet-filter.git}"
 
 cd "$REPO" || exit 1
 [ -d site ] || { echo "publish-site: no site/ directory" >&2; exit 1; }
@@ -35,14 +37,28 @@ if [ -x "$REPO/bin/render-site-ticker.py" ]; then
 fi
 
 rm -rf "$WORK"
-git clone -q --branch "$BRANCH" --depth 1 "https://github.com/17-of-12/fleet-filter.git" "$WORK" 2>/dev/null \
-  || { git clone -q "https://github.com/17-of-12/fleet-filter.git" "$WORK" && git -C "$WORK" checkout -q --orphan "$BRANCH"; }
+git clone -q --branch "$BRANCH" --depth 1 "$REMOTE" "$WORK" 2>/dev/null \
+  || { git clone -q "$REMOTE" "$WORK" && git -C "$WORK" checkout -q --orphan "$BRANCH"; }
 
 # Replace the tree rather than copying over it, so a page removed from site/ disappears from the
 # published site instead of lingering.
 find "$WORK" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
 cp -r site/. "$WORK"/
 touch "$WORK/.nojekyll"
+
+# C3 (FF-04): gh-pages is a published surface outside bin/export-public.py's main export, so without
+# this it was the one publish path that never met the export's rewrite table or its forbidden token
+# check. Run the exporter's own rewrite+verify over the staged tree before anything is committed or
+# pushed - a rewritten token is published in its mapped form, and a surviving forbidden token aborts
+# the publish (fail closed: the verifier is required, not optional).
+EXPORTER="$REPO/bin/export-public.py"
+[ -f "$EXPORTER" ] || EXPORTER="$SCRIPT_DIR/export-public.py"
+if [ ! -f "$EXPORTER" ]; then
+    echo "publish-site: bin/export-public.py is required to rewrite+verify site/; refusing to publish" >&2
+    exit 1
+fi
+"${PYTHON:-$(repo_python)}" "$EXPORTER" --rewrite-verify "$WORK" \
+    || { echo "publish-site: site/ failed the export rewrite+verify gate; refusing to publish" >&2; exit 1; }
 
 if [ -z "$(git -C "$WORK" status --porcelain)" ]; then
   echo "publish-site: gh-pages already matches site/"

@@ -459,6 +459,23 @@ def check_friction_moving(repo, state, now, held=None):
                "the %dd policy%s" % (len(waiting), park_days,
                                      (": " + ", ".join(waiting)) if waiting else ""))
 
+def _tracked_dirty(repo):
+    """How many tracked files carry uncommitted edits, or None when git cannot answer.
+
+    The runtime-installed verdict needs the tree's own state, not the installer's exit code alone:
+    `install-runtime.sh --check` compares installed files to the committed tree (FF-02/A2), so what
+    a dirty working tree leaves behind is pending work the next commit will carry, not a stale
+    installation to violate.
+    """
+    try:
+        status = _git(repo, "status", "--porcelain", "--untracked-files=no")
+    except Exception:
+        return None
+    if status.returncode != 0:
+        return None
+    return len([line for line in status.stdout.splitlines() if line.strip()])
+
+
 def check_runtime_installed(repo, state, now, held=None):
     """Goal 6: installed scripts match the repo, managed timers are active and no unit is failed."""
     held = _held_leases(state) if held is None else held
@@ -505,6 +522,13 @@ def check_runtime_installed(repo, state, now, held=None):
         if failed:
             parts.append("failed units: %s" % ", ".join(failed))
         return _bad("; ".join(parts))
+    # FF-02/A2: the comparison above was against the committed tree, so uncommitted edits are pending
+    # work, not a violation. The goal reports them as such - a stated wait for the next commit -
+    # instead of the false violation a working-tree comparison used to produce.
+    dirty = _tracked_dirty(repo)
+    if dirty:
+        return _suppressed("%d tracked file(s) pending commit; installed runtime matches the "
+                           "committed tree" % dirty)
     return _ok("installed scripts match the repository and every managed timer is active")
 
 
@@ -626,11 +650,28 @@ def check_gate_green(repo, state, now, held=None, allow_live_gate=True):
     return _unknown("check.sh --all did not measure (exit %d): %s" % (code, tail))
 
 
+# The leases that can explain this goal's state, named the way the sibling goals name theirs
+# (friction-250). `checkout` is the shared checkout every checkout-taking lane and dispatch's own
+# `push_private` work in; `lane:cve-worker` and `lane:unstick` are the two lanes dispatch runs
+# without a checkout lease (dispatch.CHECKOUT_FREE_LANES) and that still commit here. A lease on
+# anything else cannot move this checkout's HEAD, so it cannot excuse a gap in it.
+PRIVATE_PUSH_RESOURCES = ("checkout", "lane:cve-worker", "lane:unstick")
+
+
 def check_private_pushed(repo, state, now, held=None):
-    """Goal 9: origin/main carries this checkout's commits, measured after a real fetch."""
+    """Goal 9: origin/main carries this checkout's commits, measured after a real fetch.
+
+    The measurement is read-only - a fetch and a rev-list count - so a lease elsewhere is no reason
+    to skip it. The old form answered suppressed for *every* held lease, which on a busy host meant
+    the goal was never judged: the six-hour suppression ceiling (`SUPPRESS_MAX_SECONDS`) then
+    converted a fully pushed, healthy checkout into a violation no unstick session could clear
+    (friction-250). So the measurement runs first and the leases only explain a gap, exactly as
+    `check_published_current` does: level HEAD is satisfied whoever holds what, a HEAD that is ahead
+    is excused only by a lease listed in `PRIVATE_PUSH_RESOURCES` - named in the reason - and is a
+    violation when nothing that could hold a commit here is live. A fetch that cannot run stays
+    unknown rather than becoming an excuse for it.
+    """
     held = _held_leases(state) if held is None else held
-    if held:
-        return _suppressed("a pass or session is live: %s" % ", ".join(sorted(held)))
     try:
         fetch = _git(repo, "fetch", "--quiet", "origin", timeout=60)
     except Exception as error:
@@ -643,6 +684,9 @@ def check_private_pushed(repo, state, now, held=None):
     ahead = int(counted.stdout.strip())
     if ahead == 0:
         return _ok("origin/main is at HEAD")
+    for resource in PRIVATE_PUSH_RESOURCES:
+        if resource in held:
+            return _suppressed("a live pass or session holds %s: %s" % (resource, held[resource]))
     return _bad("%d commit(s) are ahead of origin/main" % ahead)
 
 

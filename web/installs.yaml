@@ -34,7 +34,7 @@ updated: "2026-11-20"
 #                                   because detection depends on it.
 container_inventory_exclude:
   - estate-02.lab
-  - bannerdb01.test.lab
+  - estate-06.test.lab
   - estate-07.lab
   - estate-05.lab
   - estate-05.lab

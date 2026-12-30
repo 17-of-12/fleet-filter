@@ -10,7 +10,8 @@
 #
 # Design notes
 # ------------
-# * The build runs in `podman build FROM oraclelinux:8` rather than natively on the caller, so
+# * The build runs in `podman build FROM oraclelinux:8` (pinned by digest in gateway/Containerfile)
+#   rather than natively on the caller, so
 #   the compiler and glibc are pinned by the image and not by whatever the host happens to have.
 #   lab-web01 (the EL8 test target) has no container runtime, and build01 (which does) is EL9 -
 #   building natively on build01 would link against glibc 2.34 and could not run on EL8.
@@ -207,7 +208,7 @@ cat > "$RECORD" <<JSON
   "cargo_lock_sha256": "${LOCK_SHA:-none}",
   "source_sha256": "${SOURCE_SHA}",
   "build_host": "$(hostnamectl --static 2>/dev/null || hostname)",
-  "build_method": "podman build FROM oraclelinux:8 (see gateway/Containerfile)"
+  "build_method": "podman build FROM oraclelinux:8@sha256:9225108d00fb6611ebc4a5eced166f27d9dcfeaa539fb127be79425f0da5e745 (digest-pinned; see gateway/Containerfile)"
 }
 JSON
 

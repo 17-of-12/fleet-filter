@@ -50,6 +50,7 @@ import argparse
 import datetime
 import json
 import os
+import re
 import sys
 import tempfile
 
@@ -57,11 +58,21 @@ import tempfile
 # read items written by an older producer on the same host.
 SCHEMA = 1
 
+# What a CVE id is (Q4-04): `CVE-`, a four-digit year, a dash, and at least four more digits - the
+# shape every feed and every reference uses. The id is not only a label: the worker builds its
+# worktree path (`tmp/worktrees/<cve>`) and its branch (`cve/<cve>`) from it, so a malformed id is a
+# path or a traversal waiting to happen, and the producer that wrote it cannot be trusted with the
+# rest of the item either. Validated once, here, because every producer builds through `build_item`
+# and every consumer reads through `validate_item` - the same gate the filename check uses. Read
+# with `fullmatch`, not `match`: `$` would let a trailing newline through, and "CVE-2026-123456\n"
+# is not the id the file, the worktree and the branch are named after.
+CVE_ID = re.compile(r"CVE-\d{4}-\d{4,}")
+
 # Every key an item built here carries. A caller may add keys (the backlog adds `revived`), but these
 # are present on every item, so a consumer can read one without a `.get()` for each.
 FIELDS = (
     "schema",             # int: which shape this file is
-    "cve",                # str: the CVE id, and the name of the file
+    "cve",                # str: the CVE id (Q4-04: CVE-YYYY-NNNNN, `CVE_ID`), and the name of the file
     "source",             # str: which producer queued it (see SOURCES)
     "reason",             # str: why it is queued, in the producer's own words
     "queued_at",          # str: UTC timestamp, ISO 8601 with a trailing Z
@@ -172,6 +183,12 @@ def validate_item(item, path=None):
         value = item.get(field)
         if not isinstance(value, str) or not value.strip():
             problems.append("%s is missing or empty (the worker builds its prompt from it)" % field)
+    cve = item.get("cve")
+    if isinstance(cve, str) and cve and not CVE_ID.fullmatch(cve):
+        # Q4-04: the id names the item's file, its worktree and its branch, so anything that is not
+        # `CVE-YYYY-NNNNN` is refused here rather than interpolated into a path downstream.
+        problems.append("cve %r is not a CVE id (expected CVE-YYYY-NNNNN, four digits or more)"
+                        % cve)
     if "schema" not in item:
         problems.append("schema is missing (which shape is this item?)")
     elif item.get("schema") != SCHEMA:

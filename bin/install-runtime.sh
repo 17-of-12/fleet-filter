@@ -9,18 +9,32 @@
 #             Created here because a root-owned one fails the triage lane with PermissionError.
 # --check     compare the installed files with the repository and exit 1 if any differs, installing
 #             nothing. The dispatcher calls this at the end of every pass so a committed fix reaches
-#             the timers instead of sitting in bin/ behind a stale /usr/local/sbin copy.
+#             the timers instead of sitting in bin/ behind a stale /usr/local/sbin copy. The
+#             comparison is against the committed tree: on a git checkout each installed file is
+#             compared with its HEAD blob, so a dirty working tree is pending work - reported, and
+#             never a reason to install (FF-02/A2).
 # --list-pairs  print the resolved script pairs as `source<TAB>installed`, one per line, and exit 0.
 #             This is the installer's contract for other tools (bin/coherence.py): it is the only
 #             place the hand lists and the registry are merged, so a checker reading the resolver's
 #             answer cannot drift from the installer when an array is renamed (friction-240/244).
 #             Read-only: skips the registry check, installs nothing, runs no sudo.
+# Clean tree: a real install (no --check/--dry-run/--list-pairs) refuses a dirty working tree or an
+#             unreadable HEAD and installs only from a clean committed HEAD (FF-02/A2); the
+#             dispatcher verifies the same two facts before it invokes this script with sudo.
+# Publisher:  the policy publisher's inputs - the renderer module, the detection module and the
+#             signature store it loads by path, and the hosts table - install root-owned under
+#             $PUBLISH_ROOT and $PUBLISH_HOSTS, so fleet-filter-policy-publish.service never reads
+#             the agent-writable checkout (M5/A1).
 
 set -euo pipefail
 
 REPO=${FLEET_FILTER_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 SBIN=${SBIN:-/usr/local/sbin}
 UNITDIR=${UNITDIR:-/etc/systemd/system}
+# The policy publisher's root-owned inputs (M5/A1): the renderer layout under $PUBLISH_ROOT and the
+# pinned hosts table. Both are overridable so a test or a differently-rooted host can redirect them.
+PUBLISH_ROOT=${FLEET_FILTER_PUBLISH_ROOT:-/usr/local/lib/fleet-filter}
+PUBLISH_HOSTS=${FLEET_FILTER_PUBLISH_HOSTS:-/etc/fleet-filter/hosts.yaml}
 DRY_RUN=0
 CHECK=0
 LIST_PAIRS=0
@@ -35,10 +49,72 @@ while [ $# -gt 0 ]; do
         --dry-run) DRY_RUN=1; shift ;;
         --check) CHECK=1; shift ;;
         --list-pairs) LIST_PAIRS=1; shift ;;
-        --help|-h) sed -n '3,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --help|-h) sed -n '3,27p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "unknown argument: $1" ;;
     esac
 done
+
+# git_head - succeed when $REPO is a git checkout with a readable HEAD.
+git_head() { git -C "$REPO" rev-parse --verify -q HEAD >/dev/null 2>&1; }
+
+# require_committed_tree - refuse a real install from anything but a clean committed HEAD (FF-02/A2).
+#
+# This installer is what the dispatcher invokes with sudo on a working tree an agent session may
+# have edited; copying those edits into $SBIN makes the agent's working tree the deployment, which
+# is how a half-finished edit becomes what the timers run. A dirty tracked tree, or a tree whose
+# HEAD cannot be read, is refused before anything is copied - the edits wait for their commit like
+# any other work. Untracked files do not block: they are not the committed tree either way.
+require_committed_tree() {
+    if ! git_head; then
+        die "refusing to install: ${REPO} is not a git checkout with a readable HEAD"
+    fi
+    local dirty
+    dirty=$(git -C "$REPO" status --porcelain --untracked-files=no)
+    if [ -n "$dirty" ]; then
+        die "refusing to install from a dirty working tree: $(printf '%s\n' "$dirty" | grep -c .) tracked file(s) carry uncommitted edits; commit or stash them first"
+    fi
+}
+
+# committed_bytes SOURCE - print the path whose bytes are the committed tree's version of SOURCE.
+#
+# In --check mode on a git checkout that is the HEAD blob, written to a scratch file the caller
+# removes; anywhere else it is the working-tree file itself. A --check comparison has to be against
+# what is committed, because a dirty working tree is pending work and not a reason to install
+# (FF-02/A2): comparing the installed copies with a half-edited working tree is how an uncommitted
+# edit used to read as a stale installation and a false runtime-installed violation.
+committed_bytes() {
+    local source=$1 rel blob
+    if [ "$CHECK" -eq 1 ] && git_head; then
+        rel=${source#"$REPO"/}
+        blob=$(mktemp) || die "cannot create scratch file for the committed comparison"
+        if git -C "$REPO" show "HEAD:$rel" >"$blob" 2>/dev/null; then
+            printf '%s\n' "$blob"
+            return 0
+        fi
+        rm -f "$blob"
+    fi
+    printf '%s\n' "$source"
+}
+
+# A real install copies the working tree with sudo: it happens only from a clean committed HEAD
+# (FF-02/A2). --check compares against the committed tree instead, --dry-run installs nothing, and
+# --list-pairs is a read-only query, so none of them pass through this gate.
+if [ "$CHECK" -eq 0 ] && [ "$LIST_PAIRS" -eq 0 ] && [ "$DRY_RUN" -eq 0 ]; then
+    require_committed_tree
+fi
+
+# PUBLISH_FILES - the policy publisher's inputs, installed root-owned under $PUBLISH_ROOT (M5/A1).
+# bin/render-topology.py loads its two siblings by path - bin/render-gateway-detection.py beside
+# itself and controller/signatures/signatures.yaml two levels up - so the installed layout mirrors
+# the repository's under $PUBLISH_ROOT and the module resolves them without a checkout. The hosts
+# table is a pinned input of its own (installed to $PUBLISH_HOSTS below): it names which hosts
+# receive a policy, and keeping it root-owned keeps the input to a signed artifact out of the
+# agent-writable tree.
+PUBLISH_FILES=(
+    "bin/render-topology.py:bin/render-topology.py"
+    "bin/render-gateway-detection.py:bin/render-gateway-detection.py"
+    "controller/signatures/signatures.yaml:controller/signatures/signatures.yaml"
+)
 
 # script in bin/ -> installed name (the scripts no lane names; registry pairs merge in below)
 HAND_SCRIPTS=(
@@ -262,29 +338,47 @@ done
 }
 
 install_one() {
-    local source=$1 target=$2 mode=$3
+    local source=$1 target=$2 mode=$3 label=${4:-}
     [ -f "$source" ] || die "missing source: $source"
     if [ "$CHECK" -eq 1 ]; then
-        if ! cmp -s "$source" "$target" 2>/dev/null; then
+        # The comparison is against the committed tree (FF-02/A2), not the working tree: see
+        # committed_bytes. `reference` is the scratch blob file in that case and the source itself
+        # otherwise, and only the scratch file is removed here.
+        local reference
+        reference=$(committed_bytes "$source")
+        if ! cmp -s "$reference" "$target" 2>/dev/null; then
             note "differs: ${target}"
             CHECK_FAILED=$((CHECK_FAILED + 1))
         fi
+        [ "$reference" = "$source" ] || rm -f "$reference"
         return 0
     fi
     if [ "$DRY_RUN" -eq 1 ]; then
-        note "would install $source -> $target ($mode)"
+        note "${label}would install $source -> $target ($mode)"
         return 0
     fi
+    # Publisher inputs live in directories that may not exist on a fresh control node: install -m
+    # will not create a parent, and a failed install-created tree would look like a unit bug. Create
+    # it root-owned first, only in the real-install branch (dry-run and --check install nothing).
+    sudo install -d -m 0755 "$(dirname "$target")" || die "could not create $(dirname "$target")"
     sudo install -m "$mode" "$source" "$target" || die "could not install ${target}"
     if ! cmp -s "$source" "$target"; then
         die "${target} does not match ${source} after install"
     fi
-    note "installed ${target}"
+    note "${label}installed ${target}"
 }
 
 for pair in "${SCRIPTS[@]}"; do
     install_one "$(script_path "${pair%%:*}")" "${SBIN}/${pair##*:}" 0755
 done
+
+# The policy publisher's inputs (M5/A1), root-owned and announced under their own label so they are
+# not mistaken for $SBIN script pairs by --check readers or the dry-run pair counters.
+for pair in "${PUBLISH_FILES[@]}"; do
+    install_one "${REPO}/${pair%%:*}" "${PUBLISH_ROOT}/${pair##*:}" 0644 "policy-publisher input: "
+done
+install_one "${REPO}/config/hosts.yaml" "$PUBLISH_HOSTS" 0644 "policy-publisher input: "
+
 
 for unit in "${UNITS[@]}"; do
     [ -f "${REPO}/systemd/${unit}" ] || continue
@@ -292,6 +386,16 @@ for unit in "${UNITS[@]}"; do
 done
 
 if [ "$CHECK" -eq 1 ]; then
+    # A dirty working tree is pending work, not a difference (FF-02/A2): the comparison above was
+    # against the committed tree, so what remains is uncommitted edits the next commit will carry.
+    # They are reported so the dispatcher's "pending" answer has a visible reason, and exit stays
+    # 0 when nothing differs from HEAD.
+    if git_head; then
+        dirty=$(git -C "$REPO" status --porcelain --untracked-files=no)
+        if [ -n "$dirty" ]; then
+            note "$(printf '%s\n' "$dirty" | grep -c .) tracked file(s) carry uncommitted edits: pending commit, not a reason to install"
+        fi
+    fi
     if [ "$CHECK_FAILED" -gt 0 ]; then
         note "${CHECK_FAILED} installed file(s) differ from the repository"
         exit 1
@@ -310,11 +414,20 @@ ensure_state_dirs
 retire_dispatch_driven
 note "units reloaded"
 
-# The check that makes this worth running: what is installed is what was tested.
+# The check that makes this worth running: what is installed is what was tested. The tree is clean
+# at this point (require_committed_tree ran before anything was copied), so the working-tree bytes
+# are the committed bytes.
 for pair in "${SCRIPTS[@]}"; do
     installed="${SBIN}/${pair##*:}"
     repo_copy="$(script_path "${pair%%:*}")"
     [ -f "$installed" ] || die "${installed} is missing"
     cmp -s "$repo_copy" "$installed" || die "${installed} differs from ${repo_copy}"
 done
+for pair in "${PUBLISH_FILES[@]}"; do
+    installed="${PUBLISH_ROOT}/${pair##*:}"
+    repo_copy="${REPO}/${pair%%:*}"
+    [ -f "$installed" ] || die "${installed} is missing"
+    cmp -s "$repo_copy" "$installed" || die "${installed} differs from ${repo_copy}"
+done
+cmp -s "${REPO}/config/hosts.yaml" "$PUBLISH_HOSTS" || die "${PUBLISH_HOSTS} differs from ${REPO}/config/hosts.yaml"
 note "installed scripts match the repository"

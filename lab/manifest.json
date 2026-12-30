@@ -903,7 +903,27 @@
      ],
      "note": "The fixed twin of ff-mt-139968-vuln: the same app with the vendor's 9.3.3 filter validation turned on (lab/apps/movable-type.md documents that Movable Type publishes no container image, so 9.3.3 here is the emulated app plus the real perl), image 0c1daea057d4e701137a5c6f1b8951deb734ce83ec6ab081dac0ec0d79b4d9f7; the reference payload that 500s and executes on 9.3.2 answers 400 Invalid filter terms here and runs nothing"
     }
-   ]
+   ,
+    {
+     "container": "ff-vnu-161211-vuln",
+     "image": "localhost/ff-vnu-161211:26.12.21-vuln",
+     "version": "26.12.21",
+     "cve": "CVE-2026-161211",
+     "ports": [
+      8194
+     ],
+     "note": "The vuln arm of lab/vnu-161211 (the Nu Html Checker 26.12.21, emulated from app/vnu.py because ghcr.io/validator/validator publishes no image in the affected range next to the fix); built and run by lab/vnu-161211/provision.sh with sudo -n podman"
+    },
+    {
+     "container": "ff-vnu-161211-patched",
+     "image": "localhost/ff-vnu-161211:26.12.22-patched",
+     "version": "26.12.22",
+     "cve": "CVE-2026-161211",
+     "ports": [
+      8195
+     ],
+     "note": "The patched arm of lab/vnu-161211 (the Nu Html Checker 26.12.22, emulated from app/vnu.py because ghcr.io/validator/validator publishes no image in the affected range next to the fix); built and run by lab/vnu-161211/provision.sh with sudo -n podman, the fixed twin"
+    }]
   },
   {
    "name": "ff-control01",

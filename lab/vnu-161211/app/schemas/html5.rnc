@@ -1,0 +1,15 @@
+# The Nu Html Checker's HTML5 schema, truncated to the two productions this emulation needs.
+#
+# The real `html5.rnc` (698 KB in the 26.12.21 distribution) is not shipped here: the emulator
+# only ever hashes it, prints an excerpt of it, or answers `GET /schemas/html5.rnc` with it, and
+# all three work on these 4 lines. What matters for the CVE is that the file *is* the schema the
+# presets file points at - `preset=html5` and `schema=http://s.validator.nu:8080/html5/rnc.rnc`
+# both resolve to it - because that pairing is what makes `preset=xhtml1` a negative fixture and
+# `preset=file:///etc/passwd` a positive one without either being an opinion.
+#
+# @see https://github.com/validator/validator/blob/26.12.22/Buildfile (the schema the release ships)
+start = element html {
+  attribute xmlns { "http://www.w3.org/1999/xhtml" }?,
+  element head { text }?,
+  element body { text }?
+}

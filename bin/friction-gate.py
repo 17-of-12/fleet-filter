@@ -82,6 +82,22 @@ def ledger():
     return module
 
 
+_ledger_module = None
+
+
+def ledger_module():
+    """bin/friction.py, loaded once, for the shared --repro parser and tree restriction (Q4-02).
+
+    The stored proof is executed by this gate and by the adder, so both ask the same reader
+    (`repro_argv`) and the same tree restriction (`inside_repo`) instead of each carrying its own
+    idea of what a command line may be.
+    """
+    global _ledger_module
+    if _ledger_module is None:
+        _ledger_module = ledger()
+    return _ledger_module
+
+
 def recurrence(module, records):
     """Reports per path, so "seen twice" is measured rather than felt."""
     counts = Counter()
@@ -181,15 +197,29 @@ def repro_still_fails(repro, timeout=None, cwd=None):
 
     The command is the evidence the report was accepted on, so it is the evidence that closes it, and it
     is re-run in the directory the report recorded as `proof.cwd` - a relative path in that command means
-    the file that was there when the report was filed, not whatever the repository root holds today. A
-    timeout, a vanished directory or a missing shell is "cannot judge" and leaves the item alone: an item
-    is not closed because this gate could not run its proof.
+    the file that was there when the report was filed, not whatever the repository root holds today.
+
+    Two restrictions came with Q4-02, and both answer "cannot judge", which leaves the item alone:
+    the command runs as argv with no shell - a stored line that is not one safe command (a pipe,
+    a chain, a redirect, a substitution, `sh -c`) is not run in any form - and only in a directory
+    inside the repository tree, resolved with `realpath`, so a `proof.cwd` that points outside it is
+    not a directory this gate runs anything in. A timeout, a vanished directory or a missing program
+    is "cannot judge" for the same reason as before: an item is not closed because this gate could
+    not run its proof.
     """
     if not repro or not repro.strip():
         return None
+    module = ledger_module()
+    parsed = module.repro_argv(repro)
+    if parsed is None:
+        return None
+    directory = cwd or REPO
+    if not module.inside_repo(directory):
+        return None
     try:
-        done = subprocess.run(repro, shell=True, capture_output=True, text=True,
-                              timeout=timeout or REPRO_TIMEOUT, cwd=cwd or REPO)
+        done = subprocess.run(parsed[0], capture_output=True, text=True,
+                              timeout=timeout or REPRO_TIMEOUT, cwd=directory,
+                              env=dict(os.environ, **parsed[1]))
     except (subprocess.TimeoutExpired, OSError):
         return None
     return done.returncode != 0

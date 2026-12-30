@@ -1977,6 +1977,258 @@ class RerenderedTopologyInputsTest(unittest.TestCase):
 
 
 @unittest.skipUnless(exporter_present(), "the exporter is not published; this test covers it only")
+class DeployExclusionTest(unittest.TestCase):
+    """C2/FF-03: internal deploy handoffs and account records must not be published.
+
+    `deploy/` used to be published wholesale except for the harvest tree, so the account record
+    (the service account and sudoers record) and session handoffs shipped in the public tree. The
+    root is now default-deny like `docs/`, with `deploy/topologies/` kept because the rendered
+    example policies are the one part a reader needs and the exporter re-renders them. Path
+    literals are assembled below so this published test does not itself trip the forbidden check.
+    """
+
+    PRIVATE_DEPLOY_DOCS = ("deploy/" + "AGENT-ACCOUNT.md",
+                           "deploy/" + "HANDOFF-20261212-POLKIT.md",
+                           "deploy/" + "HANDOFF-20990101-FUTURE.md")
+    HARVEST = "deploy/" + "harvest"
+    KEPT_TOPOLOGY = "deploy/topologies/edge-tls/policy.toml"
+
+    @classmethod
+    def setUpClass(cls):
+        """Load the exporter whose predicate and prune() are under test."""
+        cls.mod = load_exporter()
+
+    def test_deploy_handoffs_and_account_records_are_not_published(self):
+        """Every internal deploy document answers None from the one publish rule."""
+        for path in self.PRIVATE_DEPLOY_DOCS:
+            self.assertIsNone(self.mod.published_name(path),
+                              "%s is published; internal deploy material must be excluded" % path)
+        self.assertIsNone(self.mod.published_name(self.HARVEST + "/2026-11-24-host/MANIFEST.md"))
+
+    def test_deploy_topologies_are_still_published(self):
+        """The accepted side: the rendered example policies survive the deploy exclusion."""
+        self.assertEqual(self.KEPT_TOPOLOGY, self.mod.published_name(self.KEPT_TOPOLOGY))
+        self.assertEqual("deploy/topologies/README.md",
+                         self.mod.published_name("deploy/topologies/README.md"))
+
+    def test_prune_drops_deploy_internals_and_keeps_topologies(self):
+        """prune(), not just the predicate: the files are actually removed from the export tree."""
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = pathlib.Path(tmp) / "export"
+            rels = list(self.PRIVATE_DEPLOY_DOCS) + [
+                self.HARVEST + "/2026-11-24-host/MANIFEST.md", self.KEPT_TOPOLOGY,
+                "deploy/topologies/README.md"]
+            for rel in rels:
+                target = dest / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text("# %s\n" % rel)
+            self.mod.prune(dest)
+            for path in self.PRIVATE_DEPLOY_DOCS:
+                self.assertFalse((dest / path).exists(), "%s survived prune()" % path)
+            self.assertFalse((dest / self.HARVEST).exists(), "the harvest tree survived prune()")
+            self.assertTrue((dest / self.KEPT_TOPOLOGY).is_file(),
+                            "a kept topology was deleted with the rest of deploy/")
+            self.assertTrue((dest / "deploy/topologies/README.md").is_file())
+
+
+@unittest.skipUnless(exporter_present(), "the exporter is not published; this test covers it only")
+class ForbiddenIdentifierTest(unittest.TestCase):
+    """C2/FF-03: the estate "banner" database host was missing from the forbidden identifier table.
+
+    Every other estate host had a rewrite and a FORBIDDEN entry; this one had neither, so its name
+    reached the published install registry. It is now mapped to a role-free name like the rest of the
+    remaining estate hosts and refused by verify() if it survives. The identifier is assembled here
+    rather than spelled, per SourceLiteralTest below, because it is now a rewritten token.
+    """
+
+    BANNER = "banner" + "db01"
+
+    @classmethod
+    def setUpClass(cls):
+        """Load the exporter whose rewrite and verify gates are under test."""
+        cls.mod = load_exporter()
+
+    def test_the_banner_host_is_in_the_forbidden_table(self):
+        """The check itself: FORBIDDEN matches the bare host name."""
+        matches = [why for pattern, why in self.mod.compile_all(self.mod.FORBIDDEN)
+                   if pattern.search(self.BANNER)]
+        self.assertTrue(matches, "FORBIDDEN does not catch %s" % self.BANNER)
+
+    def test_verify_refuses_the_banner_host_and_rewrite_maps_it_away(self):
+        """Both directions: verify() refuses it unrewritten, rewrite() then verify() is clean."""
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = pathlib.Path(tmp) / "tree"
+            dest.mkdir()
+            (dest / "hosts.txt").write_text("host: %s.example.edu\n" % self.BANNER)
+            self.assertTrue(self.mod.verify(dest),
+                            "verify() passed a tree that still spells the estate host")
+            counts, hits = self.mod.rewrite_and_verify(dest)
+            self.assertEqual([], hits, "the host survived the rewrite: %s" % hits)
+            self.assertTrue(counts, "rewrite() reported no change for the estate host")
+            self.assertNotIn(self.BANNER, (dest / "hosts.txt").read_text())
+            self.assertIn("estate-06", (dest / "hosts.txt").read_text())
+
+    def test_a_reference_to_an_internal_deploy_document_is_forbidden(self):
+        """A published file cannot cite the handoff or account documents either."""
+        for citation in ("see " + "deploy/" + "AGENT-ACCOUNT.md",
+                         "per " + "deploy/" + "HANDOFF-20261212-POLKIT.md"):
+            hits = [why for pattern, why in self.mod.compile_all(self.mod.FORBIDDEN)
+                    if pattern.search(citation)]
+            self.assertTrue(hits, "a citation of %r is not forbidden" % citation)
+
+
+@unittest.skipUnless(exporter_present(), "the exporter is not published; this test covers it only")
+class SitePublishGateTest(unittest.TestCase):
+    """C3/FF-04: gh-pages publication runs the export's rewrite+verify gate over site/.
+
+    `bin/publish-site.sh` copied `site/` straight onto gh-pages, so it was the one published surface
+    that never met the exporter's mapping table or its forbidden token check: a banned identifier in
+    `site/index.html` went public without the main export gate ever seeing it. The script now calls
+    `bin/export-public.py --rewrite-verify` over the staged clone and refuses to commit or push when
+    a forbidden token survives. These tests cover the exporter gate directly and drive the real
+    script end to end against a bare repository on disk.
+    """
+
+    BAD_TOKEN = "gh" + "p_" + "A" * 20  # forbidden credential shape, not rewritten
+
+    @classmethod
+    def setUpClass(cls):
+        """Load the exporter once."""
+        cls.mod = load_exporter()
+
+    def test_rewrite_verify_maps_a_site_page_and_skips_git_metadata(self):
+        """A site page with an estate address is rewritten and clean; .git metadata is left alone."""
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = pathlib.Path(tmp) / "work"
+            (dest / ".git").mkdir(parents=True)
+            (dest / "index.html").write_text(
+                '<a href="http://%s:8188/">console</a>\n' % ESTATE)
+            (dest / ".git" / "COMMIT_EDITMSG").write_text("commit %s\n" % ESTATE)
+            counts, hits = self.mod.rewrite_and_verify(dest)
+            self.assertEqual([], hits, "the rewritten site still failed verify: %s" % hits)
+            self.assertTrue(counts)
+            html_text = (dest / "index.html").read_text()
+            self.assertNotIn(ESTATE, html_text)
+            self.assertIn("10.20.0.226", html_text)
+            self.assertIn(ESTATE, (dest / ".git" / "COMMIT_EDITMSG").read_text(),
+                          ".git metadata must not be rewritten by the site gate")
+
+    def test_rewrite_verify_refuses_a_forbidden_token_that_no_rule_maps(self):
+        """Fail closed: a token with no mapping survives rewrite and verify returns it."""
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = pathlib.Path(tmp) / "work"
+            dest.mkdir()
+            (dest / "index.html").write_text("<p>%s</p>\n" % self.BAD_TOKEN)
+            counts, hits = self.mod.rewrite_and_verify(dest)
+            self.assertEqual([], counts)
+            self.assertTrue(hits, "verify() accepted a forbidden token in a site page")
+
+    def test_the_cli_exits_nonzero_on_a_forbidden_site_and_zero_on_a_clean_one(self):
+        """publish-site.sh reads the exporter's exit status, so the CLI itself has to answer both ways:
+        exit 1 naming the forbidden token for a site page no rule maps, and exit 0 after rewriting a
+        mapped address in place.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = pathlib.Path(tmp) / "bad"
+            bad.mkdir()
+            (bad / "index.html").write_text("<p>%s</p>\n" % self.BAD_TOKEN)
+            ran = subprocess.run(
+                [sys.executable, os.path.join(ROOT, "bin", "export-public.py"),
+                 "--rewrite-verify", str(bad)], capture_output=True, text=True)
+            self.assertEqual(1, ran.returncode,
+                             "--rewrite-verify accepted a forbidden site page: %s" % ran.stdout)
+            good = pathlib.Path(tmp) / "good"
+            good.mkdir()
+            (good / "index.html").write_text(
+                '<a href="http://%s:8188/">console</a>\n' % ESTATE)
+            ran = subprocess.run(
+                [sys.executable, os.path.join(ROOT, "bin", "export-public.py"),
+                 "--rewrite-verify", str(good)], capture_output=True, text=True)
+            self.assertEqual(0, ran.returncode, ran.stdout + ran.stderr)
+            self.assertIn("clean:", ran.stdout)
+            self.assertIn("10.20.0.226", (good / "index.html").read_text())
+
+    def scratch_repo(self, root, site_text):
+        """A scratch repo with the published script, the exporter, a token stub and a bare remote."""
+        repo = os.path.join(root, "repo")
+        for rel in ("bin/publish-site.sh", "bin/export-public.py", "bin/repo-python.sh"):
+            target = os.path.join(repo, rel)
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            shutil.copy(os.path.join(ROOT, rel), target)
+        with open(os.path.join(repo, "bin", "github-token.py"), "w") as handle:
+            handle.write("#!/usr/bin/env python3\nprint('dummy-token')\n")
+        os.chmod(os.path.join(repo, "bin", "github-token.py"), 0o755)
+        os.makedirs(os.path.join(repo, "site"), exist_ok=True)
+        with open(os.path.join(repo, "site", "index.html"), "w") as handle:
+            handle.write(site_text)
+        with open(os.path.join(repo, "site", ".nojekyll"), "w"):
+            pass
+        remote = os.path.join(root, "remote.git")
+        subprocess.run(["git", "init", "-q", "--bare", remote], check=True)
+        seed = os.path.join(root, "seed")
+        os.makedirs(seed, exist_ok=True)
+        subprocess.run(["git", "-C", seed, "init", "-q", "-b", "gh-pages"], check=True)
+        with open(os.path.join(seed, "README.md"), "w") as handle:
+            handle.write("seed\n")
+        subprocess.run(["git", "-C", seed, "add", "README.md"], check=True)
+        subprocess.run(["git", "-C", seed, "-c", "user.name=t", "-c", "user.email=t@local",
+                        "commit", "-q", "-m", "seed"], check=True)
+        subprocess.run(["git", "-C", seed, "push", "-q", remote, "gh-pages"], check=True)
+        return repo, remote
+
+    def run_site_publish(self, repo, remote, work):
+        """Run the real publish-site.sh against the bare remote, returning (rc, output)."""
+        env = dict(os.environ)
+        env.update({"FLEET_FILTER_REPO": repo, "FLEET_FILTER_PAGES_REMOTE": remote,
+                    "FLEET_FILTER_PAGES_WORK": work, "PYTHON": sys.executable})
+        done = subprocess.run(["bash", os.path.join(repo, "bin", "publish-site.sh")],
+                              capture_output=True, text=True, env=env)
+        return done.returncode, done.stdout + done.stderr
+
+    def remote_file(self, remote, path):
+        """Read a file from the gh-pages tip of the bare remote, or None when absent."""
+        done = subprocess.run(["git", "--git-dir", remote, "show", "gh-pages:%s" % path],
+                              capture_output=True, text=True)
+        return done.stdout if done.returncode == 0 else None
+
+    def test_publish_site_publishes_the_rewritten_site(self):
+        """End to end: a site page is mapped by the export table before it reaches gh-pages."""
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, remote = self.scratch_repo(
+                tmp, '<a href="http://%s:8188/">console</a>\n' % ESTATE)
+            code, out = self.run_site_publish(repo, remote, os.path.join(tmp, "work"))
+            self.assertEqual(0, code, out)
+            published = self.remote_file(remote, "index.html")
+            self.assertIsNotNone(published, out)
+            self.assertNotIn(ESTATE, published)
+            self.assertIn("10.20.0.226", published)
+
+    def test_publish_site_refuses_a_forbidden_token_and_leaves_gh_pages_untouched(self):
+        """Run the real publish-site.sh with a site page carrying a credential shape no rewrite maps;
+        it must fail before the commit and gh-pages must still point at its previous revision.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, remote = self.scratch_repo(tmp, "<p>%s</p>\n" % self.BAD_TOKEN)
+            before = subprocess.run(["git", "--git-dir", remote, "rev-parse", "gh-pages"],
+                                    capture_output=True, text=True, check=True).stdout.strip()
+            code, out = self.run_site_publish(repo, remote, os.path.join(tmp, "work"))
+            self.assertNotEqual(0, code, "publish-site published a forbidden site token: %s" % out)
+            self.assertIn("rewrite+verify", out)
+            after = subprocess.run(["git", "--git-dir", remote, "rev-parse", "gh-pages"],
+                                   capture_output=True, text=True, check=True).stdout.strip()
+            self.assertEqual(before, after, "gh-pages moved after a refused site publish")
+
+    def test_publish_site_fails_closed_without_the_exporter(self):
+        """Without the verifier the script refuses rather than publishing unchecked content."""
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, remote = self.scratch_repo(tmp, "<p>clean</p>\n")
+            os.unlink(os.path.join(repo, "bin", "export-public.py"))
+            code, out = self.run_site_publish(repo, remote, os.path.join(tmp, "work"))
+            self.assertNotEqual(0, code, out)
+            self.assertIn("export-public.py", out)
+
+
+@unittest.skipUnless(exporter_present(), "the exporter is not published; this test covers it only")
 class SourceLiteralTest(unittest.TestCase):
     """This file's own source has to survive the export's rewrite (friction item 92).
 

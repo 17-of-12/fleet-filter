@@ -111,8 +111,21 @@ elif head -c 4 "$TOKEN_SOURCE" | grep -q '^ghs_' &&
 fi
 if [ "$NEED_TOKEN" = 1 ]; then
     note "${TOKEN_FILE} is absent or older than ${TOKEN_MAX_AGE}s; minting a fresh installation token"
-    "${REPO}/bin/github-token.py" >"${TOKEN_FILE}.new" || die "could not mint a GitHub token"
-    chmod 600 "${TOKEN_FILE}.new" && mv "${TOKEN_FILE}.new" "$TOKEN_FILE"
+    # Q4-03/FF-L1: the token must never land in a file the group or others can read, even for the
+    # moment it takes to mint. The redirect creates the file before github-token.py writes anything,
+    # so umask 077 applies inside a subshell - the tightened umask cannot leak into the rest of the
+    # script - and a mint that fails partway removes its residue instead of leaving a partial token
+    # file (readable under whatever umask the session happened to carry) behind the die.
+    ( umask 077; "${REPO}/bin/github-token.py" >"${TOKEN_FILE}.new" ) \
+        || { rm -f "${TOKEN_FILE}.new"; die "could not mint a GitHub token"; }
+    # chmod, not only umask: a `.new` left behind by an older version of this script could exist
+    # with 644, and a redirect truncates a file without changing its mode.
+    if chmod 600 "${TOKEN_FILE}.new"; then
+        mv "${TOKEN_FILE}.new" "$TOKEN_FILE"
+    else
+        rm -f "${TOKEN_FILE}.new"
+        die "could not secure the freshly minted token"
+    fi
 fi
 # Whatever the mint left behind, the file that now holds the token is what the publisher is
 # handed: the new path once it holds a token, the legacy one only until something mints.
