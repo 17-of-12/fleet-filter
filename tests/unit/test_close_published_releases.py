@@ -244,6 +244,7 @@ class NetworkReads(unittest.TestCase):
         """A urlopen answer: a JSON body for json.load and the status delete_branch returns."""
 
         def __init__(self, payload, status=200):
+            """Hold the JSON body the caller will read and the status code it will see."""
             self.body = json.dumps(payload).encode()
             self.status = status
 
@@ -252,9 +253,11 @@ class NetworkReads(unittest.TestCase):
             return self.body
 
         def __enter__(self):
+            """Yield self, so `with urlopen(...)` works the way the module uses it."""
             return self
 
         def __exit__(self, *_exc):
+            """Close quietly; the client never raises out of the with-block."""
             return False
 
     def _route(self, pages):
@@ -262,6 +265,7 @@ class NetworkReads(unittest.TestCase):
         asked = []
 
         def urlopen(request, timeout=30):
+            """Answer one API call from the table, recording the method and URL it was asked for."""
             if request.full_url not in pages:
                 raise AssertionError("unexpected request: %s" % request.full_url)
             asked.append((request.get_method(), request.full_url))
