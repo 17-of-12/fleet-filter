@@ -436,10 +436,20 @@ def tally_line(rows, spool, victim_log, drains):
     """
     counts = session_counts(rows, spool, drains)
     mismatched = [row["seq"] for row in rows if row.get("wire_ok") is False]
-    return ("claims recorded: %d (spool now holds %d) | victims lines: %d | drains: %d"
-            " | wire mismatches: %s"
+    # `mismatched or "none"` folded two answers into one word. An empty list means either "nothing
+    # disagreed" or "nothing was compared", and `wire_check` above sets every non-RAW row to None
+    # precisely when there is no victim log to compare - so a session that never ran the wire check
+    # published "wire mismatches: none" and read as a clean one. Pull request #215's stage 2 counted
+    # it: 39 rows in the deploy session, all of them wire_ok null (the copied victim log is 0 bytes),
+    # and the manifest still said none. Name the third answer instead of shipping the passing one.
+    checked = [row for row in rows if row.get("wire_ok") is not None]
+    if checked:
+        wire = "wire mismatches: %s" % (mismatched or "none")
+    else:
+        wire = "wire mismatches: not run (no victim log)"
+    return ("claims recorded: %d (spool now holds %d) | victims lines: %d | drains: %d | %s"
             % (counts["claims_recorded"], counts["claims_in_spool"], len(victim_log.splitlines()),
-               len(drains), mismatched or "none"))
+               len(drains), wire))
 
 
 def probes_source(args):
