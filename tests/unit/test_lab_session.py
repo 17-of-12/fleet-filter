@@ -373,7 +373,9 @@ class VictimLog(unittest.TestCase):
         self.assertNotIn(False, [r.get("wire_ok") for r in checked],
                          "the session that shipped [6, 7, 10] must now ship none")
         self.assertTrue(LAB.tally_line(checked, {"copied": [], "recorded": []}, "", []).
-                        endswith("wire mismatches: none"))
+                        endswith("wire mismatches: not run (no victim log)"),
+                        "an empty victim log is not a clean wire check: PR #215's stage 2 counted 39 "
+                        "rows all wire_ok null while the shipped record said `none`")
 
     def test_a_log_that_exists_still_answers_served_inline_or_absent(self):
         """The empty-log branch must not swallow the three real answers wire_check is built to give."""
