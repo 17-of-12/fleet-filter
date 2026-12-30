@@ -174,6 +174,8 @@ SCRATCH_PREFIXES = (
     ("ff-istext", "tests/unit/test_export_policy.py"),
     ("ff-stamp", "tests/unit/test_export_policy.py"),
     ("ff-store-comments", "tests/unit/test_exploit_upstream.py"),
+    ("publish-policies", "tests/unit/test_publish_policies.py"),
+    ("webtree-scan-host", "tests/unit/test_webtree_scan_host.py"),
     # friction-205's provenance cases stage a moved store, a rendered tree and a tampered artefact in
     # TemporaryDirectory prefixes of their own; the friction-213 gate (test_prune_scratch.py re-derives
     # every prefix the sources write and fails on one the reaper cannot name) is what they were missing.

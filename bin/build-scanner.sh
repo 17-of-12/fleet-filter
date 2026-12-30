@@ -178,10 +178,14 @@ echo "  ruleset compiles:     /opt/fleet-filter/rules/fleet-filter.yar"
 AUDIT_JSON="$BUILD_DIR/smoke-report.json"
 # webtree-audit.py exits 0 (nothing flagged), 10 (something to review) or 11 (something quarantined).
 # The fixture tree deliberately contains quarantined files, so 11 is the expected result here; only an
-# exit code outside that documented set means the audit itself broke.
+# exit code outside that documented set means the audit itself broke. The run carries the same
+# least-privilege flags bin/webtree-scan-host.sh generates (M3 hardening), so the smoke test proves
+# the image works under them too; the state file goes to /tmp because the image's own directories are
+# root-owned and the container now runs as the non-root user 985.
 set +e
-$PODMAN run --rm --network=none "$TAG" /opt/fleet-filter/fixtures \
-    --json - --quiet --full > "$AUDIT_JSON" 2>/dev/null
+$PODMAN run --rm --network=none --cap-drop=ALL --read-only --tmpfs /tmp \
+    --security-opt=no-new-privileges "$TAG" /opt/fleet-filter/fixtures \
+    --json - --quiet --full --state /tmp/webtree-smoke.state.json > "$AUDIT_JSON" 2>/dev/null
 AUDIT_RC=$?
 set -e
 if [[ "$AUDIT_RC" -gt 11 ]]; then
@@ -269,5 +273,12 @@ PY
 
 if [[ "$NO_PUSH" -eq 0 && -z "$IMAGE_DIGEST" ]]; then
     echo "warning: push succeeded but no registry digest was recorded" >&2
+fi
+# The digest record bin/webtree-scan-host.sh reads to pin image selection (M3 hardening). Written
+# only when a digest exists, so a --no-push build never leaves a record pointing at an image no host
+# store can hold; hosts install this file at the runtime.image_digest_record path in config.yaml.
+if [[ -n "$IMAGE_DIGEST" ]]; then
+    printf '%s@%s\n' "${TAG%:*}" "$IMAGE_DIGEST" > "${DIST_DIR}/fleet-filter-scanner.digest"
+    echo "digest record: ${DIST_DIR}/fleet-filter-scanner.digest"
 fi
 echo "done: $TAG"

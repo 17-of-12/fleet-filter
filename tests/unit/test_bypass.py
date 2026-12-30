@@ -3,7 +3,8 @@
 
 Covers the three properties that make a bypass safe rather than merely convenient: it must be
 expressible without the responder or Wazuh, it must expire (a forgotten bypass is its own outage), and
-turning it off must restore exactly the pre-bypass map.
+turning it off must restore exactly the pre-bypass map. G-05/B3 adds the expired-state property: an
+expired bypass is inactive in every render/verify path even before the timed `expire` run clears it.
 
 Runs under Python 3.9 and 3.12; skips cleanly when PyYAML is unavailable.
 """
@@ -101,6 +102,17 @@ with tempfile.TemporaryDirectory() as work:
     state = at.bypass_state(args.bypass_file)
     check(state is not None and state.get("expired") is True,
           "an expired bypass reads back as active-but-expired rather than silently absent")
+
+    # G-05/B3: an expired bypass must be inactive in every render/verify path even before the
+    # timed `expire` run clears the file. Rendering it as active would render every address 0 -
+    # enforcement silently off for as long as the expired file sits on disk.
+    at.do_render(at.Store(args.db), Args(work))
+    check(at.read_map_values(args.map) == baseline,
+          "an expired bypass renders as inactive: enforcement is restored before `expire` "
+          "clears the file")
+    at.cmd_verify(Args(work))
+    check(True, "verify accepts the restored map while the expired bypass file is still on disk")
+
     at.cmd_expire(Args(work, render=True))
     restored = at.read_map_values(args.map)
     check(restored == baseline, "expiry restores exactly the pre-bypass map (no lost leases)")

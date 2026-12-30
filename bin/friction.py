@@ -303,7 +303,10 @@ def invocations(line):
     Real --repro values are compound as often as not - `d=$X; git archive HEAD | tar -x -C $d;
     /usr/bin/python3 $d/tests/test_x.py` is how friction-116 filed its proof, and the file that matters
     is in the last command - so every command in the line is read, not only the first. A `VAR=value`
-    prefix is dropped, because the assignment is not the program the shell runs.
+    prefix is dropped, because the assignment is not the program the shell runs. (Q4-02 changed what
+    happens to such a line afterwards: it is judged by the readers below and then refused for
+    execution by `repro_argv`, which runs one command with no shell. The readers still read every
+    command, because a refusal should still say what was wrong with the line.)
     """
     found = []
     for words in _segments(line):
@@ -477,6 +480,123 @@ def proof_fault(repro):
     return invocation_fault(repro) or pattern_fault(repro)
 
 
+# What a --repro is allowed to be (Q4-02, security remediation 2026-12-30).
+#
+# The stored reproduction used to go to the shell twice: `add` ran it with `shell=True` at filing
+# time, and the gate re-ran the stored string the same way on a timer, in whatever directory the
+# record named. A proof line was therefore a shell program in its own right - a pipe, a redirect or
+# a `;` chain ran with the gate's privileges, `$(...)` ran again at re-execution time, and a
+# `proof.cwd` outside the tree moved all of it anywhere on the host. The rule now: one command, no
+# shell. The line is tokenised into argv and executed directly; anything carrying shell control
+# flow is not a command this tool runs. `repro_argv` is the single reader both the adder and the
+# gate ask, `FLEET_FILTER_FRICTION_FORCE` does not reach it (the shell is gone from the execution
+# path, so there is nothing to force through it), and the directory is restricted by `inside_repo`.
+#
+# The characters below are the shell's control flow. Outside a quoted word each one would change
+# what the line means once the shell is gone - a chain, a redirect, a substitution, an expansion -
+# so a token carrying one unquoted is refused rather than run with its meaning quietly altered.
+SHELL_CONTROL = "|&;()<>`$"
+
+
+def _unquoted_control(text):
+    """The first shell control character in one raw token that sits outside quotes, else "".
+
+    `text` is one word of a `shlex.split(..., posix=False)` result - quotes still on it - so the
+    scanner can tell a `|` the shell would act on from a `|` inside `'...'`, which is only text the
+    program receives. A backslash escapes the next character outside quotes and inside double
+    quotes, the way bash does it; inside single quotes every character is literal, so only the
+    closing quote ends them.
+    """
+    quote = None
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if quote:
+            if char == "\\" and quote == '"':
+                index += 2
+                continue
+            if char == quote:
+                quote = None
+        elif char in ("'", '"'):
+            quote = char
+        elif char == "\\":
+            index += 2
+            continue
+        elif char in SHELL_CONTROL:
+            return char
+        index += 1
+    return ""
+
+
+def repro_argv(repro):
+    """The `(argv, env)` a --repro runs as, or None when it is not one safe command (Q4-02).
+
+    None means: empty, unbalanced quoting, any shell control character outside a quoted word
+    (a pipe, a chain, a redirect, a substitution, an expansion or a grouping - see
+    `SHELL_CONTROL`), or a shell asked to run a command string (`sh -c '...'` would put a shell
+    back inside the proof, which is the thing this rule removes). Leading `NAME=value` words are
+    the environment the command runs with, not arguments: they are lifted out and returned as
+    `env`, because with no shell the program the line names is the first word that is not an
+    assignment. A quoted control character is text, not syntax: `grep -c 'a|b' file` is one
+    command whose pattern holds a pipe, and it passes.
+    """
+    if not repro or not repro.strip():
+        return None
+    try:
+        raw = shlex.split(repro, posix=False)
+        words = shlex.split(repro)
+    except ValueError:
+        return None
+    if not raw or not words:
+        return None
+    for token in raw:
+        if _unquoted_control(token):
+            return None
+    if os.path.basename(words[0]) in SHELL_NAMES and "-c" in words[1:]:
+        return None
+    env = {}
+    while words and ASSIGN_PREFIX.match(words[0]):
+        name, _, value = words.pop(0).partition("=")
+        env[name] = value
+    if not words:
+        return None
+    return words, env
+
+
+def inside_repo(path, root=None):
+    """Whether `path` resolves inside the repository tree, by the filesystem's own answer.
+
+    Q4-02 restricts where a proof runs and where its `proof.cwd` may point to both sides go
+    through `realpath`, so a symlink or a `..` cannot smuggle a directory outside the tree past
+    the check, and the repository root itself counts as inside. A path that cannot be resolved is
+    outside.
+    """
+    root = os.path.realpath(root or REPO)
+    try:
+        resolved = os.path.realpath(path)
+    except (OSError, ValueError):
+        return False
+    return resolved == root or resolved.startswith(root + os.sep)
+
+
+def run_repro(parsed, timeout=120):
+    """Run one `repro_argv` result without a shell, and report what it exited with.
+
+    A program that is not there answers the status the shell would have given it - 127 for no such
+    command, 126 for not executable - because a tool the host does not have is itself the obstacle
+    a lane reports (the rule `invocation_fault` already follows), not a crash in the adder. A
+    timeout is left to propagate, as it always was.
+    """
+    words, env = parsed
+    try:
+        return subprocess.run(words, capture_output=True, text=True, timeout=timeout,
+                              env=dict(os.environ, **env))
+    except FileNotFoundError:
+        return subprocess.CompletedProcess(words, 127, "", "%s: command not found\n" % words[0])
+    except PermissionError:
+        return subprocess.CompletedProcess(words, 126, "", "%s: permission denied\n" % words[0])
+
+
 # The most of one artifact the ledger keeps, in bytes (friction-228). The fold rewrites an entire record
 # on every decision and every action, so an uncapped capture puts the size of the cited file into every
 # later revision of it: a 40 MB log reported once would be re-written on every action taken on it. Past
@@ -533,10 +653,15 @@ def add(lane, what, kind="tool", where="", cve="", state=None, repro=None, artif
     interpreter with `invocation_fault`, friction-209 the search pattern with `pattern_fault`; both are
     reached through `proof_fault`), because an exit status from a command that could not run its own file,
     or from a pattern that cannot match the code it quotes, is not evidence about the subject reported.
-    FLEET_FILTER_FRICTION_FORCE files either way and records the reason as `proof.fault`.
+    FLEET_FILTER_FRICTION_FORCE files either way and records the reason as `proof.fault` - but it does
+    not reach the Q4-02 execution rule: the command has to be one safe argv command (`repro_argv`) run
+    without a shell, from a directory inside the repository tree, and no force files it otherwise.
 
     The directory the command ran in is stored as `proof.cwd`: a relative path in the command names the
-    file that was there, so a gate that later re-runs the proof has to run it here to judge the same claim.
+    file that was there, so a gate that later re-runs the proof has to run it here to judge the same
+    claim. Because the gate re-runs it on a timer, the directory has to be inside the repository tree
+    (Q4-02): a report filed from outside is refused rather than stored with a `proof.cwd` the gate
+    would have to run in.
 
     The file the report describes is captured into `artifact` for the same reason (friction-228): a report
     about `tmp/review-204/structure.txt` is a report about a file the next pull request overwrites, and
@@ -565,8 +690,23 @@ def add(lane, what, kind="tool", where="", cve="", state=None, repro=None, artif
             raise SystemExit(
                 "friction: the reproduction command cannot be the evidence for this report - do not file "
                 "it.\n  command: %s\n  why:     %s" % (repro, fault))
-        done = subprocess.run(repro, shell=True, capture_output=True, text=True, timeout=120)
-        proof = {"repro": repro, "exit": done.returncode, "cwd": os.getcwd(),
+        # Q4-02: one command, no shell, inside the tree. Judged before anything is executed, the same
+        # way the fault above is: a line the shell would have chained, redirected or substituted is
+        # not run in any form, forced or not, and nothing outside it is created.
+        parsed = repro_argv(repro)
+        if parsed is None:
+            raise SystemExit(
+                "friction: the reproduction command is not one command that can run without a shell - "
+                "no pipes, chains, redirects, substitutions, expansions or unbalanced quoting. File the "
+                "single command that fails (a script file runs as `bash path/to/script.sh`, not "
+                "`bash -c '...'`).\n  command: %s" % repro)
+        cwd = os.getcwd()
+        if not inside_repo(cwd):
+            raise SystemExit(
+                "friction: the report was filed from %s, outside the repository tree; a proof runs and "
+                "is re-run by the gate inside the project, so file it from within the checkout" % cwd)
+        done = run_repro(parsed)
+        proof = {"repro": repro, "exit": done.returncode, "cwd": cwd,
                  "output": (done.stdout + done.stderr).strip().splitlines()[:2]}
         if done.returncode == 0 and not os.environ.get("FLEET_FILTER_FRICTION_FORCE"):
             raise SystemExit(
@@ -749,8 +889,10 @@ def main(argv=None):
     adder.add_argument("--what", required=True)
     adder.add_argument("--where", default="")
     adder.add_argument("--repro", default=None,
-                       help="the command that fails; run and recorded with its exit status, and refused if it "
-                            "passes or cannot execute the file it names (friction-117)")
+                       help="the command that fails; one command run as argv with no shell (no pipes, "
+                            "chains, redirects or substitutions - Q4-02), recorded with its exit status, "
+                            "and refused if it passes, cannot execute the file it names (friction-117), "
+                            "or is filed from outside the repository tree")
     adder.add_argument("--artifact", default="",
                        help="the file this report was written from; captured into the record (up to "
                             "%d bytes) so its numbers stay checkable after the file changes - the path "

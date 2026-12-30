@@ -14,9 +14,18 @@ it next.
 Every rendered file is validated by the gateway's own parser before it is published. A policy that
 fails there would be a restart loop on the host that fetched it, discovered at the worst moment.
 
+The renderer and the hosts table are inputs like any other (M5/A1): the hardened policy-publish unit
+names them through `--renderer` and `--hosts` at root-owned installed paths, and when either flag is
+given the checkout is never consulted for it - a write into the working tree cannot swap the code
+that renders a signed policy. The repository defaults (`$FLEET_FILTER_REPO` or this file's tree) are
+kept for the standalone CLI and the tests, which render from a checkout on purpose.
+
 Usage:
     publish-policies.py --out /var/lib/fleet-filter/publish
     publish-policies.py --out /tmp/pub --hosts config/hosts.yaml --binary path/to/gateway
+    publish-policies.py --out /var/lib/fleet-filter/publish \
+        --renderer /usr/local/lib/fleet-filter/bin/render-topology.py \
+        --hosts /etc/fleet-filter/hosts.yaml
 """
 
 import argparse
@@ -38,9 +47,14 @@ RENDERER = REPO / "bin" / "render-topology.py"
 DEFAULT_BINARY = Path.home() / ".cache" / "fleet-filter-gateway" / "target" / "release" / "fleet-filter-gateway"
 
 
-def load_renderer():
-    """Import bin/render-topology.py, whose name is not a valid module identifier."""
-    spec = importlib.util.spec_from_file_location("render_topology", RENDERER)
+def load_renderer(path):
+    """Import the renderer at `path`, whose file name is not a valid module identifier.
+
+    The path is given, never discovered: an explicit `--renderer` is the installed root-owned copy,
+    and nothing here falls back to the checkout for it, so a working-tree edit cannot become the code
+    that renders a signed policy (M5/A1).
+    """
+    spec = importlib.util.spec_from_file_location("render_topology", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -69,7 +83,10 @@ def validate(text, binary):
 def main(argv=None):
     """Render, validate, and write each host's policy plus a manifest of what was published."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--hosts", default=str(REPO / "config" / "hosts.yaml"))
+    parser.add_argument("--hosts", default=str(REPO / "config" / "hosts.yaml"),
+                        help="the hosts table; the unit passes the installed root-owned copy")
+    parser.add_argument("--renderer", default=str(RENDERER),
+                        help="the renderer module; the unit passes the installed root-owned copy")
     parser.add_argument("--out", required=True)
     parser.add_argument("--binary", default=str(DEFAULT_BINARY))
     parser.add_argument("--signing-key", type=Path, default=None,
@@ -81,7 +98,7 @@ def main(argv=None):
     import yaml
 
     table = yaml.safe_load(Path(args.hosts).read_text()) or {}
-    renderer = load_renderer()
+    renderer = load_renderer(args.renderer)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
 

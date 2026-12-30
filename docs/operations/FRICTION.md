@@ -34,6 +34,15 @@ and refuses the report if it exits 0. The first day of this channel produced 41 
 which 85% described something the tree had already fixed - a session reporting what it read rather than
 what stopped it. A report whose command now passes is not a defect, so it never enters the ledger.
 
+The command runs **as argv, with no shell** (Q4-02). The stored proof is re-run by the gate on a timer,
+so a proof line that is a shell program in its own right - a pipe, a `;`/`&&` chain, a redirect, a
+`$(...)` substitution, an unquoted `$VAR`, a grouping, or `sh -c '...'` - is refused at filing and
+answered "cannot judge" at re-execution; `FLEET_FILTER_FRICTION_FORCE` does not reach this rule, because
+the shell is gone from the execution path. One command only: `bash path/to/script.sh`, never
+`bash -c '...'`. A control character **inside quotes** is text, not syntax: `grep -c 'a|b' file` is one
+command whose pattern holds a pipe, and it passes. Leading `NAME=value` words run as the command's
+environment, the way the shell would have passed them.
+
 It refuses a second thing, and for the same reason (friction-117): **a command that cannot execute the
 file it names**. Item 114 was accepted on `--repro
 <repository>/.venv/bin/python bin/check.sh --all` - a bash script handed to CPython,
@@ -51,6 +60,11 @@ The record also stores **where** the command ran, as `proof.cwd`, because "this 
 reproduces" is a claim about a directory as much as a command: a relative path in the repro means the
 file that was there, not whatever the repository root holds today. The gate re-runs the stored command in
 that directory before it closes an item, and spends at most three re-runs a pass on a long queue.
+Because the gate re-runs it unattended, the directory is restricted to the repository tree (Q4-02): a
+report filed from outside the checkout is refused rather than stored with a `proof.cwd` the gate would
+have to run in. At re-execution the recorded directory is resolved with `realpath` and refused if it
+points outside the tree - a symlink or a `..` cannot smuggle the gate somewhere else - and "cannot
+judge" there leaves the item alone, the way a timeout does.
 
 And it stores the **file** the report was written from, as `artifact` (friction-228): `--artifact path`, or
 when that is omitted, the path half of `--where`. Item 227 quoted "(11 functions, no header text)" from
@@ -62,13 +76,16 @@ and up to 64 KiB of its text (`FLEET_FILTER_FRICTION_ARTIFACT_MAX`). An `--artif
 found unreadable is refused, the way a `--repro` that exits 0 is; a `--where` whose path is merely absent
 - most of them name a unit or a command - still files, with an empty `artifact`.
 
-What is deliberately **not** refused: a command line the tool cannot read (unbalanced quoting), a program
-that is not an interpreter (`pytest`, `make`, a script run directly - its arguments are not its own
-source), a program it cannot see through (`sudo python3 x`, `timeout 60 python3 x`, `(python3 x)` - the
-name it reads is `sudo`, `timeout`, `(python3`, so the interpreter behind it is unknown), the file a
-redirect writes when it is written apart from its operator (`python3 2> err.log x.py` is read as running
-`err.log`), and an exit 127 or 126, because a tool the host does not have or a script nobody made
-executable is itself the obstacle a lane reports. Refusing those would hide the finding behind the report.
+What is deliberately **not** refused: a program that is not an interpreter (`pytest`, `make`, a script
+run directly - its arguments are not its own source), a program it cannot see through (`sudo python3 x`,
+`timeout 60 python3 x` - the name it reads is `sudo`, `timeout`, so the interpreter behind it is
+unknown), and an exit 127 or 126, because a tool the host does not have or a script nobody made
+executable is itself the obstacle a lane reports. Refusing those would hide the finding behind the
+report. What **is** refused, on top of the shell-control rule above: a command line the tool cannot read
+(unbalanced quoting), a line carrying shell control flow outside quotes (Q4-02 - the `(python3 x)`
+grouping and the `2> err.log` redirect included, since both are shell syntax, not arguments), and a
+report filed from a directory outside the repository tree, or re-run with a `proof.cwd` that resolves
+outside it.
 | read | `bin/friction.py list`, `bin/friction.py show N`, `bin/friction-report.py --recurring` | the digest, and the decision lane |
 | decide | `bin/friction-review.sh` | a bounded agent session, once every two hours |
 | queue | `bin/friction-dispatch.py` | the timer, from whatever was accepted |

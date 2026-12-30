@@ -94,6 +94,23 @@ def write_script(path, body):
     return path
 
 
+def seed_git_checkout(path, seed="seed\n"):
+    """Turn a scratch directory into a git checkout with one committed seed file.
+
+    FF-02/A2: the dispatcher verifies the tree state and HEAD before it invokes the installer with
+    sudo, so the scratch repositories the install tests drive are real (tiny) checkouts. The seed
+    file is what a test edits to make the tree dirty and commits to make a clean change. Named
+    apart from `git_checkout` below, which builds a measurement fixture in a different shape.
+    """
+    path = Path(path)
+    subprocess.run(["git", "init", "-q", str(path)], check=True)
+    (path / "seed.txt").write_text(seed)
+    subprocess.run(["git", "-C", str(path), "add", "seed.txt"], check=True)
+    subprocess.run(["git", "-C", str(path), "-c", "user.email=t@example.com",
+                    "-c", "user.name=t", "commit", "-qm", "seed"], check=True)
+    return path
+
+
 def write_python(path, body):
     """Write an executable stand-in helper: a lane runs these through the interpreter, not through bash."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -1818,7 +1835,7 @@ class RuntimeInstall(unittest.TestCase):
         """A scratch repository whose install-runtime.sh records installs and answers --check."""
         self.state = scratch()
         self.addCleanup(shutil.rmtree, str(self.state), True)
-        self.repo = fake_checkout(self.state, "exit 0\n")
+        self.repo = seed_git_checkout(fake_checkout(self.state, "exit 0\n"))
         self.log = Path(self.state) / "installs.log"
         self.differs = Path(self.state) / "differs"
         self.differs.write_text("1")
@@ -1839,6 +1856,37 @@ class RuntimeInstall(unittest.TestCase):
         self.assertIsNone(DISPATCH.install_runtime(repo=str(self.repo), state=str(self.state)))
         self.assertEqual(self.log.read_text().splitlines(), ["install"],
                          "a matching install was re-run")
+
+    def test_a_dirty_edit_blocks_the_install(self):
+        """FF-02/A2: an uncommitted working-tree edit is pending work, not a reason to install.
+
+        The differs flag says the installed copy is stale, but the tree the installer would copy from
+        carries an edit nobody committed - so the installer never runs and the answer is `pending`.
+        """
+        (self.repo / "seed.txt").write_text("an edit nobody committed\n")
+        outcome = DISPATCH.install_runtime(repo=str(self.repo), state=str(self.state))
+        self.assertEqual("pending", outcome["status"], outcome)
+        self.assertIn("uncommitted", outcome["detail"], outcome)
+        self.assertFalse(self.log.exists(), "the installer ran over a dirty working tree")
+
+    def test_a_clean_committed_change_installs(self):
+        """The same difference with the edit committed is the case the install exists for."""
+        (self.repo / "seed.txt").write_text("committed change\n")
+        subprocess.run(["git", "-C", str(self.repo), "-c", "user.email=t@example.com",
+                        "-c", "user.name=t", "commit", "-aqm", "a committed change"], check=True)
+        outcome = DISPATCH.install_runtime(repo=str(self.repo), state=str(self.state))
+        self.assertEqual("installed", outcome["status"], outcome)
+        self.assertEqual(["install"], self.log.read_text().split())
+
+    def test_a_tree_without_a_head_is_refused(self):
+        """A checkout whose HEAD cannot be read is not installed from: the sudo install has nothing
+        committed to point at."""
+        bare = Path(self.state) / "bare"
+        bare.mkdir()
+        subprocess.run(["git", "init", "-q", str(bare)], check=True)
+        outcome = DISPATCH.install_runtime(repo=str(bare), state=str(self.state))
+        self.assertEqual("refused", outcome["status"], outcome)
+        self.assertFalse(self.log.exists(), "the installer ran over a tree without a HEAD")
 
     def test_a_repository_without_the_installer_is_not_a_failure(self):
         """The published tree carries no installer state; a checkout without it asks nothing."""
@@ -1897,6 +1945,9 @@ class RuntimeInstallFollowsEachItem(unittest.TestCase):
         write_script(self.repo / "bin" / "install-runtime.sh",
                      self.INSTALLER.format(state=self.state))
         write_script(self.repo / "bin" / "selector.py", "import sys\nsys.exit(1)\n")
+        # FF-02/A2: the pass verifies the tree state before it installs, so the scratch checkout is a
+        # real (tiny) git checkout. No lane here edits a tracked file, so it stays clean throughout.
+        seed_git_checkout(self.repo)
 
     def replace(self, script, body):
         """Swap one lane script's body, so a test can say what that lane did."""
@@ -1950,6 +2001,30 @@ class RuntimeInstallFollowsEachItem(unittest.TestCase):
         self.assertNotIn("runtime", outcomes[0], outcomes[0])
         self.assertFalse(self.log.exists(),
                          "a lane that failed installed the runtime anyway: %s" % printed.getvalue())
+
+    def test_a_failed_lane_leaving_dirty_edits_blocks_the_empty_pass_install(self):
+        """FF-02/A2: a failed lane's uncommitted leftover is pending work, not a reason to install.
+
+        The lane edits a tracked file and then fails, leaving the working tree dirty; the pass-end
+        install the maintenance lane would otherwise run finds the tree uncommitted and waits for the
+        edit's commit instead of shipping it with sudo.
+        """
+        self.replace("bin/pr-review-worker.sh",
+                     'echo "a half-finished edit" >> "$FLEET_FILTER_REPO/seed.txt"\nexit 4\n')
+        order = DISPATCH.Order(items=[DISPATCH._entry("schedule", "pr-review", "scheduled: test")],
+                               skipped=[], notes=[])
+        with mock.patch.dict(os.environ, lane_env(self.repo, self.state)), \
+                contextlib.redirect_stdout(io.StringIO()) as printed:
+            code, outcomes, why = DISPATCH.run_order(order, repo=str(self.repo),
+                                                     state=str(self.state), lanes={"pr-review"})
+        self.assertEqual(1, code, why)
+        self.assertFalse(self.log.exists(),
+                         "a dirty leftover was installed: %s" % printed.getvalue())
+        # The empty maintenance pass: same checkout, dirty leftover, and the install still refuses.
+        outcome = DISPATCH.install_runtime(repo=str(self.repo), state=str(self.state))
+        self.assertEqual("pending", outcome["status"], outcome)
+        self.assertFalse(self.log.exists(),
+                         "the empty pass installed over the dirty leftover: %s" % printed.getvalue())
 
     def test_a_worker_only_pass_still_installs_nothing(self):
         """The policy the pass-end call enforced is the policy the per-item call keeps."""

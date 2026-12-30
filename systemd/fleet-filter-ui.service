@@ -25,6 +25,12 @@ Environment=PT_UI_PORT=8735
 # Y2: the write path is enabled here. Without this flag the console renders no controls and
 # answers POSTs with 403, which is the deployed default for every other host.
 Environment=PT_UI_ALLOW_ACTIONS=yes
+# C1 (G-01/M2): shared proxy secret the app checks in X-Fleet-Proxy-Secret before it believes the
+# identity headers Apache forwards. Apache sends the same value from a root-only include (see
+# apache/fleet-filter-ui.conf). Provision it as /etc/fleet-filter-ui/proxy-secret, root:agent 0640;
+# if the file is missing the console still serves read-only pages and /health, and refuses every
+# action request rather than silently trusting forwarded headers.
+Environment=PT_UI_PROXY_SECRET_FILE=/etc/fleet-filter-ui/proxy-secret
 ExecStart=/home/agent/projects/Fleet-Filter/.venv/bin/python web/app.py --bind 127.0.0.1
 # The app re-reads cache.db on every request, so a reload is only needed for code or environment
 # changes; the hook exists so `systemctl reload` is not a hard error.

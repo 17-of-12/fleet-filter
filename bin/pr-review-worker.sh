@@ -284,7 +284,8 @@ contradicts the code, a check that cannot run on this host - record it at that m
   bin/friction.py add --lane review --cve CVE --kind gate --what "..." --where "path:line" \
     --repro "<the command that fails>"
 
-The adder runs --repro and refuses the report unless it fails, so a report carries its evidence. Report
+The adder runs --repro (as argv, with no shell - one command only: no pipes, chains, redirects or
+`$(...)`, Q4-02) and refuses the report unless it fails, so a report carries its evidence. Report
 the obstacle that cost you the most time, once, when it happens; the cap is three per two hours.
 
 Do not save it for the end of the review. This loop runs unattended: a decision session rules on these

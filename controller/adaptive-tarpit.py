@@ -779,6 +779,22 @@ def bypass_state(path, now=None):
     return dict(state, expired=False)
 
 
+def effective_bypass(path, now=None):
+    """G-05/B3: the bypass state as the render and verify paths must see it.
+
+    `bypass_state` reports an expired bypass as active-but-expired so `cmd_expire` can clear it
+    and the audit can say it lapsed; enforcement must not wait for that timed run. An expired
+    bypass is *inactive* the moment its TTL passes: rendering it as active renders every address
+    as 0 - a silent, map-wide shutdown of enforcement that lasts until the next `expire` fires.
+    Malformed files still raise through `bypass_state`, because a bypass that cannot be read is
+    not a bypass that can be assumed off.
+    """
+    state = bypass_state(path, now)
+    if state and state.get("expired"):
+        return None
+    return state
+
+
 def write_bypass(path, state):
     """Persist the bypass atomically so a reader never sees a half-written intent.
 
@@ -1160,8 +1176,11 @@ def cmd_verify(args):
         max_tarpit = args.max_tarpit
     # E5: while a bypass is active the correct map is the bypassed one, so verify must reproduce
     # the same view render does - otherwise the health check cries wolf during an incident.
+    # G-05/B3: `effective_bypass`, not `bypass_state` - an expired bypass renders as inactive in
+    # this path exactly as it does in `do_render`, so verify never expects an all-zero map the
+    # next render is about to restore.
     expected_body = render_map(store.active(), load_allowlist(args.allowlist), max_tarpit,
-                               bypass=bypass_state(getattr(args, "bypass_file", DEFAULT_BYPASS)))
+                               bypass=effective_bypass(getattr(args, "bypass_file", DEFAULT_BYPASS)))
     expected = read_map_values_from_body(expected_body)
     if not os.path.exists(args.map):
         raise Error("map %s is missing but the store has %d entries" % (args.map, len(expected)))
@@ -1222,6 +1241,12 @@ def parse_spool_claim(raw):
     same source extend one lease instead of creating N rows). `ttl` stays None when the
     producer omits it, which is the signal to use the verdict's policy TTL - the producer
     observes, the controller decides how long a verdict lasts.
+
+    S-01/B4: every field is type-checked here, not only the ones this function happens to
+    interpret. A non-integer `ttl` (or a non-string `source`/`author`/`claim_key`/`ip`/
+    `verdict`) used to escape this function and raise inside `Store.claim` - outside the
+    per-claim handler in `cmd_drain_spool` - which aborted the whole drain run: the poison
+    file stayed in the queue, later files were never processed, and the render never ran.
     """
     if not isinstance(raw, dict):
         raise Error("claim must be a JSON object, got %s" % type(raw).__name__)
@@ -1236,17 +1261,37 @@ def parse_spool_claim(raw):
     ip = raw.get("subject_ip") or raw.get("ip")
     if not ip:
         raise Error("claim is missing subject_ip")
+    if not isinstance(ip, str):
+        raise Error("subject_ip must be a string, got %s" % type(ip).__name__)
     validate_ip(ip)
     verdict = raw.get("verdict") or "suspect"
-    if verdict not in DEFAULT_TTL:
+    if not isinstance(verdict, str) or verdict not in DEFAULT_TTL:
         raise Error("verdict must be one of %s" % ", ".join(sorted(DEFAULT_TTL)))
+    # S-01/B4: the string fields reach SQLite bindings and the audit output; a non-string
+    # there raises outside the per-claim handler and aborts the drain (see the docstring).
+    for field in ("source", "author", "claim_key"):
+        value = raw.get(field)
+        if value is not None and not isinstance(value, str):
+            raise Error("%s must be a string, got %s" % (field, type(value).__name__))
+    # S-01/B4: `ttl` is arithmetic (`created_at + ttl`), so it must be an integer count of
+    # seconds. A string, a float, a bool or a negative value is a poison file, not a lease:
+    # `int("600")` would happily honour a producer's typo with a lease of the wrong length,
+    # and `int(6.5)` would silently truncate one. `Store.claim` still coerces as a defence in
+    # depth, but nothing here may reach it unvalidated.
+    ttl = raw.get("ttl")
+    if ttl is not None:
+        if isinstance(ttl, bool) or not isinstance(ttl, int):
+            raise Error("ttl must be an integer count of seconds, got %r (%s)"
+                        % (ttl, type(ttl).__name__))
+        if ttl < 0:
+            raise Error("ttl must not be negative: %r" % ttl)
     source = raw.get("source") or "spool"
     return {
         "ip": ip,
         "verdict": verdict,
         "source": source,
         "author": raw.get("author") or source,
-        "ttl": raw.get("ttl"),
+        "ttl": ttl,
         "claim_key": raw.get("claim_key") or source,
     }
 
@@ -1262,7 +1307,9 @@ def cmd_drain_spool(args):
     Failure handling is deliberately asymmetric: a claim that validates is consumed (file
     removed once the row exists), while one that does not is moved to `failed/`. Deleting a
     malformed file loses the evidence; leaving it in place would block the queue and be
-    retried on every timer run forever.
+    retried on every timer run forever. S-01/B4: "does not validate" now covers every field
+    type, not just the JSON shape - a poison file fails on its own and the run continues with
+    the files behind it, and the queue never wedges on a file the store cannot accept.
     """
     files = spool_files(args.spool)
     if not files and args.quiet:
@@ -1309,17 +1356,33 @@ def cmd_drain_spool(args):
             if args.dry_run:
                 print("dry-run    %-16s %s (%s)" % (claim["ip"], claim["verdict"], claim["claim_key"]))
                 continue
-            result = store.claim(
-                claim["ip"], claim["verdict"], source=claim["source"],
-                author=claim["author"], ttl=claim["ttl"], claim_key=claim["claim_key"],
-            )
+            try:
+                result = store.claim(
+                    claim["ip"], claim["verdict"], source=claim["source"],
+                    author=claim["author"], ttl=claim["ttl"], claim_key=claim["claim_key"],
+                )
+            except (Error, TypeError, ValueError, OverflowError, sqlite3.Error) as exc:
+                # S-01/B4 defence in depth: `parse_spool_claim` now type-checks every field,
+                # but a claim that still manages to break the store must fail this file, not
+                # the run - an escaping exception here used to abort the drain and leave the
+                # poison file in the queue to abort every future run too.
+                print("invalid    %s  %s" % (name, exc))
+                failed += 1
+                file_failed = True
+                continue
             print("%-10s %-16s %s (%s)" % (result, claim["ip"], claim["verdict"], claim["claim_key"]))
             filed += 1
 
-        # Only consume the file when every claim in it was handled. A file with one good and
-        # one bad claim keeps the good row AND stays queued, so the bad claim is still
-        # visible instead of being silently dropped alongside its valid sibling.
-        if not args.dry_run and not file_failed:
+        # A file is consumed only when every claim in it was handled cleanly. A file holding an
+        # invalid claim is quarantined whole (S-01/B4): its valid siblings have already been
+        # filed - the rows exist - and keeping a poison file in the queue would retry it on
+        # every timer run forever and keep the drain exiting non-zero. The bytes stay intact in
+        # `failed/`, which is where the malformed-JSON path puts them too, so nothing is lost.
+        if args.dry_run:
+            continue
+        if file_failed:
+            _quarantine_spool_file(args.spool, path, "invalid")
+        else:
             os.remove(path)
 
     if args.render:
@@ -1358,8 +1421,11 @@ def do_render(store, args, authoritative=None):
     if authoritative is None:
         authoritative = store.authoritative
     allowlist = load_allowlist(args.allowlist)
+    # G-05/B3: `effective_bypass`, not `bypass_state` - an expired bypass is inactive here, so a
+    # render triggered between the TTL passing and the next timed `expire` restores enforcement
+    # instead of writing an all-zero map.
     body = render_map(leases, allowlist, getattr(args, "max_tarpit", DEFAULT_MAX_TARPIT),
-                    bypass=bypass_state(getattr(args, "bypass_file", DEFAULT_BYPASS)))
+                    bypass=effective_bypass(getattr(args, "bypass_file", DEFAULT_BYPASS)))
 
     if getattr(args, "dry_run", False):
         sys.stdout.write(body)

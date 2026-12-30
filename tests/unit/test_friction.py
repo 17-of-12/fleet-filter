@@ -344,6 +344,36 @@ class CommandLine(unittest.TestCase):
                          (0, "friction: nothing awaiting adjudication"))
         self.assertEqual(self.run_cli("status", "1"), (0, "unknown\n"))
 
+    def test_a_repro_with_shell_control_is_refused_by_the_cli(self):
+        """Q4-02 at the command line: a pipe in --repro is refused before anything runs.
+
+        The marker is the proof it matters: under the old `shell=True` execution the pipe would have
+        run `touch` and created it. The refusal names the rule, so the lane knows what to file instead.
+        """
+        marker = os.path.join(self.tmp, "cli-shell-ran")
+        with self.assertRaises(SystemExit) as caught:
+            self.run_cli("add", "--what", "the command fails", "--repro",
+                         "true | touch %s" % marker)
+        self.assertIn("without a shell", str(caught.exception))
+        self.assertFalse(os.path.exists(marker), "the pipe ran under a shell that no longer exists")
+        self.assertEqual(self.run_cli("list")[1].strip(), "friction: nothing awaiting adjudication")
+
+    def test_a_report_filed_from_outside_the_tree_is_refused_by_the_cli(self):
+        """`proof.cwd` is where the gate re-runs the proof, so filing from outside the checkout is
+        refused rather than stored with a directory the gate would have to run in (Q4-02)."""
+        outside = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, outside, True)
+        if FRICTION.inside_repo(outside):
+            self.skipTest("the system temp directory is inside the repository tree")
+        old = os.getcwd()
+        os.chdir(outside)
+        try:
+            with self.assertRaises(SystemExit) as caught:
+                self.run_cli("add", "--what", "the command fails", "--repro", "false")
+        finally:
+            os.chdir(old)
+        self.assertIn("outside the repository tree", str(caught.exception))
+
 
 class Wiring(unittest.TestCase):
     """The channel is only a channel if the lanes write to it and the digest reads it."""

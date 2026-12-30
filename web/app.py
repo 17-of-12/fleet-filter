@@ -22,6 +22,13 @@ Standard library only, bound to loopback, fronted by Apache, which owns authenti
 console has no login logic of its own: whoever Apache authenticated is the identity recorded in
 its access log and shown in the page footer.
 
+Proxy authentication (C1/G-01/M2): an identity header from Apache is only believed when the request
+also carries the shared proxy secret Apache sets (`X-Fleet-Proxy-Secret`, compared with
+`hmac.compare_digest`). The secret comes from `PT_UI_PROXY_SECRET` or `PT_UI_PROXY_SECRET_FILE`
+(default `/etc/fleet-filter-ui/proxy-secret`), and when none is configured the app trusts no
+identity at all and refuses every action request - a direct request to the loopback app port can
+neither forge an actor nor write. `/health` stays usable by monitoring without credentials.
+
 Write path (Bundle Y2): `web/actions.py` is the only module that can change a fleet host, and it is
 reachable only when the server starts with `--allow-actions`. The deployed default leaves the flag
 off, so "the console is read-only" is enforced by a flag rather than by convention, and the
@@ -49,6 +56,8 @@ import actions as console_actions  # sibling module: the gated write path (Bundl
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_DB = "/var/lib/fleet-filter-ui/cache.db"
 DEFAULT_REGISTRY = os.path.join(REPO_ROOT, "web", "installs.yaml")
+DEFAULT_PROXY_SECRET_FILE = "/etc/fleet-filter-ui/proxy-secret"
+PROXY_SECRET_HEADER = "X-Fleet-Proxy-Secret"
 SCHEMA_VERSION = "1"
 STALE_AFTER = 3600  # seconds; past this the cache age is shown as a warning, not in normal ink
 # PTN-18: the four stages the console is allowed to claim coverage for. Anything the registry writes
@@ -306,27 +315,68 @@ def pill(text, tone="plain"):
     return '<span class="pill %s">%s</span>' % (tone, html.escape(str(text)))
 
 
-def authenticated_user(headers):
-    """Resolve the acting identity, preferring the credential Apache authenticated over a header.
+def load_proxy_secret(env=None, path=None):
+    """Resolve the shared proxy secret from the environment or a file, returning None if absent.
+
+    C1/G-01: the secret is the one thing a direct request to the loopback app port cannot know, so
+    the app can tell an Apache-proxied request from a forged one. `PT_UI_PROXY_SECRET` wins so a
+    service or test can pin it without a file; otherwise `PT_UI_PROXY_SECRET_FILE` (default
+    `/etc/fleet-filter-ui/proxy-secret`) is read and stripped. An unreadable or empty file means no
+    secret is configured, which leaves the write path closed rather than falling back to trusting
+    headers.
+    """
+    env = os.environ if env is None else env
+    direct = (env.get("PT_UI_PROXY_SECRET") or "").strip()
+    if direct:
+        return direct
+    secret_path = path or (env.get("PT_UI_PROXY_SECRET_FILE") or "").strip() or DEFAULT_PROXY_SECRET_FILE
+    try:
+        with open(secret_path) as handle:
+            value = handle.read().strip()
+    except (OSError, ValueError):
+        return None
+    return value or None
+
+
+def proxy_authenticated(headers, proxy_secret):
+    """Return True only when the request carries the configured shared proxy secret.
+
+    Compared with `hmac.compare_digest` so a wrong guess cannot be discovered one byte at a time.
+    An unconfigured secret (None or empty) authenticates nothing - the fail-closed direction.
+    """
+    supplied = (headers.get(PROXY_SECRET_HEADER) or "").strip()
+    if not proxy_secret or not supplied:
+        return False
+    return hmac.compare_digest(supplied, proxy_secret)
+
+
+def authenticated_user(headers, proxy_secret=None):
+    """Resolve the acting identity, trusting identity headers only when the proxy secret matches.
 
     PTN-12: the order used to be `X-Forwarded-User` first, which is a header any client that can
     reach the app port can set - Apache *sets* it from REMOTE_USER, but it is also just a header, and
     the app listens on its own port behind mod_proxy. The `Authorization` credential is what was
-    actually authenticated, so it now wins whenever both are present; the forwarded header remains the
-    source for configurations that strip `Authorization` before proxying. Apache's literal `(null)`
-    is still ignored, and a genuinely unauthenticated request still resolves to `anonymous`.
+    actually authenticated, so it wins whenever both are present, and a Basic credential with an empty
+    password is not an authenticated identity (C1: `admin:` used to be accepted as `admin`).
+
+    C1/G-01/M2: neither header is believed at all without the shared proxy secret Apache sets
+    (`proxy_authenticated()`), so a direct request to the loopback app port resolves to `anonymous`
+    whatever headers it forges. Apache's literal `(null)` is still ignored.
 
     The actor is what the controller records as the person who disabled enforcement, so a name the
     client chooses is the wrong answer when a real identity is available.
     """
+    if not proxy_authenticated(headers, proxy_secret):
+        return "anonymous"
     auth = (headers.get("Authorization") or "").strip()
     if auth.lower().startswith("basic "):
         try:
             decoded = base64.b64decode(auth.split(" ", 1)[1].strip()).decode("utf-8", "replace")
         except Exception:  # malformed base64 is not an identity
             decoded = ""
-        if ":" in decoded and decoded.split(":", 1)[0]:
-            return decoded.split(":", 1)[0]
+        username, sep, password = decoded.partition(":")
+        if sep and username and password:
+            return username
     forwarded = (headers.get("X-Forwarded-User") or "").strip()
     if forwarded and forwarded != "(null)":
         return forwarded
@@ -636,18 +686,22 @@ class Cache(object):
 class Console(object):
     """Render every route the console serves, from a Cache."""
 
-    def __init__(self, cache, registry_path, allow_actions=False, secret=None):
-        """Bind the cache, the install registry, and whether the write path (Y2) is enabled.
+    def __init__(self, cache, registry_path, allow_actions=False, secret=None, proxy_secret=None):
+        """Bind the cache, the install registry, whether the write path is enabled, and the secrets.
 
         PTN-12: `secret` seeds the CSRF token the pages embed and the POST handler checks. It
         defaults to a fresh random value per process, so a token captured from one process cannot be
         replayed against another; passing it explicitly is how a test (or a future on-disk secret)
         pins the value.
+
+        C1/G-01: `proxy_secret` is the shared Apache-to-app credential. When it is None/empty the
+        console trusts no identity header and refuses every action request (fail closed).
         """
         self.cache = cache
         self.registry_path = registry_path
         self.allow_actions = bool(allow_actions)
         self.csrf_token = secret or secrets.token_urlsafe(32)
+        self.proxy_secret = (proxy_secret or "").strip() or None
 
     def dashboard(self, user="anonymous"):
         """Render the landing page: fleet totals, verdict mix, trend, and top addresses."""
@@ -1077,6 +1131,30 @@ class Console(object):
                 'is disabled. Start the service with <code>--allow-actions</code> to enable '
                 'bypass controls (Bundle Y2).</p>', user)
         headers = headers or {}
+        # C1/G-01/M2: the write path is reachable only through the authenticated proxy. A console
+        # with no configured secret refuses rather than silently trusting forwarded headers, and a
+        # request without the secret (a direct loopback call) or without an authenticated actor
+        # cannot name one.
+        if not self.proxy_secret:
+            return 403, "text/html; charset=utf-8", shell(
+                "Proxy authentication required", "",
+                '<h1>Proxy authentication is not configured</h1><p class="sub">Action requests '
+                'require the shared console proxy secret, and none is configured on this service. '
+                'Set <code>PT_UI_PROXY_SECRET_FILE</code> (or <code>PT_UI_PROXY_SECRET</code>) to the '
+                'same value Apache sends in <code>%s</code>.</p>' % html.escape(PROXY_SECRET_HEADER),
+                user)
+        if not proxy_authenticated(headers, self.proxy_secret):
+            return 403, "text/html; charset=utf-8", shell(
+                "Proxy authentication required", "",
+                '<h1>Proxy authentication required</h1><p class="sub">This request did not carry '
+                'the shared console proxy secret Apache sets. Action requests are only accepted from '
+                'the authenticated console vhost.</p>', user)
+        if not user or user in ("anonymous", "(null)"):
+            return 403, "text/html; charset=utf-8", shell(
+                "Unauthenticated action", "",
+                '<h1>Unauthenticated action refused</h1><p class="sub">No authenticated user was '
+                'forwarded by Apache, so the action has no actor to record. Sign in and reload the '
+                'page.</p>', user)
         host = (headers.get("Host") or "").strip().lower()
         origin = (headers.get("Origin") or "").strip().lower()
         referer = (headers.get("Referer") or "").strip().lower()
@@ -1140,7 +1218,7 @@ class Handler(BaseHTTPRequestHandler):
         silently instead of saying what broke.
         """
         parsed = urlparse(self.path)
-        user = authenticated_user(self.headers)
+        user = authenticated_user(self.headers, getattr(self.console, "proxy_secret", None))
         try:
             content_type, body = self.console.render(parsed.path, parse_qs(parsed.query), user)
         except Exception as exc:  # noqa: BLE001 - any render failure must still produce a response
@@ -1170,7 +1248,7 @@ class Handler(BaseHTTPRequestHandler):
         if error:
             self._send(400, "text/plain; charset=utf-8", error, True)
             return
-        user = authenticated_user(self.headers)
+        user = authenticated_user(self.headers, getattr(self.console, "proxy_secret", None))
         try:
             status, content_type, body = self.console.handle_post(
                 parsed.path, parse_qs(raw), user, self.headers)
@@ -1213,9 +1291,10 @@ class Handler(BaseHTTPRequestHandler):
         sys.stdout.flush()
 
 
-def build_app(db_path, registry_path, allow_actions=False):
-    """Construct the console and its handler class for the given cache, registry and write mode."""
-    console = Console(Cache(db_path), registry_path, allow_actions=allow_actions)
+def build_app(db_path, registry_path, allow_actions=False, proxy_secret=None):
+    """Construct the console and its handler class for the given cache, registry, write mode and proxy secret."""
+    console = Console(Cache(db_path), registry_path, allow_actions=allow_actions,
+                      proxy_secret=proxy_secret)
     handler = type("ConsoleHandler", (Handler,), {"console": console})
     return console, handler
 
@@ -1236,10 +1315,13 @@ def main(argv=None):
                              "the console read-only")
     args = parser.parse_args(argv)
 
-    _, handler = build_app(args.db, args.registry, allow_actions=args.allow_actions)
+    proxy_secret = load_proxy_secret()
+    _, handler = build_app(args.db, args.registry, allow_actions=args.allow_actions,
+                           proxy_secret=proxy_secret)
     server = ThreadingHTTPServer((args.bind, args.port), handler)
-    sys.stdout.write("fleet-filter-ui listening on http://%s:%d db=%s registry=%s\n"
-                     % (args.bind, args.port, args.db, args.registry))
+    sys.stdout.write("fleet-filter-ui listening on http://%s:%d db=%s registry=%s proxy_auth=%s\n"
+                     % (args.bind, args.port, args.db, args.registry,
+                        "configured" if proxy_secret else "NOT CONFIGURED (action requests refused)"))
     sys.stdout.flush()
     try:
         server.serve_forever()

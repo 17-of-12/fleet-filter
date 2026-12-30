@@ -61,36 +61,54 @@ class SharedLedger(unittest.TestCase):
     def test_a_rejected_candidate_is_not_queued_by_dispatch(self):
         """A review's rejection is a decision, and the other selector has to respect it."""
         with open(self.ledger, "w") as handle:
-            handle.write(json.dumps({"id": "CVE-1", "decision": "reject",
+            handle.write(json.dumps({"id": "CVE-2026-100001", "decision": "reject",
                                      "reason": "needs-authentication"}) + "\n")
         decided = DISPATCH.decisions(self.ledger)
-        ok, why = DISPATCH.actionable({"id": "CVE-1"}, {"CVE-1": ["u"]}, set(), False, decided)
+        ok, why = DISPATCH.actionable({"id": "CVE-2026-100001"}, {"CVE-2026-100001": ["u"]},
+                                      set(), False, decided)
         self.assertFalse(ok)
         self.assertIn("needs-authentication", why)
 
     def test_acceptance_does_not_bypass_the_reference_code_requirement(self):
         """Acceptance records a judgement; it does not make an unstartable item startable."""
         with open(self.ledger, "w") as handle:
-            handle.write(json.dumps({"id": "CVE-2", "decision": "accept"}) + "\n")
+            handle.write(json.dumps({"id": "CVE-2026-100002", "decision": "accept"}) + "\n")
         decided = DISPATCH.decisions(self.ledger)
-        ok, why = DISPATCH.actionable({"id": "CVE-2"}, {}, set(), False, decided)
+        ok, why = DISPATCH.actionable({"id": "CVE-2026-100002"}, {}, set(), False, decided)
         self.assertFalse(ok)
         self.assertIn("reference code", why)
 
+    def test_an_id_that_is_not_a_cve_id_is_refused_at_the_intake_boundary(self):
+        """Q4-04: the id names the item's file, the worker's worktree and its branch, so a run
+        entry that is not `CVE-YYYY-NNNNN` is refused before it can become any of those - a
+        traversal-shaped id included, which is the shape that would write outside the queue."""
+        for bad in ("CVE-1", "cve-2026-123456", "CVE-2026-123", "CVE-20261-23456",
+                    "../../etc/passwd", "CVE-2026-123456/../../x", "CVE-2026-123456\n"):
+            with self.subTest(id=bad):
+                ok, why = DISPATCH.actionable({"id": bad}, {}, set(), False, {}, set())
+                self.assertFalse(ok)
+                self.assertIn("not a CVE id", why)
+        # An absent id stays the finding it was before the id rule: "no id", not a format complaint.
+        ok, why = DISPATCH.actionable({}, {}, set(), False, {}, set())
+        self.assertFalse(ok)
+        self.assertEqual(why, "no id")
+
     def test_queueing_appends_a_record_the_review_path_can_see(self):
         """Without this the review spends a session re-deciding what is already queued."""
-        DISPATCH.record(self.ledger, "CVE-3", "queued by cve-dispatch", product="p", epss=0.5, kev=True)
+        DISPATCH.record(self.ledger, "CVE-2026-100003", "queued by cve-dispatch",
+                        product="p", epss=0.5, kev=True)
         decided = DISPATCH.decisions(self.ledger)
-        self.assertEqual(decided["CVE-3"]["decision"], "accept")
-        self.assertEqual(decided["CVE-3"]["by"], "cve-dispatch")
-        self.assertTrue(decided["CVE-3"]["at"])
+        self.assertEqual(decided["CVE-2026-100003"]["decision"], "accept")
+        self.assertEqual(decided["CVE-2026-100003"]["by"], "cve-dispatch")
+        self.assertTrue(decided["CVE-2026-100003"]["at"])
 
     def test_the_newest_record_wins(self):
         """The ledger is append-only, so a later rejection must override an earlier acceptance."""
         with open(self.ledger, "w") as handle:
-            handle.write(json.dumps({"id": "CVE-4", "decision": "accept"}) + "\n")
-            handle.write(json.dumps({"id": "CVE-4", "decision": "reject", "reason": "local-only"}) + "\n")
-        self.assertEqual(DISPATCH.decisions(self.ledger)["CVE-4"]["decision"], "reject")
+            handle.write(json.dumps({"id": "CVE-2026-100004", "decision": "accept"}) + "\n")
+            handle.write(json.dumps({"id": "CVE-2026-100004", "decision": "reject",
+                                     "reason": "local-only"}) + "\n")
+        self.assertEqual(DISPATCH.decisions(self.ledger)["CVE-2026-100004"]["decision"], "reject")
 
     def test_a_missing_ledger_is_not_an_error(self):
         """The first run on a new host has no ledger, and must not crash the four-hourly timer."""
@@ -99,20 +117,21 @@ class SharedLedger(unittest.TestCase):
     def test_a_parked_item_is_named_by_either_of_its_two_files(self):
         """Parking writes <CVE>.json and <CVE>.reason; both must yield the same CVE id."""
         os.makedirs(os.path.join(self.queue, "blocked"))
-        pathlib.Path(self.queue, "blocked", "CVE-7.json").write_text("{}\n")
-        pathlib.Path(self.queue, "blocked", "CVE-8.reason").write_text("no front end for it\n")
+        pathlib.Path(self.queue, "blocked", "CVE-2026-100007.json").write_text("{}\n")
+        pathlib.Path(self.queue, "blocked", "CVE-2026-100008.reason").write_text("no front end for it\n")
         parked = DISPATCH.parked_cves(self.queue)
-        self.assertEqual(parked, {"CVE-7", "CVE-8"})
-        ok, why = DISPATCH.actionable({"id": "CVE-8"}, {"CVE-8": ["u"]}, set(), False, {}, parked)
+        self.assertEqual(parked, {"CVE-2026-100007", "CVE-2026-100008"})
+        ok, why = DISPATCH.actionable({"id": "CVE-2026-100008"}, {"CVE-2026-100008": ["u"]},
+                                      set(), False, {}, parked)
         self.assertFalse(ok)
         self.assertIn("parked", why)
 
     def test_an_unreadable_line_does_not_lose_the_rest(self):
         """A truncated write must not silently discard every later decision."""
         with open(self.ledger, "w") as handle:
-            handle.write('{"id": "CVE-5", "decision": "acc\n')
-            handle.write(json.dumps({"id": "CVE-6", "decision": "reject"}) + "\n")
-        self.assertEqual(list(DISPATCH.decisions(self.ledger)), ["CVE-6"])
+            handle.write('{"id": "CVE-2026-100005", "decision": "acc\n')
+            handle.write(json.dumps({"id": "CVE-2026-100006", "decision": "reject"}) + "\n")
+        self.assertEqual(list(DISPATCH.decisions(self.ledger)), ["CVE-2026-100006"])
 
 
 class TheRunArgument(unittest.TestCase):
@@ -176,6 +195,17 @@ class TheRunArgument(unittest.TestCase):
             self.dispatch(["--dry-run", "--queue-dir", self.queue], triage=empty)
         self.assertIn("--run", str(raised.exception))
         self.assertIn(empty, str(raised.exception))
+
+    def test_a_run_entry_that_is_not_a_cve_id_is_skipped_not_written(self):
+        """Q4-04 at the dispatch boundary: a malformed id in the run's queue.json is reported as
+        needing attention and writes no file - the traversal-shaped id included, which would
+        otherwise become `os.path.join(queue_dir, cve + ".json")` pointing outside the queue."""
+        mixed = make_run(self.triage, "2026-12-03", ["CVE-2026-444444", "../../etc/passwd"])
+        code, text = self.dispatch(["--run", mixed, "--dry-run", "--queue-dir", self.queue])
+        self.assertEqual(code, 0)
+        self.assertIn("CVE-2026-444444", text)
+        self.assertIn("not a CVE id", text)
+        self.assertEqual(os.listdir(self.queue), [], "a malformed id wrote an item file")
 
 
 if __name__ == "__main__":

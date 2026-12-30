@@ -79,8 +79,12 @@ class Evidence(unittest.TestCase):
     """What a report has to prove at the moment it is filed."""
 
     def setUp(self):
-        """A scratch ledger per test."""
+        """A scratch ledger per test, filed from inside the repository tree (Q4-02 confines
+        `proof.cwd` to it, and the scratch directory is inside the tree)."""
         self.state = scratch()
+        old = os.getcwd()
+        os.chdir(self.state)
+        self.addCleanup(os.chdir, old)
 
     def test_a_passing_reproduction_is_refused(self):
         """Nothing failed, so there is nothing to report - the report would cost a decision slot."""
@@ -91,8 +95,9 @@ class Evidence(unittest.TestCase):
 
     def test_a_failing_reproduction_is_recorded_with_its_exit(self):
         """The evidence travels with the report, so a later reader does not have to trust the prose."""
+        script = write(self.state, "fails.sh", "#!/usr/bin/env bash\nexit 3\n")
         item = FRICTION.add("worker", "the check cannot see its subject", "gate", "bin/x.py:1",
-                            state=self.state, repro="exit 3")
+                            state=self.state, repro=command(shutil.which("sh") or "sh", script))
         self.assertEqual(item["proof"]["exit"], 3)
         self.assertIn("repro", item["proof"])
         self.assertTrue(item["head"])
@@ -427,6 +432,167 @@ class SearchProofs(unittest.TestCase):
         self.assertIn("only matches it with the quotes removed", FRICTION.pattern_fault(line))
 
 
+class StoredProofs(unittest.TestCase):
+    """Q4-02: the stored --repro runs as argv with no shell, from inside the repository tree.
+
+    The reproduction used to be stored as a shell line and re-run with `shell=True` twice - at filing
+    and at the gate's re-execution - so a pipe, a redirect or a `$(...)` in a proof ran with the
+    gate's privileges on a timer, and a `proof.cwd` outside the tree moved it anywhere on the host.
+    These cases pin the rule the execution now follows: one command, no shell, inside the tree. Every
+    refused shape here is written so that the shell would have done something visible (created a
+    marker, created a file), which is what proves the refusal happened before execution and not
+    merely that a status was reported.
+    """
+
+    def setUp(self):
+        """A scratch ledger per test, and a cwd inside the repository tree to file from."""
+        self.state = scratch()
+        self.cwd = os.path.join(ROOT, "tmp")
+        os.makedirs(self.cwd, exist_ok=True)
+        old = os.getcwd()
+        os.chdir(self.cwd)
+        self.addCleanup(os.chdir, old)
+
+    def refused(self, repro):
+        """File one report with this repro and return the refusal message."""
+        with self.assertRaises(SystemExit) as caught:
+            FRICTION.add("worker", "the command fails on this host", "tool", "bin/x.sh:1",
+                         state=self.state, repro=repro)
+        return str(caught.exception)
+
+    def test_a_pipe_is_refused_and_nothing_runs(self):
+        """The pipe is the shell program inside the proof; under `shell=True` it would have run."""
+        marker = os.path.join(self.cwd, "pipe-ran")
+        message = self.refused("true | touch %s" % shlex.quote(marker))
+        self.assertIn("without a shell", message)
+        self.assertFalse(os.path.exists(marker), "the pipe ran under a shell that no longer exists")
+        self.assertEqual(FRICTION.read(FRICTION.ledger_path(self.state)), [],
+                         "a refused report must not be written to the ledger")
+
+    def test_a_chain_is_refused(self):
+        """`cmd1; cmd2` and `cmd1 && cmd2` are two commands; the proof is one command."""
+        marker = os.path.join(self.cwd, "chain-ran")
+        for line in ("true; touch %s" % shlex.quote(marker),
+                     "false && touch %s" % shlex.quote(marker)):
+            with self.subTest(repro=line):
+                self.assertIn("without a shell", self.refused(line))
+        self.assertFalse(os.path.exists(marker))
+
+    def test_a_redirect_is_refused_and_no_file_is_created(self):
+        """A shell opens the redirect target even when the command fails; the argv runner never does."""
+        target = os.path.join(self.cwd, "redirect-out.txt")
+        message = self.refused("false > %s" % shlex.quote(target))
+        self.assertIn("without a shell", message)
+        self.assertFalse(os.path.exists(target), "the shell created the redirect target")
+
+    def test_a_substitution_or_expansion_is_refused_and_nothing_runs(self):
+        """`$(...)`, backticks and `$VAR` run again at re-execution time; none of them is in the proof."""
+        marker = os.path.join(self.cwd, "subst-ran")
+        for line in ("true $(touch %s)" % shlex.quote(marker),
+                     "true `touch %s`" % shlex.quote(marker),
+                     "true $HOME/%s" % shlex.quote(marker)):
+            with self.subTest(repro=line):
+                self.assertIn("without a shell", self.refused(line))
+        self.assertFalse(os.path.exists(marker))
+
+    def test_a_shell_command_string_is_refused(self):
+        """`sh -c '...'` puts a shell back inside the proof: the string would be interpreted again.
+
+        This is the shape the old `invocations` reader named as a legitimate repro (`bash -c 'set -euo
+        pipefail; exit 7'`); it is now refused, because the rule removes the shell from the execution
+        path and a `-c` string is the shell's own program, not an argument.
+        """
+        marker = os.path.join(self.cwd, "dash-c-ran")
+        message = self.refused("sh -c 'touch %s'" % shlex.quote(marker))
+        self.assertIn("without a shell", message)
+        self.assertFalse(os.path.exists(marker))
+
+    def test_unbalanced_quoting_is_refused(self):
+        """A line the tokeniser cannot read is not a command this tool runs."""
+        self.assertIn("without a shell", self.refused("python 'unclosed"))
+
+    def test_a_control_character_inside_quotes_is_text_and_passes(self):
+        """`grep -c 'a|b' file` is one command whose pattern holds a pipe, and it is filed."""
+        script = write(self.state, "pattern-holder.sh", "#!/usr/bin/env bash\nhello\n")
+        item = FRICTION.add("worker", "the pattern never matches", "tool", "bin/pattern-holder.sh:1",
+                            state=self.state,
+                            repro=command("grep", "-c", "a|b", script))
+        self.assertEqual(item["proof"]["exit"], 1)
+        self.assertNotIn("fault", item["proof"])
+
+    def test_a_leading_assignment_is_the_environment_not_an_argument(self):
+        """`FOO=bar cmd` runs cmd with FOO set, the way the shell passed it; without a shell the
+        assignment is not a program, so the adder lifts it out instead of failing with 127."""
+        code = "import os, sys; sys.exit(3 if os.environ.get('FOO') == 'bar' else 5)"
+        item = FRICTION.add("worker", "the env did not reach the tool", "tool", "bin/x.sh:1",
+                            state=self.state,
+                            repro="FOO=bar %s -c %s" % (shlex.quote(sys.executable),
+                                                        shlex.quote(code)))
+        self.assertEqual(item["proof"]["exit"], 3)
+
+    def test_a_normal_single_command_is_accepted(self):
+        """The rule must not be satisfiable by refusing everything: a plain failing command files."""
+        script = write(self.state, "plain-fails.sh", "#!/usr/bin/env bash\nexit 3\n")
+        item = FRICTION.add("worker", "the script fails on this host", "tool", "bin/x.sh:1",
+                            state=self.state, repro=command(shutil.which("sh") or "sh", script))
+        self.assertEqual(item["proof"]["exit"], 3)
+
+    def test_a_missing_program_is_recorded_with_the_status_the_shell_would_have_given(self):
+        """127 for a tool the host does not have is the obstacle a lane reports, not a crash here."""
+        item = FRICTION.add("worker", "the tool is not installed", "host", "bin/x.sh:1",
+                            state=self.state, repro="no-such-tool-ff-test --flag")
+        self.assertEqual(item["proof"]["exit"], 127)
+
+    def test_a_report_filed_outside_the_tree_is_refused(self):
+        """`proof.cwd` is where the gate re-runs the proof, so it has to be a directory inside the
+        repository tree; a report filed from outside is refused rather than stored with a cwd the
+        gate would have to run in."""
+        outside = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, outside, True)
+        self.assertFalse(FRICTION.inside_repo(outside),
+                         "the test's outside directory is inside the repository tree")
+        old = os.getcwd()
+        os.chdir(outside)
+        try:
+            message = self.refused("false")
+        finally:
+            os.chdir(old)
+        self.assertIn("outside the repository tree", message)
+        self.assertEqual(FRICTION.read(FRICTION.ledger_path(self.state)), [])
+
+
+class CommandSafety(unittest.TestCase):
+    """The Q4-02 readers on their own: `repro_argv` and `inside_repo`, apart from the ledger."""
+
+    def test_repro_argv_reads_one_command_with_its_environment(self):
+        """The happy path: words, quoted arguments, and leading assignments lifted into env."""
+        parsed = FRICTION.repro_argv("FOO=bar %s -c 'import sys'" % shlex.quote(sys.executable))
+        self.assertEqual(parsed[1], {"FOO": "bar"})
+        self.assertEqual(parsed[0][0], sys.executable)
+        self.assertEqual(parsed[0][-1], "import sys")
+
+    def test_repro_argv_refuses_every_shell_shape(self):
+        """One verdict per shape the rule removes: chains, pipes, redirects, groups, `-c` strings."""
+        for line in ("a | b", "a; b", "a && b", "a > b", "a 2> b", "a < b", "(a)", "a $(b)",
+                     "a `b`", "sh -c 'a'", "/bin/bash -c a", "a'unclosed", "", "   ", "FOO=bar"):
+            with self.subTest(repro=line):
+                self.assertIsNone(FRICTION.repro_argv(line))
+
+    def test_repro_argv_keeps_a_shell_script_argument(self):
+        """`bash path/to/script.sh` runs a file, not a string: it is one command and it passes."""
+        parsed = FRICTION.repro_argv("bash bin/check.sh --all")
+        self.assertEqual(parsed[0], ["bash", "bin/check.sh", "--all"])
+
+    def test_inside_repo_resolves_both_sides(self):
+        """realpath on both sides, the root itself inside, the parent and `/etc` outside."""
+        root = os.path.realpath(ROOT)
+        self.assertTrue(FRICTION.inside_repo(root))
+        self.assertTrue(FRICTION.inside_repo(os.path.join(root, "bin", "friction.py")))
+        self.assertFalse(FRICTION.inside_repo(os.path.join(root, "..")))
+        self.assertFalse(FRICTION.inside_repo("/etc"))
+        self.assertFalse(FRICTION.inside_repo(os.path.join(root, "..", "..", "etc")))
+
+
 class Bursts(unittest.TestCase):
     """The cap that stops a lane filing its way through a session."""
 
@@ -458,7 +624,9 @@ class CommandLines(unittest.TestCase):
     Reports in this ledger are compound - `d=$X; git archive HEAD | tar -x -C $d;
     /usr/bin/python3 $d/tests/test_x.py` is friction-116's - and the command that names the file worth
     checking is usually the last one, so the reader is tested directly on the lines lanes actually write.
-    `Evidence` above tests what the ledger does with the answer.
+    `Evidence` above tests what the ledger does with the answer. (Q4-02 changed what happens to such a
+    line at execution: `StoredProofs` below pins the refusal; the readers here still read the line, so a
+    refusal can say what was wrong with it.)
     """
 
     def test_every_command_of_a_compound_repro_is_read(self):

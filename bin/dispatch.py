@@ -732,16 +732,21 @@ def push_private(repo=None, timeout=180, state=None):
 
 
 def install_runtime(repo=None, timeout=600, state=None):
-    """Install the runtime scripts when an installed copy differs from the repository, else None.
+    """Install the runtime scripts when an installed copy differs from the committed tree, else None.
 
     The timers execute the /usr/local/sbin copies, so a committed fix is not live until
     install-runtime.sh runs: on 2026-12-18 the reordered work order was committed and pushed, and the
     next pass still ran the December 15 copy of this dispatcher, because nothing in the loop looks at
-    the installed files. `install-runtime.sh --check` is the comparison (exit 1 when any installed
-    file differs); the install itself is sudo installs and a daemon-reload, so it runs only when that
-    check fails - and a maintenance pass asks it after each clean item it runs
+    the installed files. `install-runtime.sh --check` is the comparison against the committed tree
+    (exit 1 when any installed file differs); the install itself is sudo installs and a daemon-reload,
+    so it runs only when that check fails - and a maintenance pass asks it after each clean item it runs
     (`install_runtime_after_item`) and again at the end of a pass that ran no lane, so it still runs
     once per change rather than once per four-hour pass.
+
+    Only a clean committed tree is installed from (FF-02/A2): a dirty working tree answers `pending`
+    with the count of tracked edits, and a tree without a readable HEAD answers `refused`; neither
+    reaches the installer. A working-tree edit is work in flight, and installing it with sudo would
+    make the agent's checkout the deployment.
 
     Under the checkout lease, like push_private: the split makes two dispatchers tick at once, and
     two concurrent `sudo install` + daemon-reload is not a thing to find out about in production. A
@@ -780,9 +785,50 @@ def install_runtime_after_item(repo=None, state=None, checkout_held=False, timeo
     return install_runtime(repo=repo, timeout=timeout, state=state)
 
 
+def tree_state(repo):
+    """(state, detail) for the checkout a runtime install would copy from (FF-02/A2).
+
+    "clean" with the HEAD sha when the tracked tree matches HEAD; "dirty" with the count of tracked
+    edits when it does not; "refused" when git cannot answer - not a checkout, no readable HEAD, or
+    a failing status. The installer this feeds runs with sudo: an unverifiable or half-edited tree is
+    not installed from, and the dispatcher verifies the same two facts install-runtime.sh enforces
+    itself, so the check happens here rather than after the sudo boundary.
+    """
+    try:
+        head = subprocess.run(["git", "-C", repo, "rev-parse", "--verify", "-q", "HEAD"],
+                              capture_output=True, text=True, timeout=30)
+        if head.returncode != 0:
+            return "refused", "%s has no readable git HEAD" % repo
+        status = subprocess.run(["git", "-C", repo, "status", "--porcelain", "--untracked-files=no"],
+                                capture_output=True, text=True, timeout=30)
+        if status.returncode != 0:
+            return "refused", "the working tree state could not be read: %s" % (_tail(status.stderr)
+                                                                                 or "exit %d" % status.returncode)
+        dirty = [line for line in status.stdout.splitlines() if line.strip()]
+        if dirty:
+            return "dirty", "%d tracked file(s) carry uncommitted edits" % len(dirty)
+        return "clean", head.stdout.strip()
+    except (OSError, subprocess.SubprocessError) as problem:
+        return "refused", "the tree state could not be measured: %s" % problem
+
+
 def _install_runtime(repo=None, timeout=600):
-    """Compare installed files with the repository and install when they differ (lease held)."""
-    script = os.path.join(repo or repo_dir(), "bin", "install-runtime.sh")
+    """Compare installed files with the committed tree and install when they differ (lease held).
+
+    The tree is verified before the installer runs (FF-02/A2): a dirty working tree is pending work
+    the next commit will carry, not a reason to install, and a tree whose HEAD cannot be read is not
+    installed from at all. The installer compares installed files against the committed tree in
+    --check mode and refuses a dirty tree itself; this is the same rule one boundary earlier, so the
+    sudo install is never reached with an unverifiable tree.
+    """
+    repo = repo or repo_dir()
+    state, detail = tree_state(repo)
+    if state != "clean":
+        # "dirty" is the pending-work answer FF-02/A2 names; anything else (no HEAD, a failing
+        # status, an unreadable checkout) is a refusal, and neither reaches the installer.
+        return {"status": "pending" if state == "dirty" else "refused",
+                "detail": detail + "; the runtime install waits for a clean committed tree"}
+    script = os.path.join(repo, "bin", "install-runtime.sh")
     if not os.path.exists(script):
         return None
     try:

@@ -18,6 +18,8 @@ Review/bundle coverage:
       a malformed claim in `failed/` instead of deleting or retrying it forever
   L4  a valid claim becomes a lease and the file is consumed; an allowlisted claim is consumed
       without a lease
+  S-01/B4 a poison field type (non-integer `ttl`, non-string fields) fails its own file, the
+      claims queued behind it are still processed, and the queue does not wedge
 """
 
 import json
@@ -180,6 +182,62 @@ def test_malformed_is_quarantined_not_deleted():
         shutil.rmtree(env_case["base"], ignore_errors=True)
 
 
+def test_poison_field_types_do_not_wedge_the_queue():
+    """S-01/B4: a claim with a bad field type fails its own file, never the drain run.
+
+    Before the fix a non-integer `ttl` (or a non-string field) escaped `parse_spool_claim` and
+    raised inside `store.claim`, outside the per-claim handler: the drain aborted, the claims
+    queued behind the poison file were never processed, the render never ran, and the poison
+    file stayed in the queue to abort every future run too.
+    """
+    cases = [
+        # (label, poison field overrides, substring the refusal must name)
+        ("ttl-string", {"ttl": "600"}, "ttl"),
+        ("ttl-float", {"ttl": 6.5}, "ttl"),
+        ("ttl-bool", {"ttl": True}, "ttl"),
+        ("ttl-negative", {"ttl": -5}, "ttl"),
+        ("ip-int", {"subject_ip": 12345}, "subject_ip"),
+        ("verdict-list", {"verdict": ["confirmed"]}, "verdict"),
+        ("source-dict", {"source": {"evil": 1}}, "source"),
+    ]
+    for label, poison, needle in cases:
+        env_case = sandbox()
+        try:
+            claim = {"schema_version": 1, "subject_ip": "198.51.100.210", "verdict": "confirmed",
+                     "source": "fleet-filter-gateway", "author": "h", "claim_key": "signature:probe"}
+            claim.update(poison)
+            write_claim(env_case, "1763100010-poison.json", claim)
+            # A valid claim queued *behind* the poison file: it must still be processed.
+            write_claim(env_case, "1763100011-good.json", {
+                "schema_version": 1, "subject_ip": "198.51.100.211", "verdict": "confirmed",
+                "source": "fleet-filter-gateway", "author": "h", "claim_key": "signature:probe",
+            })
+            rc, out, err = drain(env_case)
+            check("%s: drain reports the invalid claim and does not abort" % label,
+                  "invalid" in out and needle in out, "rc=%s out=%r err=%r" % (rc, out, err))
+            check("%s: the claim queued behind the poison file is processed" % label,
+                  "198.51.100.211" in out and "added" in out, "rc=%s out=%r" % (rc, out))
+            check("%s: poison file quarantined in failed/" % label,
+                  not os.path.exists(os.path.join(env_case["spool"], "1763100010-poison.json"))
+                  and any(n.endswith("1763100010-poison.json")
+                          for n in os.listdir(os.path.join(env_case["spool"], "failed"))),
+                  "spool=%r" % os.listdir(env_case["spool"]))
+            check("%s: good file consumed" % label,
+                  not os.path.exists(os.path.join(env_case["spool"], "1763100011-good.json")))
+            check("%s: run exits non-zero for the failed claim" % label, rc != 0, "rc=%s" % rc)
+            rc2, out2, err2 = drain(env_case)
+            check("%s: the queue does not wedge (second drain is clean)" % label,
+                  rc2 == 0 and "no queued claims" in out2, "rc=%s out=%r" % (rc2, out2))
+            rc3, out3, _ = run(["--db", env_case["db"], "--map", env_case["map"],
+                                "--allowlist", env_case["allowlist"], "list", "--json"])
+            leases = json.loads(out3) if rc3 == 0 else []
+            ips = [row.get("ip") for row in leases]
+            check("%s: only the good claim reached the store" % label,
+                  "198.51.100.211" in ips and "198.51.100.210" not in ips, "leases=%r" % leases)
+        finally:
+            shutil.rmtree(env_case["base"], ignore_errors=True)
+
+
 def test_symlink_and_tmp_are_not_ingested():
     """R2: `*.tmp` is a staging name and a symlink is not a claim, even though it reads as one."""
     env_case = sandbox()
@@ -250,6 +308,7 @@ def main():
         test_schema_version()
         test_ttl_handling()
         test_malformed_is_quarantined_not_deleted()
+        test_poison_field_types_do_not_wedge_the_queue()
         test_symlink_and_tmp_are_not_ingested()
         test_allowlisted_claim_is_consumed_without_a_lease()
         test_missing_spool_is_not_an_error()

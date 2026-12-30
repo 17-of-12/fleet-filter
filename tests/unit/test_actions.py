@@ -149,18 +149,34 @@ APP_SPEC.loader.exec_module(pt_app)
 sys.path.remove(os.path.join(ROOT, "web"))
 BASIC = "Basic " + base64.b64encode(b"admin:pw").decode("ascii")
 
+PROXY = pt_app.PROXY_SECRET_HEADER
+SECRET = "console-proxy-secret"
+
+
+def proxied(headers):
+    """Add the shared proxy secret Apache sends, so identity headers are eligible to be trusted (C1)."""
+    merged = {PROXY: SECRET}
+    merged.update(headers)
+    return merged
+
+
 check(pt_app.authenticated_user({}) == "anonymous", "no headers at all resolves to anonymous")
-check(pt_app.authenticated_user({"X-Forwarded-User": "admin"}) == "admin",
-      "a forwarded X-Forwarded-User header is the identity")
-check(pt_app.authenticated_user({"X-Forwarded-User": "(null)", "Authorization": BASIC}) == "admin",
+check(pt_app.authenticated_user(proxied({"X-Forwarded-User": "admin"}), SECRET) == "admin",
+      "a forwarded X-Forwarded-User header is the identity when the proxy secret matches")
+check(pt_app.authenticated_user({"X-Forwarded-User": "admin"}) == "anonymous",
+      "C1: a direct X-Forwarded-User header without the proxy secret is anonymous")
+check(pt_app.authenticated_user(proxied({"X-Forwarded-User": "(null)", "Authorization": BASIC}),
+                               SECRET) == "admin",
       "Apache's literal `(null)` placeholder is ignored in favour of the Basic credential")
-check(pt_app.authenticated_user({"X-Forwarded-User": "(null)"}) == "anonymous",
+check(pt_app.authenticated_user(proxied({"X-Forwarded-User": "(null)"}), SECRET) == "anonymous",
       "a `(null)` header with no credential is anonymous, not a user named `(null)`")
-check(pt_app.authenticated_user({"Authorization": BASIC}) == "admin",
-      "a Basic credential is decoded for its username")
-check(pt_app.authenticated_user({"Authorization": "Bearer tok"}) == "anonymous",
+check(pt_app.authenticated_user({"Authorization": BASIC}) == "anonymous",
+      "C1: a direct Basic credential without the proxy secret is rejected")
+check(pt_app.authenticated_user(proxied({"Authorization": BASIC}), SECRET) == "admin",
+      "a Basic credential is decoded for its username when the proxy secret matches")
+check(pt_app.authenticated_user(proxied({"Authorization": "Bearer tok"}), SECRET) == "anonymous",
       "a non-Basic Authorization header is not an identity")
-check(pt_app.authenticated_user({"Authorization": "Basic !!!not-base64!!!"}) == "anonymous",
+check(pt_app.authenticated_user(proxied({"Authorization": "Basic !!!not-base64!!!"}), SECRET) == "anonymous",
       "a malformed Basic credential is anonymous rather than an exception")
 
 # --- default_runner (web/app.py's write path executor): timeouts must not hang a request -----------

@@ -443,13 +443,26 @@ demand and live one hour.
 
 `bin/install-runtime.sh` fails if an installed copy differs from the repository, because the timers
 execute the installed copies — installed runtime equals committed code only while that check passes.
-`--check` makes that comparison without installing, and the dispatcher calls it after every clean lane
+`--check` makes that comparison without installing, and it compares against the **committed tree**: on
+a git checkout each installed file is compared with its HEAD blob, so a dirty working tree is pending
+work — reported, and never a reason to install (FF-02/A2). A real install refuses a dirty working tree
+or an unreadable HEAD before anything is copied, and `bin/dispatch.py` verifies the same two facts
+before it invokes the installer with sudo — a half-edited checkout is never deployed. The dispatcher calls
+it after every clean lane
 a maintenance pass runs, and again at the end of a pass that ran none (friction-241: a pass that
 installed only at its end left a 01:35 commit uninstalled while the rest of the pass ran, and every
 other tick's install was refused by the held checkout lease; worker-only passes still install
-nothing). The install runs only when an installed file differs, so a committed fix reaches the timers
+nothing). The install runs only when an installed file differs from the committed tree, so a committed fix reaches the timers
 in the pass that lands it instead of waiting for somebody to remember the install (2026-12-18: the
 work-order fix was in `bin/dispatch.py` while the next pass ran the December 15 installed copy).
+
+The policy publisher reads installed inputs, never the checkout (M5/A1): `bin/install-runtime.sh`
+installs the renderer (`bin/render-topology.py`, with the detection module and signature store it loads
+by path) root-owned under `/usr/local/lib/fleet-filter`, and the hosts table to
+`/etc/fleet-filter/hosts.yaml`; `fleet-filter-policy-publish.service` names those paths with explicit
+`--renderer`/`--hosts` and runs sandboxed — `NoNewPrivileges`, `ProtectSystem=strict`,
+`ProtectHome`, `PrivateTmp`, and writable paths only under `/var/lib/fleet-filter/publish`. An edit in
+the agent-writable checkout is not a path to the code that signs the policy.
 
 It does **not** enable anything. On a fresh host, enable the timers explicitly - and note which are not
 in the list: the six per-lane timers (`cve-worker`, `pr-review`, `publish-drift`, `candidate-intake`,
@@ -536,9 +549,21 @@ suppressed for a continuous stretch, samples no more than 20 minutes apart, no o
   live gate run on a cache miss, so the check reads the recorded answer and prints unknown when none
   exists); heartbeat samples keep the full lease map. Verify with
   `python3 bin/goals.py check --goal gate-green --ignore-own-lease --json`.
+* goal 9 measures before it excuses (friction-250): `private-pushed` runs its `git fetch` plus
+  `rev-list --count origin/main..HEAD` no matter which leases are held, because that measurement is
+  read-only, and consults the lease table only to explain a gap. The leases that can put a commit in
+  this checkout are `checkout` and the two lanes the dispatcher runs without one (`lane:cve-worker`,
+  `lane:unstick`) - the same tuple `published-current` names - so only those excuse a HEAD that is
+  ahead, and the reason names which one. Answering suppressed for every held lease meant a busy host
+  never judged the goal and the six-hour suppression ceiling turned a fully pushed checkout into a
+  violation no session could clear; a fetch that cannot run is `unknown`, never an excuse for it.
+  Verify with `python3 bin/goals.py check --goal private-pushed --json`.
 * install window: `runtime-installed` suppresses an `install-runtime --check` difference while a
   checkout lease or `lane:unstick` is held, because the dispatcher installs at lane end under the
-  committing pass's lease; failed units and inactive timers still violate immediately. The gate
+  committing pass's lease; failed units and inactive timers still violate immediately. A working tree
+  with uncommitted edits, once the installed copies match the committed tree, is reported pending —
+  suppressed with the count of tracked files awaiting their commit — not the false violation a
+  working-tree comparison used to produce (FF-02/A2). The gate
   cache key hashes tracked files only (`git status --porcelain --untracked-files=no`), so tmp/
   scratch churn cannot discard a measured answer. Verify with
   `python3 bin/goals.py check --goal runtime-installed --json`.

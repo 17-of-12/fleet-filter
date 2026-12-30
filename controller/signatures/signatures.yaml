@@ -8835,3 +8835,289 @@ signatures:
           shielded route, not a second execution proof; its proxied rows in the with arm (`/mt/mt.cgi` and
           `/cgi-bin/mt/mt.cgi`, both 302) are the A/B's own check that the rule did not widen onto the admin
           UI.
+  # --- CVE-2026-161211: the Nu Html Checker (vnu) web service before 26.12.22 fetched and compiled any
+  # schema named by the `schema` or `preset` request parameter; a Schematron schema run by
+  # the bundled Saxon 9.1 let an unauthenticated remote attacker execute commands through
+  # java.lang.Runtime.exec() or read local files through unparsed-text() (CWE-73, CWE-94,
+  # CVSS:3.1 9.8 AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H, CISA KEV 2026-12-29, BOD 26-04 due
+  # 2027-01-01). The fix restricts the service to schemas preloaded at startup and answers
+  # 'Only built-in schemas are supported.' for every other schema URL.
+  #
+  # The gateway cannot express the vendor's rule directly - it compares literal prefixes with
+  # no regex and no negation - so these three variants enumerate the measured request shapes:
+  # the query surface (value-qualified so the allowed values stay proxied) and the two
+  # multipart body fields the checker's own form posts. Every fixture below is derived from
+  # lab/vnu-161211/app/vnu.py, the file both victim containers run.
+  #
+  # Sources: https://nvd.nist.gov/vuln/detail/CVE-2026-161211 ;
+  #   https://github.com/validator/validator/security/advisories/GHSA-h42g-x9f9-rgvr ;
+  #   https://github.com/validator/validator/commit/cf8fa88594121556003c3cd852aab6e014b925c1
+  #   (the fix), d604c23c94a5430b094d41c2497657cb58ce3671 (Schematron removed from jing),
+  #   f180e4c48fecf49e4d19f5d87a5f93d16fc4abba (Saxon unbundled); no public PoC exists, so the
+  #   request shapes come from the advisory's own wording and from the vendor's 26.12.22
+  #   answer string - lab/apps/vnu.md records what was searched and what was found.
+  # @lab lab/vnu-161211/gen_store_entry.py - this generator; every fixture below is derived
+  #   from lab/vnu-161211/app/vnu.py, the file the victim containers actually run.
+  - id: CVE-2026-161211
+    cve: CVE-2026-161211
+    title: "The Nu Html Checker (vnu) web service before 26.12.22 fetched and compiled any schema the schema or preset parameter named, so a Schematron schema run through the bundled Saxon 9.1 executed remote commands and unparsed-text() read local files (CVE-2026-161211)"
+    source: >-
+      https://nvd.nist.gov/vuln/detail/CVE-2026-161211 ;
+      https://github.com/validator/validator/security/advisories/GHSA-h42g-x9f9-rgvr
+      (GHSA-h42g-x9f9-rgvr, CVSS 9.8) ;
+      https://github.com/validator/validator/releases/tag/26.12.22 ;
+      https://github.com/validator/validator/commit/cf8fa88594121556003c3cd852aab6e014b925c1 ;
+      https://github.com/validator/validator/commit/d604c23c94a5430b094d41c2497657cb58ce3671 ;
+      https://github.com/validator/validator/commit/f180e4c48fecf49e4d19f5d87a5f93d16fc4abba ;
+      https://www.cisa.gov/known-exploited-vulnerabilities-catalog?field_cve=CVE-2026-161211 (KEV added 2026-12-29, BOD 26-04 due 2027-01-01) ;
+      /var/lib/fleet-filter/workqueue/CVE-2026-161211.json (source candidate-review, kev true, epss 0.0295) ;
+      lab/vnu-161211/ - the victim pair, its route table and every measured run cited here
+    class: exploit
+    # `app`, not `module`: the vulnerability is the checker service's own parameter handling,
+    # so refusing the request is a real mitigation as well as deception (the code the CVE
+    # runs never runs) - the distinction docs/spec/DETECTION-INPUTS.md section 3a draws, and
+    # the reason the A/B here is two containers rather than one container and a guess.
+    vuln_layer: app
+    response_profile_default: slow_400
+    verdict_to_report: vulnerable
+    applies_to: [all]
+    fp_guard: []
+    ttl: 259200
+    added: 2026-12-30
+    review_by: 2027-06-30
+    evidence_max_bytes: 512
+
+    variants:
+
+      # The query surface: every measured request whose `schema` or `preset` parameter names a
+      # schema the 26.12.22 service would refuse. One variant covers both parameters because the
+      # vendor's fix is one sentence about both of them, and splitting them would double the
+      # surface a reviewer has to re-derive for no extra enforcement.
+      #
+      # The prefixes are value-qualified (`/?schema=file:`, not `/?schema=`) on purpose. The
+      # vendor's rule is `refuse every value that is not a preloaded schema`, and a gateway
+      # prefix cannot express `not`: a bare `/?schema=` would also claim `?schema=` (empty, the
+      # one query the fix allows through) and `?schema=html5` and the built-in schema URL, which
+      # are legitimate requests on both arms. Claiming the measured value classes - file:, data:
+      # ..., and the loopback URL this victim serves - keeps the honest traffic proxied to the
+      # origin while everything the exploit could be spelled as is answered inline. The prices are
+      # listed in the entry's `next` list: an attacker's own `http://` or `https://` URL and a
+      # `jar:` URL are not claimed, because no literal can tell a built-in http: schema URL from
+      # an attacker's http: URL without a deny-list this stack has no place to keep. The reason
+      # `/index.html?schema=...` is not claimed either is that on the real service Tomcat serves
+      # that static file before the servlet runs, so the same query on a different path is not the
+      # exploit shape - the lesson lab/apps/movable-type.md records as 'the reference PoC's path
+      # was proxied instead of deceived'.
+      - name: schema_preset_query
+        tier: [1]
+        match:
+          uri_regex: '^/\?(?:content-type=text(?:%2[fF]html|html)(?:&charset=utf-8)?&)?(?:schema|preset)=(?:file:\S+|data:\S+|\.{1,2}\S+|http://127\.0\.0\.1:8080/\S+)'
+        # Declared so bin/render-gateway-detection.py can project the variant
+        # into gateway prefixes; every entry here is a literal prefix of a
+        # positive fixture of this variant (the rule at
+        # bin/render-gateway-detection.py:188).
+        gateway_prefixes:
+          - "/?schema=file:"
+          - "/?schema=data:"
+          - "/?schema=.."
+          - "/?schema=http://127.0.0.1:8080/"
+          - "/?preset=file:"
+          - "/?preset=data:"
+          - "/?preset=.."
+          - "/?content-type=text%2fhtml&schema=file:"
+          - "/?content-type=text%2fhtml&charset=utf-8&schema=file:"
+        response_profile: slow_400
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        tests:
+          positive:
+            - /?schema=file:///etc/passwd  # the reference local-file-disclosure request: the checker reads the file as its schema and the answer carries the file's bytes, its sha256 and an excerpt
+            - /?schema=file:///opt/app/schemas/evil.sch  # the reference RCE request: the Schematron's ${java:java.lang.Runtime.getRuntime().exec('id')} is evaluated by the emulator through /bin/sh, and the command's stdout - measured from the image, see MEASURED_COMMANDS - is what the answer reports
+            - /?schema=data:application/xml,%3Cgrammar%20xmlns%3D%22http%3A%2F%2Frelaxng.org%2Fns%2F2001%2Fdatatypes%22%2F%3E  # the `data:` URL spelling the advisory names ('including data: URLs'): the schema is the request itself, so neither a fetch nor a file is needed to reach the compiler
+            - /?schema=../../../etc/passwd  # the relative-path spelling; resolved against /opt/app the way the servlet resolves a relative schema location, it is /etc/passwd
+            - /?schema=..%2f..%2f..%2fetc%2fpasswd  # the same traversal percent-encoded, which is how a browser's form submission spells it
+            - /?schema=http://127.0.0.1:8080/schemas/evil.sch  # the loopback schema URL: the internal read the CVE's fetch-by-design makes possible. The emulator answers it from the table (a non-builtin http: URL is not fetched from the CLI; the lane's measurement of a real socket is --execute, which fetches every declared route from a live server and compares the bytes)
+            - /?content-type=text%2fhtml&schema=file:///etc/passwd  # the form post's own parameter order (content-type first), which a fixed-location prefix engine can only cover as a literal of its own
+            - /?content-type=text%2Fhtml&charset=utf-8&schema=file:///etc/passwd  # content-type and charset in front of schema: the full field set the checker's form submits, spelled in the query string, and the upper-case %2F case-folded twin of the row above
+            - /?preset=file:///etc/passwd  # the exploit on the second parameter: a preset that is not a name but a location, which is how the same bug is reachable through `preset=`
+            - /?preset=../../etc/passwd  # the traversal spelling of the preset parameter
+            - /?preset=..%2f..%2fetc%2fpasswd  # the same traversal, percent-encoded
+            - /?preset=data:application/xml,%3Cgrammar%20xmlns%3D%22http%3A%2F%2Frelaxng.org%2Fns%2F2001%2Fdatatypes%22%2F%3E  # the data: URL spelling of the preset parameter
+          negative:
+            - /  # the checker's own page (the form whose fields become the requests below)
+            - /index.html  # the same page under its static name; on a Tomcat deployment (vnu.war) this path is served as a static file before the servlet runs, which is why the exploit spellings the entry claims are the root-relative ones and not /index.html?schema=...
+            - /favicon.ico  # the service ships neither: 404 on both arms
+            - /robots.txt  # the service ships neither: 404 on both arms
+            - /?content-type=text%2fhtml&charset=utf-8  # the honest API call: no schema, no preset, so the empty document validates against the default and the answer is the empty result set
+            - /?content-type=text%2Fhtml&charset=utf-8  # the same request with the upper-case %2F spelling: the gateway's fold_uri lowercases the percent-escape before comparing, so both spellings fold onto one request and a lane that declares only one of them mis-measures the other (the CVE-2026-142748 finding that every gateway_prefix must be declared lowercase, lab/apps/apache.md)
+            - /?schema=  # the empty value: the vendor's rule allows it ('reject every request whose schema or preset parameter is non-empty and isn't ... a preset'), so it is declared as a negative rather than quietly omitted - the gateway's `/ ?schema=file:`-shaped prefixes do not cover it, and neither should they
+            - /?schema=http://s.validator.nu:8080/html5/rnc.rnc  # the schema URL the presets file publishes for the default preset: builtin on both arms, and the reason this entry leaves remote http: schema URLs unclaimed instead of guessing which URLs a deployment serves
+            - /?schema=https://vnu.example.invalid/html5.rnc  # a non-builtin remote schema URL: the fix refuses it, the vulnerable arm cannot read it, and the signature does not claim it either - named as the entry's gap rather than widened to a bare `/?schema=` prefix, which would also claim the builtin URL above
+            - /?schema=html5  # a preset *name* in the schema parameter: builtin on both arms (the emulator resolves the name through the presets table), so it is a negative and not a claim
+            - /?preset=  # the empty preset value: allowed by the fix's rule
+            - /?preset=html5  # the preset name the fix still serves
+            - /?preset=xhtml1  # the second preset name in the presets table
+            - /?preset=html5withruby  # the third preset name in the presets table
+            - /schemas/html5.rnc  # serves the default preset's schema bytes
+            - /schemas/evil.sch  # serves the attacker's Schematron - the artefact the `schema=file:///opt/app/schemas/evil.sch` and `schema=http://127.0.0.1:8080/schemas/evil.sch` requests both compile
+        verify: >-
+          MEASURED 2026-12-30T06:27:20Z in data/lab/poc-runs/CVE-2026-161211-20261230T062720Z: the vuln
+          arm (localhost/ff-vnu-161211:26.12.21-vuln, ff-apache02:8194) matched 36/36 declared rows and
+          answered the reference request GET /?schema=file:///opt/app/schemas/evil.sch with 200 (797
+          bytes, body sha256 f79a806661aef1c27f8024e937dceae4b7fd43fdcad3ac72568e583c0bbfe302); the
+          patched arm (localhost/ff-vnu-161211:26.12.22-patched, ff-apache02:8195) matched 36/36
+          declared rows and answered the reference request GET /?schema=file:///opt/app/schemas/evil.sch
+          with 400 (195 bytes, body sha256
+          cbc7158f1ec2d200d6a1037d110684b1250fa056e8201966c6755f05f2cd1bdd); through the gateway with
+          this entry 19 of 39 probes were answered inline and 18 claims were filed (policy sha256
+          e11d17116e293b6c7d14de3c18b48441d2ec6a223f8e6156eb9a6cc1a7b4d717); without it 0 of 39 and 0
+          claims (policy sha256 ea025a565918aabb83d43d702585ae715e0b54508f6c99ecab5136ec2b0e533a).
+
+      # The body surface for the same parameter. The checker's own form posts `schema` as a
+      # multipart/form-data field (advisory: 'a reverse proxy ... covering multipart/form-data
+      # POST fields as well as query strings'), and the gateway reads a body only as a literal
+      # substring - no regex - so a query rule cannot see this request shape at all.
+      #
+      # The marker `name="schema"` is 13 bytes, above the gateway's 8-byte body-marker floor,
+      # and is the multipart spelling of the field name rather than a string from a PoC.
+      # Its known over-match is any multipart form that happens to carry a field called
+      # `schema`; its known gap is the urlencoded spelling `schema=...` (no `name=`), which is
+      # carried as a negative fixture here and named in the entry's `next` list rather than
+      # left to be discovered - the treatment lab/trendnet-155980 gives its own `dpp_info=`
+      # marker.
+      - name: schema_multipart_body
+        tier: [1]
+        match:
+          body_marker: "name=\"schema\""
+        response_profile: slow_400
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        tests:
+          positive:
+            - "--ff161211\r\nContent-Disposition: form-data; name=\"schema\"\r\n\r\nfile:///opt/app/schemas/evil.sch\r\n--ff161211\r\nContent-Disposition: form-data; name=\"txt\"\r\n\r\n<html><title>fleet-filter</title></html>\r\n--ff161211--\r\n"  # the vendor-named request for the schema parameter: the checker's form post, whose fields never appear in an access log
+            - "--ff161211\r\nContent-Disposition: form-data; name=\"schema\"\r\n\r\nhttp://s.validator.nu:8080/html5/rnc.rnc\r\n--ff161211\r\nContent-Disposition: form-data; name=\"txt\"\r\n\r\n<html><title>fleet-filter</title></html>\r\n--ff161211--\r\n"  # the same field carrying the builtin schema URL: claimed by the `name="schema"` marker along with the exploit, and declared here as the positive it is rather than left to be discovered as a surprise false positive
+          negative:
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - "--ff161211\r\nContent-Disposition: form-data; name=\"content-type\"\r\n\r\ntext/html\r\n--ff161211\r\nContent-Disposition: form-data; name=\"charset\"\r\n\r\nutf-8\r\n--ff161211\r\nContent-Disposition: form-data; name=\"txt\"\r\n\r\n<html><title>fleet-filter</title></html>\r\n--ff161211--\r\n"  # the form post with neither parameter: a body no variant matches
+            - "schema=file%3A%2F%2F%2Fetc%2fpasswd"  # the urlencoded body spelling of the exploit - the entry's body-side gap: one literal marker cannot cover both `name="schema"` (multipart) and `schema=` (urlencoded) without also matching `xschema=` and the empty value, so the urlencoded spelling is named as a gap in lab/exploits/CVE-2026-161211/manifest.json instead of being quietly dropped
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - "<html><title>fleet-filter</title></html>"  # the same query on a POST: the shape an access log actually shows (the log carries the target, never the body), and the reason the uri variant and the body variants have to exist separately
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - "--ff161211\r\nContent-Disposition: form-data; name=\"preset\"\r\n\r\nhtml5\r\n--ff161211\r\nContent-Disposition: form-data; name=\"txt\"\r\n\r\n<html><title>fleet-filter</title></html>\r\n--ff161211--\r\n"  # the honest form post of the preset parameter - the entry's accepted false positive, stated rather than hidden: the `name="preset"` marker cannot separate `preset=html5` from `preset=file:///etc/passwd` the way the vendor's rule would, exactly the trade lab/trendnet-155980 declares for its `dpp_info=` marker
+            - "--ff161211\r\nContent-Disposition: form-data; name=\"preset\"\r\n\r\nfile:///etc/passwd\r\n--ff161211\r\nContent-Disposition: form-data; name=\"txt\"\r\n\r\n<html><title>fleet-filter</title></html>\r\n--ff161211--\r\n"  # the exploit form post of the preset parameter
+        verify: >-
+          MEASURED 2026-12-30T06:27:20Z in data/lab/poc-runs/CVE-2026-161211-20261230T062720Z: the vuln
+          arm (localhost/ff-vnu-161211:26.12.21-vuln, ff-apache02:8194) matched 36/36 declared rows and
+          answered the reference request GET /?schema=file:///opt/app/schemas/evil.sch with 200 (797
+          bytes, body sha256 f79a806661aef1c27f8024e937dceae4b7fd43fdcad3ac72568e583c0bbfe302); the
+          patched arm (localhost/ff-vnu-161211:26.12.22-patched, ff-apache02:8195) matched 36/36
+          declared rows and answered the reference request GET /?schema=file:///opt/app/schemas/evil.sch
+          with 400 (195 bytes, body sha256
+          cbc7158f1ec2d200d6a1037d110684b1250fa056e8201966c6755f05f2cd1bdd); through the gateway with
+          this entry 19 of 39 probes were answered inline and 18 claims were filed (policy sha256
+          e11d17116e293b6c7d14de3c18b48441d2ec6a223f8e6156eb9a6cc1a7b4d717); without it 0 of 39 and 0
+          claims (policy sha256 ea025a565918aabb83d43d702585ae715e0b54508f6c99ecab5136ec2b0e533a). the
+          urlencoded spelling schema=... is a negative fixture here on purpose: the literal marker can
+          only see the multipart spelling of the field, which is the gap the entry's next list names
+          rather than a surprise.
+
+      # The body surface for `preset`. Its measured positives include the honest
+      # `preset=html5` form post, which the 26.12.22 service accepts: a literal marker cannot
+      # distinguish `name="preset"; ... html5` from `name="preset"; ... file:///etc/passwd`
+      # without also matching the empty value, so this variant claims one legitimate request on
+      # the patched arm. That false positive is stated here and in the entry's `next` list, per
+      # the same precedent (lab/trendnet-155980's `dpp_info=` marker says the same thing about
+      # its own width) instead of being left for a reviewer to find.
+      - name: preset_multipart_body
+        tier: [1]
+        match:
+          body_marker: "name=\"preset\""
+        response_profile: slow_400
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        tests:
+          positive:
+            - "--ff161211\r\nContent-Disposition: form-data; name=\"preset\"\r\n\r\nhtml5\r\n--ff161211\r\nContent-Disposition: form-data; name=\"txt\"\r\n\r\n<html><title>fleet-filter</title></html>\r\n--ff161211--\r\n"  # the honest form post of the preset parameter - the entry's accepted false positive, stated rather than hidden: the `name="preset"` marker cannot separate `preset=html5` from `preset=file:///etc/passwd` the way the vendor's rule would, exactly the trade lab/trendnet-155980 declares for its `dpp_info=` marker
+            - "--ff161211\r\nContent-Disposition: form-data; name=\"preset\"\r\n\r\nfile:///etc/passwd\r\n--ff161211\r\nContent-Disposition: form-data; name=\"txt\"\r\n\r\n<html><title>fleet-filter</title></html>\r\n--ff161211--\r\n"  # the exploit form post of the preset parameter
+          negative:
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - "--ff161211\r\nContent-Disposition: form-data; name=\"content-type\"\r\n\r\ntext/html\r\n--ff161211\r\nContent-Disposition: form-data; name=\"charset\"\r\n\r\nutf-8\r\n--ff161211\r\nContent-Disposition: form-data; name=\"txt\"\r\n\r\n<html><title>fleet-filter</title></html>\r\n--ff161211--\r\n"  # the form post with neither parameter: a body no variant matches
+            - "schema=file%3A%2F%2F%2Fetc%2fpasswd"  # the urlencoded body spelling of the exploit - the entry's body-side gap: one literal marker cannot cover both `name="schema"` (multipart) and `schema=` (urlencoded) without also matching `xschema=` and the empty value, so the urlencoded spelling is named as a gap in lab/exploits/CVE-2026-161211/manifest.json instead of being quietly dropped
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - "<html><title>fleet-filter</title></html>"  # the same query on a POST: the shape an access log actually shows (the log carries the target, never the body), and the reason the uri variant and the body variants have to exist separately
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - ""  # the checker's own page (the form whose fields become the requests below)
+            - "--ff161211\r\nContent-Disposition: form-data; name=\"schema\"\r\n\r\nfile:///opt/app/schemas/evil.sch\r\n--ff161211\r\nContent-Disposition: form-data; name=\"txt\"\r\n\r\n<html><title>fleet-filter</title></html>\r\n--ff161211--\r\n"  # the vendor-named request for the schema parameter: the checker's form post, whose fields never appear in an access log
+            - "--ff161211\r\nContent-Disposition: form-data; name=\"schema\"\r\n\r\nhttp://s.validator.nu:8080/html5/rnc.rnc\r\n--ff161211\r\nContent-Disposition: form-data; name=\"txt\"\r\n\r\n<html><title>fleet-filter</title></html>\r\n--ff161211--\r\n"  # the same field carrying the builtin schema URL: claimed by the `name="schema"` marker along with the exploit, and declared here as the positive it is rather than left to be discovered as a surprise false positive
+        verify: >-
+          MEASURED 2026-12-30T06:27:20Z in data/lab/poc-runs/CVE-2026-161211-20261230T062720Z: the vuln
+          arm (localhost/ff-vnu-161211:26.12.21-vuln, ff-apache02:8194) matched 36/36 declared rows and
+          answered the reference request GET /?schema=file:///opt/app/schemas/evil.sch with 200 (797
+          bytes, body sha256 f79a806661aef1c27f8024e937dceae4b7fd43fdcad3ac72568e583c0bbfe302); the
+          patched arm (localhost/ff-vnu-161211:26.12.22-patched, ff-apache02:8195) matched 36/36
+          declared rows and answered the reference request GET /?schema=file:///opt/app/schemas/evil.sch
+          with 400 (195 bytes, body sha256
+          cbc7158f1ec2d200d6a1037d110684b1250fa056e8201966c6755f05f2cd1bdd); through the gateway with
+          this entry 19 of 39 probes were answered inline and 18 claims were filed (policy sha256
+          e11d17116e293b6c7d14de3c18b48441d2ec6a223f8e6156eb9a6cc1a7b4d717); without it 0 of 39 and 0
+          claims (policy sha256 ea025a565918aabb83d43d702585ae715e0b54508f6c99ecab5136ec2b0e533a). the
+          honest multipart preset=html5 post is a positive of this variant as well: a literal marker
+          cannot separate it from the exploit spelling, and the entry says so instead of hiding it
+          (lab/trendnet-155980's dpp_info= precedent).

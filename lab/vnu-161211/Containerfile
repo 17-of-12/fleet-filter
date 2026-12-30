@@ -1,0 +1,112 @@
+# CVE-2026-161211 - the Nu Html Checker (vnu) web service before 26.12.22 accepted untrusted schema
+# locations through the `schema` and `preset` request parameters, fetched and compiled whatever they
+# named, and a Schematron schema run through the bundled Saxon 9.1 let an unauthenticated attacker run
+# commands via java.lang.Runtime.exec() or read local files via unparsed-text() (CWE-73 + CWE-94,
+# CVSS:3.1 9.8 AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H, CISA KEV added 2026-12-29, BOD 26-04 due
+# 2027-01-01). The vendor's fix restricts the service to schemas preloaded at startup and answers
+# 'Only built-in schemas are supported.' for every other schema URL.
+#
+# Two things in this build exist to be evidence rather than decoration:
+#
+#   1. The version is *asserted*, not labelled. `ARM_FLAGS[ARM]["version"]` must equal
+#      EXPECTED_VERSION, and EXPECTED_VERSION comes from arms.tsv - the same row provision.sh, poc.py,
+#      the store entry and lab/manifest.json read. An image tagged 26.12.21 whose code says 26.12.22
+#      fails here. (The affected range is `< 26.12.22`; the vuln arm is 26.12.21.)
+#
+#   2. The command output the ledger quotes is *re-measured inside the image*. `--execute` starts the
+#      vhost on an ephemeral port, fetches all 36 declared requests over a real socket, and then runs
+#      `id` in this image and compares it with MEASURED_COMMANDS - the table the vulnerable arm's RCE
+#      answer is built from. The next line greps the arm's answer to `?schema=file:///etc/passwd` for
+#      that same `id` output, so the chain is closed in the image itself: the schema the attacker named
+#      was read/executed by *this* container, and the bytes the arm file publishes as its evidence are
+#      what this container produced, not what a Python file remembered. That is the failure class
+#      lab/exploits/CVE-2026-155980/manifest.json correction 1 and lab/exploits/CVE-2026-139968
+#      (friction-97) both record: a declared command output that the container's own command did not
+#      print, discovered at session time. It is also why the lane is provisioned rootful on
+#      ff-apache02 (sudo -n podman): docker on the work host prints a duplicated `0(root)` in
+#      `groups=` for alpine:3.20, so a local docker build fails this check by design rather than by
+#      bug, and the alpine:3.20 /etc/passwd the arm discloses is compared with the image's real file
+#      below for the same reason.
+#
+# The image is alpine:3.20 + python3, not ghcr.io/validator/validator: the registry publishes 21.7.10,
+# 23.4.10, 23.4.11, 24.10.17 and latest but no 26.12.21 (docker manifest inspect: manifest unknown),
+# and docker.io/library/vnu requires a login, so no image in the affected range can be run here
+# (lab/apps/vnu.md). app/vnu.py is the victim and app/arms/<arm>.json is its contract, both generated
+# by lab/vnu-161211/gen_store_entry.py; a synthetic victim is only as good as the build that proves it
+# runs the code the ledger names, which is what the RUN block below is.
+ARG BASE_IMAGE=docker.io/library/alpine:3.20
+ARG ARM=vuln
+ARG EXPECTED_VERSION=26.12.21
+ARG VICTIM=ff-vnu-161211-vuln
+FROM ${BASE_IMAGE}
+
+ARG ARM
+ARG EXPECTED_VERSION
+ARG VICTIM
+
+LABEL org.opencontainers.image.title="${VICTIM}" \
+      org.opencontainers.image.description="Nu Html Checker (vnu) ${ARM} arm for CVE-2026-161211" \
+      ff.victim="${VICTIM}" \
+      ff.product="the_nu_html_checker" \
+      ff.cve="CVE-2026-161211" \
+      ff.arm="${ARM}" \
+      ff.version="${EXPECTED_VERSION}" \
+      ff.emulated="true"
+
+RUN apk add --no-cache python3
+
+COPY app /opt/app
+WORKDIR /opt/app
+
+RUN set -eu; \
+    version=$(python3 -c "import sys; sys.path.insert(0, '/opt/app'); import vnu; \
+              print(vnu.ARM_FLAGS['${ARM}']['version'])"); \
+    [ "$version" = "${EXPECTED_VERSION}" ] || { \
+      echo "app code reports $version, arms.tsv says ${EXPECTED_VERSION}" >&2; exit 1; }; \
+    app_sha=$(python3 -c "import sys; sys.path.insert(0, '/opt/app'); import vnu; \
+              print(vnu.app_sha256())"); \
+    file_sha=$(sha256sum /opt/app/vnu.py | cut -d' ' -f1); \
+    [ "$app_sha" = "$file_sha" ] || { \
+      echo "arm file cites app_sha256 $app_sha, the shipped vnu.py is $file_sha" >&2; exit 1; }; \
+    { \
+      echo "arm ${ARM} version ${version} (arms.tsv EXPECTED_VERSION verified)"; \
+      echo "app_sha256 ${app_sha} (matches the shipped /opt/app/vnu.py)"; \
+    } > /opt/app/build-version.txt; \
+    python3 /opt/app/vnu.py --arm "${ARM}" --self-test > /opt/app/build-selftest.txt 2>&1; \
+    python3 /opt/app/vnu.py --arm "${ARM}" --execute > /opt/app/build-execute.txt 2>&1; \
+    cp /opt/app/build-execute.txt /opt/app/build-probe.txt; \
+    declared=$(python3 -c "import hashlib; \
+                print(hashlib.sha256(open('/opt/app/files/etc-passwd.txt','rb').read()).hexdigest())"); \
+    image=$(sha256sum /etc/passwd | cut -d' ' -f1); \
+    [ "$declared" = "$image" ] || { \
+      echo "disclosed /etc/passwd: image says $image, app/files/etc-passwd.txt is $declared" >&2; \
+      exit 1; }; \
+    echo "etc/passwd sha256 $image (the file the vuln arm discloses is this image's own)" \
+      >> /opt/app/build-probe.txt; \
+    if [ "${ARM}" = vuln ]; then \
+      response=$(python3 /opt/app/vnu.py --arm vuln --dump-response \
+                   'GET /?schema=file:///opt/app/schemas/evil.sch'); \
+      measured=$(python3 -c "import sys; sys.path.insert(0,'/opt/app'); import vnu; \
+                 print(vnu.MEASURED_COMMANDS['id'])"); \
+      echo "$response" | grep -qF "$measured" || { \
+        echo "the vuln arm's answer does not contain this image's measured id output" >&2; exit 1; }; \
+      echo "exploit-vuln: EXPLOITED (the answer to the Schematron request carried this image's id)" \
+        >> /opt/app/build-probe.txt; \
+    else \
+      response=$(python3 /opt/app/vnu.py --arm patched --dump-response \
+                   'GET /?schema=file:///opt/app/schemas/evil.sch'); \
+      echo "$response" | grep -qF 'Only built-in schemas are supported.' || { \
+        echo "the patched arm did not answer with the vendor's 26.12.22 refusal" >&2; exit 1; }; \
+      echo "exploit-patched: NOT-VULNERABLE (the answer is the 26.12.22 refusal)" \
+        >> /opt/app/build-probe.txt; \
+    fi
+
+EXPOSE 8080
+# An exec-form CMD is not a shell, so `${ARM}` in it would expand to nothing and the container would
+# die with `error: argument --arm: expected one argument` (lab/mt-144980/Containerfile records the
+# bug). The build arg is copied into an ENV - the one mechanism that carries a build arg into the
+# running container - and the CMD reads that. VNU_BIND is 0.0.0.0 because `podman run -p 8194:8080`
+# forwards to the container's routable address, not its loopback.
+ENV VNU_ARM=${ARM}
+ENV VNU_BIND=0.0.0.0
+CMD ["sh", "-c", "exec python3 /opt/app/vnu.py --arm \"$VNU_ARM\" --bind \"$VNU_BIND\" --serve 8080"]
