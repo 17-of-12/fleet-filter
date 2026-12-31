@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "updated": "2026-12-28",
+ "updated": "2026-12-31",
  "hosts": [
   {
    "name": "ff-apache01",
@@ -923,6 +923,26 @@
       8195
      ],
      "note": "The patched arm of lab/vnu-161211 (the Nu Html Checker 26.12.22, emulated from app/vnu.py because ghcr.io/validator/validator publishes no image in the affected range next to the fix); built and run by lab/vnu-161211/provision.sh with sudo -n podman, the fixed twin"
+    },
+    {
+     "container": "ff-activemq-149118-vuln",
+     "image": "docker.io/apache/activemq:6.4.0",
+     "version": "6.4.0",
+     "cve": "CVE-2026-149118",
+     "ports": [
+      8196
+     ],
+     "note": "The vuln arm of lab/activemq-149118 (Apache ActiveMQ Classic 6.4.0, the release before the fix for the WebSocket subprotocol transport-factory bug, GHSA-f4mg-cf9c-993j); run by lab/activemq-149118/provision.sh with sudo -n podman, publishing only the ws connector (container 61614) on host port 8196 and bind-mounting lab/activemq-149118/conf/activemq-vuln.xml - the image's own conf with the ws transportConnector uncommented, which is the state the advisory says is not the default for a reason"
+    },
+    {
+     "container": "ff-activemq-149118-patched",
+     "image": "docker.io/apache/activemq:6.4.1",
+     "version": "6.4.1",
+     "cve": "CVE-2026-149118",
+     "ports": [
+      8197
+     ],
+     "note": "The patched arm of lab/activemq-149118 (Apache ActiveMQ Classic 6.4.1, the fixing release); same lab/activemq-149118/provision.sh and the same activemq.xml apart from brokerName, published on host port 8197"
     }]
   },
   {
