@@ -244,6 +244,84 @@ class CLIOutTest(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertIn("[detection]", out.read_text())
 
+    def test_out_also_creates_the_spool_directory_the_policy_declares(self):
+        """The `[spool] dir` a render writes down is created by that render (friction-254).
+
+        `--out var/deploy/policy.toml --spool-dir var/deploy/spool` used to write the file and nothing
+        else. A gateway that cannot create that directory for itself - a read-only mount, another
+        owner, `ProtectSystem=strict` - served, detected, and answered every claim with
+        `spool=failed`: CVE-2026-149118's session recorded `claims_recorded: 0` with three
+        `spool=failed` lines in the gateway.log beside it, because the spool the policy named had
+        never been made. Spooling is the only route a gateway's detection has to the store, so the
+        render that declares one has to provision it (as `bin/local-stack.sh` already does).
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "var" / "deploy" / "policy.toml"
+            spool = Path(tmp) / "var" / "deploy" / "spool"
+            argv = [
+                "--topology", "edge-tls",
+                "--host", "gateway.example.edu",
+                "--cert", "/etc/fleet-filter/tls/gateway.crt",
+                "--key", "/etc/fleet-filter/tls/gateway.key",
+                "--source-commit", "test",
+                "--spool-dir", str(spool),
+                "--out", str(out),
+            ]
+            self.assertEqual(self.renderer.main(argv), 0)
+            self.assertTrue(spool.is_dir(), "--spool-dir %s was not created" % spool)
+            self.assertIn('dir = "%s"' % spool, out.read_text(),
+                          "the written policy does not declare the spool directory it created")
+            # Re-rendering a deployment must never disturb a queue that is already holding claims.
+            queued = spool / "1798683017-127.0.1.7-shape_CVE-2026-149118.json"
+            queued.write_text("{}\n")
+            self.assertEqual(self.renderer.main(argv), 0)
+            self.assertTrue(queued.exists(), "re-rendering removed a queued claim")
+
+    def test_a_relative_spool_dir_resolves_where_the_gateway_would_look(self):
+        """`var/deploy/spool` means the checkout's own, the rule `lab-session.py` documents too.
+
+        The documented deploy renders `--spool-dir var/deploy/spool` into `var/deploy/policy.toml` and
+        starts the gateway with `WorkingDirectory=$PWD` in that same checkout, so a relative value
+        belongs to the repo root rather than to whichever directory the renderer was invoked from - and
+        in a worktree, the repo root is the worktree, which is where that run's spool had to appear.
+        """
+        self.assertEqual(str(self.renderer.spool_path("var/deploy/spool")),
+                         str(REPO / "var" / "deploy" / "spool"))
+        self.assertEqual(str(self.renderer.spool_path("/var/lib/fleet-filter-gateway/spool")),
+                         "/var/lib/fleet-filter-gateway/spool")
+
+    def test_an_unwritable_spool_directory_warns_instead_of_failing_the_render(self):
+        """A spool that cannot be created is reported on stderr, and the policy is still written.
+
+        Policies are routinely rendered for a host the caller is not standing on -
+        `bin/publish-policies.py` renders one per entry in `config/hosts.yaml`, and this CLI's own
+        default, `/var/lib/fleet-filter-gateway/spool`, cannot be created on a machine without the
+        gateway installed - so an uncreatable spool is a warning rather than a refused render. Silence
+        was the old defect, so the message names the path and the error in one greppable line.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "policy.toml"
+            blocker = Path(tmp) / "spool-is-a-file.json"
+            blocker.write_text("not a directory\n")
+            errors = io.StringIO()
+            with contextlib.redirect_stderr(errors):
+                rc = self.renderer.main(
+                    [
+                        "--topology", "edge-tls",
+                        "--host", "gateway.example.edu",
+                        "--cert", "/etc/fleet-filter/tls/gateway.crt",
+                        "--key", "/etc/fleet-filter/tls/gateway.key",
+                        "--source-commit", "test",
+                        "--spool-dir", str(blocker),
+                        "--out", str(out),
+                    ]
+                )
+            self.assertEqual(rc, 0, "an uncreatable spool must not fail the render: %s"
+                             % errors.getvalue())
+            self.assertTrue(out.exists(), "the policy was not written when the spool could not be")
+            self.assertIn("could not create the declared spool directory", errors.getvalue())
+            self.assertIn(str(blocker), errors.getvalue())
+
 
 class CLIRecordedInputsTest(unittest.TestCase):
     """A render that names only the topology reproduces the shipped example (friction-233).

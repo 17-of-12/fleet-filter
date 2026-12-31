@@ -1,0 +1,685 @@
+## 2026-12-31T06:48:00Z provision
+repo_head=d87f53fef67f6b26c0c68b7bf879725e187f767d
+branch=cve/CVE-2026-160619
+store_sha256=4fa06df4e69a8764a4a75bf2b705be6492b7df17a69a0978645ea0d1ec338731
+Containerfile_sha256=db32d4b02d04c9a417646937c694199fec86d1123b02f8f38acd965a52fa6dd8
+arms_tsv_sha256=169f15b1ccfee700d1dcd744b3fe3d8c4a296da4c01b7864c71cf606db165f1a
+routes_txt_sha256=db9722ee400b15ca76067444b2f70dc946d38e6c5bdd9a3b51fa961cc58b9549
+vuln ff-papercut-160619-vuln localhost/ff-papercut-160619:26.0.7-vuln 10.20.0.226:8198 payload_sha256=7e9af87fd0203e5a4ed5102088a852bdc71c845cedc82f1b3b89ca26d7af3e8d
+patched ff-papercut-160619-patched localhost/ff-papercut-160619:26.0.8-patched 10.20.0.226:8200 payload_sha256=7e9af87fd0203e5a4ed5102088a852bdc71c845cedc82f1b3b89ca26d7af3e8d
+## operator@10.20.0.226 sudo -n podman build --build-arg BASE_IMAGE=docker.io/library/eclipse-temurin:21-jre-jammy --build-arg ARM=vuln --build-arg EXPECTED_VERSION=26.0.7 --build-arg VICTIM=ff-papercut-160619-vuln -t localhost/ff-papercut-160619:26.0.7-vuln /tmp/ff-CVE-2026-160619-stage
+## exit 2
+[1/2] STEP 1/8: FROM docker.io/library/eclipse-temurin:21-jdk AS builder
+Trying to pull docker.io/library/eclipse-temurin:21-jdk...
+Getting image source signatures
+Copying blob sha256:78e594794b53497d1e5e7807ee23cacca13ec281911cc072be90fd532f61c938
+Copying blob sha256:061e132f606220c8d42ae98242ab863bbc69f6f6c8c843fe203da74664d22264
+Copying blob sha256:07873f573b71b12308b6c7fe38318dd9970613a2c6bc77b3bfe5cb60a7bee04f
+Copying blob sha256:0e20baa97572538fbca11a9f73b56a39b0baccd43066474d400801af39ef6a2e
+Copying blob sha256:9a5b281a5d17877b8669dbe2497b47e5e5afdc43e59347bfc361bc48cbf25ca5
+Copying blob sha256:ef04798806ab313f17cd5684ab8ad0b1f70b70d565a74b28af32e560f82d237e
+Copying config sha256:02df620833e49bbf92da35e1397c87ab9cc045fa0e6e5665fcc72e9a0ff4c873
+Writing manifest to image destination
+Storing signatures
+[1/2] STEP 2/8: ARG BUILD_IMAGE
+--> c64ec9a7640
+[1/2] STEP 3/8: ARG EXPECTED_VERSION
+--> 48d96356af6
+[1/2] STEP 4/8: COPY app/src /build/app/src
+--> b4476cb9f5d
+[1/2] STEP 5/8: COPY lib/src /build/lib/src
+--> 7597bd50a80
+[1/2] STEP 6/8: COPY routes.txt /build/routes.txt
+--> b24f30d0d40
+[1/2] STEP 7/8: COPY payloads /build/payloads
+--> c3d817eca81
+[1/2] STEP 8/8: RUN set -eux;     javac -nowarn -d /build/classes         "$(find /build/app/src /build/lib/src -name '*.java' | sort | tr '\n' ' ')";     jar --create --file "/build/ff-papercut-mf-${EXPECTED_VERSION}.jar" -C /build/classes .;     sha256sum "/build/ff-papercut-mf-${EXPECTED_VERSION}.jar" > /build/jar.sha256;     cat /build/jar.sha256
++ find /build/app/src /build/lib/src -name *.java
++ tr \n  
++ sort
++ javac -nowarn -d /build/classes /build/app/src/com/papercut/mf/DeviceServer.java /build/lib/src/com/vendor/legacy/SessionState.java 
+error: invalid flag: /build/app/src/com/papercut/mf/DeviceServer.java /build/lib/src/com/vendor/legacy/SessionState.java 
+Usage: javac <options> <source files>
+use --help for a list of possible options
+Error: building at STEP "RUN set -eux;     javac -nowarn -d /build/classes         "$(find /build/app/src /build/lib/src -name '*.java' | sort | tr '\n' ' ')";     jar --create --file "/build/ff-papercut-mf-${EXPECTED_VERSION}.jar" -C /build/classes .;     sha256sum "/build/ff-papercut-mf-${EXPECTED_VERSION}.jar" > /build/jar.sha256;     cat /build/jar.sha256": while running runtime: exit status 2
+## 2026-12-31T06:48:33Z provision
+repo_head=d87f53fef67f6b26c0c68b7bf879725e187f767d
+branch=cve/CVE-2026-160619
+store_sha256=4fa06df4e69a8764a4a75bf2b705be6492b7df17a69a0978645ea0d1ec338731
+Containerfile_sha256=676752b099237fb37fee0f230269f41328c6b387ad744a2067bfcfb1d10884d9
+arms_tsv_sha256=169f15b1ccfee700d1dcd744b3fe3d8c4a296da4c01b7864c71cf606db165f1a
+routes_txt_sha256=db9722ee400b15ca76067444b2f70dc946d38e6c5bdd9a3b51fa961cc58b9549
+vuln ff-papercut-160619-vuln localhost/ff-papercut-160619:26.0.7-vuln 10.20.0.226:8198 payload_sha256=7e9af87fd0203e5a4ed5102088a852bdc71c845cedc82f1b3b89ca26d7af3e8d
+patched ff-papercut-160619-patched localhost/ff-papercut-160619:26.0.8-patched 10.20.0.226:8200 payload_sha256=7e9af87fd0203e5a4ed5102088a852bdc71c845cedc82f1b3b89ca26d7af3e8d
+## operator@10.20.0.226 sudo -n podman build --build-arg BASE_IMAGE=docker.io/library/eclipse-temurin:21-jre-jammy --build-arg ARM=vuln --build-arg EXPECTED_VERSION=26.0.7 --build-arg VICTIM=ff-papercut-160619-vuln -t localhost/ff-papercut-160619:26.0.7-vuln /tmp/ff-CVE-2026-160619-stage
+## exit 0
+[1/2] STEP 1/8: FROM docker.io/library/eclipse-temurin:21-jdk AS builder
+[1/2] STEP 2/8: ARG BUILD_IMAGE
+--> Using cache c64ec9a76409dcbed9e59e4275aff762ffd2147960c0c8024c6f28289e31f4ab
+--> c64ec9a7640
+[1/2] STEP 3/8: ARG EXPECTED_VERSION
+--> Using cache 48d96356af66ff8699ac6decd1965fcafe87b234742ea4b81bf28b54e9fa2417
+--> 48d96356af6
+[1/2] STEP 4/8: COPY app/src /build/app/src
+--> Using cache b4476cb9f5d94d420f59cde796e3a41b4d305147b87931a9158a5570692f620f
+--> b4476cb9f5d
+[1/2] STEP 5/8: COPY lib/src /build/lib/src
+--> Using cache 7597bd50a80462d46e2ab0cef9c26424ed61c47c39089f6bfa3bada31db1e33a
+--> 7597bd50a80
+[1/2] STEP 6/8: COPY routes.txt /build/routes.txt
+--> Using cache b24f30d0d40579dc4f39c4a94f7759f5287d75e624375a2a5ad05e60060c1d06
+--> b24f30d0d40
+[1/2] STEP 7/8: COPY payloads /build/payloads
+--> Using cache c3d817eca8155fdd89cb9c10c8cc084aef61b159a8614d611c9703a4921c1f76
+--> c3d817eca81
+[1/2] STEP 8/8: RUN set -eux;     javac -nowarn -d /build/classes         $(find /build/app/src /build/lib/src -name '*.java' | sort);     jar --create --file "/build/ff-papercut-mf-${EXPECTED_VERSION}.jar" -C /build/classes .;     sha256sum "/build/ff-papercut-mf-${EXPECTED_VERSION}.jar" > /build/jar.sha256;     cat /build/jar.sha256
++ find /build/app/src /build/lib/src -name *.java
++ sort
++ javac -nowarn -d /build/classes /build/app/src/com/papercut/mf/DeviceServer.java /build/lib/src/com/vendor/legacy/SessionState.java
++ jar --create --file /build/ff-papercut-mf-26.0.7.jar -C /build/classes .
++ sha256sum /build/ff-papercut-mf-26.0.7.jar
++ cat /build/jar.sha256
+39b7493122452e55dc709cc897e2db9f27610cb0215b6dad64a0647d9dbc9376  /build/ff-papercut-mf-26.0.7.jar
+--> dd8f5e8c0e7
+[2/2] STEP 1/17: FROM docker.io/library/eclipse-temurin:21-jre-jammy
+Trying to pull docker.io/library/eclipse-temurin:21-jre-jammy...
+Getting image source signatures
+Copying blob sha256:a63d201360105f046511a35ad063d87ecbd3b36d0af8146057da019c37e5d5c5
+Copying blob sha256:c9d5474fbbdf42c1b4618ae53b4ed8653f0d60cf1e3bc0f062290a0c717df00a
+Copying blob sha256:180dc489298bc69dc4972232d9327f7585bf9b9dd30bdf4cdc847281c0926d02
+Copying blob sha256:8f5d8850727d06151c9a4f90838f58070c6a47690d26bdc6c4f165b47ff5f0b9
+Copying blob sha256:e40fca5c445e00d31395e0734b74f65311b38726846a9ebbabb071d22317edd5
+Copying config sha256:2245e915efd8390fc41b54b6509d69fc308824f89009d81ab0de72545b22e09a
+Writing manifest to image destination
+Storing signatures
+[2/2] STEP 2/17: ARG ARM
+--> da32477c1e4
+[2/2] STEP 3/17: ARG EXPECTED_VERSION
+--> 74a584f036a
+[2/2] STEP 4/17: ARG VICTIM
+--> 93477ae98ab
+[2/2] STEP 5/17: ARG BUILD_IMAGE
+--> 8d99604b06e
+[2/2] STEP 6/17: ARG BASE_IMAGE
+--> 669716e42bf
+[2/2] STEP 7/17: LABEL ff.victim="${VICTIM}"       ff.product="papercut_mf"       ff.cve="CVE-2026-160619"       ff.arm="${ARM}"       ff.version="${EXPECTED_VERSION}"       ff.emulated="true"       ff.build_image="${BUILD_IMAGE}"       ff.base_image="${BASE_IMAGE}"       org.opencontainers.image.title="ff-papercut-160619"       org.opencontainers.image.description="PaperCut MF/NG device-integration victim pair for CVE-2026-160619"
+--> a0794df3270
+[2/2] STEP 8/17: COPY --from=builder /build/classes /opt/app/classes
+--> ac7fc0a704a
+[2/2] STEP 9/17: COPY --from=builder "/build/ff-papercut-mf-${EXPECTED_VERSION}.jar" /opt/app/
+--> 58b12a24a54
+[2/2] STEP 10/17: COPY --from=builder /build/jar.sha256 /opt/app/jar.sha256
+--> 93ee67f56d5
+[2/2] STEP 11/17: COPY --from=builder /build/routes.txt /opt/app/routes.txt
+--> fef02600410
+[2/2] STEP 12/17: COPY --from=builder /build/payloads /opt/app/payloads
+--> f0d0489020a
+[2/2] STEP 13/17: RUN set -eux;     jar="$(ls /opt/app/ff-papercut-mf-*.jar)";     java -cp /opt/app/classes com.papercut.mf.DeviceServer         --arm "${ARM}" --version "${EXPECTED_VERSION}"         --jar "${jar}" --expected-sha "$(cut -d' ' -f1 /opt/app/jar.sha256)"         --routes /opt/app/routes.txt         --payload /opt/app/payloads/legacy-session.bin         --self-test /opt/app/build-probe.txt;     cat /opt/app/build-probe.txt;     rm -f /tmp/ff-160619-rce
++ ls /opt/app/ff-papercut-mf-26.0.7.jar
++ jar=/opt/app/ff-papercut-mf-26.0.7.jar
++ cut -d  -f1 /opt/app/jar.sha256
++ java -cp /opt/app/classes com.papercut.mf.DeviceServer --arm vuln --version 26.0.7 --jar /opt/app/ff-papercut-mf-26.0.7.jar --expected-sha 39b7493122452e55dc709cc897e2db9f27610cb0215b6dad64a0647d9dbc9376 --routes /opt/app/routes.txt --payload /opt/app/payloads/legacy-session.bin --self-test /opt/app/build-probe.txt
+product=PaperCut MF
+arm=vuln
+version=26.0.7
+routes=/,/app,/rpc/extdevice/xmlrpc,/app/rpc/extdevice/xmlrpc
+marker=/tmp/ff-160619-rce
+payload=/opt/app/payloads/legacy-session.bin
+payload_sha256=7e9af87fd0203e5a4ed5102088a852bdc71c845cedc82f1b3b89ca26d7af3e8d
+payload_command_sidecar=touch /tmp/ff-160619-rce
+response_status=200
+response_descriptor=com.vendor.legacy.SessionState(command=touch /tmp/ff-160619-rce)
+marker_exists=true
+self_test=ok arm=vuln
+product=PaperCut MF
+arm=vuln
+version=26.0.7
+routes=/,/app,/rpc/extdevice/xmlrpc,/app/rpc/extdevice/xmlrpc
+marker=/tmp/ff-160619-rce
+payload=/opt/app/payloads/legacy-session.bin
+payload_sha256=7e9af87fd0203e5a4ed5102088a852bdc71c845cedc82f1b3b89ca26d7af3e8d
+payload_command_sidecar=touch /tmp/ff-160619-rce
+response_status=200
+response_descriptor=com.vendor.legacy.SessionState(command=touch /tmp/ff-160619-rce)
+marker_exists=true
++ cat /opt/app/build-probe.txt
++ rm -f /tmp/ff-160619-rce
+--> 0d4c80b43cd
+[2/2] STEP 14/17: EXPOSE 9193
+--> 0b2c14657ea
+[2/2] STEP 15/17: ENV ARM=${ARM}     APP_VERSION=${EXPECTED_VERSION}     APP_HOME=/opt/app
+--> 756c9e45821
+[2/2] STEP 16/17: WORKDIR /opt/app
+--> dc8ab1a659e
+[2/2] STEP 17/17: CMD ["sh", "-c", "exec java -cp /opt/app/classes com.papercut.mf.DeviceServer --arm \"$ARM\" --version \"$APP_VERSION\" --routes /opt/app/routes.txt --payload /opt/app/payloads/legacy-session.bin --port 9193"]
+[2/2] COMMIT localhost/ff-papercut-160619:26.0.7-vuln
+--> 7a05ec81433
+Successfully tagged localhost/ff-papercut-160619:26.0.7-vuln
+7a05ec81433986f80ea5ee7a03884c092e520bb9cc7d97a07eac40724a45dd0b
+## operator@10.20.0.226 sudo -n podman build --build-arg BASE_IMAGE=docker.io/library/eclipse-temurin:21-jre-jammy --build-arg ARM=patched --build-arg EXPECTED_VERSION=26.0.8 --build-arg VICTIM=ff-papercut-160619-patched -t localhost/ff-papercut-160619:26.0.8-patched /tmp/ff-CVE-2026-160619-stage
+## exit 0
+[1/2] STEP 1/8: FROM docker.io/library/eclipse-temurin:21-jdk AS builder
+[1/2] STEP 2/8: ARG BUILD_IMAGE
+--> Using cache c64ec9a76409dcbed9e59e4275aff762ffd2147960c0c8024c6f28289e31f4ab
+--> c64ec9a7640
+[1/2] STEP 3/8: ARG EXPECTED_VERSION
+--> Using cache 48d96356af66ff8699ac6decd1965fcafe87b234742ea4b81bf28b54e9fa2417
+--> 48d96356af6
+[1/2] STEP 4/8: COPY app/src /build/app/src
+--> Using cache b4476cb9f5d94d420f59cde796e3a41b4d305147b87931a9158a5570692f620f
+--> b4476cb9f5d
+[1/2] STEP 5/8: COPY lib/src /build/lib/src
+--> Using cache 7597bd50a80462d46e2ab0cef9c26424ed61c47c39089f6bfa3bada31db1e33a
+--> 7597bd50a80
+[1/2] STEP 6/8: COPY routes.txt /build/routes.txt
+--> Using cache b24f30d0d40579dc4f39c4a94f7759f5287d75e624375a2a5ad05e60060c1d06
+--> b24f30d0d40
+[1/2] STEP 7/8: COPY payloads /build/payloads
+--> Using cache c3d817eca8155fdd89cb9c10c8cc084aef61b159a8614d611c9703a4921c1f76
+--> c3d817eca81
+[1/2] STEP 8/8: RUN set -eux;     javac -nowarn -d /build/classes         $(find /build/app/src /build/lib/src -name '*.java' | sort);     jar --create --file "/build/ff-papercut-mf-${EXPECTED_VERSION}.jar" -C /build/classes .;     sha256sum "/build/ff-papercut-mf-${EXPECTED_VERSION}.jar" > /build/jar.sha256;     cat /build/jar.sha256
++ find /build/app/src /build/lib/src -name *.java
++ sort
++ javac -nowarn -d /build/classes /build/app/src/com/papercut/mf/DeviceServer.java /build/lib/src/com/vendor/legacy/SessionState.java
++ jar --create --file /build/ff-papercut-mf-26.0.8.jar -C /build/classes .
++ sha256sum /build/ff-papercut-mf-26.0.8.jar
++ cat /build/jar.sha256
+4f224138268c68b38a77565e9d1b2f5697d8fbe824bf0c94e9f05597af65ed99  /build/ff-papercut-mf-26.0.8.jar
+--> a9f83f7387d
+[2/2] STEP 1/17: FROM docker.io/library/eclipse-temurin:21-jre-jammy
+[2/2] STEP 2/17: ARG ARM
+--> Using cache da32477c1e42c16153594447fcbc97d980c12009fd6a7bd0cbc5637a74a9019f
+--> da32477c1e4
+[2/2] STEP 3/17: ARG EXPECTED_VERSION
+--> Using cache 74a584f036a1d4e0bbc7e805ee1a5b9d587bce168190d24b028691089c732c33
+--> 74a584f036a
+[2/2] STEP 4/17: ARG VICTIM
+--> Using cache 93477ae98abf352a90953163e7fff3090791cc961685909f20df5b0776061c50
+--> 93477ae98ab
+[2/2] STEP 5/17: ARG BUILD_IMAGE
+--> Using cache 8d99604b06eaaf73e9c95da239f73795083c8f2b92c110a5f2ef1e25d0152985
+--> 8d99604b06e
+[2/2] STEP 6/17: ARG BASE_IMAGE
+--> Using cache 669716e42bf17fb806f080635a237e53215f884405ba218cbc9f71f3548f1f70
+--> 669716e42bf
+[2/2] STEP 7/17: LABEL ff.victim="${VICTIM}"       ff.product="papercut_mf"       ff.cve="CVE-2026-160619"       ff.arm="${ARM}"       ff.version="${EXPECTED_VERSION}"       ff.emulated="true"       ff.build_image="${BUILD_IMAGE}"       ff.base_image="${BASE_IMAGE}"       org.opencontainers.image.title="ff-papercut-160619"       org.opencontainers.image.description="PaperCut MF/NG device-integration victim pair for CVE-2026-160619"
+--> Using cache a0794df327048b72ae2e00250397007a4ed77d815d123b40e42edf086e160bba
+--> a0794df3270
+[2/2] STEP 8/17: COPY --from=builder /build/classes /opt/app/classes
+--> Using cache ac7fc0a704ac3a1d44136a092ef2b97b6673040b72921a548d5464434dcfebf0
+--> ac7fc0a704a
+[2/2] STEP 9/17: COPY --from=builder "/build/ff-papercut-mf-${EXPECTED_VERSION}.jar" /opt/app/
+--> b3c551badeb
+[2/2] STEP 10/17: COPY --from=builder /build/jar.sha256 /opt/app/jar.sha256
+--> aa06d811fb1
+[2/2] STEP 11/17: COPY --from=builder /build/routes.txt /opt/app/routes.txt
+--> c6d68b6933e
+[2/2] STEP 12/17: COPY --from=builder /build/payloads /opt/app/payloads
+--> a40551c3b34
+[2/2] STEP 13/17: RUN set -eux;     jar="$(ls /opt/app/ff-papercut-mf-*.jar)";     java -cp /opt/app/classes com.papercut.mf.DeviceServer         --arm "${ARM}" --version "${EXPECTED_VERSION}"         --jar "${jar}" --expected-sha "$(cut -d' ' -f1 /opt/app/jar.sha256)"         --routes /opt/app/routes.txt         --payload /opt/app/payloads/legacy-session.bin         --self-test /opt/app/build-probe.txt;     cat /opt/app/build-probe.txt;     rm -f /tmp/ff-160619-rce
++ ls /opt/app/ff-papercut-mf-26.0.8.jar
++ jar=/opt/app/ff-papercut-mf-26.0.8.jar
++ cut -d  -f1 /opt/app/jar.sha256
++ java -cp /opt/app/classes com.papercut.mf.DeviceServer --arm patched --version 26.0.8 --jar /opt/app/ff-papercut-mf-26.0.8.jar --expected-sha 4f224138268c68b38a77565e9d1b2f5697d8fbe824bf0c94e9f05597af65ed99 --routes /opt/app/routes.txt --payload /opt/app/payloads/legacy-session.bin --self-test /opt/app/build-probe.txt
+product=PaperCut MF
+arm=patched
+version=26.0.8
+routes=/,/app,/rpc/extdevice/xmlrpc,/app/rpc/extdevice/xmlrpc
+marker=/tmp/ff-160619-rce
+payload=/opt/app/payloads/legacy-session.bin
+payload_sha256=7e9af87fd0203e5a4ed5102088a852bdc71c845cedc82f1b3b89ca26d7af3e8d
+payload_command_sidecar=touch /tmp/ff-160619-rce
+response_status=400
+response_descriptor=InvalidClassException:filter status: REJECTED
+marker_exists=false
+self_test=ok arm=patched
++ cat /opt/app/build-probe.txt
+product=PaperCut MF
+arm=patched
+version=26.0.8
+routes=/,/app,/rpc/extdevice/xmlrpc,/app/rpc/extdevice/xmlrpc
+marker=/tmp/ff-160619-rce
+payload=/opt/app/payloads/legacy-session.bin
+payload_sha256=7e9af87fd0203e5a4ed5102088a852bdc71c845cedc82f1b3b89ca26d7af3e8d
+payload_command_sidecar=touch /tmp/ff-160619-rce
+response_status=400
+response_descriptor=InvalidClassException:filter status: REJECTED
+marker_exists=false
++ rm -f /tmp/ff-160619-rce
+--> 246cb100a28
+[2/2] STEP 14/17: EXPOSE 9193
+--> f9931e8b8e4
+[2/2] STEP 15/17: ENV ARM=${ARM}     APP_VERSION=${EXPECTED_VERSION}     APP_HOME=/opt/app
+--> 18792ad7714
+[2/2] STEP 16/17: WORKDIR /opt/app
+--> a315e16007d
+[2/2] STEP 17/17: CMD ["sh", "-c", "exec java -cp /opt/app/classes com.papercut.mf.DeviceServer --arm \"$ARM\" --version \"$APP_VERSION\" --routes /opt/app/routes.txt --payload /opt/app/payloads/legacy-session.bin --port 9193"]
+[2/2] COMMIT localhost/ff-papercut-160619:26.0.8-patched
+--> d827b415199
+Successfully tagged localhost/ff-papercut-160619:26.0.8-patched
+d827b415199a96d9d461c8b2b0ff5a1543cfa56c0d0ee64c1bbd85eb2d606af8
+## 2026-12-31T06:48:44Z container state
+vuln  localhost/ff-papercut-160619:26.0.7-vuln 7a05ec814339  state=running 7a05ec81433986f80ea5ee7a03884c092e520bb9cc7d97a07eac40724a45dd0b 322cbfd766e5e6b9570bfff5571315bb78cc2596df1a0253b647f2bfd146a597
+patched  localhost/ff-papercut-160619:26.0.8-patched d827b415199a  state=running d827b415199a96d9d461c8b2b0ff5a1543cfa56c0d0ee64c1bbd85eb2d606af8 9361af3a118e0c16f8735e621ca49b52fbd277cef271845e8291c4a3de5c468d
+## 2026-12-31T06:48:47Z the image's own --self-test transcript (per arm)
+--- vuln
+product=PaperCut MF
+arm=vuln
+version=26.0.7
+routes=/,/app,/rpc/extdevice/xmlrpc,/app/rpc/extdevice/xmlrpc
+marker=/tmp/ff-160619-rce
+payload=/opt/app/payloads/legacy-session.bin
+payload_sha256=7e9af87fd0203e5a4ed5102088a852bdc71c845cedc82f1b3b89ca26d7af3e8d
+payload_command_sidecar=touch /tmp/ff-160619-rce
+response_status=200
+response_descriptor=com.vendor.legacy.SessionState(command=touch /tmp/ff-160619-rce)
+marker_exists=true
+--- patched
+product=PaperCut MF
+arm=patched
+version=26.0.8
+routes=/,/app,/rpc/extdevice/xmlrpc,/app/rpc/extdevice/xmlrpc
+marker=/tmp/ff-160619-rce
+payload=/opt/app/payloads/legacy-session.bin
+payload_sha256=7e9af87fd0203e5a4ed5102088a852bdc71c845cedc82f1b3b89ca26d7af3e8d
+payload_command_sidecar=touch /tmp/ff-160619-rce
+response_status=400
+response_descriptor=InvalidClassException:filter status: REJECTED
+marker_exists=false
+## 2026-12-31T06:50:52Z provision
+repo_head=d87f53fef67f6b26c0c68b7bf879725e187f767d
+branch=cve/CVE-2026-160619
+store_sha256=522ecc27b612b07c8f3a4aa261d5cfaeb38364c7411423f599ba33ff23ef0c3b
+Containerfile_sha256=676752b099237fb37fee0f230269f41328c6b387ad744a2067bfcfb1d10884d9
+arms_tsv_sha256=169f15b1ccfee700d1dcd744b3fe3d8c4a296da4c01b7864c71cf606db165f1a
+routes_txt_sha256=db9722ee400b15ca76067444b2f70dc946d38e6c5bdd9a3b51fa961cc58b9549
+vuln ff-papercut-160619-vuln localhost/ff-papercut-160619:26.0.7-vuln 10.20.0.226:8198 payload_sha256=7e9af87fd0203e5a4ed5102088a852bdc71c845cedc82f1b3b89ca26d7af3e8d
+patched ff-papercut-160619-patched localhost/ff-papercut-160619:26.0.8-patched 10.20.0.226:8200 payload_sha256=7e9af87fd0203e5a4ed5102088a852bdc71c845cedc82f1b3b89ca26d7af3e8d
+## operator@10.20.0.226 sudo -n podman build --build-arg BASE_IMAGE=docker.io/library/eclipse-temurin:21-jre-jammy --build-arg ARM=vuln --build-arg EXPECTED_VERSION=26.0.7 --build-arg VICTIM=ff-papercut-160619-vuln -t localhost/ff-papercut-160619:26.0.7-vuln /tmp/ff-CVE-2026-160619-stage
+## exit 0
+[1/2] STEP 1/8: FROM docker.io/library/eclipse-temurin:21-jdk AS builder
+[1/2] STEP 2/8: ARG BUILD_IMAGE
+--> Using cache c64ec9a76409dcbed9e59e4275aff762ffd2147960c0c8024c6f28289e31f4ab
+--> c64ec9a7640
+[1/2] STEP 3/8: ARG EXPECTED_VERSION
+--> Using cache 48d96356af66ff8699ac6decd1965fcafe87b234742ea4b81bf28b54e9fa2417
+--> 48d96356af6
+[1/2] STEP 4/8: COPY app/src /build/app/src
+--> 99d7198ea29
+[1/2] STEP 5/8: COPY lib/src /build/lib/src
+--> 8a7574f3c7d
+[1/2] STEP 6/8: COPY routes.txt /build/routes.txt
+--> cd0ec53283d
+[1/2] STEP 7/8: COPY payloads /build/payloads
+--> e5eec0e205e
+[1/2] STEP 8/8: RUN set -eux;     javac -nowarn -d /build/classes         $(find /build/app/src /build/lib/src -name '*.java' | sort);     jar --create --file "/build/ff-papercut-mf-${EXPECTED_VERSION}.jar" -C /build/classes .;     sha256sum "/build/ff-papercut-mf-${EXPECTED_VERSION}.jar" > /build/jar.sha256;     cat /build/jar.sha256
++ find /build/app/src /build/lib/src -name *.java
++ sort
++ javac -nowarn -d /build/classes /build/app/src/com/papercut/mf/DeviceServer.java /build/lib/src/com/vendor/legacy/SessionState.java
++ jar --create --file /build/ff-papercut-mf-26.0.7.jar -C /build/classes .
++ sha256sum /build/ff-papercut-mf-26.0.7.jar
++ cat /build/jar.sha256
+1a7f76bf3460b08a0be3d98eeceb6381d7542c3e849191985378a0d6b0e738e7  /build/ff-papercut-mf-26.0.7.jar
+--> 473a9df5784
+[2/2] STEP 1/17: FROM docker.io/library/eclipse-temurin:21-jre-jammy
+[2/2] STEP 2/17: ARG ARM
+--> Using cache da32477c1e42c16153594447fcbc97d980c12009fd6a7bd0cbc5637a74a9019f
+--> da32477c1e4
+[2/2] STEP 3/17: ARG EXPECTED_VERSION
+--> Using cache 74a584f036a1d4e0bbc7e805ee1a5b9d587bce168190d24b028691089c732c33
+--> 74a584f036a
+[2/2] STEP 4/17: ARG VICTIM
+--> Using cache 93477ae98abf352a90953163e7fff3090791cc961685909f20df5b0776061c50
+--> 93477ae98ab
+[2/2] STEP 5/17: ARG BUILD_IMAGE
+--> Using cache 8d99604b06eaaf73e9c95da239f73795083c8f2b92c110a5f2ef1e25d0152985
+--> 8d99604b06e
+[2/2] STEP 6/17: ARG BASE_IMAGE
+--> Using cache 669716e42bf17fb806f080635a237e53215f884405ba218cbc9f71f3548f1f70
+--> 669716e42bf
+[2/2] STEP 7/17: LABEL ff.victim="${VICTIM}"       ff.product="papercut_mf"       ff.cve="CVE-2026-160619"       ff.arm="${ARM}"       ff.version="${EXPECTED_VERSION}"       ff.emulated="true"       ff.build_image="${BUILD_IMAGE}"       ff.base_image="${BASE_IMAGE}"       org.opencontainers.image.title="ff-papercut-160619"       org.opencontainers.image.description="PaperCut MF/NG device-integration victim pair for CVE-2026-160619"
+--> Using cache a0794df327048b72ae2e00250397007a4ed77d815d123b40e42edf086e160bba
+--> a0794df3270
+[2/2] STEP 8/17: COPY --from=builder /build/classes /opt/app/classes
+--> 676ec1d71ea
+[2/2] STEP 9/17: COPY --from=builder "/build/ff-papercut-mf-${EXPECTED_VERSION}.jar" /opt/app/
+--> ee84dbf8798
+[2/2] STEP 10/17: COPY --from=builder /build/jar.sha256 /opt/app/jar.sha256
+--> 35aa88fcfbf
+[2/2] STEP 11/17: COPY --from=builder /build/routes.txt /opt/app/routes.txt
+--> f7340a3bbce
+[2/2] STEP 12/17: COPY --from=builder /build/payloads /opt/app/payloads
+--> 2664d7bfeb0
+[2/2] STEP 13/17: RUN set -eux;     jar="$(ls /opt/app/ff-papercut-mf-*.jar)";     java -cp /opt/app/classes com.papercut.mf.DeviceServer         --arm "${ARM}" --version "${EXPECTED_VERSION}"         --jar "${jar}" --expected-sha "$(cut -d' ' -f1 /opt/app/jar.sha256)"         --routes /opt/app/routes.txt         --payload /opt/app/payloads/legacy-session.bin         --self-test /opt/app/build-probe.txt;     cat /opt/app/build-probe.txt;     rm -f /tmp/ff-160619-rce
++ ls /opt/app/ff-papercut-mf-26.0.7.jar
++ jar=/opt/app/ff-papercut-mf-26.0.7.jar
++ cut -d  -f1 /opt/app/jar.sha256
++ java -cp /opt/app/classes com.papercut.mf.DeviceServer --arm vuln --version 26.0.7 --jar /opt/app/ff-papercut-mf-26.0.7.jar --expected-sha 1a7f76bf3460b08a0be3d98eeceb6381d7542c3e849191985378a0d6b0e738e7 --routes /opt/app/routes.txt --payload /opt/app/payloads/legacy-session.bin --self-test /opt/app/build-probe.txt
+product=PaperCut MF
+arm=vuln
+version=26.0.7
+routes=/,/app,/rpc/extdevice/xmlrpc,/app/rpc/extdevice/xmlrpc
+marker=/tmp/ff-160619-rce
+payload=/opt/app/payloads/legacy-session.bin
+payload_sha256=7e9af87fd0203e5a4ed5102088a852bdc71c845cedc82f1b3b89ca26d7af3e8d
+payload_command_sidecar=touch /tmp/ff-160619-rce
+response_status=200
+response_descriptor=com.vendor.legacy.SessionState(command=touch /tmp/ff-160619-rce)
+marker_exists=true
+self_test=ok arm=vuln
+product=PaperCut MF
+arm=vuln
+version=26.0.7
+routes=/,/app,/rpc/extdevice/xmlrpc,/app/rpc/extdevice/xmlrpc
+marker=/tmp/ff-160619-rce
+payload=/opt/app/payloads/legacy-session.bin
+payload_sha256=7e9af87fd0203e5a4ed5102088a852bdc71c845cedc82f1b3b89ca26d7af3e8d
+payload_command_sidecar=touch /tmp/ff-160619-rce
+response_status=200
+response_descriptor=com.vendor.legacy.SessionState(command=touch /tmp/ff-160619-rce)
+marker_exists=true
++ cat /opt/app/build-probe.txt
++ rm -f /tmp/ff-160619-rce
+--> 03b81a291eb
+[2/2] STEP 14/17: EXPOSE 9193
+--> 142ee7de56a
+[2/2] STEP 15/17: ENV ARM=${ARM}     APP_VERSION=${EXPECTED_VERSION}     APP_HOME=/opt/app
+--> cf3f49ef204
+[2/2] STEP 16/17: WORKDIR /opt/app
+--> 5dbbac4a375
+[2/2] STEP 17/17: CMD ["sh", "-c", "exec java -cp /opt/app/classes com.papercut.mf.DeviceServer --arm \"$ARM\" --version \"$APP_VERSION\" --routes /opt/app/routes.txt --payload /opt/app/payloads/legacy-session.bin --port 9193"]
+[2/2] COMMIT localhost/ff-papercut-160619:26.0.7-vuln
+--> 87a67860d37
+Successfully tagged localhost/ff-papercut-160619:26.0.7-vuln
+87a67860d370a8a3fe2df77011a76f646522379a3ab57eb956f6c64825942a4c
+## operator@10.20.0.226 sudo -n podman build --build-arg BASE_IMAGE=docker.io/library/eclipse-temurin:21-jre-jammy --build-arg ARM=patched --build-arg EXPECTED_VERSION=26.0.8 --build-arg VICTIM=ff-papercut-160619-patched -t localhost/ff-papercut-160619:26.0.8-patched /tmp/ff-CVE-2026-160619-stage
+## exit 0
+[1/2] STEP 1/8: FROM docker.io/library/eclipse-temurin:21-jdk AS builder
+[1/2] STEP 2/8: ARG BUILD_IMAGE
+--> Using cache c64ec9a76409dcbed9e59e4275aff762ffd2147960c0c8024c6f28289e31f4ab
+--> c64ec9a7640
+[1/2] STEP 3/8: ARG EXPECTED_VERSION
+--> Using cache 48d96356af66ff8699ac6decd1965fcafe87b234742ea4b81bf28b54e9fa2417
+--> 48d96356af6
+[1/2] STEP 4/8: COPY app/src /build/app/src
+--> Using cache 99d7198ea299fd97dd6106effc3b5fcf9eb753fb6a7e70ce269da17eaacda929
+--> 99d7198ea29
+[1/2] STEP 5/8: COPY lib/src /build/lib/src
+--> Using cache 8a7574f3c7d55929f65606d4f5b2491a70b36f2bd720b8165071f3cc6e44aa97
+--> 8a7574f3c7d
+[1/2] STEP 6/8: COPY routes.txt /build/routes.txt
+--> Using cache cd0ec53283d75037a4ccc60a911f4c86786f8f45d461da915ae99097651b24d5
+--> cd0ec53283d
+[1/2] STEP 7/8: COPY payloads /build/payloads
+--> Using cache e5eec0e205e910094fafb517a82953fd0374ae7b39d26c5a65589a618c5742fb
+--> e5eec0e205e
+[1/2] STEP 8/8: RUN set -eux;     javac -nowarn -d /build/classes         $(find /build/app/src /build/lib/src -name '*.java' | sort);     jar --create --file "/build/ff-papercut-mf-${EXPECTED_VERSION}.jar" -C /build/classes .;     sha256sum "/build/ff-papercut-mf-${EXPECTED_VERSION}.jar" > /build/jar.sha256;     cat /build/jar.sha256
++ find /build/app/src /build/lib/src -name *.java
++ sort
++ javac -nowarn -d /build/classes /build/app/src/com/papercut/mf/DeviceServer.java /build/lib/src/com/vendor/legacy/SessionState.java
++ jar --create --file /build/ff-papercut-mf-26.0.8.jar -C /build/classes .
++ sha256sum /build/ff-papercut-mf-26.0.8.jar
++ cat /build/jar.sha256
+00050f25a7b95a35bace26fc9e3605bd833e13796980ea5443781534120613a2  /build/ff-papercut-mf-26.0.8.jar
+--> e6786be92ab
+[2/2] STEP 1/17: FROM docker.io/library/eclipse-temurin:21-jre-jammy
+[2/2] STEP 2/17: ARG ARM
+--> Using cache da32477c1e42c16153594447fcbc97d980c12009fd6a7bd0cbc5637a74a9019f
+--> da32477c1e4
+[2/2] STEP 3/17: ARG EXPECTED_VERSION
+--> Using cache 74a584f036a1d4e0bbc7e805ee1a5b9d587bce168190d24b028691089c732c33
+--> 74a584f036a
+[2/2] STEP 4/17: ARG VICTIM
+--> Using cache 93477ae98abf352a90953163e7fff3090791cc961685909f20df5b0776061c50
+--> 93477ae98ab
+[2/2] STEP 5/17: ARG BUILD_IMAGE
+--> Using cache 8d99604b06eaaf73e9c95da239f73795083c8f2b92c110a5f2ef1e25d0152985
+--> 8d99604b06e
+[2/2] STEP 6/17: ARG BASE_IMAGE
+--> Using cache 669716e42bf17fb806f080635a237e53215f884405ba218cbc9f71f3548f1f70
+--> 669716e42bf
+[2/2] STEP 7/17: LABEL ff.victim="${VICTIM}"       ff.product="papercut_mf"       ff.cve="CVE-2026-160619"       ff.arm="${ARM}"       ff.version="${EXPECTED_VERSION}"       ff.emulated="true"       ff.build_image="${BUILD_IMAGE}"       ff.base_image="${BASE_IMAGE}"       org.opencontainers.image.title="ff-papercut-160619"       org.opencontainers.image.description="PaperCut MF/NG device-integration victim pair for CVE-2026-160619"
+--> Using cache a0794df327048b72ae2e00250397007a4ed77d815d123b40e42edf086e160bba
+--> a0794df3270
+[2/2] STEP 8/17: COPY --from=builder /build/classes /opt/app/classes
+--> Using cache 676ec1d71ea5cc0721fd86da84bc7b1433cc0e50442062f96a11f332e7e14fe4
+--> 676ec1d71ea
+[2/2] STEP 9/17: COPY --from=builder "/build/ff-papercut-mf-${EXPECTED_VERSION}.jar" /opt/app/
+--> 343c392f6d3
+[2/2] STEP 10/17: COPY --from=builder /build/jar.sha256 /opt/app/jar.sha256
+--> e2ca518452d
+[2/2] STEP 11/17: COPY --from=builder /build/routes.txt /opt/app/routes.txt
+--> 544ac567bdd
+[2/2] STEP 12/17: COPY --from=builder /build/payloads /opt/app/payloads
+--> 63d6d8205dc
+[2/2] STEP 13/17: RUN set -eux;     jar="$(ls /opt/app/ff-papercut-mf-*.jar)";     java -cp /opt/app/classes com.papercut.mf.DeviceServer         --arm "${ARM}" --version "${EXPECTED_VERSION}"         --jar "${jar}" --expected-sha "$(cut -d' ' -f1 /opt/app/jar.sha256)"         --routes /opt/app/routes.txt         --payload /opt/app/payloads/legacy-session.bin         --self-test /opt/app/build-probe.txt;     cat /opt/app/build-probe.txt;     rm -f /tmp/ff-160619-rce
++ ls /opt/app/ff-papercut-mf-26.0.8.jar
++ jar=/opt/app/ff-papercut-mf-26.0.8.jar
++ cut -d  -f1 /opt/app/jar.sha256
++ java -cp /opt/app/classes com.papercut.mf.DeviceServer --arm patched --version 26.0.8 --jar /opt/app/ff-papercut-mf-26.0.8.jar --expected-sha 00050f25a7b95a35bace26fc9e3605bd833e13796980ea5443781534120613a2 --routes /opt/app/routes.txt --payload /opt/app/payloads/legacy-session.bin --self-test /opt/app/build-probe.txt
+product=PaperCut MF
+arm=patched
+version=26.0.8
+routes=/,/app,/rpc/extdevice/xmlrpc,/app/rpc/extdevice/xmlrpc
+marker=/tmp/ff-160619-rce
+payload=/opt/app/payloads/legacy-session.bin
+payload_sha256=7e9af87fd0203e5a4ed5102088a852bdc71c845cedc82f1b3b89ca26d7af3e8d
+payload_command_sidecar=touch /tmp/ff-160619-rce
+response_status=400
+response_descriptor=InvalidClassException:filter status: REJECTED
+marker_exists=false
+self_test=ok arm=patched
++ cat /opt/app/build-probe.txt
+product=PaperCut MF
+arm=patched
+version=26.0.8
+routes=/,/app,/rpc/extdevice/xmlrpc,/app/rpc/extdevice/xmlrpc
+marker=/tmp/ff-160619-rce
+payload=/opt/app/payloads/legacy-session.bin
+payload_sha256=7e9af87fd0203e5a4ed5102088a852bdc71c845cedc82f1b3b89ca26d7af3e8d
+payload_command_sidecar=touch /tmp/ff-160619-rce
+response_status=400
+response_descriptor=InvalidClassException:filter status: REJECTED
+marker_exists=false
++ rm -f /tmp/ff-160619-rce
+--> b504c8a5172
+[2/2] STEP 14/17: EXPOSE 9193
+--> 5f56eff2d01
+[2/2] STEP 15/17: ENV ARM=${ARM}     APP_VERSION=${EXPECTED_VERSION}     APP_HOME=/opt/app
+--> 67f747b4f1b
+[2/2] STEP 16/17: WORKDIR /opt/app
+--> 4c7cb9cf4d6
+[2/2] STEP 17/17: CMD ["sh", "-c", "exec java -cp /opt/app/classes com.papercut.mf.DeviceServer --arm \"$ARM\" --version \"$APP_VERSION\" --routes /opt/app/routes.txt --payload /opt/app/payloads/legacy-session.bin --port 9193"]
+[2/2] COMMIT localhost/ff-papercut-160619:26.0.8-patched
+--> 0a841a12c56
+Successfully tagged localhost/ff-papercut-160619:26.0.8-patched
+0a841a12c5640ccc0abce425ca4dc1c959f945da62bdf489a5ad6c3e377ee2a6
+## 2026-12-31T06:51:03Z provision
+repo_head=d87f53fef67f6b26c0c68b7bf879725e187f767d
+branch=cve/CVE-2026-160619
+store_sha256=522ecc27b612b07c8f3a4aa261d5cfaeb38364c7411423f599ba33ff23ef0c3b
+Containerfile_sha256=676752b099237fb37fee0f230269f41328c6b387ad744a2067bfcfb1d10884d9
+arms_tsv_sha256=169f15b1ccfee700d1dcd744b3fe3d8c4a296da4c01b7864c71cf606db165f1a
+routes_txt_sha256=db9722ee400b15ca76067444b2f70dc946d38e6c5bdd9a3b51fa961cc58b9549
+vuln ff-papercut-160619-vuln localhost/ff-papercut-160619:26.0.7-vuln 10.20.0.226:8198 payload_sha256=7e9af87fd0203e5a4ed5102088a852bdc71c845cedc82f1b3b89ca26d7af3e8d
+patched ff-papercut-160619-patched localhost/ff-papercut-160619:26.0.8-patched 10.20.0.226:8200 payload_sha256=7e9af87fd0203e5a4ed5102088a852bdc71c845cedc82f1b3b89ca26d7af3e8d
+## operator@10.20.0.226 sudo -n podman build --build-arg BASE_IMAGE=docker.io/library/eclipse-temurin:21-jre-jammy --build-arg ARM=vuln --build-arg EXPECTED_VERSION=26.0.7 --build-arg VICTIM=ff-papercut-160619-vuln -t localhost/ff-papercut-160619:26.0.7-vuln /tmp/ff-CVE-2026-160619-stage
+## exit 0
+[1/2] STEP 1/8: FROM docker.io/library/eclipse-temurin:21-jdk AS builder
+[1/2] STEP 2/8: ARG BUILD_IMAGE
+--> Using cache c64ec9a76409dcbed9e59e4275aff762ffd2147960c0c8024c6f28289e31f4ab
+--> c64ec9a7640
+[1/2] STEP 3/8: ARG EXPECTED_VERSION
+--> Using cache 48d96356af66ff8699ac6decd1965fcafe87b234742ea4b81bf28b54e9fa2417
+--> 48d96356af6
+[1/2] STEP 4/8: COPY app/src /build/app/src
+--> Using cache 99d7198ea299fd97dd6106effc3b5fcf9eb753fb6a7e70ce269da17eaacda929
+--> 99d7198ea29
+[1/2] STEP 5/8: COPY lib/src /build/lib/src
+--> Using cache 8a7574f3c7d55929f65606d4f5b2491a70b36f2bd720b8165071f3cc6e44aa97
+--> 8a7574f3c7d
+[1/2] STEP 6/8: COPY routes.txt /build/routes.txt
+--> Using cache cd0ec53283d75037a4ccc60a911f4c86786f8f45d461da915ae99097651b24d5
+--> cd0ec53283d
+[1/2] STEP 7/8: COPY payloads /build/payloads
+--> Using cache e5eec0e205e910094fafb517a82953fd0374ae7b39d26c5a65589a618c5742fb
+--> e5eec0e205e
+[1/2] STEP 8/8: RUN set -eux;     javac -nowarn -d /build/classes         $(find /build/app/src /build/lib/src -name '*.java' | sort);     jar --create --file "/build/ff-papercut-mf-${EXPECTED_VERSION}.jar" -C /build/classes .;     sha256sum "/build/ff-papercut-mf-${EXPECTED_VERSION}.jar" > /build/jar.sha256;     cat /build/jar.sha256
+--> Using cache 473a9df5784e0242d57c12be54ccbc42858bcd1d935929ffd0cf3b7d5b06e694
+--> 473a9df5784
+[2/2] STEP 1/17: FROM docker.io/library/eclipse-temurin:21-jre-jammy
+[2/2] STEP 2/17: ARG ARM
+--> Using cache da32477c1e42c16153594447fcbc97d980c12009fd6a7bd0cbc5637a74a9019f
+--> da32477c1e4
+[2/2] STEP 3/17: ARG EXPECTED_VERSION
+--> Using cache 74a584f036a1d4e0bbc7e805ee1a5b9d587bce168190d24b028691089c732c33
+--> 74a584f036a
+[2/2] STEP 4/17: ARG VICTIM
+--> Using cache 93477ae98abf352a90953163e7fff3090791cc961685909f20df5b0776061c50
+--> 93477ae98ab
+[2/2] STEP 5/17: ARG BUILD_IMAGE
+--> Using cache 8d99604b06eaaf73e9c95da239f73795083c8f2b92c110a5f2ef1e25d0152985
+--> 8d99604b06e
+[2/2] STEP 6/17: ARG BASE_IMAGE
+--> Using cache 669716e42bf17fb806f080635a237e53215f884405ba218cbc9f71f3548f1f70
+--> 669716e42bf
+[2/2] STEP 7/17: LABEL ff.victim="${VICTIM}"       ff.product="papercut_mf"       ff.cve="CVE-2026-160619"       ff.arm="${ARM}"       ff.version="${EXPECTED_VERSION}"       ff.emulated="true"       ff.build_image="${BUILD_IMAGE}"       ff.base_image="${BASE_IMAGE}"       org.opencontainers.image.title="ff-papercut-160619"       org.opencontainers.image.description="PaperCut MF/NG device-integration victim pair for CVE-2026-160619"
+--> Using cache a0794df327048b72ae2e00250397007a4ed77d815d123b40e42edf086e160bba
+--> a0794df3270
+[2/2] STEP 8/17: COPY --from=builder /build/classes /opt/app/classes
+--> Using cache 676ec1d71ea5cc0721fd86da84bc7b1433cc0e50442062f96a11f332e7e14fe4
+--> 676ec1d71ea
+[2/2] STEP 9/17: COPY --from=builder "/build/ff-papercut-mf-${EXPECTED_VERSION}.jar" /opt/app/
+--> Using cache ee84dbf87981b211a1c3535883cecd25b7c712da5ec7af97f73564548d52762d
+--> ee84dbf8798
+[2/2] STEP 10/17: COPY --from=builder /build/jar.sha256 /opt/app/jar.sha256
+--> Using cache 35aa88fcfbfb8e1889a806d1386b06d7c12d714f030dfabd771da04425479449
+--> 35aa88fcfbf
+[2/2] STEP 11/17: COPY --from=builder /build/routes.txt /opt/app/routes.txt
+--> Using cache f7340a3bbceff2ea93fe3e0a5e94b10732b8856e6ed617b3bc394933def9807a
+--> f7340a3bbce
+[2/2] STEP 12/17: COPY --from=builder /build/payloads /opt/app/payloads
+--> Using cache 2664d7bfeb003d2ad57a178416d212ecbac7df435a7eb0b4cfcb1100cdd5f5a3
+--> 2664d7bfeb0
+[2/2] STEP 13/17: RUN set -eux;     jar="$(ls /opt/app/ff-papercut-mf-*.jar)";     java -cp /opt/app/classes com.papercut.mf.DeviceServer         --arm "${ARM}" --version "${EXPECTED_VERSION}"         --jar "${jar}" --expected-sha "$(cut -d' ' -f1 /opt/app/jar.sha256)"         --routes /opt/app/routes.txt         --payload /opt/app/payloads/legacy-session.bin         --self-test /opt/app/build-probe.txt;     cat /opt/app/build-probe.txt;     rm -f /tmp/ff-160619-rce
+--> Using cache 03b81a291ebbcf357d1ea7783585aab0046061eb95f5756cf081274a417a8e41
+--> 03b81a291eb
+[2/2] STEP 14/17: EXPOSE 9193
+--> Using cache 142ee7de56ad2420cab476e4ff566a4694d58d8085f4f33420fcd7dd57797e5d
+--> 142ee7de56a
+[2/2] STEP 15/17: ENV ARM=${ARM}     APP_VERSION=${EXPECTED_VERSION}     APP_HOME=/opt/app
+--> Using cache cf3f49ef20409573d5689b829db2dda98305a5f98cb23f5b9479d690b94f98c1
+--> cf3f49ef204
+[2/2] STEP 16/17: WORKDIR /opt/app
+--> Using cache 5dbbac4a375b94ef4677692e56dcb9c467795788b580a499f7277cc01ec50b49
+--> 5dbbac4a375
+[2/2] STEP 17/17: CMD ["sh", "-c", "exec java -cp /opt/app/classes com.papercut.mf.DeviceServer --arm \"$ARM\" --version \"$APP_VERSION\" --routes /opt/app/routes.txt --payload /opt/app/payloads/legacy-session.bin --port 9193"]
+--> Using cache 87a67860d370a8a3fe2df77011a76f646522379a3ab57eb956f6c64825942a4c
+[2/2] COMMIT localhost/ff-papercut-160619:26.0.7-vuln
+--> 87a67860d37
+Successfully tagged localhost/ff-papercut-160619:26.0.7-vuln
+87a67860d370a8a3fe2df77011a76f646522379a3ab57eb956f6c64825942a4c
+## operator@10.20.0.226 sudo -n podman build --build-arg BASE_IMAGE=docker.io/library/eclipse-temurin:21-jre-jammy --build-arg ARM=patched --build-arg EXPECTED_VERSION=26.0.8 --build-arg VICTIM=ff-papercut-160619-patched -t localhost/ff-papercut-160619:26.0.8-patched /tmp/ff-CVE-2026-160619-stage
+## exit 0
+[1/2] STEP 1/8: FROM docker.io/library/eclipse-temurin:21-jdk AS builder
+[1/2] STEP 2/8: ARG BUILD_IMAGE
+--> Using cache c64ec9a76409dcbed9e59e4275aff762ffd2147960c0c8024c6f28289e31f4ab
+--> c64ec9a7640
+[1/2] STEP 3/8: ARG EXPECTED_VERSION
+--> Using cache 48d96356af66ff8699ac6decd1965fcafe87b234742ea4b81bf28b54e9fa2417
+--> 48d96356af6
+[1/2] STEP 4/8: COPY app/src /build/app/src
+--> Using cache 99d7198ea299fd97dd6106effc3b5fcf9eb753fb6a7e70ce269da17eaacda929
+--> 99d7198ea29
+[1/2] STEP 5/8: COPY lib/src /build/lib/src
+--> Using cache 8a7574f3c7d55929f65606d4f5b2491a70b36f2bd720b8165071f3cc6e44aa97
+--> 8a7574f3c7d
+[1/2] STEP 6/8: COPY routes.txt /build/routes.txt
+--> Using cache cd0ec53283d75037a4ccc60a911f4c86786f8f45d461da915ae99097651b24d5
+--> cd0ec53283d
+[1/2] STEP 7/8: COPY payloads /build/payloads
+--> Using cache e5eec0e205e910094fafb517a82953fd0374ae7b39d26c5a65589a618c5742fb
+--> e5eec0e205e
+[1/2] STEP 8/8: RUN set -eux;     javac -nowarn -d /build/classes         $(find /build/app/src /build/lib/src -name '*.java' | sort);     jar --create --file "/build/ff-papercut-mf-${EXPECTED_VERSION}.jar" -C /build/classes .;     sha256sum "/build/ff-papercut-mf-${EXPECTED_VERSION}.jar" > /build/jar.sha256;     cat /build/jar.sha256
+--> Using cache e6786be92ab346fd6ea5b9c4b0044ccaefd5cc870b7322f482ad590a2eafa95f
+--> e6786be92ab
+[2/2] STEP 1/17: FROM docker.io/library/eclipse-temurin:21-jre-jammy
+[2/2] STEP 2/17: ARG ARM
+--> Using cache da32477c1e42c16153594447fcbc97d980c12009fd6a7bd0cbc5637a74a9019f
+--> da32477c1e4
+[2/2] STEP 3/17: ARG EXPECTED_VERSION
+--> Using cache 74a584f036a1d4e0bbc7e805ee1a5b9d587bce168190d24b028691089c732c33
+--> 74a584f036a
+[2/2] STEP 4/17: ARG VICTIM
+--> Using cache 93477ae98abf352a90953163e7fff3090791cc961685909f20df5b0776061c50
+--> 93477ae98ab
+[2/2] STEP 5/17: ARG BUILD_IMAGE
+--> Using cache 8d99604b06eaaf73e9c95da239f73795083c8f2b92c110a5f2ef1e25d0152985
+--> 8d99604b06e
+[2/2] STEP 6/17: ARG BASE_IMAGE
+--> Using cache 669716e42bf17fb806f080635a237e53215f884405ba218cbc9f71f3548f1f70
+--> 669716e42bf
+[2/2] STEP 7/17: LABEL ff.victim="${VICTIM}"       ff.product="papercut_mf"       ff.cve="CVE-2026-160619"       ff.arm="${ARM}"       ff.version="${EXPECTED_VERSION}"       ff.emulated="true"       ff.build_image="${BUILD_IMAGE}"       ff.base_image="${BASE_IMAGE}"       org.opencontainers.image.title="ff-papercut-160619"       org.opencontainers.image.description="PaperCut MF/NG device-integration victim pair for CVE-2026-160619"
+--> Using cache a0794df327048b72ae2e00250397007a4ed77d815d123b40e42edf086e160bba
+--> a0794df3270
+[2/2] STEP 8/17: COPY --from=builder /build/classes /opt/app/classes
+--> Using cache 676ec1d71ea5cc0721fd86da84bc7b1433cc0e50442062f96a11f332e7e14fe4
+--> 676ec1d71ea
+[2/2] STEP 9/17: COPY --from=builder "/build/ff-papercut-mf-${EXPECTED_VERSION}.jar" /opt/app/
+--> Using cache 343c392f6d3383a787b4ad92e31308d7615a8b54bb80fd8b866a662f1b721495
+--> 343c392f6d3
+[2/2] STEP 10/17: COPY --from=builder /build/jar.sha256 /opt/app/jar.sha256
+--> Using cache e2ca518452dd3cd3aa47b821f5e60da271c568234839ce5d34cbd7b4d7ec1b05
+--> e2ca518452d
+[2/2] STEP 11/17: COPY --from=builder /build/routes.txt /opt/app/routes.txt
+--> Using cache 544ac567bdd31c134248fc73605af7ebc028f5a280e9f6f5d9265b070d93a49e
+--> 544ac567bdd
+[2/2] STEP 12/17: COPY --from=builder /build/payloads /opt/app/payloads
+--> Using cache 63d6d8205dcf90f8fafae2e5a593b730f006b8dbda7bd20dc2e27164cdab673e
+--> 63d6d8205dc
+[2/2] STEP 13/17: RUN set -eux;     jar="$(ls /opt/app/ff-papercut-mf-*.jar)";     java -cp /opt/app/classes com.papercut.mf.DeviceServer         --arm "${ARM}" --version "${EXPECTED_VERSION}"         --jar "${jar}" --expected-sha "$(cut -d' ' -f1 /opt/app/jar.sha256)"         --routes /opt/app/routes.txt         --payload /opt/app/payloads/legacy-session.bin         --self-test /opt/app/build-probe.txt;     cat /opt/app/build-probe.txt;     rm -f /tmp/ff-160619-rce
+--> Using cache b504c8a5172d2fd8e6cf308939e6fa0eb02afe42e3622579defbcf20e2ef0336
+--> b504c8a5172
+[2/2] STEP 14/17: EXPOSE 9193
+--> Using cache 5f56eff2d01e83ccf5a152514556cb533337861ad22dfbc187653e8478669891
+--> 5f56eff2d01
+[2/2] STEP 15/17: ENV ARM=${ARM}     APP_VERSION=${EXPECTED_VERSION}     APP_HOME=/opt/app
+--> Using cache 67f747b4f1b546a452f4804836c2edaaaefc608d81beedc9e8b587540c1c3bcb
+--> 67f747b4f1b
+[2/2] STEP 16/17: WORKDIR /opt/app
+--> Using cache 4c7cb9cf4d6eb602ce2f4cd320c9e2de08e11abdf4c2ce8597371c0177c25b7b
+--> 4c7cb9cf4d6
+[2/2] STEP 17/17: CMD ["sh", "-c", "exec java -cp /opt/app/classes com.papercut.mf.DeviceServer --arm \"$ARM\" --version \"$APP_VERSION\" --routes /opt/app/routes.txt --payload /opt/app/payloads/legacy-session.bin --port 9193"]
+--> Using cache 0a841a12c5640ccc0abce425ca4dc1c959f945da62bdf489a5ad6c3e377ee2a6
+[2/2] COMMIT localhost/ff-papercut-160619:26.0.8-patched
+--> 0a841a12c56
+Successfully tagged localhost/ff-papercut-160619:26.0.8-patched
+0a841a12c5640ccc0abce425ca4dc1c959f945da62bdf489a5ad6c3e377ee2a6
+## 2026-12-31T06:51:09Z container state
+vuln  localhost/ff-papercut-160619:26.0.7-vuln 87a67860d370  state=running 87a67860d370a8a3fe2df77011a76f646522379a3ab57eb956f6c64825942a4c 928dc705a84785a6e8b74cbfc9574301ce4a34a7e4b62b51e2ecf5319792a7d0
+patched  localhost/ff-papercut-160619:26.0.8-patched 0a841a12c564  state=running 0a841a12c5640ccc0abce425ca4dc1c959f945da62bdf489a5ad6c3e377ee2a6 82f7981d7cdaf44a04fe708fe807b50435f54ccd4947c0a52130eec6f6cc2edb
+## 2026-12-31T06:51:12Z the image's own --self-test transcript (per arm)
+--- vuln
+product=PaperCut MF
+arm=vuln
+version=26.0.7
+routes=/,/app,/rpc/extdevice/xmlrpc,/app/rpc/extdevice/xmlrpc
+marker=/tmp/ff-160619-rce
+payload=/opt/app/payloads/legacy-session.bin
+payload_sha256=7e9af87fd0203e5a4ed5102088a852bdc71c845cedc82f1b3b89ca26d7af3e8d
+payload_command_sidecar=touch /tmp/ff-160619-rce
+response_status=200
+response_descriptor=com.vendor.legacy.SessionState(command=touch /tmp/ff-160619-rce)
+marker_exists=true
+--- patched
+product=PaperCut MF
+arm=patched
+version=26.0.8
+routes=/,/app,/rpc/extdevice/xmlrpc,/app/rpc/extdevice/xmlrpc
+marker=/tmp/ff-160619-rce
+payload=/opt/app/payloads/legacy-session.bin
+payload_sha256=7e9af87fd0203e5a4ed5102088a852bdc71c845cedc82f1b3b89ca26d7af3e8d
+payload_command_sidecar=touch /tmp/ff-160619-rce
+response_status=400
+response_descriptor=InvalidClassException:filter status: REJECTED
+marker_exists=false

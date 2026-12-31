@@ -584,8 +584,15 @@ class CommandSafety(unittest.TestCase):
         self.assertEqual(parsed[0], ["bash", "bin/check.sh", "--all"])
 
     def test_inside_repo_resolves_both_sides(self):
-        """realpath on both sides, the root itself inside, the parent and `/etc` outside."""
-        root = os.path.realpath(ROOT)
+        """realpath on both sides, the root itself inside, the parent and `/etc` outside.
+
+        The root asked about is the one the module itself uses (`FRICTION.REPO`), not the one derived
+        from `__file__`: a dispatched lane runs in a worktree under the repo while the environment sets
+        `FLEET_FILTER_REPO` to the checkout, so the file-derived root and the module's root differ and
+        the old spelling tested the environment instead of the function (the worktree-vs-checkout family
+        of friction-255).
+        """
+        root = os.path.realpath(FRICTION.REPO)
         self.assertTrue(FRICTION.inside_repo(root))
         self.assertTrue(FRICTION.inside_repo(os.path.join(root, "bin", "friction.py")))
         self.assertFalse(FRICTION.inside_repo(os.path.join(root, "..")))

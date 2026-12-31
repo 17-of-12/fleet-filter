@@ -171,6 +171,51 @@ def example_command(topology_name, out=None):
                     + ["--out", out or "%s/%s/policy.toml" % (SHIPPED_DIR, topology_name)])
 
 
+def spool_path(spool_dir):
+    """Absolute path of the spool directory a rendered policy names, for any spelling of it.
+
+    A relative `--spool-dir` (the deploy procedure's `--spool-dir var/deploy/spool`) is written the
+    way the gateway will read it. A relative `[spool] dir` resolves against the gateway's working
+    directory, and `lab/apps/geoserver.md` documents starting that gateway with
+    `WorkingDirectory=$PWD` inside the checkout, so the checkout root is the answer - the same rule
+    `bin/lab-session.py::resolve_state()` applies to the same value, and the reason both scripts pick
+    the repo root over cwd is stated there: a script invoked by absolute path from elsewhere still
+    has to name the spool the policy means. An absolute value is returned unchanged, because that is
+    what the systemd unit's `ReadWritePaths` spelling is and there is nothing to resolve.
+    """
+    candidate = Path(spool_dir)
+    return candidate if candidate.is_absolute() else REPO / candidate
+
+
+def ensure_spool_dir(spool_dir):
+    """Create the spool directory a rendered policy declares; return `(path, error_or_None)`.
+
+    Friction-254: the renderer wrote the file that *names* a spool and never the spool itself. The
+    gateway does create a missing spool for itself, but only where it is allowed to write, so a
+    deployment whose `var/deploy/spool` had been removed or owned by someone else answered every
+    detection with `spool=failed` and lost the claim while the policy still looked correct. Spooling
+    is the only path a network-facing detection has to reach the store, so provisioning it belongs to
+    the render; `bin/local-stack.sh` has always created `${VAR}/spool` in `up`, and `--out` already
+    creates `var/deploy` here for the same reason (friction-21).
+
+    The call: a directory that cannot be created is a warning on stderr, not a failed render, and the
+    policy is still written. A render frequently describes a host the caller is not standing on
+    (`bin/publish-policies.py` renders every host in `config/hosts.yaml`, and this CLI's own default,
+    `/var/lib/fleet-filter-gateway/spool`, is unwritable on a machine without the gateway installed),
+    so refusing to write a correct policy because a path on someone else's box is unwritable would be
+    a new failure mode with no bug behind it. What would change it: a flow that renders and starts the
+    gateway on the same host - there the mkdir is part of the deployment and its failure should abort.
+    The message is written as one greppable line (`could not create the declared spool directory`) so
+    such a caller can fail on it without reparsing.
+    """
+    path = spool_path(spool_dir)
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        return path, error
+    return path, None
+
+
 def load_detection_renderer():
     """Import bin/render-gateway-detection.py, whose name is not a valid module identifier."""
     spec = importlib.util.spec_from_file_location("render_gateway_detection", RENDERER)
@@ -399,6 +444,11 @@ def main(argv=None):
     Every argument left out is filled from EXAMPLE_INPUTS, so re-rendering a shipped example is
     `bin/render-topology.py --topology <name> --out <path>` and `--list` prints that line for all three
     (friction-233: the inputs used to live only in the test, so the tool could not say its own command).
+
+    Writing a policy provisions what that policy declares: the parent directory (friction-21) and, for
+    friction-254, the `[spool] dir` too - see `ensure_spool_dir()` for why the spool is created next to
+    the file and why a failure to create it is a warning. Rendering to stdout creates nothing, because a
+    preview is not a deployment.
     """
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -428,6 +478,13 @@ def main(argv=None):
         # (friction-21: --out on a fresh worktree exited 1 with FileNotFoundError).
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(rendered)
+        # The policy names a spool in the same breath; writing only the file is friction-254. The
+        # gateway cannot always make good on it, and a session recorded against that deployment
+        # reported `claims recorded: 0` while its own gateway.log said `spool=failed` on every claim.
+        spool, error = ensure_spool_dir(args.spool_dir)
+        if error is not None:
+            print("render-topology: wrote %s but could not create the declared spool directory "
+                  "%s: %s" % (out, spool, error), file=sys.stderr)
     else:
         sys.stdout.write(rendered)
     return 0
