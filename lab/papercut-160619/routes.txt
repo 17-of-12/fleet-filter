@@ -1,0 +1,10 @@
+# The routes lab/papercut-160619's victim containers answer, one per line.
+# Generated from gen_store_entry.py's ROUTES table; the Containerfile ships this file and
+# DeviceServer.java reads it instead of restating the paths, so the pair cannot answer a
+# route controller/signatures/signatures.yaml does not claim. The two /rpc/... routes are
+# the entry's variants; / and /app are the application's own pages, which the entry lists
+# among its negatives.
+/
+/app
+/rpc/extdevice/xmlrpc
+/app/rpc/extdevice/xmlrpc

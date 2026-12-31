@@ -101,6 +101,23 @@ class ClosesLeftovers(unittest.TestCase):
                         source.index("OPEN_RELEASE_JSON="))
 
 
+class ReleaseBranchShapes(unittest.TestCase):
+    """The drift guard and the closer agree on every release branch, not only two prefixes."""
+
+    def test_generic_release_branches_are_releases_but_drift_branches_are_not(self):
+        """A release/security-* PR must block drift publishing like a release/cve-* one."""
+        for ref in ("release/cve-2026-0001", "release/2026-12-30-security",
+                    "release/security-20261230"):
+            self.assertTrue(CLOSER.is_release({"head": {"ref": ref}}), ref)
+        for ref in ("release/drift-20261230", "dependabot/cargo/x", "main"):
+            self.assertFalse(CLOSER.is_release({"head": {"ref": ref}}), ref)
+
+    def test_the_drift_guard_uses_the_same_release_rule(self):
+        """The shell guard must not fall back to the two old prefixes."""
+        source = (ROOT / "bin" / "publish-if-drift.sh").read_text()
+        self.assertIn('r.startswith("release/") and not r.startswith("release/drift-")', source)
+
+
 class StaleReleases(unittest.TestCase):
     """A stale release pull request with no green gate is closed; a green gate is a merge candidate."""
 

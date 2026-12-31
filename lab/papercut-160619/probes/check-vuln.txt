@@ -1,0 +1,15 @@
+CVE-2026-160619 CVE-2026-160619 arm (vuln)
+target 10.20.0.226:8198  image localhost/ff-papercut-160619:26.0.7-vuln
+
+# /opt/app/build-probe.txt, read out of the container at 2026-12-31T06:51:20Z:
+product=PaperCut MF
+arm=vuln
+version=26.0.7
+routes=/,/app,/rpc/extdevice/xmlrpc,/app/rpc/extdevice/xmlrpc
+marker=/tmp/ff-160619-rce
+payload=/opt/app/payloads/legacy-session.bin
+payload_sha256=7e9af87fd0203e5a4ed5102088a852bdc71c845cedc82f1b3b89ca26d7af3e8d
+payload_command_sidecar=touch /tmp/ff-160619-rce
+response_status=200
+response_descriptor=com.vendor.legacy.SessionState(command=touch /tmp/ff-160619-rce)
+marker_exists=true

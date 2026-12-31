@@ -89,7 +89,8 @@ def warn(message):
 
 def git(repo, *args):
     """Run git in `repo` and return stdout, or None when the command fails."""
-    done = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
+    done = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
+                          errors="replace")
     return None if done.returncode != 0 else done.stdout
 
 

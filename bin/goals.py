@@ -490,9 +490,9 @@ def check_runtime_installed(repo, state, now, held=None):
         tail = (done.stdout + done.stderr).strip().splitlines()
         detail = tail[-1] if tail else "exit %d" % done.returncode
         # The dispatcher installs at lane end under the committing pass's lease (friction-241), and an
-        # unstick session is checkout-free but repairs the same scripts: a --check run during that
-        # window measures the edit in flight, not a stale installation. Failed units and inactive
-        # timers below still violate regardless.
+        # unstick session repairs the same scripts under its lane and checkout leases: a --check run
+        # during that window measures the edit in flight, not a stale installation. Failed units and
+        # inactive timers below still violate regardless.
         for resource in ("checkout", "lane:unstick"):
             if resource in held:
                 return _suppressed("a pass is installing at lane end (%s): %s"
@@ -651,10 +651,11 @@ def check_gate_green(repo, state, now, held=None, allow_live_gate=True):
 
 
 # The leases that can explain this goal's state, named the way the sibling goals name theirs
-# (friction-250). `checkout` is the shared checkout every checkout-taking lane and dispatch's own
-# `push_private` work in; `lane:cve-worker` and `lane:unstick` are the two lanes dispatch runs
-# without a checkout lease (dispatch.CHECKOUT_FREE_LANES) and that still commit here. A lease on
-# anything else cannot move this checkout's HEAD, so it cannot excuse a gap in it.
+# (friction-250). `checkout` is the shared checkout every checkout-taking lane, the unstick pass and
+# dispatch's own `push_private` work in; `lane:cve-worker` is the lane dispatch runs without a
+# checkout lease (dispatch.CHECKOUT_FREE_LANES) and that still commits here; `lane:unstick` remains
+# named for a direct repair session that held the lane lease before it took the checkout lease. A
+# lease on anything else cannot move this checkout's HEAD, so it cannot excuse a gap in it.
 PRIVATE_PUSH_RESOURCES = ("checkout", "lane:cve-worker", "lane:unstick")
 
 
@@ -997,7 +998,7 @@ def main(argv=None):
     check.add_argument("--goal", default=None)
     check.add_argument("--json", action="store_true")
     check.add_argument("--ignore-own-lease", action="store_true",
-                       help="ignore lane:unstick and read the recorded gate answer only")
+                       help="ignore lane:unstick and checkout and read the recorded gate answer only")
     sub.add_parser("stalled", help="list goals eligible for a repair attempt").add_argument(
         "--json", action="store_true")
     reopen_parser = sub.add_parser("reopen", help="reset a stuck goal's retry budget")
@@ -1019,7 +1020,7 @@ def main(argv=None):
         if args.goal and goal_spec(args.goal) is None:
             print("goals: unknown goal %r" % args.goal, file=sys.stderr)
             return 2
-        ignore = ("lane:unstick",) if args.ignore_own_lease else ()
+        ignore = ("lane:unstick", "checkout") if args.ignore_own_lease else ()
         results = check_all(repo=repo, state=state, only=args.goal,
                             ignore_resources=ignore, allow_live_gate=not args.ignore_own_lease)
         update_episodes(results, state=state)

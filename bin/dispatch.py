@@ -180,8 +180,10 @@ LANE_PREFIX = _leases.LANE_PREFIX
 # bin/worktree-lock.sh, so the checkout lease it used to hold for a whole four-hour session served
 # only to stop the maintenance lanes: a 2026-12-20 pass put a 4 h worker session ahead of everything
 # and release PRs piled up behind it. The worker lane runs in its own dispatch pass on its own lane
-# lease; the maintenance lanes keep the checkout lease. See bin/loop-units.py for the two timers.
-CHECKOUT_FREE_LANES = {"cve-worker", "unstick"}
+# lease; the maintenance lanes keep the checkout lease. The unstick lane takes the checkout lease too:
+# it edits this checkout and runs the full gate, so it must not share the tree with publish-drift or
+# another pass. See bin/loop-units.py for the two timers.
+CHECKOUT_FREE_LANES = {"cve-worker"}
 LEASE_GRACE = _leases.LEASE_GRACE
 UNREADABLE_GRACE = _leases.UNREADABLE_GRACE
 HEARTBEAT_ENV = _leases.HEARTBEAT_ENV
@@ -776,9 +778,9 @@ def install_runtime_after_item(repo=None, state=None, checkout_held=False, timeo
 
     `checkout_held` says which lease the caller is standing on. A checkout-taking item holds CHECKOUT,
     so asking for a second one would fail exactly as `push_private` would - that path installs
-    directly. A checkout-free lane (cve-worker, unstick) never took one, so it goes through
-    `install_runtime`, which takes a lease like any other caller and refuses with a reason when it
-    cannot. Worker-only passes install nothing at all either way (see `worker_only_pass`).
+    directly. A checkout-free lane (cve-worker) never took one, so it goes through `install_runtime`,
+    which takes a lease like any other caller and refuses with a reason when it cannot. Worker-only
+    passes install nothing at all either way (see `worker_only_pass`).
     """
     if checkout_held:
         return _install_runtime(repo=repo, timeout=timeout)

@@ -17,7 +17,8 @@ Usage:
     unstick.py [--dry-run] [--goal NAME] [--repo DIR] [--state DIR] [--timeout SECONDS]
 
 Exit status: 0 nothing stalled or goal recovered; 1 session ran and the goal is still violated;
-2 cannot look; 3 budget or lock blocked; 75 the shared-session lock is held by another session.
+2 cannot look; 3 budget or lock blocked; 75 the shared-session or checkout lock is held by another
+session.
 """
 
 import argparse
@@ -69,6 +70,11 @@ NO_HUMAN_PARAGRAPH = (
 )
 
 _GOALS = {}
+_LEASES = {}
+# The leases a repair session holds while it measures its own goal. The dispatch unstick pass holds
+# the checkout lease for the lane, and a direct invocation acquires it in main(); either way both
+# names must be ignored by the goal checks that run during the session.
+OWN_LEASE_RESOURCES = ("lane:unstick", "checkout")
 
 
 def state_dir(state=None):
@@ -109,6 +115,36 @@ def goals_module(repo):
             _GOALS[repo] = module
             return module
     raise SystemExit("unstick: no goals.py in %s or beside %s" % (repo, __file__))
+
+
+def leases_module(repo):
+    """Load bin/leases.py from the checkout being worked, falling back to this file's directory."""
+    repo = os.path.abspath(repo)
+    cached = _LEASES.get(repo)
+    if cached is not None:
+        return cached
+    candidates = [os.path.join(repo, "bin", "leases.py"),
+                  os.path.join(os.path.dirname(os.path.abspath(__file__)), "leases.py")]
+    for path in candidates:
+        if os.path.exists(path):
+            spec = importlib.util.spec_from_file_location("unstick_leases", path)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            _LEASES[repo] = module
+            return module
+    raise SystemExit("unstick: no leases.py in %s or beside %s" % (repo, __file__))
+
+
+def checkout_held_by_dispatch(leases, state):
+    """Whether this process was launched by the dispatch pass that already holds CHECKOUT."""
+    dispatch_pid = os.environ.get("FLEET_FILTER_DISPATCH_PID")
+    if not dispatch_pid:
+        return False
+    record, problem = leases.read_lease(leases.CHECKOUT, state=state)
+    if record is None or problem:
+        return False
+    alive, _reason = leases.lease_state(record)
+    return alive and record.get("holder") == "dispatch:%s" % dispatch_pid
 
 
 def pin_predicate(repo, state, goal, attempt):
@@ -446,7 +482,7 @@ def select_goal(goals, state, repo, now, only=None, apply=True):
     spending a goal's one requeue on a diagnostic.
     """
     results = goals.check_all(repo=repo, state=state, now=now,
-                              ignore_resources=("lane:unstick",), allow_live_gate=False)
+                              ignore_resources=OWN_LEASE_RESOURCES, allow_live_gate=False)
     goals.update_episodes(results, state=state, now=now)
     candidates = goals.stalled(state, now=now, goal=only)
     if candidates:
@@ -564,7 +600,7 @@ def main(argv=None):
     repairs = pre_repair(goal, repo, state)
     if repairs:
         verdict = goals.check_all(repo=repo, state=state, now=time.time(), only=goal,
-                                  ignore_resources=("lane:unstick",),
+                                  ignore_resources=OWN_LEASE_RESOURCES,
                                   allow_live_gate=False)[goal]
         goals.update_episodes({goal: verdict}, state=state, now=time.time())
         if verdict.state == goals.SATISFIED:
@@ -600,7 +636,21 @@ def main(argv=None):
         print("unstick: another shared-checkout session is running; not starting a session",
               file=sys.stderr)
         return 75
+    leases = leases_module(repo)
+    checkout_owned = False
     try:
+        # The dispatcher's unstick pass already takes the checkout lease before launching this
+        # driver; a direct invocation takes it here, the same way a maintenance pass does. Either
+        # way a repair session never shares the shared checkout with publish-drift or another pass.
+        if not checkout_held_by_dispatch(leases, state):
+            checkout, _outcome = leases.acquire(
+                leases.CHECKOUT, holder="unstick:%d" % os.getpid(),
+                ttl=args.timeout + 3600, state=state)
+            if checkout is None:
+                print("unstick: the checkout lease is held by another pass or session; not starting a session",
+                      file=sys.stderr)
+                return 75
+            checkout_owned = True
         spend_budget(state, ceiling, now)
         record_attempt(repo, state, {"at": _iso(now), "lane": "unstick", "kind": "schedule", "goal": goal,
                                "attempt": attempt, "outcome": "started", "detail": choice["evidence"]})
@@ -612,7 +662,9 @@ def main(argv=None):
         # cadence through the driver instead of learning about the goal only when the session ends.
         code, stalled = spawn_session(prompt, repo, state, log_path, args.timeout, pi_bin,
                                       sample=lambda: goals.update_episodes(
-                                          goals.check_all(repo=repo, state=state), state=state))
+                                          goals.check_all(repo=repo, state=state,
+                                                          ignore_resources=OWN_LEASE_RESOURCES),
+                                          state=state))
         pinned_state, pinned_evidence = run_predicate(os.path.join(pin_dir, "goals.py"), goal, repo, state)
         live_state = pinned_state
         if pinned_state != goals.SATISFIED:
@@ -647,6 +699,11 @@ def main(argv=None):
         print("unstick: %s is still violated after attempt %d; next retry is recorded" % (goal, attempt))
         return 1
     finally:
+        if checkout_owned:
+            try:
+                leases.release(leases.CHECKOUT, state=state)
+            except Exception:
+                pass
         try:
             lock.close()
         except OSError:

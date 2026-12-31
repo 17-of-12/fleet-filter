@@ -943,6 +943,26 @@
       8197
      ],
      "note": "The patched arm of lab/activemq-149118 (Apache ActiveMQ Classic 6.4.1, the fixing release); same lab/activemq-149118/provision.sh and the same activemq.xml apart from brokerName, published on host port 8197"
+    },
+    {
+     "container": "ff-papercut-160619-vuln",
+     "image": "localhost/ff-papercut-160619:26.0.7-vuln",
+     "version": "26.0.7",
+     "cve": "CVE-2026-160619",
+     "ports": [
+      8198
+     ],
+     "note": "The vuln arm of lab/papercut-160619 (PaperCut MF 26.0.7, the release before the fix for the device-integration Java deserialisation RCE, GHSA-pwc6-rh3c-5mx7; emulated as lab/papercut-160619/app/src/com/papercut/mf/DeviceServer.java on eclipse-temurin:21-jre-jammy because PaperCut publishes no container image - the vendor ships a shell installer, lab/apps/papercut.md records why the device RPC on 9193 is rebuilt rather than installed); built and run by lab/papercut-160619/provision.sh with sudo -n podman, image 87a67860d370, and the arm's own build gate (/opt/app/build-probe.txt) is read back by the same script"
+    },
+    {
+     "container": "ff-papercut-160619-patched",
+     "image": "localhost/ff-papercut-160619:26.0.8-patched",
+     "version": "26.0.8",
+     "cve": "CVE-2026-160619",
+     "ports": [
+      8200
+     ],
+     "note": "The patched arm of lab/papercut-160619 (PaperCut MF 26.0.8, the fixing release; 25.0.15 carries the same fix on the 25.x line and 24.x has none), image 0a841a12c564: the same sources, the same app jar and the same serialised payload as the vuln arm, differing by one thing - the ObjectInputFilter allowlist that is how Java expresses the vendor's fix, so the pair cannot drift apart on anything but the fix itself. Host port 8200 because 8199 is held on this host by a container no lane owns (jolly_hopper, not in this manifest); lab/apps/papercut.md records it"
     }]
   },
   {

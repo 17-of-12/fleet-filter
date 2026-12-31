@@ -343,7 +343,7 @@
           "GIT_TERMINAL_PROMPT": "0"
         },
         "notes": [
-          "One session at a time globally: the dispatcher's lane lease plus the shared-session flock with\n the friction worker keep two repair sessions off one checkout.",
+          "One session at a time globally: the dispatcher's lane and checkout leases plus the shared-session flock with\n the friction worker keep two repair sessions off one checkout.",
           "The unit ceiling covers the 7200s session plus verification; the session's own timeout fires first."
         ],
         "nice": 10,

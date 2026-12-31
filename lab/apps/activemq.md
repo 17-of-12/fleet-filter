@@ -90,8 +90,10 @@ CVE-2026-161211 pair); 8196/8197 were the next free, and both are now recorded i
 
 Read the `500` on the vulnerable arm as "the transport factory was consulted and the upgrade then failed";
 read the `400` on the fixed arm as "refused before consulting anything". The `101` rows are the benign
-control set: the fix does not break STOMP/MQTT clients. The whitelist is **case-sensitive** (`V12.STOMP`
-and `AMQP` get the differential instead of a `101` on 6.4.x).
+control set: the fix does not break STOMP/MQTT clients. The whitelist is **case-sensitive** (`AMQP` gets
+the differential instead of a `101` on 6.4.x; the uppercase `V12.STOMP` this sentence also named was never
+probed - the table above carries only the lowercase `v12.stomp` row, and the claim moved to the
+manifest's `next`, PR #217 review finding F3).
 
 ## Verification: the commands, in order
 
