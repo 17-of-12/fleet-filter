@@ -1,0 +1,33 @@
+command: lab/activemq-149118/poc.py --arm patched --mode check
+target: 10.20.0.226:8197 (docker.io/apache/activemq:6.4.1, ff-activemq-149118-patched)
+probe: GET / with Upgrade: websocket and Sec-WebSocket-Protocol: x-check-afc07fff
+
+request as sent:
+GET / HTTP/1.1
+Host: 10.20.0.226:8197
+Upgrade: websocket
+Connection: Upgrade
+Sec-WebSocket-Version: 13
+Sec-WebSocket-Key: 7tNeyR3606h40FVsn0GUPg==
+Sec-WebSocket-Protocol: x-check-afc07fff
+
+response status line: HTTP/1.1 400 Bad Request
+response body: 418 bytes, sha256 7f1c453eea4475f21649fa0b819e1080c56f5ca8ba0818836c584229d4931f30
+  <html>
+  <head>
+  <meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1"/>
+  <title>Error 400 Unsupported WebSocket subprotocol</title>
+  </head>
+  <body>
+  <h2>HTTP ERROR 400 Unsupported WebSocket subprotocol</h2>
+  <table>
+  <tr><th>URI:</th><td>http://10.20.0.226:8197/</td></tr>
+  <tr><th>STATUS:</th><td>400</td></tr>
+  <tr><th>MESSAGE:</th><td>Unsupported WebSocket subprotocol</td></tr>
+  </table>
+  
+  </body>
+  </html>
+
+expected on patched: 400   observed: 400
+verdict: PATCHED
