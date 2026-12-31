@@ -37,6 +37,11 @@ products:
   - squid/squid
   - caddy/caddy
   - traefik/traefik
+  # Production Rocket.Chat and the Meteor DDP framework it runs on. NVD has not always enriched
+  # recent Rocket.Chat/Meteor records with CPEs, so the CVE List `affected` conversion supplies the
+  # pair; the critical-surface gate keeps a 9.x Meteor CVE in the candidate list before EPSS moves.
+  - rocket.chat/rocket.chat
+  - meteor/meteor
 
 keywords:
   - "http request"
