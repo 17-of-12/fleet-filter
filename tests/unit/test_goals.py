@@ -710,8 +710,15 @@ class GateAndPush(GoalCase):
         self.assertEqual("suppressed", self.run_check("gate-green").state)
         verdicts = self.goals.check_all(repo=self.repo, state=self.state, now=self.now,
                                         only="gate-green",
-                                        ignore_resources=("lane:unstick",))["gate-green"]
+                                        ignore_resources=("lane:unstick", "checkout"))["gate-green"]
         self.assertEqual("satisfied", verdicts.state)
+        self.hold_lease("checkout", reason="unstick pass")
+        verdicts = self.goals.check_all(repo=self.repo, state=self.state, now=self.now,
+                                        only="gate-green",
+                                        ignore_resources=("lane:unstick", "checkout"))["gate-green"]
+        self.assertEqual("satisfied", verdicts.state,
+                         "--ignore-own-lease must ignore the checkout lease the unstick pass holds")
+        os.remove(os.path.join(self.state, "leases", "checkout.json"))
 
         def git_ahead(repo, *args, **kwargs):
             """A fetch that works and a HEAD two commits ahead of origin/main."""

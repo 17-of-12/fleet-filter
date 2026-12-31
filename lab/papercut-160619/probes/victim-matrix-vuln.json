@@ -1,0 +1,141 @@
+{
+  "cve": "CVE-2026-160619",
+  "arm": "vuln",
+  "captured_at": "2026-12-31T06:51:20Z",
+  "target": "10.20.0.226:8198",
+  "image": "localhost/ff-papercut-160619:26.0.7-vuln",
+  "rows": [
+    {
+      "group": "baseline",
+      "method": "GET",
+      "path": "/",
+      "content_type": "",
+      "status": 200,
+      "body_sha256": "e229d20430e4b663b13b7af7d4526f9bcd24747b37b31ad85f564f6fa8c52fe2",
+      "x_papercut_arm": "vuln",
+      "x_papercut_version": "26.0.7",
+      "x_papercut_result": "",
+      "note": "the application's own page: 200 on both arms, proxied on both arms of the gateway A/B, which is what makes the difference in the run attributable to the entry rather than to the server"
+    },
+    {
+      "group": "baseline",
+      "method": "GET",
+      "path": "/app",
+      "content_type": "",
+      "status": 200,
+      "body_sha256": "e229d20430e4b663b13b7af7d4526f9bcd24747b37b31ad85f564f6fa8c52fe2",
+      "x_papercut_arm": "vuln",
+      "x_papercut_version": "26.0.7",
+      "x_papercut_result": "",
+      "note": "the same page under PaperCut's context path: 200 on both arms, proxied"
+    },
+    {
+      "group": "control",
+      "method": "GET",
+      "path": "/rpc/extdevice/xmlrpc",
+      "content_type": "",
+      "status": 405,
+      "body_sha256": "0323b09a7198c4595aea8f22b144df39842254a8403ff035bf6a3c8ff831f34b",
+      "x_papercut_arm": "vuln",
+      "x_papercut_version": "26.0.7",
+      "x_papercut_result": "",
+      "note": "the device route asked for with a GET: the vendor's answer is 405 and every variant here requires POST, so this is proxied and the origin's own 405 is what the caller gets"
+    },
+    {
+      "group": "control",
+      "method": "GET",
+      "path": "/app/rpc/extdevice/xmlrpc",
+      "content_type": "",
+      "status": 405,
+      "body_sha256": "0323b09a7198c4595aea8f22b144df39842254a8403ff035bf6a3c8ff831f34b",
+      "x_papercut_arm": "vuln",
+      "x_papercut_version": "26.0.7",
+      "x_papercut_result": "",
+      "note": "the same, under the /app context"
+    },
+    {
+      "group": "control",
+      "method": "POST",
+      "path": "/rpc/extdevice/xmlrpc",
+      "content_type": "text/xml",
+      "status": 200,
+      "body_sha256": "47c42a37787941e3654b4b3cf4af66a7e55393ac88db86781b434f41bc5c3432",
+      "x_papercut_arm": "vuln",
+      "x_papercut_version": "26.0.7",
+      "x_papercut_result": "getVersion",
+      "note": "the benign XML-RPC call a registered device makes: answered by the origin on both arms and not a match by any variant - this is the request that shows the rule does not eat legitimate device traffic (the fp_guard question)"
+    },
+    {
+      "group": "control",
+      "method": "POST",
+      "path": "/app/rpc/extdevice/xmlrpc",
+      "content_type": "text/xml",
+      "status": 200,
+      "body_sha256": "47c42a37787941e3654b4b3cf4af66a7e55393ac88db86781b434f41bc5c3432",
+      "x_papercut_arm": "vuln",
+      "x_papercut_version": "26.0.7",
+      "x_papercut_result": "getVersion",
+      "note": "the same call under the /app context"
+    },
+    {
+      "group": "exploit",
+      "method": "POST",
+      "path": "/rpc/extdevice/xmlrpc",
+      "content_type": "application/x-java-serialized-object",
+      "status": 200,
+      "body_sha256": "36904bf7749770394166d9c487594ee0a70a856dacde3be27c2f8bfb17c00562",
+      "x_papercut_arm": "vuln",
+      "x_papercut_version": "26.0.7",
+      "x_papercut_result": "com.vendor.legacy.SessionState(command=touch /tmp/ff-160619-rce)",
+      "note": "the exploit request (device_rpc_path and java_serialized_content_type together): the vulnerable arm answers 200 naming the class it deserialised and the command it ran, and that command's side effect is read back out of the container; the patched arm answers 400 naming the class its ObjectInputFilter rejected and leaves no side effect"
+    },
+    {
+      "group": "exploit",
+      "method": "POST",
+      "path": "/app/rpc/extdevice/xmlrpc",
+      "content_type": "application/x-java-serialized-object",
+      "status": 200,
+      "body_sha256": "36904bf7749770394166d9c487594ee0a70a856dacde3be27c2f8bfb17c00562",
+      "x_papercut_arm": "vuln",
+      "x_papercut_version": "26.0.7",
+      "x_papercut_result": "com.vendor.legacy.SessionState(command=touch /tmp/ff-160619-rce)",
+      "note": "the same body at the /app-context spelling"
+    },
+    {
+      "group": "exploit",
+      "method": "POST",
+      "path": "/app/rpc/extdevice/xmlrpc.app",
+      "content_type": "application/x-java-serialized-object",
+      "status": 200,
+      "body_sha256": "36904bf7749770394166d9c487594ee0a70a856dacde3be27c2f8bfb17c00562",
+      "x_papercut_arm": "vuln",
+      "x_papercut_version": "26.0.7",
+      "x_papercut_result": "com.vendor.legacy.SessionState(command=touch /tmp/ff-160619-rce)",
+      "note": "the .app spelling of the route with the same body: the request whose answer the entry would have missed if the movable-type lesson (a declared path that is not the reference path) had been repeated here"
+    },
+    {
+      "group": "exploit",
+      "method": "POST",
+      "path": "/rpc/extdevice/xmlrpc",
+      "content_type": "text/xml",
+      "status": 200,
+      "body_sha256": "30fe9d3fbd55fe8d1e989d8c98a086b411484165b4c4999f0d28de43fac5b096",
+      "x_papercut_arm": "vuln",
+      "x_papercut_version": "26.0.7",
+      "x_papercut_result": "registerDevice",
+      "note": "the body Apache XML-RPC actually produces for a byte[] argument - the same serialised object base64-wrapped in a methodCall. No body-marker rule on this stack can match it (five-byte literal), which is why the entry's enforcement here is the route and not the body"
+    },
+    {
+      "group": "exploit",
+      "method": "POST",
+      "path": "/app/rpc/extdevice/xmlrpc",
+      "content_type": "text/xml",
+      "status": 200,
+      "body_sha256": "30fe9d3fbd55fe8d1e989d8c98a086b411484165b4c4999f0d28de43fac5b096",
+      "x_papercut_arm": "vuln",
+      "x_papercut_version": "26.0.7",
+      "x_papercut_result": "registerDevice",
+      "note": "the wrapped form at the /app-context spelling"
+    }
+  ]
+}

@@ -1,0 +1,113 @@
+# CVE-2026-160619 - PaperCut MF / NG device integration, one image per arm.
+#
+# PaperCut ships an installer, not a container, and the installer's jar cannot be run headless (no
+# license, no DB, and the device endpoint only exists once a site is configured), so this image is an
+# emulated victim in the sense lab/manifest.json labels it: the Java code is real, the servlet
+# container is not the vendor's. `ff.emulated=true` says so on the image itself, and
+# lab/apps/papercut.md states what the pair proves (a Java deserialisation sink and the 26.0.8 fix's
+# ObjectInputFilter) and what it does not (that PaperCut's own servlet deserialised the same bytes).
+#
+# The two arms are built from the same sources, the same jar and the same payload file. They differ by
+# one thing, which is the fix: whether an ObjectInputFilter is installed on the ObjectInputStream.
+# That is deliberate - if the arms differed in more than the fix, a difference in their answers could
+# come from anywhere (the fault class lab/apps/pingam.md and lab/mt-144980/Containerfile record).
+#
+#   podman build --build-arg ARM=vuln    --build-arg EXPECTED_VERSION=26.0.7 \
+#                --build-arg VICTIM=ff-papercut-160619-vuln    -t localhost/ff-papercut-160619:26.0.7-vuln .
+#   podman build --build-arg ARM=patched --build-arg EXPECTED_VERSION=26.0.8 \
+#                --build-arg VICTIM=ff-papercut-160619-patched -t localhost/ff-papercut-160619:26.0.8-patched .
+#
+# Both build args are asserted at build time: the app refuses to start with a version it was not
+# built for, and its --self-test exits non-zero unless the arm behaves exactly as that arm must. A
+# build that passes therefore contains the measured evidence the ledger quotes, in
+# /opt/app/build-probe.txt, in the image.
+
+ARG BUILD_IMAGE=docker.io/library/eclipse-temurin:21-jdk
+ARG BASE_IMAGE=docker.io/library/eclipse-temurin:21-jre-jammy
+ARG ARM=vuln
+ARG EXPECTED_VERSION=26.0.7
+ARG VICTIM=ff-papercut-160619-vuln
+
+# ---------------------------------------------------------------------------
+# builder: compile the vendor-shaped app and the payload class into one jar.
+# The workstation compiled these with OpenJDK 21.0.13.1 (lab/apps/papercut.md); the image compiles
+# with the same major version so the serialisation stream in payloads/ - minted by tools/Mint.java
+# on that JDK - is read by a JDK of the same class file version.
+# ---------------------------------------------------------------------------
+FROM ${BUILD_IMAGE} AS builder
+ARG BUILD_IMAGE
+ARG EXPECTED_VERSION
+COPY app/src /build/app/src
+COPY lib/src /build/lib/src
+COPY routes.txt /build/routes.txt
+COPY payloads /build/payloads
+RUN set -eux; \
+    javac -nowarn -d /build/classes \
+        $(find /build/app/src /build/lib/src -name '*.java' | sort); \
+    jar --create --file "/build/ff-papercut-mf-${EXPECTED_VERSION}.jar" -C /build/classes .; \
+    sha256sum "/build/ff-papercut-mf-${EXPECTED_VERSION}.jar" > /build/jar.sha256; \
+    cat /build/jar.sha256
+
+# ---------------------------------------------------------------------------
+# runtime: the JRE plus what the app reads at start (jar/classes, routes.txt, payloads).
+# ---------------------------------------------------------------------------
+FROM ${BASE_IMAGE}
+ARG ARM
+ARG EXPECTED_VERSION
+ARG VICTIM
+ARG BUILD_IMAGE
+ARG BASE_IMAGE
+LABEL ff.victim="${VICTIM}" \
+      ff.product="papercut_mf" \
+      ff.cve="CVE-2026-160619" \
+      ff.arm="${ARM}" \
+      ff.version="${EXPECTED_VERSION}" \
+      ff.emulated="true" \
+      ff.build_image="${BUILD_IMAGE}" \
+      ff.base_image="${BASE_IMAGE}" \
+      org.opencontainers.image.title="ff-papercut-160619" \
+      org.opencontainers.image.description="PaperCut MF/NG device-integration victim pair for CVE-2026-160619"
+
+COPY --from=builder /build/classes /opt/app/classes
+COPY --from=builder "/build/ff-papercut-mf-${EXPECTED_VERSION}.jar" /opt/app/
+COPY --from=builder /build/jar.sha256 /opt/app/jar.sha256
+COPY --from=builder /build/routes.txt /opt/app/routes.txt
+COPY --from=builder /build/payloads /opt/app/payloads
+
+# The build's own gate. `--expected-sha` re-reads the jar the builder produced and refuses to run if
+# the file the image ships is not the file the build compiled (the lab/vnu-161211 convention);
+# `--self-test` is the real gate: it performs one deserialisation on this arm and exits non-zero
+# unless the arm behaves as this arm must - the vulnerable arm must run the payload's command and
+# answer 200 naming the class, the patched arm must refuse it with 400 and leave no side effect. Its
+# whole transcript is baked into the image at /opt/app/build-probe.txt, so `podman exec ... cat
+# /opt/app/build-probe.txt` re-answers any claim the ledger or the store entry makes about the pair.
+#
+# The command baked into the payload is `touch /tmp/ff-160619-rce`, so the self-test checks the
+# default marker and the build deletes it again in the same layer: without the `rm -f`, a vulnerable
+# image would ship with /tmp/ff-160619-rce already present and every later `test -e` would be true on
+# a container that had never been asked anything (the built-in `--self-test` transcript is the
+# evidence that the build itself ran the payload). The poc deletes the marker before each request for
+# the same reason.
+RUN set -eux; \
+    jar="$(ls /opt/app/ff-papercut-mf-*.jar)"; \
+    java -cp /opt/app/classes com.papercut.mf.DeviceServer \
+        --arm "${ARM}" --version "${EXPECTED_VERSION}" \
+        --jar "${jar}" --expected-sha "$(cut -d' ' -f1 /opt/app/jar.sha256)" \
+        --routes /opt/app/routes.txt \
+        --payload /opt/app/payloads/legacy-session.bin \
+        --self-test /opt/app/build-probe.txt; \
+    cat /opt/app/build-probe.txt; \
+    rm -f /tmp/ff-160619-rce
+
+# The vendor's device RPC port (PaperCut KB "Firewall Ports used by NG & MF": 9191 HTTP, 9192 HTTPS,
+# 9193 device RPC). The lab publishes it as 8198 (vuln) and 8200 (patched) on ff-apache02.
+EXPOSE 9193
+
+# exec-form CMD does not expand build args, so the two values an arm needs are copied into ENV first
+# (the bug lab/mt-144980/Containerfile records: "the build arg copied into an ENV because an exec-form
+# CMD does not expand ${ARM}").
+ENV ARM=${ARM} \
+    APP_VERSION=${EXPECTED_VERSION} \
+    APP_HOME=/opt/app
+WORKDIR /opt/app
+CMD ["sh", "-c", "exec java -cp /opt/app/classes com.papercut.mf.DeviceServer --arm \"$ARM\" --version \"$APP_VERSION\" --routes /opt/app/routes.txt --payload /opt/app/payloads/legacy-session.bin --port 9193"]

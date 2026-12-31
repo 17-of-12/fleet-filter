@@ -1,0 +1,18 @@
+{
+  "gateway_ab": {
+    "backend": "http://10.20.0.226:8198",
+    "backend_arm": "vuln",
+    "claims_with": 9,
+    "claims_without": 0,
+    "effects_with": 0,
+    "effects_without": 3,
+    "generated_by": "lab/papercut-160619/gw-ab.py @ 8157b10503f6c83732dbc4ea856190e9cfc9cab2",
+    "inline_with": 9,
+    "inline_without": 0,
+    "port_with": 8818,
+    "port_without": 8819,
+    "probes": 11,
+    "with_policy_sha256": "c26605b438fada3e2a1c21b666fc6b1ebf6ebbe6d01545a1d8e9a507917604fa",
+    "without_policy_sha256": "02fef2bf7d136674049a0d197d3c45cd4c9dab45f2d875dc756e6289671cf53e"
+  }
+}

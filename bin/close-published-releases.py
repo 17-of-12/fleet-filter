@@ -85,9 +85,9 @@ def record_state(cve, state_dir):
 
 
 def is_release(pull):
-    """Whether this pull request is a release branch's export."""
+    """Whether this pull request is a release branch's export (any release/ branch except drift)."""
     ref = (pull.get("head") or {}).get("ref") or ""
-    return ref.startswith("release/cve-") or ref.startswith("release/2026-")
+    return ref.startswith("release/") and not ref.startswith("release/drift-")
 
 
 def call(path, value):

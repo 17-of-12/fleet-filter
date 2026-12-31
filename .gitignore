@@ -18,6 +18,10 @@ dist/
 tmp/
 scanner/build/
 
+# Java lanes compile into classes/; the Containerfile rebuilds them from src in a
+# builder stage, so the tree carries the sources and not the build output.
+**/classes/
+
 # Local development stack (bin/local-stack.sh): runtime state, logs, pids and the fake site's
 # docroot all live here, so a checkout never writes outside its own tree.
 var/

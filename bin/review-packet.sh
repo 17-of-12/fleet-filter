@@ -122,6 +122,9 @@
 #                   about where a definition sits is settled from the packet (friction item 2); the
 #                   content is the published blob whenever the clone can read it and the private file
 #                   otherwise, and each section names which one it was cut from (friction item 48).
+#                   A section whose path has no file at private HEAD carries an `exported-only` line:
+#                   the exporter wrote or renamed it, so it has no private source to edit
+#                   (friction item 253).
 #                   A shell file's section carries its header block as well as its functions
 #                   (friction item 227: PR #204 changed four header lines of bin/publish-public.sh and
 #                   its section showed the function rows and no header text - the entry counts eleven,
@@ -1045,6 +1048,7 @@ def content_for(name):
 # missing section.
 sections = []
 source_counts = {"published": 0, "private_checkout": 0, "unavailable": 0}
+exported_only = []
 for entry in files:
     name = entry["filename"]
     content, source = content_for(name)
@@ -1052,6 +1056,10 @@ for entry in files:
                   "private_checkout" if source.startswith("private") else "unavailable"] += 1
     sections.append("== %s" % name)
     sections.append("#   content: %s" % source)
+    if content is not None and source.startswith("published") and not (repo / name).is_file():
+        exported_only.append(name)
+        sections.append("#   exported-only: no file at private HEAD; written or renamed by the "
+                        "exporter; fix the exporter or its private input, not the published path")
     sections.extend(outline(name, content) if content is not None else ["(no content to outline)"])
     sections.append("")
 structure_header = [
@@ -1146,6 +1154,12 @@ published = [
       (["  (none: no bin/export-public.py beside this script, so nothing is claimed about renames)"]
        if renames is None else
        ["  (none: bin/export-public.py is beside this script but yields no renames to claim)"])),
+    "",
+    "A path can also exist in the published head with no file at private HEAD: the exporter writes",
+    "or renames it on the way out. These paths in this pull request have no private source - read",
+    "the published bytes above, and fix the exporter or its private input, not the published path:",
+    *(["  " + name for name in exported_only] or
+      ["  (none: every changed path has a file at private HEAD)"]),
     "",
     "Which means a hash comparison between the two trees needs the *exported* private commit, not",
     "HEAD: the sha on the `# exported commit ...` line at the top of commits.txt (the same one the",

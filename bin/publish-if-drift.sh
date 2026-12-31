@@ -303,7 +303,9 @@ TOKEN=$(bin/github-token.py) || { echo "publish-if-drift: cannot mint a token"; 
 # whenever one is open - and would have force-pushed a site export onto reviewed commits. It also
 # referenced `sys` without importing it, so the NameError fell into `except` and the lookup always
 # returned nothing: the promise in this script's header was kept by a bug.
-# A release pull request carries the same content this export would. Publishing the export separately
+# A release pull request carries the same content this export would. Any release/ branch except a
+# drift branch counts, not only the cve- and timestamp shapes: a generic release/security-* pull
+# request was invisible to the old filter and the drift lane gated alongside it. Publishing the export separately
 # while one is open means a signature the review has not passed yet reaches the public tree on a branch
 # nobody is reviewing - the release path merges private main *before* the public review by design, so
 # the drift path is the way an unreviewed change escapes. Wait for the release PR.
@@ -320,7 +322,7 @@ pulls = json.load(sys.stdin)
 if not isinstance(pulls, list):
     raise SystemExit(1)
 refs = [p.get("head", {}).get("ref", "") for p in pulls if isinstance(p, dict)]
-release = sorted(r for r in refs if r.startswith("release/cve-") or r.startswith("release/2026-"))
+release = sorted(r for r in refs if r.startswith("release/") and not r.startswith("release/drift-"))
 print(release[0] if release else "")') || {
     echo "publish-if-drift: the pull request list was not a list; refusing to publish blind" >&2
     exit 1

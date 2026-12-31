@@ -18,7 +18,7 @@ Environment=FLEET_FILTER_REPO=<repository>
 Environment=FLEET_FILTER_STATE=/var/lib/fleet-filter
 Environment=FLEET_FILTER_UNSTICK_TIMEOUT=7200
 Environment=GIT_TERMINAL_PROMPT=0
-# One session at a time globally: the dispatcher's lane lease plus the shared-session flock with
+# One session at a time globally: the dispatcher's lane and checkout leases plus the shared-session flock with
 # the friction worker keep two repair sessions off one checkout.
 # The unit ceiling covers the 7200s session plus verification; the session's own timeout fires first.
 ExecStart=/usr/local/sbin/fleet-filter-unstick

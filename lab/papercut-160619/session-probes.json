@@ -1,0 +1,144 @@
+[
+ {
+  "group": "baseline",
+  "method": "GET",
+  "path": "/",
+  "ua": "curl/8.18.0",
+  "content_type": "",
+  "source": "127.0.1.1",
+  "note": "the application's own page: 200 on both arms, proxied on both arms of the gateway A/B, which is what makes the difference in the run attributable to the entry rather than to the server",
+  "data": "",
+  "data_b64": ""
+ },
+ {
+  "group": "baseline",
+  "method": "GET",
+  "path": "/app",
+  "ua": "curl/8.18.0",
+  "content_type": "",
+  "source": "127.0.1.2",
+  "note": "the same page under PaperCut's context path: 200 on both arms, proxied",
+  "data": "",
+  "data_b64": ""
+ },
+ {
+  "group": "control",
+  "method": "GET",
+  "path": "/rpc/extdevice/xmlrpc",
+  "ua": "curl/8.18.0",
+  "content_type": "",
+  "source": "127.0.1.3",
+  "note": "the device route asked for with a GET: the origin's answer is 405 (measured, 40 bytes) and every variant here requires POST, but the gateway's prefix rule has no method, so the arm with the entry answers it inline and the arm without it proxies the 405 through",
+  "data": "",
+  "data_b64": ""
+ },
+ {
+  "group": "control",
+  "method": "GET",
+  "path": "/app/rpc/extdevice/xmlrpc",
+  "ua": "curl/8.18.0",
+  "content_type": "",
+  "source": "127.0.1.4",
+  "note": "the same, under the /app context",
+  "data": "",
+  "data_b64": ""
+ },
+ {
+  "group": "control",
+  "method": "POST",
+  "path": "/rpc/extdevice/xmlrpc",
+  "ua": "curl/8.18.0",
+  "content_type": "text/xml",
+  "source": "127.0.1.5",
+  "note": "the benign XML-RPC call a registered device makes: answered by the origin on both arms and not a match by any variant - this is the request that shows the rule does not eat legitimate device traffic (the fp_guard question)",
+  "headers": [
+   "Content-Type: text/xml"
+  ],
+  "data": "<?xml version=\"1.0\"?><methodCall><methodName>getVersion</methodName><params/></methodCall>",
+  "data_b64": "PD94bWwgdmVyc2lvbj0iMS4wIj8+PG1ldGhvZENhbGw+PG1ldGhvZE5hbWU+Z2V0VmVyc2lvbjwvbWV0aG9kTmFtZT48cGFyYW1zLz48L21ldGhvZENhbGw+"
+ },
+ {
+  "group": "control",
+  "method": "POST",
+  "path": "/app/rpc/extdevice/xmlrpc",
+  "ua": "curl/8.18.0",
+  "content_type": "text/xml",
+  "source": "127.0.1.6",
+  "note": "the same call under the /app context",
+  "headers": [
+   "Content-Type: text/xml"
+  ],
+  "data": "<?xml version=\"1.0\"?><methodCall><methodName>getVersion</methodName><params/></methodCall>",
+  "data_b64": "PD94bWwgdmVyc2lvbj0iMS4wIj8+PG1ldGhvZENhbGw+PG1ldGhvZE5hbWU+Z2V0VmVyc2lvbjwvbWV0aG9kTmFtZT48cGFyYW1zLz48L21ldGhvZENhbGw+"
+ },
+ {
+  "group": "exploit",
+  "method": "POST",
+  "path": "/rpc/extdevice/xmlrpc",
+  "ua": "curl/8.18.0",
+  "content_type": "application/x-java-serialized-object",
+  "source": "127.0.1.7",
+  "note": "the exploit request (device_rpc_path and java_serialized_content_type together): the vulnerable arm answers 200 naming the class it deserialised and the command it ran, and that command's side effect is read back out of the container; the patched arm answers 400 naming the class its ObjectInputFilter rejected and leaves no side effect",
+  "headers": [
+   "Content-Type: application/x-java-serialized-object"
+  ],
+  "data_b64": "rO0ABXNyAB5jb20udmVuZG9yLmxlZ2FjeS5TZXNzaW9uU3RhdGUAAAAAAAAAAQIAAUwAB2NvbW1hbmR0ABJMamF2YS9sYW5nL1N0cmluZzt4cHQAGHRvdWNoIC90bXAvZmYtMTYwNjE5LXJjZQ==",
+  "data": ""
+ },
+ {
+  "group": "exploit",
+  "method": "POST",
+  "path": "/app/rpc/extdevice/xmlrpc",
+  "ua": "curl/8.18.0",
+  "content_type": "application/x-java-serialized-object",
+  "source": "127.0.1.8",
+  "note": "the same body at the /app-context spelling",
+  "headers": [
+   "Content-Type: application/x-java-serialized-object"
+  ],
+  "data_b64": "rO0ABXNyAB5jb20udmVuZG9yLmxlZ2FjeS5TZXNzaW9uU3RhdGUAAAAAAAAAAQIAAUwAB2NvbW1hbmR0ABJMamF2YS9sYW5nL1N0cmluZzt4cHQAGHRvdWNoIC90bXAvZmYtMTYwNjE5LXJjZQ==",
+  "data": ""
+ },
+ {
+  "group": "exploit",
+  "method": "POST",
+  "path": "/app/rpc/extdevice/xmlrpc.app",
+  "ua": "curl/8.18.0",
+  "content_type": "application/x-java-serialized-object",
+  "source": "127.0.1.9",
+  "note": "the .app spelling of the route with the same body: the request whose answer the entry would have missed if the movable-type lesson (a declared path that is not the reference path) had been repeated here",
+  "headers": [
+   "Content-Type: application/x-java-serialized-object"
+  ],
+  "data_b64": "rO0ABXNyAB5jb20udmVuZG9yLmxlZ2FjeS5TZXNzaW9uU3RhdGUAAAAAAAAAAQIAAUwAB2NvbW1hbmR0ABJMamF2YS9sYW5nL1N0cmluZzt4cHQAGHRvdWNoIC90bXAvZmYtMTYwNjE5LXJjZQ==",
+  "data": ""
+ },
+ {
+  "group": "exploit",
+  "method": "POST",
+  "path": "/rpc/extdevice/xmlrpc",
+  "ua": "curl/8.18.0",
+  "content_type": "text/xml",
+  "source": "127.0.1.10",
+  "note": "the body Apache XML-RPC actually produces for a byte[] argument - the same serialised object base64-wrapped in a methodCall. No body-marker rule on this stack can match it (five-byte literal), which is why the entry's enforcement here is the route and not the body",
+  "headers": [
+   "Content-Type: text/xml"
+  ],
+  "data_b64": "PD94bWwgdmVyc2lvbj0iMS4wIj8+PG1ldGhvZENhbGw+PG1ldGhvZE5hbWU+cmVnaXN0ZXJEZXZpY2U8L21ldGhvZE5hbWU+PHBhcmFtcz48cGFyYW0+PHZhbHVlPjxiYXNlNjQ+ck8wQUJYTnlBQjVqYjIwdWRtVnVaRzl5TG14bFoyRmplUzVUWlhOemFXOXVVM1JoZEdVQUFBQUFBQUFBQVFJQUFVd0FCMk52YlcxaGJtUjBBQkpNYW1GMllTOXNZVzVuTDFOMGNtbHVaenQ0Y0hRQUdIUnZkV05vSUM5MGJYQXZabVl0TVRZd05qRTVMWEpqWlE9PTwvYmFzZTY0PjwvdmFsdWU+PC9wYXJhbT48L3BhcmFtcz48L21ldGhvZENhbGw+Cg==",
+  "data": ""
+ },
+ {
+  "group": "exploit",
+  "method": "POST",
+  "path": "/app/rpc/extdevice/xmlrpc",
+  "ua": "curl/8.18.0",
+  "content_type": "text/xml",
+  "source": "127.0.1.11",
+  "note": "the wrapped form at the /app-context spelling",
+  "headers": [
+   "Content-Type: text/xml"
+  ],
+  "data_b64": "PD94bWwgdmVyc2lvbj0iMS4wIj8+PG1ldGhvZENhbGw+PG1ldGhvZE5hbWU+cmVnaXN0ZXJEZXZpY2U8L21ldGhvZE5hbWU+PHBhcmFtcz48cGFyYW0+PHZhbHVlPjxiYXNlNjQ+ck8wQUJYTnlBQjVqYjIwdWRtVnVaRzl5TG14bFoyRmplUzVUWlhOemFXOXVVM1JoZEdVQUFBQUFBQUFBQVFJQUFVd0FCMk52YlcxaGJtUjBBQkpNYW1GMllTOXNZVzVuTDFOMGNtbHVaenQ0Y0hRQUdIUnZkV05vSUM5MGJYQXZabVl0TVRZd05qRTVMWEpqWlE9PTwvYmFzZTY0PjwvdmFsdWU+PC9wYXJhbT48L3BhcmFtcz48L21ldGhvZENhbGw+Cg==",
+  "data": ""
+ }
+]

@@ -1696,6 +1696,24 @@ class PrivateCommitRecord(unittest.TestCase):
         self.assertEqual({self.behind_commits["bin/beta.sh"][1], self.behind_commits["README.md"][1]},
                          private_shas(out), "origin/main..HEAD is no longer part of the annotation")
 
+    def test_non_utf8_git_output_does_not_abort_the_annotation(self):
+        """A binary blob in the exported paths must not crash the annotator on decode."""
+        repo = os.path.join(self.tmp, "binary")
+        os.makedirs(repo)
+        subprocess.run(["git", "init", "-q", "-b", "main", repo], capture_output=True, text=True,
+                       check=True)
+        subprocess.run(["git", "-C", repo, "-c", "user.name=packet",
+                        "-c", "user.email=packet@example.invalid", "add", "-A"], check=True)
+        with open(os.path.join(repo, "blob.bin"), "wb") as handle:
+            handle.write(b"header\xac\x00body\n")
+        subprocess.run(["git", "-C", repo, "-c", "user.name=packet",
+                        "-c", "user.email=packet@example.invalid", "add", "blob.bin"], check=True)
+        subprocess.run(["git", "-C", repo, "-c", "user.name=packet",
+                        "-c", "user.email=packet@example.invalid", "commit", "-q", "-m",
+                        "test: add a binary blob"], check=True)
+        out = private_commits(repo, self.paths_file("binary.txt", "blob.bin\n"))
+        self.assertIn("test: add a binary blob", out)
+
     def test_head_is_read_as_head_not_as_the_checkout_default(self):
         """`git log -1 -- path` asks HEAD's history, so --head has to reach every query, not just the first.
 
@@ -3036,6 +3054,17 @@ class DiffPatchProvenance(unittest.TestCase):
             first = handle.read().split("\n")[0]
         self.assertEqual("# review-packet: the diff of pull request %d" % self.PR, first,
                          "the file's first line is not the one the header documents: %r" % first)
+
+
+class ExportedOnlyPaths(unittest.TestCase):
+    """Friction-253: a published-only path must be marked as having no private source."""
+
+    def test_the_packet_marks_paths_absent_from_private_head(self):
+        """published.txt and structure.txt both say the exporter wrote or renamed the path."""
+        text = script_text()
+        self.assertIn("#   exported-only: no file at private HEAD", text)
+        block = published_block()
+        self.assertIn("have no private source", block)
 
 
 class PacketShape(unittest.TestCase):

@@ -178,6 +178,43 @@ class BoundsAndLocks(UnstickCase):
             handle.close()
         self.assertEqual(75, code)
 
+    def test_checkout_lease_busy_returns_75(self):
+        """A maintenance pass holding the checkout lease defers the repair before it spends budget."""
+        self.make_stale_queue_item()
+        self.seed_episode(age_seconds=8 * 3600)
+        leases = self.unstick.leases_module(self.repo)
+        record, outcome = leases.acquire(leases.CHECKOUT, holder="dispatch:999", pid=os.getpid(),
+                                         ttl=600, state=self.state)
+        self.assertIsNotNone(record, outcome)
+        try:
+            pi = self.fake_pi("#!/bin/sh\nexit 0\n")
+            with mock.patch.dict(os.environ, {"PI_BIN": pi}), mock.patch("sys.stderr"):
+                code = self.unstick.main(["--repo", self.repo, "--state", self.state])
+        finally:
+            leases.release(leases.CHECKOUT, state=self.state)
+        self.assertEqual(75, code)
+
+    def test_checkout_lease_held_by_dispatch_is_reused_and_left_held(self):
+        """The unstick pass's own checkout lease is not double-acquired or released by the driver."""
+        self.make_stale_queue_item()
+        self.seed_episode(age_seconds=8 * 3600)
+        leases = self.unstick.leases_module(self.repo)
+        record, outcome = leases.acquire(leases.CHECKOUT, holder="dispatch:4242",
+                                         pid=os.getpid(), ttl=600, state=self.state)
+        self.assertIsNotNone(record, outcome)
+        try:
+            item = os.path.join(self.state, "workqueue", "CVE-2026-0001.json")
+            pi = self.fake_pi("#!/bin/sh\nrm -f '%s'\n" % item)
+            with mock.patch.dict(os.environ, {"PI_BIN": pi, "FLEET_FILTER_DISPATCH_PID": "4242"}), \
+                    mock.patch("sys.stdout"), mock.patch("sys.stderr"):
+                code = self.unstick.main(["--repo", self.repo, "--state", self.state,
+                                          "--timeout", "30"])
+            self.assertEqual(0, code)
+            self.assertTrue(os.path.exists(os.path.join(self.state, "leases", "checkout.json")),
+                            "the driver released the checkout lease its dispatcher owns")
+        finally:
+            leases.release(leases.CHECKOUT, state=self.state)
+
     def test_missing_pi_binary_is_cannot_look(self):
         """Without a pi binary the driver cannot look and says so instead of claiming success."""
         self.make_stale_queue_item()
@@ -203,6 +240,8 @@ class SessionCycle(UnstickCase):
         episode = self.goals.load_episode(self.state, "queue-moving")
         self.assertEqual("satisfied", episode.get("last_verdict"))
         self.assertIsNone(episode.get("first_violated_at"))
+        self.assertFalse(os.path.exists(os.path.join(self.state, "leases", "checkout.json")),
+                         "the repair session released the checkout lease")
         self.assertEqual(0, episode.get("attempts"))
         rows = [row for row in self.journal_rows() if row.get("lane") == "unstick"]
         self.assertTrue(any(row.get("outcome") == "ran" and row.get("goal") == "queue-moving"
@@ -354,7 +393,7 @@ class OwnLeaseAndPredicate(UnstickCase):
 
         with mock.patch.object(self.goals, "check_all", fake_check_all):
             self.unstick.select_goal(self.goals, self.state, self.repo, 1800000000.0)
-        self.assertEqual(("lane:unstick",), tuple(seen.get("ignore_resources") or ()))
+        self.assertEqual(("lane:unstick", "checkout"), tuple(seen.get("ignore_resources") or ()))
         self.assertFalse(seen.get("allow_live_gate"))
 
     def test_run_predicate_passes_the_flag_only_when_the_pinned_copy_knows_it(self):

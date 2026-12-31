@@ -1131,58 +1131,105 @@ fn format_forwarded_for(addr: SocketAddr) -> String {
     }
 }
 
-/// Process-wide budget for request bodies held in memory at once.
+/// How much request body one budget may hold at once. Chosen so a burst cannot threaten the
+/// unit's `MemoryMax=256M` even with the limit raised, while staying far above the 8 MiB cap of any
+/// single request the shipped policies allow.
+const MAX_BUFFERED_BYTES: usize = 64 * 1024 * 1024;
+
+/// An aggregate budget for request bodies held in memory, and the counter that accounts for them.
 ///
 /// `max_body_bytes` bounds one request; nothing bounded their sum, and the two limits multiplied:
 /// 512 connections each allowed 8 MiB against a 256 MiB `MemoryMax` is an OOM from one unauthenticated
 /// client with enough parallel POSTs. The budget is what turns "each request is fine" into "the
 /// process is fine".
 ///
-/// It is a static rather than configuration because it is live state, not a policy setting: a reload
-/// must not reset the count while requests are still holding bytes.
-static BUFFERED_BYTES: AtomicUsize = AtomicUsize::new(0);
+/// The cap and the counter are one value because they have to be paired: the counter used to be a
+/// `static` beside a function that *also* took a budget, so a reservation taken from one budget was
+/// subtracted from the global counter. Two budgets in one process then contradicted each other - a
+/// `reserve_buffer(700, 1024)` failed because 64 MiB of someone else's body was charged to the same
+/// counter - which is how the suite's own two budget tests broke each other under `cargo test`
+/// (`the_buffer_budget_refuses_the_request_that_would_cross_it` panicking "first reservation fits"
+/// whenever the other test held a reservation). A budget that cannot be given the wrong counter is
+/// the fix; the tests now each build their own.
+#[derive(Debug)]
+struct BufferBudget {
+    max: usize,
+    used: AtomicUsize,
+}
 
-/// How much request body the process may hold at once. Chosen so a burst cannot threaten the
-/// unit's `MemoryMax=256M` even with the limit raised, while staying far above the 8 MiB cap of any
-/// single request the shipped policies allow.
-const MAX_BUFFERED_BYTES: usize = 64 * 1024 * 1024;
-
-/// Held while a collected body is alive; subtracts on drop, including on every error path.
+/// Held while a collected body is alive; subtracts on drop, including on every error path, from the
+/// budget the reservation was taken from.
 #[derive(Debug)]
 struct BufferReservation {
     bytes: usize,
+    budget: Arc<BufferBudget>,
 }
 
 impl Drop for BufferReservation {
     fn drop(&mut self) {
-        BUFFERED_BYTES.fetch_sub(self.bytes, Ordering::Relaxed);
+        self.budget.used.fetch_sub(self.bytes, Ordering::Relaxed);
     }
 }
 
-/// Reserve `bytes` of the budget, or refuse when the reservation would cross it.
-///
-/// Reserving the declared length when the client states one, and the per-request cap when it does
-/// not, is deliberately conservative: an unknown length can grow to the cap, and under-reserving is
-/// how the sum slips past the budget.
-fn reserve_buffer(bytes: usize, budget: usize) -> Option<BufferReservation> {
-    if bytes > budget {
-        return None;
+impl BufferBudget {
+    fn new(max: usize) -> Arc<Self> {
+        Arc::new(Self {
+            max,
+            used: AtomicUsize::new(0),
+        })
     }
-    let mut current = BUFFERED_BYTES.load(Ordering::Relaxed);
-    loop {
-        if current + bytes > budget {
+
+    /// Bytes currently committed to this budget; the tests read it to prove a reservation returned
+    /// what it took, and nothing in the request path needs to ask.
+    #[cfg(test)]
+    fn used(&self) -> usize {
+        self.used.load(Ordering::Relaxed)
+    }
+
+    /// Reserve `bytes` of this budget, or refuse when the reservation would cross it.
+    ///
+    /// Reserving the declared length when the client states one, and the per-request cap when it
+    /// does not, is deliberately conservative: an unknown length can grow to the cap, and
+    /// under-reserving is how the sum slips past the budget.
+    fn reserve(self: &Arc<Self>, bytes: usize) -> Option<BufferReservation> {
+        if bytes > self.max {
             return None;
         }
-        match BUFFERED_BYTES.compare_exchange_weak(
-            current,
-            current + bytes,
-            Ordering::Relaxed,
-            Ordering::Relaxed,
-        ) {
-            Ok(_) => return Some(BufferReservation { bytes }),
-            Err(observed) => current = observed,
+        let mut current = self.used.load(Ordering::Relaxed);
+        loop {
+            if current + bytes > self.max {
+                return None;
+            }
+            match self.used.compare_exchange_weak(
+                current,
+                current + bytes,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => {
+                    return Some(BufferReservation {
+                        bytes,
+                        budget: Arc::clone(self),
+                    })
+                }
+                Err(observed) => current = observed,
+            }
         }
     }
+}
+
+/// The process-wide aggregate budget, created once.
+///
+/// Live state rather than configuration, as the old `static` was: a reload must not reset the count
+/// while requests are still holding bytes, so the instance is built on first use and never replaced.
+fn buffered_budget() -> Arc<BufferBudget> {
+    static AGGREGATE: OnceLock<Arc<BufferBudget>> = OnceLock::new();
+    Arc::clone(AGGREGATE.get_or_init(|| BufferBudget::new(MAX_BUFFERED_BYTES)))
+}
+
+/// Reserve `bytes` of `budget`; the shape `reserve_then_collect` and the tests call.
+fn reserve_buffer(budget: &Arc<BufferBudget>, bytes: usize) -> Option<BufferReservation> {
+    budget.reserve(bytes)
 }
 
 /// Why collecting a request body into memory was refused (G-02/B1).
@@ -1218,17 +1265,28 @@ where
     B: Body + Unpin,
     B::Error: Into<BoxError>,
 {
+    reserve_then_collect_in(body, max_body_bytes, &buffered_budget()).await
+}
+
+/// `reserve_then_collect` against a budget the caller names; the entry point above passes the
+/// process-wide one, and the tests pass one they built so they cannot disturb each other.
+async fn reserve_then_collect_in<B>(
+    body: B,
+    max_body_bytes: usize,
+    budget: &Arc<BufferBudget>,
+) -> Result<(Bytes, BufferReservation), BodyCollectRefusal>
+where
+    B: Body + Unpin,
+    B::Error: Into<BoxError>,
+{
     let declared = body.size_hint().upper();
     if declared_body_over_limit(declared, max_body_bytes) {
         return Err(BodyCollectRefusal::TooLarge);
     }
     // The sum matters as much as each term: reserve before reading, so concurrent bodies
     // cannot collectively cross the budget while every one of them looks acceptable.
-    let reservation = reserve_buffer(
-        declared.unwrap_or(max_body_bytes as u64) as usize,
-        MAX_BUFFERED_BYTES,
-    )
-    .ok_or(BodyCollectRefusal::BudgetExhausted)?;
+    let reservation = reserve_buffer(budget, declared.unwrap_or(max_body_bytes as u64) as usize)
+        .ok_or(BodyCollectRefusal::BudgetExhausted)?;
     match Limited::new(body, max_body_bytes).collect().await {
         Ok(collected) => Ok((collected.to_bytes(), reservation)),
         // The two ways `Limited::collect()` fails are distinguishable, and they mean
@@ -2944,22 +3002,26 @@ mod tests {
     #[test]
     fn the_buffer_budget_refuses_the_request_that_would_cross_it() {
         // The per-request cap bounded one body; nothing bounded their sum, and 512 connections x
-        // 8 MiB against a 256 MiB unit is an OOM from one unauthenticated client.
-        let budget = 1024;
-        let first = reserve_buffer(700, budget).expect("first reservation fits");
+        // 8 MiB against a 256 MiB unit is an OOM from one unauthenticated client. The budget owns
+        // its own counter, so this test builds one rather than sharing a process-wide counter with
+        // the other budget test below - which is what used to make this assertion fail whenever the
+        // two ran at the same time.
+        let budget = BufferBudget::new(1024);
+        let first = reserve_buffer(&budget, 700).expect("first reservation fits");
         assert!(
-            reserve_buffer(700, budget).is_none(),
+            reserve_buffer(&budget, 700).is_none(),
             "second must not cross the budget"
         );
         drop(first);
         assert!(
-            reserve_buffer(700, budget).is_some(),
+            reserve_buffer(&budget, 700).is_some(),
             "released bytes are reusable"
         );
         assert!(
-            reserve_buffer(2048, budget).is_none(),
+            reserve_buffer(&budget, 2048).is_none(),
             "a single oversized body is refused"
         );
+        assert_eq!(budget.used(), 0, "an empty budget reports no bytes held");
     }
 
     fn parts_for(uri: &str) -> hyper::http::request::Parts {
@@ -3315,18 +3377,20 @@ mod tests {
     /// memory the reservation accounts for was already spent by the time the budget was
     /// consulted: a burst of marker bodies could cross `MAX_BUFFERED_BYTES` before any refusal,
     /// which is the OOM the budget exists to prevent. Both collection paths now share
-    /// [`reserve_then_collect`], and this test pins the ordering on it directly.
+    /// [`reserve_then_collect`], and this test pins the ordering on it directly. The budget is
+    /// built here so the assertions are about this test's reservations and not about whatever
+    /// another test in the binary happens to hold.
     #[tokio::test]
     async fn the_body_budget_is_reserved_before_a_single_byte_is_collected() {
         // Hold the entire aggregate budget as another in-flight request would.
-        let held =
-            reserve_buffer(MAX_BUFFERED_BYTES, MAX_BUFFERED_BYTES).expect("hold the whole budget");
+        let budget = BufferBudget::new(MAX_BUFFERED_BYTES);
+        let held = reserve_buffer(&budget, MAX_BUFFERED_BYTES).expect("hold the whole budget");
         let polled = Arc::new(AtomicBool::new(false));
         let body = ProbeBody {
             polled: Arc::clone(&polled),
             size: hyper::body::SizeHint::new(),
         };
-        let outcome = reserve_then_collect(body, 1024).await;
+        let outcome = reserve_then_collect_in(body, 1024, &budget).await;
         assert!(
             matches!(outcome, Err(BodyCollectRefusal::BudgetExhausted)),
             "a fully committed budget must refuse the request: {outcome:?}"
@@ -3345,7 +3409,7 @@ mod tests {
             polled: Arc::clone(&polled),
             size,
         };
-        let outcome = reserve_then_collect(body, 1024).await;
+        let outcome = reserve_then_collect_in(body, 1024, &budget).await;
         assert!(
             matches!(outcome, Err(BodyCollectRefusal::TooLarge)),
             "a declared length over the cap must refuse the request: {outcome:?}"
@@ -3354,13 +3418,13 @@ mod tests {
 
         // The happy path: with budget available the body is collected, the reservation comes back
         // with it, and dropping the reservation returns the accounted bytes to the budget.
-        let before = BUFFERED_BYTES.load(Ordering::Relaxed);
+        let before = budget.used();
         let polled = Arc::new(AtomicBool::new(false));
         let body = ProbeBody {
             polled: Arc::clone(&polled),
             size: hyper::body::SizeHint::new(),
         };
-        let (bytes, reservation) = reserve_then_collect(body, 1024)
+        let (bytes, reservation) = reserve_then_collect_in(body, 1024, &budget)
             .await
             .expect("an available budget collects the body");
         assert!(
@@ -3369,13 +3433,13 @@ mod tests {
         );
         assert!(bytes.is_empty());
         assert_eq!(
-            BUFFERED_BYTES.load(Ordering::Relaxed),
+            budget.used(),
             before + 1024,
             "the unknown-length estimate is charged for as long as the reservation lives"
         );
         drop(reservation);
         assert_eq!(
-            BUFFERED_BYTES.load(Ordering::Relaxed),
+            budget.used(),
             before,
             "dropping the reservation returns the bytes"
         );

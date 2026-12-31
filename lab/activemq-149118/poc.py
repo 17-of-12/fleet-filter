@@ -36,17 +36,19 @@ Discriminator, measured on this pair (lab/activemq-149118/probes/, 2026-12-31)
     (none, plain GET)             200, 0 bytes     200, 0 bytes      not an upgrade: no lookup
     v12.stomp                     101              101               whitelisted: both upgrade
     mqtt                          101              101               whitelisted: both upgrade
-    V12.STOMP                     500              400               vuln: factory lookup fails
     AMQP                          500              400               vuln: factory lookup fails
     x-check-<8 hex> (reference)   500              400               vuln: factory lookup fails
     vm://..?brokerConfig=props..  500 + fetch      400               vuln FETCHED our file
-    vm://..?brokerConfig=xbean..  500 (+/- file)   400               vuln ran our bean
+    vm://..?brokerConfig=xbean..  500 (no file)    400               vuln answered, bean never ran
+    vm%3A%2F%2Fx..%3Dxbean..         500              400               encoded spelling, same request
 
 Two arms, one line each: `101` on a whitelisted subprotocol proves nothing about the fix, and
 `500` versus `400` on anything else is the fix - the fixed build short-circuits with its own
 `400 Unsupported WebSocket subprotocol`, the vulnerable build reaches the transport factory and
 fails inside Jetty. The strongest proof is not the status code at all: it is the broker fetching
-a file we control (properties) or executing it (xbean).
+a file we control (properties) or executing it (xbean) - on this pair the fetch is recorded and the
+execution is not: 6.4.0 restricts the `xbean:` factory to `file`/`classpath` (e1802c8c4e), so
+`/tmp/ff-149118-rce.txt` stayed missing on both arms (PR #217 review, finding F2).
 
 Usage
 -----

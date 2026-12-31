@@ -521,8 +521,9 @@ suppressed for a continuous stretch, samples no more than 20 minutes apart, no o
 `bin/unstick.py` is the driver, declared as the `unstick` lane in `config/lanes.json`:
 
 * a goal becomes eligible when violated for its grace period, attempts < 3 and the 30/60/120-minute
-  backoff has expired; one session per pass (the lane's own lease), 6/day budget (kind `unstick`),
-  7200s ceiling and the shared stall watchdog;
+  backoff has expired; one session per pass (the lane's own lease plus the checkout lease, so a
+  repair never shares the checkout with publish-drift or another pass), 6/day budget (kind
+  `unstick`), 7200s ceiling and the shared stall watchdog;
 * while the session runs the driver polls the process every 15 seconds and samples the goal verdicts
   into the episodes every 15 minutes - the certified window reads the episodes continuously, so a
   two-hour session is not a two-hour blind spot in them;
@@ -542,21 +543,24 @@ suppressed for a continuous stretch, samples no more than 20 minutes apart, no o
   the manual and the automatic re-opens share the episode's `reopened` record, so they rate-limit
   each other honestly.
 * the friction worker and the unstick driver share `$FLEET_FILTER_STATE/shared-session.lock` so two
-  checkout-editing sessions never overlap.
-* own-lease exclusion: the driver holds `lane:unstick` while it runs `goals.py check`, which used to
-  suppress the very goals it was measuring (gate-green, private-pushed, published-current). Selection
-  and post-session verification now pass `--ignore-own-lease` (telemetry only: it also disables a
-  live gate run on a cache miss, so the check reads the recorded answer and prints unknown when none
-  exists); heartbeat samples keep the full lease map. Verify with
+  checkout-editing sessions never overlap; the unstick pass also takes the checkout lease, so the
+  maintenance dispatcher defers while a repair session holds the shared checkout.
+* own-lease exclusion: the driver holds `lane:unstick` and the checkout lease while it runs
+  `goals.py check`, which used to suppress the very goals it was measuring (gate-green,
+  private-pushed, published-current). Selection and post-session verification now pass
+  `--ignore-own-lease` (telemetry only: it also disables a live gate run on a cache miss, so the
+  check reads the recorded answer and prints unknown when none exists); heartbeat samples keep the
+  full lease map. Verify with
   `python3 bin/goals.py check --goal gate-green --ignore-own-lease --json`.
 * goal 9 measures before it excuses (friction-250): `private-pushed` runs its `git fetch` plus
   `rev-list --count origin/main..HEAD` no matter which leases are held, because that measurement is
   read-only, and consults the lease table only to explain a gap. The leases that can put a commit in
-  this checkout are `checkout` and the two lanes the dispatcher runs without one (`lane:cve-worker`,
-  `lane:unstick`) - the same tuple `published-current` names - so only those excuse a HEAD that is
-  ahead, and the reason names which one. Answering suppressed for every held lease meant a busy host
-  never judged the goal and the six-hour suppression ceiling turned a fully pushed checkout into a
-  violation no session could clear; a fetch that cannot run is `unknown`, never an excuse for it.
+  this checkout are `checkout`, the one lane the dispatcher runs without one (`lane:cve-worker`) and
+  `lane:unstick` for a direct repair session - the same tuple `published-current` names - so only
+  those excuse a HEAD that is ahead, and the reason names which one. Answering suppressed for every
+  held lease meant a busy host never judged the goal and the six-hour suppression ceiling turned a
+  fully pushed checkout into a violation no session could clear; a fetch that cannot run is
+  `unknown`, never an excuse for it.
   Verify with `python3 bin/goals.py check --goal private-pushed --json`.
 * install window: `runtime-installed` suppresses an `install-runtime --check` difference while a
   checkout lease or `lane:unstick` is held, because the dispatcher installs at lane end under the
