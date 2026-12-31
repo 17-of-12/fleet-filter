@@ -28,12 +28,15 @@ def load():
 TICKER = load()
 
 
-def manifest(directory, cve, verdict, title, added="2026-12-01"):
-    """Write one ledger entry."""
+def manifest(directory, cve, verdict, title, added="2026-12-01", signatures=None):
+    """Write one ledger entry, optionally with its signature ids."""
     path = os.path.join(directory, cve)
     os.makedirs(path, exist_ok=True)
+    entry = {"id": cve, "verdict": verdict, "title": title, "added": added}
+    if signatures is not None:
+        entry["signatures"] = signatures
     with open(os.path.join(path, "manifest.json"), "w") as handle:
-        json.dump({"id": cve, "verdict": verdict, "title": title, "added": added}, handle)
+        json.dump(entry, handle)
 
 
 class Selection(unittest.TestCase):
@@ -70,6 +73,30 @@ class Selection(unittest.TestCase):
         self.assertLessEqual(len(cut), 89)
         self.assertTrue(cut.endswith("…"))
         self.assertNotIn("  ", cut)
+
+
+class CoverageCounts(unittest.TestCase):
+    """The live stat band counts unique verified blocks, never the unverified or the neutralized."""
+
+    def test_counts_unique_blocked_entries_and_variants_only(self):
+        """Unverified entries and duplicate variant ids do not inflate the selling numbers."""
+        tmp = tempfile.mkdtemp()
+        try:
+            manifest(tmp, "CVE-1", "blocked", "one", signatures=[
+                "CVE-1", "CVE-1:v1", "CVE-1:v2"])
+            manifest(tmp, "CVE-2", "blocked", "two", signatures=[
+                "CVE-2", "CVE-2:v1", "CVE-1:v2"])
+            manifest(tmp, "CVE-3", "unverified", "not proven",
+                     signatures=["CVE-3:v1"])
+            manifest(tmp, "CVE-4", "neutralized", "protocol control")
+            counts = TICKER.coverage_counts(tmp)
+            self.assertEqual({"blocked": 2, "variants": 3, "neutralized": 1}, counts)
+            band = TICKER.coverage_stats(counts)
+            self.assertIn("<strong>2</strong><span>verified exploits blocked</span>", band)
+            self.assertIn("<strong>3</strong><span>unique attack variants blocked</span>", band)
+            self.assertIn("<strong>1</strong><span>protocol attack neutralized</span>", band)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 class PublicSafety(unittest.TestCase):
@@ -132,6 +159,25 @@ class TheShippedPage(unittest.TestCase):
         rendered, rows = TICKER.render()
         self.assertTrue(rows, "the ledger has proven entries, so the ticker cannot be empty")
         self.assertEqual(rendered, page, "site/index.html is stale; run bin/render-site-ticker.py")
+
+    def test_the_page_shows_live_coverage_totals(self):
+        """The current page renders the ledger's unique blocked counts, not a frozen claim."""
+        page = open(os.path.join(ROOT, "site", "index.html")).read()
+        counts = TICKER.coverage_counts()
+        self.assertIn("<strong>%d</strong><span>verified exploits blocked</span>"
+                      % counts["blocked"], page)
+        self.assertIn("<strong>%d</strong><span>unique attack variants blocked</span>"
+                      % counts["variants"], page)
+        neutralized_label = ("protocol attack neutralized" if counts["neutralized"] == 1
+                             else "protocol attacks neutralized")
+        self.assertIn("<strong>%d</strong><span>%s</span>"
+                      % (counts["neutralized"], neutralized_label), page)
+
+    def test_the_coverage_band_sits_above_the_hero(self):
+        """The live totals and ticker are the first thing on the page, not a mid-page band."""
+        page = open(os.path.join(ROOT, "site", "index.html")).read()
+        self.assertLess(page.index('id="coverage"'), page.index('class="hero"'))
+        self.assertLess(page.index('class="coverage-stats"'), page.index('class="hero"'))
 
     def test_the_page_carries_no_script(self):
         """The site has been script-free by design; a ticker does not need JavaScript."""
