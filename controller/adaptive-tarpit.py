@@ -1198,6 +1198,28 @@ def cmd_verify(args):
     return 0
 
 
+def spool_status(path):
+    """Classify a spool path as "ok", "missing" or "not-a-directory" (friction-254).
+
+    `spool_files()` answers both broken cases with the same empty list it returns for an empty
+    directory, so a gateway whose every claim failed to spool - `spool=failed` in its log, because the
+    `dir` its policy names could not be written - was answered with a flat `ok: no queued claims in
+    <path>`. "Empty" and "absent" are different facts and now read differently; the exit code stays 0,
+    because a producer that has never run must not turn the timer red (test_missing_spool_is_not_an_error).
+    """
+    if not os.path.lexists(path):
+        return "missing"
+    if not os.path.isdir(path):
+        return "not-a-directory"
+    return "ok"
+
+
+# What the "no queued claims" line adds for each broken spool path (friction-254), so the answer
+# says which kind of empty it is instead of settling for the one word that fits all three.
+_EMPTY_SPOOL_REASON = {"missing": "directory does not exist",
+                       "not-a-directory": "not a directory"}
+
+
 def spool_files(spool):
     """Return the queued claim files in `spool`, oldest submission first ([] if no spool).
 
@@ -1310,12 +1332,23 @@ def cmd_drain_spool(args):
     retried on every timer run forever. S-01/B4: "does not validate" now covers every field
     type, not just the JSON shape - a poison file fails on its own and the run continues with
     the files behind it, and the queue never wedges on a file the store cannot accept.
+
+    Friction-254 adds the third case the message has to distinguish. A spool directory that does not
+    exist is not an empty queue: it is the deployment's `dir` declaration not being honoured, which is
+    how a run whose gateway logged `spool=failed` on every claim came to be recorded as a clean drain
+    of nothing. It is reported on stderr and still exits 0 - the missing directory is the producer's
+    problem, not the consumer's, and a non-zero exit would fail the timer of every host whose gateway
+    has not detected anything yet. See `spool_status()`.
     """
+    status = spool_status(args.spool)
     files = spool_files(args.spool)
+    if not files and status != "ok":
+        sys.stderr.write("warning: spool %s: %s\n" % (status, args.spool))
     if not files and args.quiet:
         return 0
     if not files:
-        print("ok: no queued claims in %s" % args.spool)
+        print("ok: no queued claims in %s%s"
+              % (args.spool, "" if status == "ok" else " (%s)" % _EMPTY_SPOOL_REASON[status]))
         return 0
 
     store = Store(args.db)

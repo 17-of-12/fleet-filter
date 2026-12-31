@@ -126,9 +126,12 @@ read the expected answers from.
    vulnerable arm. Do not spend a session trying to make the pair answer `101`; judge the pair by
    500-vs-400 plus the broker log, and record that the 5.19.x (Jetty 9) behaviour differs.
 2. **A `200` with an empty body is not evidence of an exploit.** Any request without `Upgrade: websocket`
-   gets exactly that on both arms regardless of the `Sec-WebSocket-Protocol` value. The first callback hit
-   in this lane was attributed to the upgrade probe only by inference until a header-only control (same
-   headers, no `Upgrade`) was added and produced no fetch.
+   gets exactly that on both arms regardless of the `Sec-WebSocket-Protocol` value. The control this lane
+   actually recorded is `control-no-upgrade`: a plain `GET /` with no `Upgrade` **and no
+   `Sec-WebSocket-Protocol` header**, because `poc.py:206-217` attaches that header only to
+   upgrade-shaped shapes. So the run proves the plain-GET baseline; the header-only control this bullet
+   used to claim (same headers, no `Upgrade`) was never probed and is now recorded as a gap in the
+   manifest's `next` (PR #217 review, finding F3).
 3. **`docker manifest inspect` gives no config** for these OCI manifests; pull the config blob from the
    registry API instead (token from `auth.docker.io`, then `registry-1.docker.io/v2/apache/activemq/blobs/<digest>`).
 4. **The image exposes ports the config does not listen on.** 61614 is published by the image but

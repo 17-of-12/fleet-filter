@@ -9239,13 +9239,19 @@ signatures:
           MEASURED, same run and same pair. On the vulnerable arm this value is not a fingerprint, it
           is an execution: the request's answer is the same `500`/706-byte body as any unresolvable
           subprotocol (sha256 40c1ebb4cbceb8fb24b02e9cd70ff6c31c71862a6f9a149f931db4fafd6b1b09),
-          while the broker fetches the file the value names - the listener log carries
-          `10.20.0.226 - - [30/Dec/2026 20:54:46] "GET /ff-149118-vuln-20261231T015321Z.properties HTTP/1.1" 200`
-          for a file created 90 seconds earlier by this run - and the broker's own log then names the
-          broker it built from that file: `Apache ActiveMQ 6.4.0 (ff-149118-vuln-20261231T015321Z,
-          null) is starting` ... `ERROR | Failed to start Apache ActiveMQ
-          (ff-149118-vuln-20261231T015321Z, null)` ... `is shutdown`. The brokerName in our file is
-          the only source of that string, which is what ties the log to the request. On the patched
+          while the broker fetches the file the value names. What the run records of that fetch is the
+          harness's own line in `data/lab/poc-runs/CVE-2026-149118-20261231T015321Z/exploit-vuln.txt`,
+          `callback listener log shows the broker fetching it: YES`; the bundle ships no copy of that
+          listener's access log, so no `GET /ff-149118-vuln-20261231T015321Z.properties HTTP/1.1 200`
+          request line is recorded, and the broker log it does capture is truncated to 300 characters
+          by `oneline()` (lab/activemq-149118/poc.py:471): `INFO | Apache ActiveMQ 6.4.0
+          (ff-149118-nested, null) uptime 0.004 seconds ... is shutdown` - the brokerName of the
+          payload template (lab/activemq-149118/payloads/broker.properties:7), not this run's stamped
+          `ff-149118-vuln-20261231T015321Z`, which is why the capture shows a nested broker starting
+          and shutting down without pinning that start to the request. PR #217's review (finding F1)
+          withdrew the earlier wording here, which quoted a stamped-name `is starting` line and an
+          access-log line no shipped file contains, and asks in the manifest's `next` for an
+          untruncated re-record. On the patched
           arm the same request answers `400` (418 bytes, sha256 7f1c453e...) and nothing is fetched.
           Through the gateway (`lab/activemq-149118/gw-ab.py`, same run directory): the 11-probe set
           sent at the policy that carries this entry answered 4 inline and spooled 3 claims, one of

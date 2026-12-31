@@ -20,6 +20,8 @@ Review/bundle coverage:
       without a lease
   S-01/B4 a poison field type (non-integer `ttl`, non-string fields) fails its own file, the
       claims queued behind it are still processed, and the queue does not wedge
+  R/friction-254 a spool path that is absent, or is not a directory, is reported as such instead of
+      answering the flat `ok: no queued claims` a gateway with `spool=failed` used to produce
 """
 
 import json
@@ -299,6 +301,68 @@ def test_missing_spool_is_not_an_error():
         shutil.rmtree(env_case["base"], ignore_errors=True)
 
 
+def test_missing_spool_is_named_as_missing():
+    """Friction-254: an absent spool directory must not read as a clean, empty queue.
+
+    The gateway logged `spool=failed` for every claim it made against a policy whose `[spool] dir`
+    existed nowhere, and the drainer the session ran answered `ok: no queued claims in
+    .../var/deploy/spool`. That sentence was the only signal the pipeline had, and it answered the
+    wrong question: the queue was not empty, it was absent. Exit 0 is unchanged - a producer that has
+    never run must not redden the timer - but the answer now says which kind of empty it is, and the
+    same fact reaches stderr so a `--quiet` run (the timer's own invocation) still reports it.
+    """
+    env_case = sandbox()
+    try:
+        rc, out, err = drain(env_case)
+        check("missing spool still exits 0", rc == 0, "rc=%s out=%r err=%r" % (rc, out, err))
+        check("missing spool warns on stderr",
+              "warning: spool missing: %s" % env_case["spool"] in err, "err=%r" % err)
+        check("the answer names which kind of empty it is",
+              "no queued claims in %s (directory does not exist)" % env_case["spool"] in out,
+              "out=%r" % out)
+        rc, out, err = drain(env_case, extra=["--quiet"])
+        check("--quiet keeps the warning and prints no summary",
+              rc == 0 and "warning: spool missing" in err and out == "",
+              "rc=%s out=%r err=%r" % (rc, out, err))
+    finally:
+        shutil.rmtree(env_case["base"], ignore_errors=True)
+
+
+def test_empty_spool_is_not_called_missing():
+    """The two empty cases must stay distinguishable: this one is a queue with nothing in it."""
+    env_case = sandbox()
+    try:
+        os.makedirs(env_case["spool"])
+        rc, out, err = drain(env_case)
+        check("empty spool drains cleanly",
+              rc == 0 and "no queued claims in %s" % env_case["spool"] in out,
+              "rc=%s out=%r err=%r" % (rc, out, err))
+        check("empty spool is not reported as missing",
+              "does not exist" not in out and "warning" not in err, "out=%r err=%r" % (out, err))
+    finally:
+        shutil.rmtree(env_case["base"], ignore_errors=True)
+
+
+def test_spool_path_that_is_a_file_is_reported_as_such():
+    """A spool that exists as something other than a directory is neither queued nor quiet about it.
+
+    `spool_files()` has to return [] for it (R2 refuses to read anything that is not a directory
+    entry), which is the same silent answer friction-254 is about for the missing case.
+    """
+    env_case = sandbox()
+    try:
+        with open(env_case["spool"], "w") as handle:
+            handle.write("not a directory\n")
+        rc, out, err = drain(env_case)
+        check("a file spool exits 0", rc == 0, "rc=%s out=%r err=%r" % (rc, out, err))
+        check("a file spool is named as not a directory",
+              "warning: spool not-a-directory: %s" % env_case["spool"] in err
+              and "(not a directory)" in out,
+              "out=%r err=%r" % (out, err))
+    finally:
+        shutil.rmtree(env_case["base"], ignore_errors=True)
+
+
 def main():
     """Run every suite once per supported interpreter and report the totals."""
     global CURRENT_PYTHON
@@ -312,6 +376,9 @@ def main():
         test_symlink_and_tmp_are_not_ingested()
         test_allowlisted_claim_is_consumed_without_a_lease()
         test_missing_spool_is_not_an_error()
+        test_missing_spool_is_named_as_missing()
+        test_empty_spool_is_not_called_missing()
+        test_spool_path_that_is_a_file_is_reported_as_such()
     print("\n%d checks, %d failures" % (PASS, FAIL))
     return 1 if FAIL else 0
 
