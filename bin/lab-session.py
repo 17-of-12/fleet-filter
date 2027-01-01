@@ -194,6 +194,26 @@ def victim_log_tail(victim, offset):
     return out.decode("utf-8", "replace")
 
 
+def header_args(probe):
+    """Every header the probe declares, as curl wants one "Name: value" string per header.
+
+    Two shapes have to work, because the lane probe files have always written both. The shape the
+    tests document is a list of "Name: value" strings (`tests/unit/test_lab_session.py`
+    `CurlArgv.PROBE`, CVE-2026-145705's multi-range probe). The shape lanes reach for when they
+    generate the file is a JSON object - `{"x-halo-api-key": "b7d9f4c2-..."}` - and iterating that
+    object hands curl the *key* alone (`-H x-halo-api-key`), which curl reads as "remove this
+    header" and sends no header at all. CVE-2026-160777's deploy session is the recorded cost: its
+    three keyed probes (`lab/halopsa-160777/session-probes.json` entries 5, 9 and 11) went out
+    anonymously, so the two the arm answers 201 with a key were recorded as 401 while their own
+    notes still said "authenticated POST, 201 on both arms" (PR #220 review, F1). The dict is now
+    converted instead of iterated.
+    """
+    headers = probe.get("headers") or ()
+    if isinstance(headers, dict):
+        return ["%s: %s" % (name, value) for name, value in headers.items()]
+    return list(headers)
+
+
 def curl_argv(url, probe, body_path, header_path, insecure=True):
     """Build the curl command line for one probe, as a list.
 
@@ -213,8 +233,8 @@ def curl_argv(url, probe, body_path, header_path, insecure=True):
         argv.append("--http2-prior-knowledge")
     if insecure:
         argv.append("-k")
-    for name in probe.get("headers", ()):
-        argv += ["-H", name]
+    for header in header_args(probe):
+        argv += ["-H", header]
     if probe.get("data"):
         argv += ["--data-binary", probe["data"]]
     argv.append(url + probe["path"])
