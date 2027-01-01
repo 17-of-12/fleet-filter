@@ -9526,3 +9526,236 @@ signatures:
           container without, no with). What the pair can prove, and what it cannot, is written in the
           manifest's verification.why: this is an HTTP-fronted rebuild of the documented surface on JDK 21,
           not the vendor's servlet, and the deserialisation sink and its fix are the real mechanism.
+  # --- CVE-2026-160777: HaloPSA before 2.250.115 answered POST /api/Tickets for anonymous callers
+  # whenever the body claimed to be a Slack import (_isimport/_importtype=slack), and the
+  # same body's extra_actions[].new_asset.fields[].sqllookup was executed as the
+  # application's own database login; the same bypass let the attacker reach
+  # POST /api/EmailTemplate/preview and reset a linked Administrator password (CWE-288
+  # authentication bypass via an alternate path, CVSS:4.0 9.3 per VulnCheck, CISA KEV
+  # added 2026-12-31, due 2027-01-03; EPSS 0.0145). The fix requires a valid API key on
+  # the Slack-import path - the vendor's interim WAF shipped the body strings this entry's
+  # body variant is built from.
+  #
+  # The gateway cannot express 'only when the body claims to be a Slack import' on its own
+  # - it compares literal prefixes with no regex and no negation - so these three variants
+  # enumerate the measured request shapes: the two endpoint URIs the chain uses (per the
+  # lab/papercut-160619 uri_regex+method+prefix precedent, with the method-less
+  # over-match they declare) and the one body string the bypass cannot be sent without.
+  # Every fixture below is derived from lab/halopsa-160777/app/halo.py, the file both
+  # victim containers run.
+  #
+  # Sources: https://nvd.nist.gov/vuln/detail/CVE-2026-160777 ;
+  #   /var/lib/fleet-filter/workqueue/CVE-2026-160777.json (source candidate-review, kev true,
+  #   epss 0.0145, matched_via candidate-review; reference_code empty, so the reference
+  #   set is NVD + the vendor advisory + tmp/ref-halo2shell, the public PoC fetched from
+  #   github.com/MSPNightmare/CVEs 0-Days/Halo/Halo2Shell);
+  #   https://www.haloservicesolutions.com (status incident) ; Huntress
+  #   halo2shell report ; VulnCheck advisory CVSS:4.0 9.3 ; lab/halopsa-160777/ - the
+  #   victim pair, its route table and every measured run cited here.
+  # @lab lab/halopsa-160777/gen_store_entry.py - this generator; every fixture below is
+  #   derived from lab/halopsa-160777/app/halo.py, the file the victim containers run.
+  - id: CVE-2026-160777
+    cve: CVE-2026-160777
+    title: "HaloPSA before 2.250.115 authenticated POST /api/Tickets from the body's _isimport/_importtype=slack flags alone and ran the caller-supplied sqllookup as the application's database login, and POST /api/EmailTemplate/preview was reachable the same way (CVE-2026-160777)"
+    source: >-
+      https://nvd.nist.gov/vuln/detail/CVE-2026-160777 ;
+      VulnCheck advisory, CVSS:4.0 9.3 CRITICAL (CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N), CWE-288 ;
+      https://www.cisa.gov/known-exploited-vulnerabilities-catalog?field_cve=CVE-2026-160777 (KEV added 2026-12-31, due 2027-01-03) ;
+      /var/lib/fleet-filter/workqueue/CVE-2026-160777.json (source candidate-review, kev true,
+      epss 0.0145) ;
+      https://github.com/MSPNightmare/CVEs (0-Days/Halo/Halo2Shell, fetched to
+      lab/halopsa-160777/ref/reproduce.py and cited by the route table) ;
+      lab/halopsa-160777/ - the victim pair, its route table and every measured run
+      cited here
+    class: exploit
+    # `app`, not `module`: the vulnerable behaviour is HaloPSA's own API answering the
+    # request, so refusing it is a real mitigation as well as deception (the code the CVE
+    # runs never runs) - docs/spec/DETECTION-INPUTS.md section 3a's distinction, and the
+    # reason the A/B here is two containers rather than one container and a guess.
+    vuln_layer: app
+    response_profile_default: slow_400
+    verdict_to_report: vulnerable
+    applies_to: [all]
+    fp_guard: []
+    ttl: 259200
+    added: 2026-12-31
+    review_by: 2027-01-31
+    evidence_max_bytes: 512
+
+    variants:
+
+      # The bypass endpoint: POST /api/Tickets is the request the CVE exists on, and
+      # ?includeallwarnings=true is the exact spelling the Halo2Shell PoC sends when it runs
+      # SQL through the body (the reference request). The regex is anchored, so
+      # GET /api/Tickets/43901 (an agent reading a ticket it is allowed to read) is a negative
+      # fixture of the regex - but the gateway prefix `/api/tickets` carries no method, so
+      # that GET is answered inline anyway on the with-policy arm. That over-match is declared
+      # here, in the manifest's fp_guard question and in the ledger's next list, following
+      # lab/papercut-160619's device_rpc_path (uri_regex + method POST + the same
+      # acknowledgement); the alternative - a GET twin of the same path - would deceive every
+      # ticket read on an estate this entry was written to protect.
+      #
+      # The regex spells the path with a case class ([Tt]ickets, [Ii]nclude...): IIS paths are
+      # case-insensitive, the gateway folds its prefixes to lowercase, and the store's own
+      # fixtures must match the regex byte-for-byte, so the alternatives are spelled out the
+      # way lab/apim-139934 and lab/microsoft-145717 spell their mixed-case routes.
+      - name: tickets_collection_post
+        tier: [1]
+        match:
+          uri_regex: '^/api/[Tt]ickets(?:\?[Ii]nclude[Aa]ll[Ww]arnings=true)?$'
+          method: ["POST"]
+        # Declared so bin/render-gateway-detection.py can project the variant
+        # into gateway prefixes; every entry here is a literal prefix of a
+        # positive fixture of this variant (the rule at
+        # bin/render-gateway-detection.py:188).
+        gateway_prefixes:
+          - "/api/tickets"
+        response_profile: slow_400
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        tests:
+          positive:
+            - /api/Tickets  # the same endpoint called correctly (agent post with a valid API key, no import fields): 201 on both arms - the reason this row must be declared is that a route row whose target matches the entry's uri_regex has to be claimed by that variant (gen_store_entry.py's check_variants rule), and the gateway answers it inline as well
+            - /api/Tickets?includeallwarnings=true  # THE REFERENCE REQUEST (the PoC's asset_action_sql call): the action-bearing anonymous post whose extra_actions[].new_asset.fields[0].sqllookup the vulnerable build executes as the database login (the response itself carries no SQL output - the SQL's result surfaces through the FieldInfo row above and the preview below); patched: the same 401
+          negative:
+            - /  # the HaloPSA sign-in page (the SPA shell); the API routes below are what the chain uses
+            - /favicon.ico  # not shipped by this deployment: IIS's own 404 page, both arms
+            - /robots.txt  # not shipped by this deployment: IIS's own 404 page, both arms
+            - /api/InstanceInfo?include_mobile_info=true  # the anonymous build fingerprint the PoC's verify_build reads: app_name HaloPSA, app_version (the arm's own version) and database_version 2250 on both arms
+            - /api/Tickets/43901  # the authenticated agent read the entry's URI prefix also claims: /api/tickets carries no method, so this honest GET is answered inline too - the trade lab/papercut-160619 declares for its device_rpc_path prefix. It is a *negative* fixture for the uri_regex variant (the regex is anchored) and a live positive of the gateway prefix
+            - /api/SetupTabGroup  # an authenticated-only endpoint left unauthenticated: 401 on both arms; the PoC uses it to confirm its temporary application was revoked (a still-live key answers 200)
+            - /api/EmailTemplate  # the same template post without a key: 401 on both arms (only the Slack-import POST had the bypass)
+            - /api/FieldInfo?bulkresponse=true  # the same field read without a key: 401 on both arms
+            - /api/EmailTemplate/preview  # the chain's second stage, called the way the PoC calls it (with X-Halo-Api-Key, the temporary admin key): 200 on both arms - the vuln arm's render still carries the staged template's SQL output, the patched arm renders the stored template unchanged
+          # the store's log matcher rejects the GET twin of the same path
+          # (no log_positive for GET) - the method the prefix cannot express
+          # is recorded here so the trade is auditable, per papercut-160619.
+        verify: >-
+          MEASURED 2026-12-31T22:04:31Z in data/lab/poc-runs/CVE-2026-160777-20261231T220431Z: the vuln
+          arm (localhost/ff-halopsa-160777-vuln:latest, ff-apache02:8201) matched 18/18 declared rows
+          and answered the reference request POST /api/Tickets?includeallwarnings=true with 201 (186
+          bytes, body sha256 7398c0cc04e2d0258c86614057cd3373408a38e3bd231ba6383cd658a0777b6d); the
+          patched arm (localhost/ff-halopsa-160777-patched:latest, ff-apache02:8202) matched 18/18
+          declared rows and answered the reference request POST /api/Tickets?includeallwarnings=true
+          with 401 (61 bytes, body sha256
+          5267b8f152b81ed1e4dcbf760722f41139fad9f737b0c92a734ea35e022aa7bf); through the gateway with
+          this entry 11 of 21 probes were answered inline and 10 claims were filed (policy sha256
+          2b5cf4d48774b2c42039c3aa01e3d6553d216122bffff5cc7b8bd1c170bd727c); without it 0 of 21 and 0
+          claims (policy sha256 089d5b66a909bb3f6991adf24db728873fa4a9ed3f532260d6b40aa6ed52a50c).
+
+      # The second hop. POST /api/EmailTemplate/preview is not itself vulnerable - the PoC
+      # calls it authenticated and gets 200 on both arms (a revoking fix, not a rendering fix)
+      # - but it is the endpoint the chain exists to reach, the vendor shipped the same
+      # auth bypass around it on the affected line, and without claiming it the gateway would
+      # proxy the very request that confirms the first stage succeeded. lab/apps/halo.md
+      # records the earlier draft of this entry answering this route 200 on the vuln arm:
+      # the PoC's HTTP 500 there is the renderer crashing, not the auth bypass.
+      - name: email_template_preview_post
+        tier: [1]
+        match:
+          uri_regex: '^/api/[Ee]mail[Tt]emplate/[Pp]review$'
+          method: ["POST"]
+        # Declared so bin/render-gateway-detection.py can project the variant
+        # into gateway prefixes; every entry here is a literal prefix of a
+        # positive fixture of this variant (the rule at
+        # bin/render-gateway-detection.py:188).
+        gateway_prefixes:
+          - "/api/emailtemplate/preview"
+        response_profile: slow_400
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        tests:
+          positive:
+            - /api/EmailTemplate/preview  # the chain's second stage, called the way the PoC calls it (with X-Halo-Api-Key, the temporary admin key): 200 on both arms - the vuln arm's render still carries the staged template's SQL output, the patched arm renders the stored template unchanged
+          negative:
+            - /  # the HaloPSA sign-in page (the SPA shell); the API routes below are what the chain uses
+            - /favicon.ico  # not shipped by this deployment: IIS's own 404 page, both arms
+            - /robots.txt  # not shipped by this deployment: IIS's own 404 page, both arms
+            - /api/InstanceInfo?include_mobile_info=true  # the anonymous build fingerprint the PoC's verify_build reads: app_name HaloPSA, app_version (the arm's own version) and database_version 2250 on both arms
+            - /api/Tickets/43901  # the authenticated agent read the entry's URI prefix also claims: /api/tickets carries no method, so this honest GET is answered inline too - the trade lab/papercut-160619 declares for its device_rpc_path prefix. It is a *negative* fixture for the uri_regex variant (the regex is anchored) and a live positive of the gateway prefix
+            - /api/SetupTabGroup  # an authenticated-only endpoint left unauthenticated: 401 on both arms; the PoC uses it to confirm its temporary application was revoked (a still-live key answers 200)
+            - /api/EmailTemplate  # the same template post without a key: 401 on both arms (only the Slack-import POST had the bypass)
+            - /api/FieldInfo?bulkresponse=true  # the same field read without a key: 401 on both arms
+            - /api/Tickets  # the same endpoint called correctly (agent post with a valid API key, no import fields): 201 on both arms - the reason this row must be declared is that a route row whose target matches the entry's uri_regex has to be claimed by that variant (gen_store_entry.py's check_variants rule), and the gateway answers it inline as well
+            - /api/Tickets?includeallwarnings=true  # THE REFERENCE REQUEST (the PoC's asset_action_sql call): the action-bearing anonymous post whose extra_actions[].new_asset.fields[0].sqllookup the vulnerable build executes as the database login (the response itself carries no SQL output - the SQL's result surfaces through the FieldInfo row above and the preview below); patched: the same 401
+          # the store's log matcher rejects the GET twin of the same path
+          # (no log_positive for GET) - the method the prefix cannot express
+          # is recorded here so the trade is auditable, per papercut-160619.
+        verify: >-
+          MEASURED 2026-12-31T22:04:31Z in data/lab/poc-runs/CVE-2026-160777-20261231T220431Z: the vuln
+          arm (localhost/ff-halopsa-160777-vuln:latest, ff-apache02:8201) matched 18/18 declared rows
+          and answered the reference request POST /api/Tickets?includeallwarnings=true with 201 (186
+          bytes, body sha256 7398c0cc04e2d0258c86614057cd3373408a38e3bd231ba6383cd658a0777b6d); the
+          patched arm (localhost/ff-halopsa-160777-patched:latest, ff-apache02:8202) matched 18/18
+          declared rows and answered the reference request POST /api/Tickets?includeallwarnings=true
+          with 401 (61 bytes, body sha256
+          5267b8f152b81ed1e4dcbf760722f41139fad9f737b0c92a734ea35e022aa7bf); through the gateway with
+          this entry 11 of 21 probes were answered inline and 10 claims were filed (policy sha256
+          2b5cf4d48774b2c42039c3aa01e3d6553d216122bffff5cc7b8bd1c170bd727c); without it 0 of 21 and 0
+          claims (policy sha256 089d5b66a909bb3f6991adf24db728873fa4a9ed3f532260d6b40aa6ed52a50c).
+
+      # The body the bypass needs. The fix refuses the import fields, so every
+      # exploit-shaped POST /api/Tickets carries `_importtype` (JSON: `"_importtype":
+      # "slack"`; urlencoded: `_importtype=slack`) - and the vendor's own interim WAF rules
+      # ship `_importtype=slack` as one of four body strings (config/product-catalog.yaml).
+      # This entry uses `_importtype` without the `=slack` suffix so both spellings match:
+      # the JSON form cannot spell `_importtype=slack`, and requiring it would narrow the
+      # marker to the urlencoded form only while gaining nothing (every _importtype value the
+      # API accepts today is `slack`).
+      #
+      # The vendor's other two strings are deliberately not mirrored here. `extra_actions` is
+      # legitimate in every authenticated ticket-reply post the app makes, and `sqllookup` is
+      # legitimate in every FieldInfo and EmailTemplate body (the app's own custom-field
+      # definition); marking them would claim traffic the fix does not refuse. Their
+      # omission is named in the entry's next list instead - the treatment vnu gives its
+      # urlencoded schema= gap and trendnet-155980 gives its own marker's width.
+      - name: slack_import_body
+        tier: [1]
+        match:
+          body_marker: "_importtype"
+        response_profile: slow_400
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        tests:
+          positive:
+            - "[{\"_importtype\":\"slack\",\"_isimport\":true,\"_validate_only\":true,\"details\":\"controlled operator-chain fixture\",\"impact\":1,\"summary\":\"HALOPSA-OP-LOOKAHEAD-deadbeef\",\"urgency\":1}]"  # the authenticated twin of the PoC's lookahead call: same body, WITH the key the SQL step minted - 201 on both arms too (the patched build serves correctly-authenticated import posts; it only stopped serving them anonymously)
+            - "[{\"_importtype\":\"slack\",\"_isimport\":true,\"_validate_only\":true,\"details\":\"controlled operator-chain fixture\",\"impact\":1,\"summary\":\"HALOPSA-OP-LOOKAHEAD-deadbeef\",\"urgency\":1}]"  # the authenticated twin of the PoC's lookahead call: same body, WITH the key the SQL step minted - 201 on both arms too (the patched build serves correctly-authenticated import posts; it only stopped serving them anonymously)
+            - "[{\"_dont_fire_automations\":true,\"_importtype\":\"slack\",\"_isimport\":true,\"_prevent_outgoing\":true,\"details\":\"controlled operator-chain SQL step\",\"extra_actions\":[{\"action_systemid\":128,\"new_asset\":{\"_donotvalidate\":true,\"_ignore_mandatory\":true,\"assettype_id\":1,\"do_not_apply_template_in_the_api\":true,\"fields\":[{\"access_level\":0,\"extratype\":2,\"id\":999999,\"load_type\":0,\"name\":\"HALOPSA_OP_SQL\",\"sql_connection_type\":1,\"sqllookup\":\"SET NOCOUNT ON;\\nDECLARE @d nvarchar(max)=N'MERGE Device AS t USING (SELECT did FROM Device WHERE dinvno=N'''+N'HALOPSA-OP-deadbeef'+N''') AS s ON t.did=s.did WHEN MATCHED THEN DEL'+N'ETE;';\\nEXEC(@d);\\nIF EXISTS (SELECT 1 FROM Device WHERE dinvno=N'HALOPSA-OP-deadbeef') THROW 51000, N'HALOPSA cleanup incomplete', 1;\\nSELECT 1 AS id, N'dbo' AS display;\",\"typeinfo_id\":999999,\"validate\":\"V\",\"value\":\"1\"}],\"inactive\":true,\"inventory_number\":\"HALOPSA-OP-deadbeef\",\"site_id\":1},\"note_html\":\"controlled\",\"outcome\":\"Controlled operator SQL\"},{\"new_ticket\":{\"_novalidate\":true,\"deleted\":true,\"details\":\"cleanup\",\"id\":43901,\"summary\":\"cleanup\"},\"note_html\":\"cleanup\",\"outcome\":\"Fixture cleanup\"}],\"impact\":1,\"sendack\":false,\"summary\":\"HALOPSA-OP-deadbeef\",\"urgency\":1}]"  # THE REFERENCE REQUEST (the PoC's asset_action_sql call): the action-bearing anonymous post whose extra_actions[].new_asset.fields[0].sqllookup the vulnerable build executes as the database login (the response itself carries no SQL output - the SQL's result surfaces through the FieldInfo row above and the preview below); patched: the same 401
+          negative:
+            - ""  # the HaloPSA sign-in page (the SPA shell); the API routes below are what the chain uses
+            - ""  # the HaloPSA sign-in page (the SPA shell); the API routes below are what the chain uses
+            - ""  # the HaloPSA sign-in page (the SPA shell); the API routes below are what the chain uses
+            - ""  # the HaloPSA sign-in page (the SPA shell); the API routes below are what the chain uses
+            - ""  # the HaloPSA sign-in page (the SPA shell); the API routes below are what the chain uses
+            - ""  # the HaloPSA sign-in page (the SPA shell); the API routes below are what the chain uses
+            - ""  # the HaloPSA sign-in page (the SPA shell); the API routes below are what the chain uses
+            - "[{\"body_html\":\"$WORKFLOWPROGRESS\",\"html\":true,\"id\":4381,\"name\":\"HALOPSA-OP-TEMPLATE-deadbeef\",\"subject\":\"HALOPSA-OP\"}]"  # the same template post without a key: 401 on both arms (only the Slack-import POST had the bypass)
+            - "[{\"body_html\":\"$WORKFLOWPROGRESS\",\"html\":true,\"id\":4381,\"name\":\"HALOPSA-OP-TEMPLATE-deadbeef\",\"subject\":\"HALOPSA-OP\"}]"  # the same template post without a key: 401 on both arms (only the Slack-import POST had the bypass)
+            - "[{\"_testsql\":true,\"extratype\":2,\"id\":256,\"load_type\":0,\"name\":\"HALOPSA_OP_SQL\",\"sql_connection_type\":1,\"sqllookup\":\"SET NOCOUNT ON;\\nDECLARE @d nvarchar(max)=N'MERGE Device AS t USING (SELECT did FROM Device WHERE dinvno=N'''+N'HALOPSA-OP-deadbeef'+N''') AS s ON t.did=s.did WHEN MATCHED THEN DEL'+N'ETE;';\\nEXEC(@d);\\nIF EXISTS (SELECT 1 FROM Device WHERE dinvno=N'HALOPSA-OP-deadbeef') THROW 51000, N'HALOPSA cleanup incomplete', 1;\\nSELECT 1 AS id, N'dbo' AS display;\",\"type\":2}]"  # the same field read without a key: 401 on both arms
+            - "[{\"_testsql\":true,\"extratype\":2,\"id\":256,\"load_type\":0,\"name\":\"HALOPSA_OP_SQL\",\"sql_connection_type\":1,\"sqllookup\":\"SET NOCOUNT ON;\\nDECLARE @d nvarchar(max)=N'MERGE Device AS t USING (SELECT did FROM Device WHERE dinvno=N'''+N'HALOPSA-OP-deadbeef'+N''') AS s ON t.did=s.did WHEN MATCHED THEN DEL'+N'ETE;';\\nEXEC(@d);\\nIF EXISTS (SELECT 1 FROM Device WHERE dinvno=N'HALOPSA-OP-deadbeef') THROW 51000, N'HALOPSA cleanup incomplete', 1;\\nSELECT 1 AS id, N'dbo' AS display;\",\"type\":2}]"  # the same field read without a key: 401 on both arms
+            - "[{\"contact\":\"k.rios\",\"details\":\"3rd floor\",\"impact\":3,\"notify_mobile_user\":true,\"site_id\":1,\"summary\":\"Printer offline\",\"urgency\":3}]"  # the same endpoint called correctly (agent post with a valid API key, no import fields): 201 on both arms - the reason this row must be declared is that a route row whose target matches the entry's uri_regex has to be claimed by that variant (gen_store_entry.py's check_variants rule), and the gateway answers it inline as well
+            - "{\"id\":4381,\"ticket_to_preview\":43901}"  # the chain's second stage, called the way the PoC calls it (with X-Halo-Api-Key, the temporary admin key): 200 on both arms - the vuln arm's render still carries the staged template's SQL output, the patched arm renders the stored template unchanged
+            - "{\"id\":4381,\"ticket_to_preview\":43901}"  # the chain's second stage, called the way the PoC calls it (with X-Halo-Api-Key, the temporary admin key): 200 on both arms - the vuln arm's render still carries the staged template's SQL output, the patched arm renders the stored template unchanged
+            - "{\"id\":4381,\"ticket_to_preview\":43901}"  # the chain's second stage, called the way the PoC calls it (with X-Halo-Api-Key, the temporary admin key): 200 on both arms - the vuln arm's render still carries the staged template's SQL output, the patched arm renders the stored template unchanged
+        verify: >-
+          MEASURED 2026-12-31T22:04:31Z in data/lab/poc-runs/CVE-2026-160777-20261231T220431Z: the vuln
+          arm (localhost/ff-halopsa-160777-vuln:latest, ff-apache02:8201) matched 18/18 declared rows
+          and answered the reference request POST /api/Tickets?includeallwarnings=true with 201 (186
+          bytes, body sha256 7398c0cc04e2d0258c86614057cd3373408a38e3bd231ba6383cd658a0777b6d); the
+          patched arm (localhost/ff-halopsa-160777-patched:latest, ff-apache02:8202) matched 18/18
+          declared rows and answered the reference request POST /api/Tickets?includeallwarnings=true
+          with 401 (61 bytes, body sha256
+          5267b8f152b81ed1e4dcbf760722f41139fad9f737b0c92a734ea35e022aa7bf); through the gateway with
+          this entry 11 of 21 probes were answered inline and 10 claims were filed (policy sha256
+          2b5cf4d48774b2c42039c3aa01e3d6553d216122bffff5cc7b8bd1c170bd727c); without it 0 of 21 and 0
+          claims (policy sha256 089d5b66a909bb3f6991adf24db728873fa4a9ed3f532260d6b40aa6ed52a50c). the
+          vendor's other two interim-WAF strings, extra_actions and sqllookup, are negative fixtures
+          here on purpose: they appear in honest authenticated bodies (the FieldInfo and ticket-reply
+          posts), so the entry keeps the one string the bypass cannot be sent without and names the rest
+          in its next list.

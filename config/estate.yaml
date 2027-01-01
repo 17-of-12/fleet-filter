@@ -49,6 +49,21 @@ estate:
     kind: webapp
     any_version: true
 
+  # Production Rocket.Chat server, declared by name. Its server runtime is Meteor, and recent
+  # advisories are filed under the Meteor CPE while the vendor advises Rocket.Chat: both are
+  # declared so either record reaches the funnel.
+  - name: rocket.chat (production server; declared by name)
+    vendor: rocket.chat
+    product: rocket.chat
+    kind: webapp
+    any_version: true
+
+  - name: meteor framework (Rocket.Chat runtime; declared by name)
+    vendor: meteor
+    product: meteor
+    kind: library
+    any_version: true
+
   # TLS library: same. Pinning 3.0.13 would hide every CVE for 3.0.14 onwards.
   - name: openssl (TLS endpoints, declared by name)
     vendor: openssl

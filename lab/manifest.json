@@ -963,6 +963,26 @@
       8200
      ],
      "note": "The patched arm of lab/papercut-160619 (PaperCut MF 26.0.8, the fixing release; 25.0.15 carries the same fix on the 25.x line and 24.x has none), image 0a841a12c564: the same sources, the same app jar and the same serialised payload as the vuln arm, differing by one thing - the ObjectInputFilter allowlist that is how Java expresses the vendor's fix, so the pair cannot drift apart on anything but the fix itself. Host port 8200 because 8199 is held on this host by a container no lane owns (jolly_hopper, not in this manifest); lab/apps/papercut.md records it"
+    },
+    {
+     "container": "ff-halopsa-160777-vuln",
+     "image": "localhost/ff-halopsa-160777-vuln:latest",
+     "version": "2.250.112",
+     "cve": "CVE-2026-160777",
+     "ports": [
+      8201
+     ],
+     "note": "The vuln arm of lab/halopsa-160777 (HaloPSA 2.250.112, emulated from app/halo.py because the product ships no container image at all - lab/apps/halo.md); built and run by lab/halopsa-160777/provision.sh with sudo -n podman"
+    },
+    {
+     "container": "ff-halopsa-160777-patched",
+     "image": "localhost/ff-halopsa-160777-patched:latest",
+     "version": "2.250.115",
+     "cve": "CVE-2026-160777",
+     "ports": [
+      8202
+     ],
+     "note": "The patched arm of lab/halopsa-160777 (HaloPSA 2.250.115, emulated from app/halo.py because the product ships no container image at all - lab/apps/halo.md); built and run by lab/halopsa-160777/provision.sh with sudo -n podman, the fixed twin"
     }]
   },
   {

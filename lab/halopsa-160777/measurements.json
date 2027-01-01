@@ -1,0 +1,51 @@
+{
+  "app_sha256": "e6b8806652a60048b3a73dc9d8229abcf6699e5d3c6a36fe418a845ad917405b",
+  "arms": {
+    "patched": {
+      "bytes": 61,
+      "host": "ff-apache02",
+      "image": "localhost/ff-halopsa-160777-patched:latest",
+      "matched": 18,
+      "mismatches": [],
+      "port": "8202",
+      "request": "POST /api/Tickets?includeallwarnings=true",
+      "rows": 18,
+      "sha256": "5267b8f152b81ed1e4dcbf760722f41139fad9f737b0c92a734ea35e022aa7bf",
+      "status": 401
+    },
+    "vuln": {
+      "bytes": 186,
+      "host": "ff-apache02",
+      "image": "localhost/ff-halopsa-160777-vuln:latest",
+      "matched": 18,
+      "mismatches": [],
+      "port": "8201",
+      "request": "POST /api/Tickets?includeallwarnings=true",
+      "rows": 18,
+      "sha256": "7398c0cc04e2d0258c86614057cd3373408a38e3bd231ba6383cd658a0777b6d",
+      "status": 201
+    }
+  },
+  "entry_sha256": "6fe4484b982b4af4d22acf81512a9fc9ee237138c76d53ef8ff00afd53b1f0e2",
+  "gateway_ab": {
+    "backend": "http://10.20.0.226:8201",
+    "claims_with": 10,
+    "claims_without": 0,
+    "generated_by": "lab/halopsa-160777/gw-ab.py",
+    "inline_with": 11,
+    "inline_without": 0,
+    "port_with": 8908,
+    "port_without": 8909,
+    "probes": 21,
+    "with_policy_sha256": "2b5cf4d48774b2c42039c3aa01e3d6553d216122bffff5cc7b8bd1c170bd727c",
+    "without_policy_sha256": "089d5b66a909bb3f6991adf24db728873fa4a9ed3f532260d6b40aa6ed52a50c"
+  },
+  "measured_at": "2026-12-31T22:04:31Z",
+  "run": "data/lab/poc-runs/CVE-2026-160777-20261231T220431Z",
+  "stamp": "20261231T220431Z",
+  "store_sha256": "982c2f90c2543c2838dde9d23d4dad625264c256c06fb012acfcfea8d2b44794",
+  "verdicts": {
+    "patched": "NOT-VULNERABLE",
+    "vuln": "EXPLOITED"
+  }
+}

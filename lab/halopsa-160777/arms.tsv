@@ -1,0 +1,3 @@
+role	product	version	image	container	port	host	ip	base_image	server	version_note
+vuln	halopsa	2.250.112	localhost/ff-halopsa-160777-vuln:latest	ff-halopsa-160777-vuln	8201	ff-apache02	10.20.0.226	docker.io/library/alpine:3.20	halopsa-vuln	the 2.250.112 the Halo2Shell PoC targets; the PoC pins app_version 2.250.112 / database_version 2250 and refuses other builds (friction-158: the vnu generator lost a --dump-arm value to a truncated file, so the version is asserted from this table, not read back)
+patched	halopsa	2.250.115	localhost/ff-halopsa-160777-patched:latest	ff-halopsa-160777-patched	8202	ff-apache02	10.20.0.226	docker.io/library/alpine:3.20	halopsa-patched	the fixed release 2.250.115 (same line as the vuln arm, +3 patch builds)
