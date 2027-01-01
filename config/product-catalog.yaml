@@ -13415,7 +13415,13 @@ products:
       only restriction (CVE-2026-16442), SAML metadata import silently disabling response
       signature validation (CVE-2026-16443), and unauthenticated reset-credentials flow bypass
       (CVE-2026-18963). Distinct product from Red Hat SSO 7.6 (older Keycloak base) even
-      though both are hit by CVE-2026-127227/18963.
+      though both are hit by CVE-2026-127227/18963. Reconciliation flag:
+      config/product-catalog.yaml also carries "red_hat/red_hat_build_of_keycloak_26.6" (and
+      its merged sibling "red_hat/red_hat_build_of_keycloak_26.4", which already aliases
+      red_hat/red_hat_build_of_keycloak_26.6.6) describing this same Red Hat build from Red
+      Hat's own CPE; the merge step should treat these keys as one product family, so the
+      red_hat keys are deliberately not listed as aliases here (build_keycloak is the
+      upstream project name, red_hat_build_of_keycloak is Red Hat's packaging of it).
 
   "checkpoint/gaia_embedded":
     role: daemon
@@ -14174,7 +14180,10 @@ products:
       the rh-sso-7/sso76-openshift-rhel8 container - the OpenShift packaging of RH SSO 7.6 for
       RHEL 8 - so both variants alias here. The SSO 7.6/RHBK 26.6 surface is the same Keycloak
       web app, hence one entry; sibling affected products (JBoss EAP Expansion Pack, RHEL-8
-      Middleware Containers) are not batch keys.
+      Middleware Containers) are not batch keys. Reconciliation flag: the same product is also
+      carried as "build_keycloak/26.6" (the upstream-project key from the Q-T sweep, same five
+      batch criticals); the merge step should treat the two keys as one product, so
+      build_keycloak/26.6 is deliberately not listed as an alias here.
 
   "red_hat/red_hat_jboss_enterprise_application_platform_expansion_pack":
     role: web_app

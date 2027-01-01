@@ -168,7 +168,8 @@ def parse_args(argv=None):
     parser.add_argument("--generated", default="", help="window label")
     parser.add_argument("--max", type=int,
                         default=int(os.environ.get("FLEET_FILTER_CATALOG_CANDIDATE_MAX", "12")),
-                        help="maximum hot catalog-only rows offered per run (default 12)")
+                        help="maximum catalog-only rows offered per run, hot first"
+                             " (default 12)")
     parser.add_argument("--threshold", type=float, default=0.1, help="EPSS hot threshold")
     parser.add_argument("--hot-only", action="store_true",
                         help="offer only KEV or EPSS >= threshold catalog rows")
