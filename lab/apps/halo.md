@@ -32,7 +32,24 @@ python3 lab/halopsa-160777/gw-ab.py --direct --out data/lab/poc-runs/<same dir> 
 
 Gateway pair measured: with entry `2b5cf4d4…` 11 inline / 10 claims; without
 `--exclude CVE-2026-160777` `089d5b66…` 0 inline / 0 claims; every proxied row byte-identical to
-`app/arms/vuln.json`.
+`app/arms/vuln.json`. Count the 11 from `gateway-ab.json` (`arms.with.probes` grouped by
+`(class, variants)`), never from prose: 8 rows carry a variant, 2 are the prefix-only
+GET /api/Tickets/43901 twins, 1 is the after-group `GET /` answered by the generic profile — the
+first manifest text said "6 rows the variants claim" and was wrong (corrections[0]).
+
+### Deploy session (the command, which this runbook used to omit)
+
+```
+bin/lab-session.py --name cve-2026-160777-deploy-<YYYYMMDDTHHMMSS>Z \
+  --probes lab/halopsa-160777/session-probes.json --url http://127.0.0.1:8806 \
+  --policy var/deploy/policy.toml --drain
+```
+
+It records whatever `var/deploy/policy.toml` currently is, so re-record after every re-render: the
+221213Z session is pinned to the pre-rebase `4c7c2878`/`573622e7` while the manifest's
+`deployment.policy_sha256` is `c82030eb` — a reviewer reading only that session will not find the
+policy the entry ships (PR #220 F3). The 20270101T034725Z session is the one recorded against the
+shipped render.
 
 ## Walls hit that were not the bug
 
@@ -53,6 +70,20 @@ Gateway pair measured: with entry `2b5cf4d4…` 11 inline / 10 claims; without
   (friction-108); survey `grep -h port_ lab/*/gw-ab.py` and pick a free pair (8908/8909 here).
 - **Policy source_commit.** `render-topology.py --source-commit` wants the full 40-char HEAD hash;
   an abbreviated guess silently renders a wrong provenance line (re-render rather than hand-patch).
+- **`headers` as a JSON object silently sends no header.** `bin/lab-session.py` built the curl
+  argv with `for name in probe.get("headers", ()): argv += ["-H", name]`; on a dict that iterates
+  the *keys*, and curl reads `-H x-halo-api-key` (no colon) as "remove this header". Three probes
+  of this lane's session went out anonymously, and the two the arm answers `201`/`200` with a key
+  were recorded `401` while their own notes said "authenticated POST, 201 on both arms"
+  (PR #220 F1, corrections[1]). Fixed in `header_args()` (dict → `"Name: value"`, list kept as-is,
+  `tests/unit/test_lab_session.py`); the fix was proved by re-recording the same probe file against
+  the same listener — rows 9 and 11 became 201 and 200, the other 19 rows byte-for-byte unchanged.
+- **`review_by` is the entry's, not the manifest's.** 41 of the other 49 entries use
+  added + 6 months (this lane's manifest said `2027-06-30`) but the shipped entry says
+  `2027-01-31`. The entry wins and the manifest now mirrors it: editing the entry would change
+  `entry_sha256 6fe4484b…`, which `app/arms/vuln.json`, `app/arms/patched.json`,
+  `measurements.json` and the run directory all cite, and the arm files are baked into the built
+  images behind provision.sh's app-sha assert.
 - **Shared listener rotation.** This host runs one gateway at 127.0.0.1:8806 and each lane rotates
   it to its own backend (`stop` + `systemd-run` from the lane worktree + `bin/gateway-reload.sh
   --pid var/deploy/gateway.pid --log var/deploy/gateway.log`; the flagless form needs the pid file

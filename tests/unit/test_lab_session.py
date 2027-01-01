@@ -265,6 +265,18 @@ class CurlArgv(unittest.TestCase):
         self.assertEqual(argv[argv.index("--data-binary") + 1], "id")
         self.assertEqual(argv[-1], "http://127.0.0.1:8806/iisstart.png")
 
+    def test_a_dict_form_header_is_sent_as_a_name_value_pair(self):
+        """Lanes that generate their probe file write `headers` as a JSON object, and iterating an
+        object yields its keys: `-H x-halo-api-key` is curl's remove-this-header form, so the request
+        left with no key while the recorded note still claimed an authenticated call (PR #220's
+        review, finding F1, on CVE-2026-160777's deploy session). The object is converted now; the
+        list form stays covered by test_the_refactor_lost_nothing_else."""
+        argv = self.argv("http://127.0.0.1:8806",
+                         headers={"x-halo-api-key": "b7d9f4c2-31ae-4e58-9c6d-2f8a51e0c3b7"})
+
+        self.assertIn("x-halo-api-key: b7d9f4c2-31ae-4e58-9c6d-2f8a51e0c3b7", argv)
+        self.assertNotIn("x-halo-api-key", argv, "the bare key is what dropped the header")
+
     @unittest.skipUnless(shutil.which("curl"), "curl_request runs curl")
     def test_the_row_records_the_protocol_that_was_asked_for(self):
         """The row must say what it sent, not only what curl negotiated: a refused or downgraded
