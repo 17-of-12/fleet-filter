@@ -283,8 +283,31 @@ case "$FILES" in
         ;;
 esac
 if [ "$FILES" -eq 0 ]; then
-    echo "publish-if-drift: the export listed no path and did not say 'nothing to publish'; refusing to publish" >&2
-    exit 1
+    # The publish's other "this tree is already here" answer, and the one that stalled publication for a
+    # day: the clone carries an export commit that was never pushed, because the run that made it was
+    # stopped between its commit and its push (friction-238, and since 3a of publish-public.sh created the
+    # release ref only after the gate, such a half-run left it on `main` where no `--pr` run inherits it).
+    # That transcript says neither "nothing to publish" - the public tree does not have the commit - nor a
+    # list of paths, because the paths are already committed and the rsync changed nothing, so the count
+    # came out zero and every tick after this one refused the same sentence forever. The half that is
+    # missing is the push, and the publish call below performs exactly that: it reuses the commit (238)
+    # instead of cutting a second one. So take the count from the commit the clone holds - the same set of
+    # paths `git status` listed for a tree that had only just moved - and carry on rather than refuse.
+    UNPUSHED_SHA=$(printf '%s\n' "$OUT" \
+        | sed -n 's/.*already carries this tree at \([0-9a-f]\{7,40\}\).*/\1/p' | head -1)
+    CARRIED=""
+    if [ -n "$UNPUSHED_SHA" ]; then
+        CARRIED=$(git -C "$CLONE" show --name-only --format= "$UNPUSHED_SHA" 2>/dev/null | grep -c . || true)
+    fi
+    case "$CARRIED" in
+        ''|*[!0-9]*) CARRIED=0 ;;
+    esac
+    if [ "$CARRIED" -eq 0 ]; then
+        echo "publish-if-drift: the export listed no path and did not say 'nothing to publish'; refusing to publish" >&2
+        exit 1
+    fi
+    echo "publish-if-drift: ${CLONE} already carries ${UNPUSHED_SHA}, committed and unpushed (238); publishing that commit"
+    FILES="$CARRIED"
 fi
 echo "publish-if-drift: ${FILES} path(s) differ from the published tree"
 [ "$DRY_RUN" -eq 1 ] && { echo "$OUT" | tail -20; exit 0; }

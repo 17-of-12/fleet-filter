@@ -42,14 +42,42 @@ first manifest text said "6 rows the variants claim" and was wrong (corrections[
 ```
 bin/lab-session.py --name cve-2026-160777-deploy-<YYYYMMDDTHHMMSS>Z \
   --probes lab/halopsa-160777/session-probes.json --url http://127.0.0.1:8806 \
-  --policy var/deploy/policy.toml --drain
+  --gateway <repository>/dist/fleet-filter-gateway \
+  --policy var/deploy/policy.toml --drain --settle 300 --no-victim-log
 ```
 
-It records whatever `var/deploy/policy.toml` currently is, so re-record after every re-render: the
-221213Z session is pinned to the pre-rebase `4c7c2878`/`573622e7` while the manifest's
-`deployment.policy_sha256` is `c82030eb` — a reviewer reading only that session will not find the
-policy the entry ships (PR #220 F3). The 20270101T034725Z session is the one recorded against the
-shipped render.
+Four flags carry lessons of their own:
+
+- **`--gateway` is not cosmetic.** Its default is `~/.cache/fleet-filter-gateway/target/release/…`, which
+  is usually not the binary the unit runs, and `session.json` records whatever you pass. The
+  20270101T034725Z session names the cargo-target build while the listener on this host runs
+  `dist/fleet-filter-gateway`; a reviewer comparing `session.json.gateway_binary` with the
+  manifest's `deployment.gateway_binary` sees two different binaries (PR #220 round 2). Name the
+  deployed binary.
+- **`--settle 300`** outlives the policy's `map_memo_ttl = 300`. Without it the *after* group can be
+  served from the memo instead of the map and the two are indistinguishable afterwards - that is what
+  made the 034725Z after-group unreadable (corrections[3]).
+- **`--no-victim-log`** - the arms are containers whose access log this host cannot read; omitting the
+  flag leaves a `victim/access.log` that is empty and a *wire check not run* line a reader takes for a
+  missing check.
+- **It records whatever `var/deploy/policy.toml` currently is**, so re-record after every re-render: the
+  221213Z session is pinned to the pre-rebase `4c7c2878`/`573622e7` while the manifest's
+  `deployment.policy_sha256` is `c82030eb` - a reviewer reading only that session will not find the
+  policy the entry ships (PR #220 F3).
+
+**The reload line itself.** A reload has no committed witness anywhere in this repo: `var/` is
+untracked, and `bin/lab-session.py` copies only the log the session produced, which starts *after*
+the reload line. `bin/gateway-reload.sh` prints the line it waits for, so keep it here where the
+claim is checkable - `var/deploy/gateway.log:20`:
+
+```
+policy reload ok: policy version=behind-lb-plain-build01.lab mode=serve posture=standard bind=127.0.0.1:8806 backend=http://10.20.0.226:8201 tls=no alpn=http/1.1 on_quarantined=inline deception=inline(detected=exploit-probe,quarantined=generic,drips=32) sha256=4c7c287835b516086e05c0366de3f3b1831dd3462f06409217ab16e207732865 -> policy version=behind-lb-plain-build01.lab mode=serve posture=standard bind=127.0.0.1:8806 backend=http://10.20.0.226:8201 tls=no alpn=http/1.1 on_quarantined=inline deception=inline(detected=exploit-probe,quarantined=generic,drips=32) sha256=c82030eb68fe95a5dba9b86eab3c8b8fe5d7253cdaff2e339a17ff87bd445edd
+```
+
+The three sessions this lane now ships: `20261231T221213Z` (the deploy as first confirmed, pre-rebase
+policy), `20270101T034725Z` (the first recording through the fixed `header_args`) and
+`20270101T050013Z` (recorded from `c441515a`, the commit that carries the fix, with the full command
+above - the one `deployment.verified_by` points at).
 
 ## Walls hit that were not the bug
 
@@ -77,10 +105,19 @@ shipped render.
   were recorded `401` while their own notes said "authenticated POST, 201 on both arms"
   (PR #220 F1, corrections[1]). Fixed in `header_args()` (dict → `"Name: value"`, list kept as-is,
   `tests/unit/test_lab_session.py`); the fix was proved by re-recording the same probe file against
-  the same listener — rows 9 and 11 became 201 and 200, the other 19 rows byte-for-byte unchanged.
-- **`review_by` is the entry's, not the manifest's.** 41 of the other 49 entries use
-  added + 6 months (this lane's manifest said `2027-06-30`) but the shipped entry says
-  `2027-01-31`. The entry wins and the manifest now mirrors it: editing the entry would change
+  the same listener - rows 9 and 11 became 201 and 200 and every other row kept its status and body
+  sha. "Byte-for-byte unchanged" was an overstatement (PR #220 round 2, corrections[3]): 10 of those
+  19 rows changed their `X-Fleet-Filter-Class` header, because `session-probes.json` runs the same
+  routes from the same sources while the quarantine state behind them has moved on. Compare statuses
+  and `body_sha256`, and quote the class header per row from `requests.jsonl` instead of summarising
+  it - `normal;source=stale-map` means the map entry was *refused for age* and the fallback answered
+  (`gateway/src/classify.rs:93-95,365-382`), not "the map answered".
+- **`review_by` is the entry's, not the manifest's - and count it, don't recall it.** Measured on the
+  published store (`controller/signatures/signatures.yaml`: 53 entries, 47 carrying both dates, 37 of
+  them added + 181 or 182 days) the convention is added + 6 months; this lane's manifest said
+  `2027-06-30` while the shipped entry says `2027-01-31`, and the first version of this line quoted
+  "41 of the other 49", a number no parse of the file reproduces. The entry wins and the manifest now
+  mirrors it: editing the entry would change
   `entry_sha256 6fe4484b…`, which `app/arms/vuln.json`, `app/arms/patched.json`,
   `measurements.json` and the run directory all cite, and the arm files are baked into the built
   images behind provision.sh's app-sha assert.
