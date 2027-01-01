@@ -78,7 +78,13 @@ What is pinned
   cache keyed on the crate's bytes and commit, and the two honest failures (a busy target lock, a missing
   cargo binary) that are `unmeasured` rather than a pass;
 * that `bin/review-packet.sh` actually runs this script for the packet it documents (friction item 12: a
-  documented behaviour and an unimplemented one are two different things).
+  documented behaviour and an unimplemented one are two different things);
+* that the file is executable in the first place (friction item 256: it was committed mode 644, so
+  `bin/packet-tests.py` - the invocation `skills/exploit-signature-pipeline.md` names as the lookup -
+  answered `Permission denied`/126, while every consumer that prefixes an interpreter kept working and no
+  gate ever noticed) - `TheScriptIsExecutableAsDocumented` runs the documented form with no interpreter in
+  front of it and checks the exec bit of every script under `bin/`, plus that this checkout is one whose
+  git would record the bit (`core.filemode`).
 """
 
 import fcntl
@@ -86,6 +92,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import stat
 import subprocess
 import sys
 import tempfile
@@ -209,6 +216,48 @@ def read(path):
     """The content of a file, for assertions about what was written."""
     with open(path) as handle:
         return handle.read()
+
+
+def bin_scripts():
+    """Every file under bin/ that declares itself runnable, as relative paths, from the worktree.
+
+    A shebang is the claim "run me directly", so a shebang is what the exec bit has to answer to:
+    `bin/.gitkeep` makes no such claim and is not this rule's business, and a symlink carries its target's
+    mode rather than its own (`bin/check-doc-links.py:48` excludes the same shapes for the same reason).
+    The worktree is asked, not the index - `bin/check.sh` runs before `git add` in the release loop's own
+    command, so a mode fix that is written but not yet staged still reads 100644 from the index, and a
+    check that read the index would refuse the very change it exists to accept.
+    """
+    found = []
+    for directory, _, names in os.walk(os.path.join(ROOT, "bin")):
+        for name in names:
+            path = os.path.join(directory, name)
+            if os.path.islink(path) or not os.path.isfile(path):
+                continue
+            try:
+                first = open(path, "rb").readline()
+            except OSError:
+                continue
+            if first.startswith(b"#!"):
+                found.append(os.path.relpath(path, ROOT))
+    return sorted(found)
+
+
+def git_records_file_modes():
+    """False only when this checkout says a file's mode is not part of the repository.
+
+    The disk answer is only worth something if git ships it. `core.filemode=false` - the setting for
+    filesystems that cannot keep the bit - makes git store 100644 whatever the disk says, so a chmod would
+    fix this host and not the repository. Unset means git's own default (true where modes are real), and a
+    tree with no `.git` at all is an export, where the shipped bytes are the whole answer.
+    """
+    if not os.path.exists(os.path.join(ROOT, ".git")):
+        return True
+    configured = subprocess.run(["git", "-C", ROOT, "config", "--get", "core.filemode"],
+                                capture_output=True, text=True)
+    if configured.returncode != 0:
+        return True
+    return configured.stdout.strip().lower() != "false"
 
 
 def stub_cargo(directory, out="test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; "
@@ -1706,6 +1755,59 @@ class TheBuilderRunsTheLookupItDocuments(unittest.TestCase):
                       "bin/review-packet.sh documents tests.txt without running bin/packet-tests.py")
         self.assertIn('--out "$dir/tests.txt"', collapsed,
                       "bin/packet-tests.py is run without writing its answer to $dir/tests.txt")
+
+
+class TheScriptIsExecutableAsDocumented(unittest.TestCase):
+    """The documented invocation has to be the one that runs (friction item 256).
+
+    The file was committed mode 644 with a shebang, and every consumer hides that: `bin/review-packet.sh
+    :359`, `bin/check.sh`, `bin/liveness.py:74` and this suite's own `run()` all prefix an interpreter, so
+    the tool answered `Permission denied`/exit 126 only for the reader who followed the documentation and
+    typed `bin/packet-tests.py` - who then, per the report, fell back to `bin/review-packet.sh` or a raw
+    grep and rebuilt the answer by hand. A gate that always runs `python bin/x.py` cannot see a missing
+    exec bit, so this class runs the documented form with no interpreter in front of it, checks the exec bit
+    of every script under bin/ beside it (14 of bin/'s .py files were 644), and checks that the checkout is
+    one whose git would record that bit at all.
+    """
+
+    def test_the_documented_invocation_runs(self):
+        """`bin/packet-tests.py --help`, the way the skill documents it, with no interpreter prefix."""
+        try:
+            done = subprocess.run([SCRIPT, "--help"], capture_output=True, text=True)
+        except OSError as error:  # a 644 file answers a kernel with EACCES; bash calls the same thing 126
+            self.fail("bin/packet-tests.py is not runnable as documented: %s: %s"
+                      % (type(error).__name__, error))
+        self.assertEqual(0, done.returncode,
+                         "bin/packet-tests.py --help exited %d: %s"
+                         % (done.returncode, (done.stderr or done.stdout).strip()[:200]))
+        self.assertIn("usage: packet-tests.py", done.stdout,
+                      "bin/packet-tests.py ran but answered no usage line to prove it was the CLI")
+
+    def test_the_script_is_marked_executable(self):
+        """The bit a kernel checks before it will run the shebang, not just a readable file."""
+        self.assertTrue(os.stat(SCRIPT).st_mode & stat.S_IXUSR,
+                        "bin/packet-tests.py has a shebang but no owner exec bit")
+        self.assertTrue(os.access(SCRIPT, os.X_OK), "bin/packet-tests.py is not executable for this user")
+
+    def test_the_exec_bit_is_the_one_the_repository_records(self):
+        """A mode the repository refuses to store fixes one host and ships nothing (friction item 256)."""
+        self.assertTrue(git_records_file_modes(),
+                        "core.filemode is false in this checkout, so git stores 100644 whatever the disk "
+                        "says and the exec bit cannot be committed - the defect comes back on the next "
+                        "checkout no matter how often it is chmodded")
+
+    def test_every_script_under_bin_is_executable(self):
+        """The class, not only the file that reported it: 14 of bin/'s .py files were 644."""
+        scripts = bin_scripts()
+        self.assertGreaterEqual(len(scripts), 2,
+                                "bin/ holds no scripts to check, so this assertion proves nothing")
+        self.assertIn("bin/packet-tests.py", scripts,
+                      "bin/packet-tests.py is not in the set this rule checks, so the check is not the one"
+                      " friction item 256 was filed over")
+        for relative in scripts:
+            with self.subTest(script=relative):
+                self.assertTrue(os.access(os.path.join(ROOT, relative), os.X_OK),
+                                "%s ships a shebang but no exec bit" % relative)
 
 
 if __name__ == "__main__":

@@ -1015,9 +1015,12 @@ def kill_group(proc, grace=None):
     """Stop a lane's process group without reading its pipes: SIGTERM, then SIGKILL after `grace`.
 
     The signal handler's version of `stop_group`. `communicate()` reads the pipes the interrupted caller
-    may already be reading, so a handler that runs inside that call must not use it; this kills the
-    group, waits for the group to be empty and reaps the leader, which is all a dying dispatcher owes
-    the lane it started.
+    may already be reading, so a handler that runs inside that call must not use it; it may also hold
+    the Popen wait lock, so the handler must not call `proc.wait()` either - doing that deadlocked the
+    dispatcher inside `communicate()` whenever SIGTERM landed during the wait (seen as a 120s timeout
+    in `PassRecording.test_a_sigterm_mid_lane_records_interrupted_and_leaves_no_lease`). Reap the
+    leader directly with `os.waitpid(pid, WNOHANG)`, which bypasses the Popen object's lock, and wait
+    for the rest of the group to disappear before escalating.
     """
     grace = KILL_GRACE if grace is None else grace
     pgid = getattr(proc, "pid", None)
@@ -1034,13 +1037,19 @@ def kill_group(proc, grace=None):
         except OSError:
             break
         deadline = time.monotonic() + grace
-        while group_alive(pgid) and time.monotonic() < deadline:
+        while True:
+            try:
+                os.waitpid(pgid, os.WNOHANG)
+            except (ChildProcessError, OSError):
+                pass
+            if not group_alive(pgid) or time.monotonic() >= deadline:
+                break
             time.sleep(0.02)
         if not group_alive(pgid):
             break
     try:
-        proc.wait(timeout=grace)
-    except (subprocess.TimeoutExpired, OSError):
+        os.waitpid(pgid, os.WNOHANG)
+    except (ChildProcessError, OSError):
         pass
 
 

@@ -253,6 +253,41 @@ def section_waiting():
     if os.path.isdir(triage):
         runs = sorted(os.listdir(triage))
         lines.append("- last triage run: %s" % (runs[-1] if runs else "none"))
+        assessment = None
+        for run in reversed(runs):
+            candidate = os.path.join(triage, run, "critical-assess.json")
+            if os.path.isfile(candidate):
+                assessment = candidate
+                break
+        if assessment is None:
+            lines.append("- critical window: no assessment in the newest run")
+        else:
+            try:
+                document = json.load(open(assessment))
+                summary = document.get("summary") or {}
+                dispositions = summary.get("by_disposition") or {}
+                lines.append(
+                    "- critical window: %d assessed, %d tarpit triggers "
+                    "(%d covered verified + %d candidate_http assessment only), %d research_needed"
+                    % (int(summary.get("critical") or 0), int(summary.get("tarpit_triggers") or 0),
+                       int(dispositions.get("covered") or 0),
+                       int(dispositions.get("candidate_http") or 0),
+                       int(dispositions.get("research_needed") or 0)))
+            except (OSError, ValueError, TypeError):
+                lines.append("- critical window: assessment unreadable at %s" % assessment)
+    queue_path = os.environ.get("FLEET_FILTER_RESEARCH_QUEUE") or os.path.join(
+        STATE, "critical-assess", "research-queue.json")
+    try:
+        queue_document = json.load(open(queue_path))
+        entries = list((queue_document.get("entries") or {}).values())
+        active = [entry for entry in entries if entry.get("status") == "open"]
+        hot = sum(1 for entry in active if entry.get("tier") == "hot")
+        new = sum(1 for entry in active if entry.get("tier") == "new")
+        lines.append("- catalog research queue: %d open (%d hot, %d new)" % (len(active), hot, new))
+    except FileNotFoundError:
+        lines.append("- catalog research queue: none yet")
+    except (OSError, ValueError, TypeError):
+        lines.append("- catalog research queue: unreadable at %s" % queue_path)
     return lines
 
 
