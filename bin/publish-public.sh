@@ -750,7 +750,7 @@ push_only() {
         esac
         ref="$BRANCH"
         pushed_sha=$(git rev-parse --quiet --verify "refs/heads/$BRANCH") ||
-            die "push-only --pr: ${WORKTREE} has no branch '${BRANCH}' to push; the run that made the commit creates it (step 4a), so re-run that half or name the ref with --branch"
+            die "push-only --pr: ${WORKTREE} has no branch '${BRANCH}' to push; the run that made the commit creates it (step 3a), so re-run that half or name the ref with --branch"
     else
         ref="main"
         remote_git fetch --quiet origin main || die "push-only: could not fetch origin/main from ${REMOTE}"
@@ -1434,6 +1434,15 @@ if [ "$VIA_PR" -eq 1 ] && [ -z "$BRANCH" ]; then
 fi
 if [ "$VIA_PR" -eq 1 ]; then
     DEST_REF="$BRANCH"
+    # The ref is created here, at the commit, and not only in 4a after the gate. Friction-197 moved the
+    # *name* ahead of the gate so a run that stopped there could still say what it was holding back, but it
+    # left the ref itself behind the gate, so a run killed mid-gate - the 2027-01-01 06:20Z pass, which the
+    # dispatcher stopped at its own ceiling - left its export commit sitting on `main` with no release
+    # branch, and `--push-only --pr` then refused to finish it ("the run that made the commit creates it").
+    # A release then waits on a commit that was already made and already gated, and moving it takes a
+    # hand-written push. Naming it and creating it are one act now, so every later half-run has a ref.
+    git checkout --quiet -B "$BRANCH" ||
+        die "could not create ${BRANCH} at $(git rev-parse --short HEAD)"
 else
     DEST_REF="main"
 fi
@@ -1527,6 +1536,13 @@ if [ "$GATE" = 1 ]; then
             # push and no sha left to name - so keep it and refuse the push, as the 75 branch above does.
             if [ -z "$UNPUSHED" ]; then
                 git reset --hard --quiet HEAD~1 2>/dev/null || true
+                # The reset moves only the ref HEAD stands on, and 3a moved HEAD onto ${BRANCH}. When 0c
+                # mounted this run on `main` (a --pr branch with no remote tip and nothing to stack), main
+                # is left pointing at the refused commit, and the next run reads it as 238's unpushed work
+                # and publishes a tree the gate refused. Put main back where 0c put it.
+                if [ "$VIA_PR" = 1 ] && [ -z "$STACK_ON" ] && [ -n "${MOUNT_AT:-}" ]; then
+                    git update-ref refs/heads/main "$MOUNT_AT" 2>/dev/null || true
+                fi
             else
                 note "gate: keeping ${UNPUSHED:0:12} (238), the commit this run inherited rather than made"
             fi
@@ -1544,7 +1560,8 @@ fi
 # The branch name was settled in 3a (given or dated - 197 moved the naming ahead of the gate so a run that
 # stops there can name what it was holding back); the ref is created here, at the commit the run made.
 if [ "$VIA_PR" -eq 1 ]; then
-    git checkout --quiet -B "$BRANCH"
+    # The ref was created in 3a, at the commit and before the gate; the line stays where the caller has
+    # always read it, and it now names a ref that exists even when the gate below never answered.
     note "release branch: $BRANCH"
 fi
 
