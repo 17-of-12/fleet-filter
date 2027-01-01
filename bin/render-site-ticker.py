@@ -10,9 +10,11 @@ not match the ledger.
 
 What appears
 ------------
-Only entries whose verdict is a proven one - blocked or neutralized - because the ticker's claim is
-"protects against this". An entry that is unverified or uncovered is deliberately absent: the page says
-what it does, not what it hopes to do. Ten most recent by the manifest's `added` date.
+The page shows live coverage totals rendered from the ledger - verified exploits blocked, unique
+blocked attack variants, and protocol attacks neutralized - above the ten newest proven controls.
+Only entries whose verdict is a proven one - blocked or neutralized - because the claim is "protects
+against this". An entry that is unverified or uncovered is deliberately absent from both the totals
+and the ticker: the page says what it does, not what it hopes to do.
 
 Public safety: every word the ticker prints comes from the ledger, and the page is public, so every
 string the render emits - the id, the title, the verdict, the date, and the layer and rule ids the modal
@@ -194,17 +196,64 @@ def layer_of(cve, ledger=None):
         return "not recorded"
 
 
-def block(rows, ledger=None):
+def coverage_counts(ledger=None):
+    """Return verified coverage totals: blocked CVEs, unique variants, neutralized entries."""
+    ledger = ledger or LEDGER
+    blocked, variants, neutralized = set(), set(), set()
+    try:
+        names = sorted(os.listdir(ledger))
+    except OSError:
+        return {"blocked": 0, "variants": 0, "neutralized": 0}
+    for name in names:
+        path = os.path.join(ledger, name, "manifest.json")
+        if not os.path.exists(path):
+            continue
+        try:
+            with open(path) as handle:
+                manifest = json.load(handle)
+        except (OSError, ValueError):
+            continue
+        verdict = (manifest.get("verdict") or manifest.get("status") or "").lower()
+        entry = manifest.get("id") or name
+        if verdict == "blocked":
+            blocked.add(entry)
+            for rule in manifest.get("signatures") or []:
+                if isinstance(rule, str) and ":" in rule:
+                    variants.add(rule)
+        elif verdict == "neutralized":
+            neutralized.add(entry)
+    return {"blocked": len(blocked), "variants": len(variants), "neutralized": len(neutralized)}
+
+
+def coverage_stats(counts):
+    """Render the live coverage totals as a three-cell stat band."""
+    blocked = counts.get("blocked", 0)
+    variants = counts.get("variants", 0)
+    neutralized = counts.get("neutralized", 0)
+    cells = (
+        (blocked, "verified exploit blocked" if blocked == 1 else "verified exploits blocked"),
+        (variants, "unique attack variant blocked" if variants == 1 else "unique attack variants blocked"),
+        (neutralized, "protocol attack neutralized" if neutralized == 1
+         else "protocol attacks neutralized"),
+    )
+    return ('<div class="coverage-stats" role="list" '
+            'aria-label="Coverage totals from the exploit ledger">'
+            + "".join('<div class="coverage-stat" role="listitem"><strong>%d</strong>'
+                      '<span>%s</span></div>' % (value, label) for value, label in cells)
+            + "</div>")
+
+
+def block(rows, ledger=None, counts=None):
     """The whole section, markers included, so a rewrite is a single replacement."""
+    counts = counts or coverage_counts(ledger)
     count = len(rows)
     if not count:
         body = ('<p class="fineprint">No control has passed its evidence check yet. '
                 'The corpus is authoritative; this page does not claim coverage it has not tested.</p>')
         track = ""
     else:
-        body = ('<p class="section-intro">The most recent controls that passed the project\'s evidence '
-                'check: a working exploit without the control, a request refused with it, and a benign '
-                'control that still succeeds. Each name links to the public corpus.</p>')
+        body = ('<p class="section-intro">Live totals from the exploit ledger at publish time; the ten '
+                'newest verified controls follow below.</p>')
         # One track, whose contents are the list plus an aria-hidden copy of itself. The animation
         # translates by exactly half the track, so the copy is where the original started.
         track = ('<div class="ticker" role="region" aria-label="Recently added controls">'
@@ -215,12 +264,13 @@ def block(rows, ledger=None):
         START,
         '<section class="section ticker-section" id="coverage">',
         '<div class="wrap">',
-        '<p class="eyebrow">Latest / %d controls</p>' % count,
-        '<h2>What it protects against today.</h2>',
+        '<p class="eyebrow">Live coverage tracker</p>',
+        '<h2>What it blocks today.</h2>',
+        coverage_stats(counts),
         body,
         track,
-        '<p class="fineprint ticker-foot">Generated from the repository\'s exploit ledger at publish time; '
-        'each entry carries a recorded run. '
+        '<p class="fineprint ticker-foot">Generated at publish time from the ledger; each entry '
+        'carries a recorded run. '
         '<a href="https://github.com/17-of-12/fleet-filter/blob/main/docs/EXPLOIT-CORPUS.md">'
         'Read the corpus ↗</a></p>',
         '</div>',
@@ -264,7 +314,7 @@ def render(site=None, ledger=None, limit=10):
     if START not in page or END not in page:
         refuse("ticker: %s has no %s ... %s markers" % (site, START, END), 2)
     rows = entries(ledger, limit)
-    new_block = block(rows, ledger)
+    new_block = block(rows, ledger, coverage_counts(ledger))
     violation = estate_violation(rows, ledger)
     if violation:
         refuse("ticker: entry %s names the estate (%s matched %s); fix the ledger entry"
@@ -290,7 +340,9 @@ def main(argv=None):
     target = args.site or SITE
     current = open(target).read()
     if page == current:
-        print("ticker: %d control(s), page is current" % len(rows))
+        counts = coverage_counts()
+        print("ticker: %d verified exploit(s), %d variant(s), page is current"
+              % (counts["blocked"], counts["variants"]))
         return 0
     if args.check:
         print("ticker: %s is stale; run bin/render-site-ticker.py" % os.path.relpath(target, REPO),
@@ -298,7 +350,9 @@ def main(argv=None):
         return 1
     with open(target, "w") as handle:
         handle.write(page)
-    print("ticker: %d control(s) written to %s" % (len(rows), os.path.relpath(target, REPO)))
+    counts = coverage_counts()
+    print("ticker: %d verified exploit(s), %d variant(s) written to %s"
+          % (counts["blocked"], counts["variants"], os.path.relpath(target, REPO)))
     return 0
 
 

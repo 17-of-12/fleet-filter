@@ -310,6 +310,82 @@ class CveList(unittest.TestCase):
         self.assertTrue(matched)
         self.assertEqual(via, "cpe-any-version")
 
+    def test_nvd_unenriched_record_borrows_configurations_from_the_cve_list(self):
+        """An NVD record with no CPE still reaches the estate through the CVE List's affected data.
+
+        CVE-2026-162163 (Meteor, used by Rocket.Chat) was published by NVD on 2026-12-29 with no
+        `configurations`; the same run's CVE List archive named meteor/meteor. Discarding the CVE
+        List copy because the id was already in NVD made the record invisible to both the estate
+        and the web-surface matchers.
+        """
+        record = {
+            "dataType": "CVE_RECORD", "dataVersion": "5.2",
+            "cveMetadata": {
+                "cveId": "CVE-2026-162163", "state": "PUBLISHED",
+                "datePublished": "2026-12-29T21:41:10.485Z",
+                "dateUpdated": "2026-12-30T19:06:18.960Z"},
+            "containers": {"cna": {
+                "descriptions": [{"lang": "en", "value":
+                                  "Meteor before 3.3.4 ... prototype pollution in EJSON $escape"}],
+                "affected": [{"vendor": "meteor", "product": "meteor", "versions": [
+                    {"version": "0", "lessThan": "3.3.4", "status": "affected"},
+                    {"version": "3.4.0", "lessThan": "3.4.3", "status": "affected"},
+                    {"version": "3.5.0", "lessThan": "3.5.4", "status": "affected"}]}],
+                "metrics": [{"cvssV4_0": {
+                    "baseScore": 9.3, "attackVector": "NETWORK", "privilegesRequired": "NONE",
+                    "userInteraction": "NONE",
+                    "vectorString": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N"}}],
+            }},
+        }
+        listed = self.triage.cvelist_to_nvd(record)
+        nvd = {"id": "CVE-2026-162163", "vulnStatus": "Received",
+               "descriptions": [{"lang": "en", "value": "Meteor before 3.4.4 ..."}],
+               "metrics": {"cvssMetricV40": [{"cvssData": {
+                   "baseScore": 9.3, "attackVector": "NETWORK", "privilegesRequired": "NONE",
+                   "userInteraction": "NONE"}}]},
+               "configurations": []}
+        merged, filled = self.triage.merge_cvelist_configurations([nvd], [listed])
+        self.assertEqual(filled, 1)
+        self.assertEqual(merged[0]["configurations"], listed["configurations"])
+        self.assertEqual(merged[0]["vulnStatus"], "Received")
+        matched, via, detail = self.triage.estate_match(merged[0], self.estate, [])
+        self.assertTrue(matched, detail)
+        self.assertEqual(via, "cpe-any-version")
+        spec = importlib.util.spec_from_file_location(
+            "web_candidates", REPO / "bin" / "web-candidates.py")
+        web = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(web)
+        surface, keywords = web.load_surface(REPO / "config" / "web-surface.yaml")
+        self.assertIn(("meteor", "meteor"), surface)
+        rows = web.candidates(merged, set(), {"CVE-2026-162163": 0.0083}, surface, keywords)
+        self.assertEqual([row["id"] for row in rows], ["CVE-2026-162163"])
+        self.assertEqual(rows[0]["via"], "cpe")
+        self.assertEqual(rows[0]["cvss"], 9.3)
+
+    def test_an_enriched_nvd_record_is_not_overridden_by_the_cve_list(self):
+        """The merge fills only absent CPE configurations; NVD enrichment remains authoritative."""
+        listed = self.triage.cvelist_to_nvd(self.record)
+        nvd = {"id": "CVE-2026-151113", "configurations": [
+            {"nodes": [{"cpeMatch": [{
+                "vulnerable": True,
+                "criteria": "cpe:2.3:a:nginx:nginx:1.27:*:*:*:*:*:*:*"}]}]}]}
+        merged, filled = self.triage.merge_cvelist_configurations([nvd], [listed])
+        self.assertEqual(filled, 0)
+        self.assertEqual(merged[0]["configurations"], nvd["configurations"])
+
+    def test_rocket_chat_and_meteor_are_declared_products(self):
+        """The production Rocket.Chat server and its Meteor runtime are on the estate surface."""
+        pairs = {(e["vendor"], e["product"]) for e in self.estate["estate"]}
+        self.assertIn(("rocket.chat", "rocket.chat"), pairs)
+        self.assertIn(("meteor", "meteor"), pairs)
+        spec = importlib.util.spec_from_file_location(
+            "web_candidates", REPO / "bin" / "web-candidates.py")
+        web = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(web)
+        products, _ = web.load_surface(REPO / "config" / "web-surface.yaml")
+        self.assertIn(("rocket.chat", "rocket.chat"), products)
+        self.assertIn(("meteor", "meteor"), products)
+
     def test_the_converted_record_lists_as_a_declared_surface_candidate(self):
         """The declared web surface sees a CVE List record the day it is published: cpe + critical."""
         spec = importlib.util.spec_from_file_location(

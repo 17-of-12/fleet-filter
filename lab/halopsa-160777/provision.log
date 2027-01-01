@@ -1,0 +1,127 @@
+## 2026-12-31T22:01:49Z provision
+repo_head=a77c84e3d17a2fb84a8c6dc8c02813bfd737130a
+branch=cve/CVE-2026-160777
+store_sha256=29ef3bfeaba1c66de6bc9cdc9afa65b71c8f3e9c73c9a0226517f2845fa3d4ed
+Containerfile_sha256=f207b865cdf24447f6499a478ec1a1b0a250fb904d57571b62999ae8555c7578
+arms_tsv_sha256=6cb5780b0f9bb4a1913c9c4c6eb018287ebc52aa7800d89d5f78e650c8e5b8de
+vuln ff-halopsa-160777-vuln localhost/ff-halopsa-160777-vuln:latest 10.20.0.226:8201 arm_sha256=41e946c22581ceeb0b871fc9ebc43ac2bde7980bd9d95ca4427463c511688b61
+patched ff-halopsa-160777-patched localhost/ff-halopsa-160777-patched:latest 10.20.0.226:8202 arm_sha256=f2ba6bc6bb0186df50fccbe2fe5af1d719543cd33e29f67083933473b4b7b3d2
+## operator@10.20.0.226 sudo -n podman build --build-arg BASE_IMAGE=docker.io/library/alpine:3.20 --build-arg ARM=vuln --build-arg EXPECTED_VERSION=2.250.112 --build-arg VICTIM=ff-halopsa-160777-vuln -t localhost/ff-halopsa-160777-vuln:latest /tmp/ff-halopsa-160777-stage
+## exit 0
+STEP 1/13: FROM docker.io/library/alpine:3.20
+STEP 2/13: ARG ARM
+--> Using cache f829b672544929d704e44d147d8074674d7110ce2111e4bcc54b9eb8a644cf46
+--> f829b672544
+STEP 3/13: ARG EXPECTED_VERSION
+--> Using cache 2467a4e7d67ba0d3512adfaf8111c56a3f5f678f44eb928ed195036b2b09ecef
+--> 2467a4e7d67
+STEP 4/13: ARG VICTIM
+--> Using cache 2390b4e2040aba8a857511c7d507a7515d50168f5a49b657bdcaea1bf0f1952f
+--> 2390b4e2040
+STEP 5/13: LABEL org.opencontainers.image.title="${VICTIM}"       org.opencontainers.image.description="HaloPSA ${ARM} arm for CVE-2026-160777"       ff.victim="${VICTIM}"       ff.product="halopsa"       ff.cve="CVE-2026-160777"       ff.arm="${ARM}"       ff.version="${EXPECTED_VERSION}"       ff.emulated="true"
+--> 8913474f096
+STEP 6/13: RUN apk add --no-cache python3
+fetch https://dl-cdn.alpinelinux.org/alpine/v3.20/main/x86_64/APKINDEX.tar.gz
+fetch https://dl-cdn.alpinelinux.org/alpine/v3.20/community/x86_64/APKINDEX.tar.gz
+(1/17) Installing libbz2 (1.0.8-r6)
+(2/17) Installing libexpat (2.8.1-r0)
+(3/17) Installing libffi (3.4.6-r0)
+(4/17) Installing gdbm (1.23-r1)
+(5/17) Installing xz-libs (5.8.3-r0)
+(6/17) Installing libgcc (13.2.1_git20240309-r1)
+(7/17) Installing libstdc++ (13.2.1_git20240309-r1)
+(8/17) Installing mpdecimal (4.0.0-r0)
+(9/17) Installing ncurses-terminfo-base (6.4_p20240420-r2)
+(10/17) Installing libncursesw (6.4_p20240420-r2)
+(11/17) Installing libpanelw (6.4_p20240420-r2)
+(12/17) Installing readline (8.2.10-r0)
+(13/17) Installing sqlite-libs (3.45.3-r3)
+(14/17) Installing python3 (3.12.13-r0)
+(15/17) Installing python3-pycache-pyc0 (3.12.13-r0)
+(16/17) Installing pyc (3.12.13-r0)
+(17/17) Installing python3-pyc (3.12.13-r0)
+Executing busybox-1.36.1-r31.trigger
+OK: 50 MiB in 31 packages
+--> e75faf60567
+STEP 7/13: COPY app /opt/app
+--> 631207c00b1
+STEP 8/13: WORKDIR /opt/app
+--> 68c9dcc12a2
+STEP 9/13: RUN set -eu;     version=$(python3 -c "import sys; sys.path.insert(0, '/opt/app'); import halo;               print(halo.ARM_FLAGS['${ARM}']['version'])");     [ "$version" = "${EXPECTED_VERSION}" ] || {       echo "app code reports $version, arms.tsv says ${EXPECTED_VERSION}" >&2; exit 1; };     app_sha=$(python3 -c "import sys; sys.path.insert(0, '/opt/app'); import halo;               print(halo.app_sha256())");     file_sha=$(sha256sum /opt/app/halo.py | cut -d' ' -f1);     [ "$app_sha" = "$file_sha" ] || {       echo "arm file cites app_sha256 $app_sha, the shipped halo.py is $file_sha" >&2; exit 1; };     {       echo "arm ${ARM} version ${version} (arms.tsv EXPECTED_VERSION verified)";       echo "app_sha256 ${app_sha} (matches the shipped /opt/app/halo.py)";     } > /opt/app/build-version.txt;     python3 /opt/app/halo.py --arm "${ARM}" --self-test > /opt/app/build-selftest.txt 2>&1;     python3 /opt/app/halo.py --arm "${ARM}" --execute > /opt/app/build-execute.txt 2>&1;     cp /opt/app/build-execute.txt /opt/app/build-probe.txt;     if [ "${ARM}" = vuln ]; then       response=$(python3 /opt/app/halo.py --arm vuln --dump-response                    'POST /api/Tickets?includeallwarnings=true');       echo "$response" | grep -qF '"id":43902' || {         echo "the vuln arm's answer is not the created-ticket body the arm file publishes" >&2;         exit 1; };       echo "exploit-vuln: EXPLOITED (the anonymous import post answered 201 with this image's"            "fixture ticket 43902)" >> /opt/app/build-probe.txt;     else       response=$(python3 /opt/app/halo.py --arm patched --dump-response                    'POST /api/Tickets?includeallwarnings=true');       echo "$response" | grep -qF 'Authorization has been denied for this request.' || {         echo "the patched arm did not answer with the 2.250.115 denial" >&2; exit 1; };       echo "exploit-patched: NOT-VULNERABLE (the answer is the 2.250.115 denial)"         >> /opt/app/build-probe.txt;     fi
+--> 34f1fcba3e1
+STEP 10/13: EXPOSE 8080
+--> eb5eb5004a8
+STEP 11/13: ENV HALO_ARM=${ARM}
+--> a2ede1f7448
+STEP 12/13: ENV HALO_BIND=0.0.0.0
+--> 582a70f954d
+STEP 13/13: CMD ["sh", "-c", "exec python3 /opt/app/halo.py --arm \"$HALO_ARM\" --bind \"$HALO_BIND\" --serve 8080"]
+COMMIT localhost/ff-halopsa-160777-vuln:latest
+--> 80b9465fe0a
+Successfully tagged localhost/ff-halopsa-160777-vuln:latest
+80b9465fe0ae115694ec0542bc682dd5a07a447e4e7df4d4ff64d6d976c315c7
+## operator@10.20.0.226 sudo -n podman build --build-arg BASE_IMAGE=docker.io/library/alpine:3.20 --build-arg ARM=patched --build-arg EXPECTED_VERSION=2.250.115 --build-arg VICTIM=ff-halopsa-160777-patched -t localhost/ff-halopsa-160777-patched:latest /tmp/ff-halopsa-160777-stage
+## exit 0
+STEP 1/13: FROM docker.io/library/alpine:3.20
+STEP 2/13: ARG ARM
+--> Using cache f829b672544929d704e44d147d8074674d7110ce2111e4bcc54b9eb8a644cf46
+--> f829b672544
+STEP 3/13: ARG EXPECTED_VERSION
+--> Using cache 2467a4e7d67ba0d3512adfaf8111c56a3f5f678f44eb928ed195036b2b09ecef
+--> 2467a4e7d67
+STEP 4/13: ARG VICTIM
+--> Using cache 2390b4e2040aba8a857511c7d507a7515d50168f5a49b657bdcaea1bf0f1952f
+--> 2390b4e2040
+STEP 5/13: LABEL org.opencontainers.image.title="${VICTIM}"       org.opencontainers.image.description="HaloPSA ${ARM} arm for CVE-2026-160777"       ff.victim="${VICTIM}"       ff.product="halopsa"       ff.cve="CVE-2026-160777"       ff.arm="${ARM}"       ff.version="${EXPECTED_VERSION}"       ff.emulated="true"
+--> Using cache 8913474f096a46361ee4c6d23bc97f0e58423dff520cd5c1bfc165438f921cb5
+--> 8913474f096
+STEP 6/13: RUN apk add --no-cache python3
+fetch https://dl-cdn.alpinelinux.org/alpine/v3.20/main/x86_64/APKINDEX.tar.gz
+fetch https://dl-cdn.alpinelinux.org/alpine/v3.20/community/x86_64/APKINDEX.tar.gz
+(1/17) Installing libbz2 (1.0.8-r6)
+(2/17) Installing libexpat (2.8.1-r0)
+(3/17) Installing libffi (3.4.6-r0)
+(4/17) Installing gdbm (1.23-r1)
+(5/17) Installing xz-libs (5.8.3-r0)
+(6/17) Installing libgcc (13.2.1_git20240309-r1)
+(7/17) Installing libstdc++ (13.2.1_git20240309-r1)
+(8/17) Installing mpdecimal (4.0.0-r0)
+(9/17) Installing ncurses-terminfo-base (6.4_p20240420-r2)
+(10/17) Installing libncursesw (6.4_p20240420-r2)
+(11/17) Installing libpanelw (6.4_p20240420-r2)
+(12/17) Installing readline (8.2.10-r0)
+(13/17) Installing sqlite-libs (3.45.3-r3)
+(14/17) Installing python3 (3.12.13-r0)
+(15/17) Installing python3-pycache-pyc0 (3.12.13-r0)
+(16/17) Installing pyc (3.12.13-r0)
+(17/17) Installing python3-pyc (3.12.13-r0)
+Executing busybox-1.36.1-r31.trigger
+OK: 50 MiB in 31 packages
+--> e5fcd1c3db2
+STEP 7/13: COPY app /opt/app
+--> b007aa3bb1c
+STEP 8/13: WORKDIR /opt/app
+--> 088285473a6
+STEP 9/13: RUN set -eu;     version=$(python3 -c "import sys; sys.path.insert(0, '/opt/app'); import halo;               print(halo.ARM_FLAGS['${ARM}']['version'])");     [ "$version" = "${EXPECTED_VERSION}" ] || {       echo "app code reports $version, arms.tsv says ${EXPECTED_VERSION}" >&2; exit 1; };     app_sha=$(python3 -c "import sys; sys.path.insert(0, '/opt/app'); import halo;               print(halo.app_sha256())");     file_sha=$(sha256sum /opt/app/halo.py | cut -d' ' -f1);     [ "$app_sha" = "$file_sha" ] || {       echo "arm file cites app_sha256 $app_sha, the shipped halo.py is $file_sha" >&2; exit 1; };     {       echo "arm ${ARM} version ${version} (arms.tsv EXPECTED_VERSION verified)";       echo "app_sha256 ${app_sha} (matches the shipped /opt/app/halo.py)";     } > /opt/app/build-version.txt;     python3 /opt/app/halo.py --arm "${ARM}" --self-test > /opt/app/build-selftest.txt 2>&1;     python3 /opt/app/halo.py --arm "${ARM}" --execute > /opt/app/build-execute.txt 2>&1;     cp /opt/app/build-execute.txt /opt/app/build-probe.txt;     if [ "${ARM}" = vuln ]; then       response=$(python3 /opt/app/halo.py --arm vuln --dump-response                    'POST /api/Tickets?includeallwarnings=true');       echo "$response" | grep -qF '"id":43902' || {         echo "the vuln arm's answer is not the created-ticket body the arm file publishes" >&2;         exit 1; };       echo "exploit-vuln: EXPLOITED (the anonymous import post answered 201 with this image's"            "fixture ticket 43902)" >> /opt/app/build-probe.txt;     else       response=$(python3 /opt/app/halo.py --arm patched --dump-response                    'POST /api/Tickets?includeallwarnings=true');       echo "$response" | grep -qF 'Authorization has been denied for this request.' || {         echo "the patched arm did not answer with the 2.250.115 denial" >&2; exit 1; };       echo "exploit-patched: NOT-VULNERABLE (the answer is the 2.250.115 denial)"         >> /opt/app/build-probe.txt;     fi
+--> f188a41f744
+STEP 10/13: EXPOSE 8080
+--> 66be65dfe28
+STEP 11/13: ENV HALO_ARM=${ARM}
+--> f6ef57f7bac
+STEP 12/13: ENV HALO_BIND=0.0.0.0
+--> b9276b81564
+STEP 13/13: CMD ["sh", "-c", "exec python3 /opt/app/halo.py --arm \"$HALO_ARM\" --bind \"$HALO_BIND\" --serve 8080"]
+COMMIT localhost/ff-halopsa-160777-patched:latest
+--> 855d0dc3916
+Successfully tagged localhost/ff-halopsa-160777-patched:latest
+855d0dc3916366e843e74cd7f934b864580afac9e80a758d7f594eeea3c67c62
+## 2026-12-31T22:01:58Z container state
+vuln  ff-halopsa-160777-vuln  running 80b9465fe0ae115694ec0542bc682dd5a07a447e4e7df4d4ff64d6d976c315c7 88e1ac8cd0469aca18395232819cb7df945d89eda246e136f999466676e01289
+patched  ff-halopsa-160777-patched  running 855d0dc3916366e843e74cd7f934b864580afac9e80a758d7f594eeea3c67c62 64f5e2e83c2bfea66f65578bfa91bf79a2ba37f917dc5745746c966cafdd661e
+## 2026-12-31T22:01:58Z the image's own --execute transcript
+--- vuln
+execute vuln: 18 routes fetched from 127.0.0.1:37091, 0 mismatches
+exploit-vuln: EXPLOITED (the anonymous import post answered 201 with this image's fixture ticket 43902)
+--- patched
+execute patched: 18 routes fetched from 127.0.0.1:46013, 0 mismatches
+exploit-patched: NOT-VULNERABLE (the answer is the 2.250.115 denial)

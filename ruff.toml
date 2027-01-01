@@ -50,4 +50,11 @@ exclude = [".venv", "gateway", "archive", "tmp"]
 # `for l in f`, and renaming `l` to `line` in a vendored file changes the bytes the manifest
 # records (sha256 5e45a5dfab6992180905f3830d8fefd7bd5a62c55fa7d52a090a82d27d7ddb6a) for a
 # naming rule, which is the same trade the two paragraphs above already make.
-"lab/*/ref/*.py" = ["E401", "E501", "E741", "F401"]
+# E701/E702/E731/F841 added for CVE-2026-160777: lab/halopsa-160777/ref/ is the upstream
+# Halo2Shell repo vendored file for file (ref/SOURCE-less lane; reproduce.py and
+# reverse_listener.py write `conn,addr=srv.accept(); record['connected']=True; ...` and
+# `rows=[]` assignments an E702 each, and one unused `transcript` binding is an F841).
+# Reflowing the semicolons or renaming the binding changes the vendored bytes the store entry
+# cites (lab/halopsa-160777/ref/reproduce.py), the identical trade the two paragraphs above make
+# for E501/E741/F401; the rest of the rules still apply to these files.
+"lab/*/ref/*.py" = ["E401", "E501", "E701", "E702", "E731", "E741", "F401", "F841"]

@@ -28,6 +28,11 @@
       "when": "The Containerfile records that this is the pipeline that stages bin/webtree-audit.py and scanner/rules/ and builds the scanner image; run it when the scanner inputs change, before publishing the image."
     },
     {
+      "script": "bin/critical-assess.py",
+      "document": "docs/CRITICAL-ASSESS.md",
+      "when": "Standalone prototype that assesses every critical CVE in an NVD window against config/product-catalog.yaml, independent of the estate; run by hand when triaging the signature backlog. Not wired into a timer, lane, or installer (added by a77c84e3)."
+    },
+    {
       "script": "bin/estate-fragments.py",
       "document": "docs/operations/CVE-TRIAGE.md",
       "when": "Step 2 of the manual triage flow: `bin/estate-fragments.py --inventory inv.json --out-dir config/estate.d` writes one fragment per host, which cve-daily.sh then consumes."
@@ -61,6 +66,11 @@
       "script": "bin/gateway-stop.sh",
       "document": "skills/exploit-signature-pipeline.md",
       "when": "Whenever a session has to stop the lab listener before a re-run. The harness refuses `pkill`, whose -f pattern matches the invoking shell's own command line and kills the session that ran it; this script stops by systemd unit, listening port or pid instead, and finds nothing to stop as a success rather than an outage."
+    },
+    {
+      "script": "bin/harvest-critical-history.py",
+      "document": "docs/CRITICAL-ASSESS.md",
+      "when": "Pulls the NVD critical slice over a multi-month window into the JSON shape bin/critical-assess.py --nvd reads (2026-07-01..2026-12-31 measured 10,202 critical CVEs); run before a catalog-expansion research batch. Neither reads config/estate.yaml (added by a77c84e3)."
     },
     {
       "script": "bin/install-hooks.sh",
