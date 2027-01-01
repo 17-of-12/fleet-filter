@@ -54,11 +54,34 @@ ARGS=(--nvd "$NVD" --json "$WORK/candidates.json" --generated "$(basename "$LATE
 "$(repo_python)" bin/web-candidates.py "${ARGS[@]}" >/dev/null || {
     echo "candidate-intake: web-candidates failed"; exit 1; }
 
+# Global critical-CVE assessment supplies hot catalog candidate_http rows the estate-shaped
+# web-candidates pass does not see. Merge them into the same candidate document so the existing
+# journal fold, missing cap and candidate-review path remain the single decision point.
+SELECT_INPUT="$WORK/candidates.json"
+if [ -x "$REPO/bin/critical-assess.py" ] && [ -x "$REPO/bin/critical-candidates.py" ]; then
+    ASSESS="$LATEST/critical-assess.json"
+    if [ ! -f "$ASSESS" ]; then
+        ASSESS="$WORK/critical-assess.json"
+        "$(repo_python)" "$REPO/bin/critical-assess.py" --nvd "$NVD" --out "$ASSESS" \
+            || { echo "candidate-intake: critical-assess failed; web candidates only" >&2; ASSESS=""; }
+    fi
+    if [ -n "$ASSESS" ]; then
+        rm -f "$WORK/merged.json"
+        CC_ARGS=(--assessment "$ASSESS" --nvd "$NVD" --web "$WORK/candidates.json"
+                 --json "$WORK/merged.json" --generated "$(basename "$LATEST")")
+        [ -f "$KEV" ] && CC_ARGS+=(--kev "$KEV")
+        [ -f "$EPSS" ] && CC_ARGS+=(--epss "$EPSS")
+        "$(repo_python)" "$REPO/bin/critical-candidates.py" "${CC_ARGS[@]}" \
+            || echo "candidate-intake: catalog merge failed; web candidates only" >&2
+        [ -f "$WORK/merged.json" ] && SELECT_INPUT="$WORK/merged.json"
+    fi
+fi
+
 # Review only what has not been decided. The ledger is append-only and bin/loop-state.py fold() is the
 # only read of it, so this selector and the dispatcher ask the same function and a retraction moves both
 # their answers or neither. The revision before this one kept a second, inline fold here - a `try:`
 # without an `except`, which did not parse - and the two folds disagreed about malformed rows.
-"$(repo_python)" - "$WORK/candidates.json" "$DECISIONS" "$WORK/new.json" "${REPO}/bin/loop-state.py" "$DRY_RUN" "$STATE" <<'PY'
+"$(repo_python)" - "$SELECT_INPUT" "$DECISIONS" "$WORK/new.json" "${REPO}/bin/loop-state.py" "$DRY_RUN" "$STATE" <<'PY'
 import datetime
 import importlib.util
 import json

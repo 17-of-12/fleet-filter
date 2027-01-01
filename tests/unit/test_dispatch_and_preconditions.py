@@ -1257,6 +1257,27 @@ class ProcessGroup(unittest.TestCase):
         self.assertIsNone(DISPATCH.kill_group(guard.proc),
                           "kill_group must return quietly when there is no process to stop")
 
+    def test_kill_group_does_not_take_the_popen_wait_lock(self):
+        """A signal inside communicate() must not deadlock on the Popen wait lock while stopping the lane."""
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"],
+                                 start_new_session=True)
+        fake = mock.Mock(pid=child.pid)
+        fake.wait.side_effect = AssertionError(
+            "kill_group called Popen.wait() while communicate() may hold its wait lock")
+        try:
+            DISPATCH.kill_group(fake, grace=1)
+            self.assertTrue(wait_for(lambda: not DISPATCH.pid_alive(child.pid), timeout=10),
+                            "the lane leader survived kill_group")
+        finally:
+            try:
+                child.kill()
+            except OSError:
+                pass
+            try:
+                child.wait(timeout=5)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+
 
 class TheDrainTakesTheChosenItem(unittest.TestCase):
     """The order chooses the CVE; the drain is told which one, and refuses a name it cannot find.

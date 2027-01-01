@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Assess every critical CVE against the product catalog, independent of the estate.
 
-This is the standalone prototype of the global critical-CVE assessment: it harvests the critical
-slice of an NVD window, resolves its product keys from CPE configurations and CNA `affected`
-data, looks each product up in config/product-catalog.yaml, and emits a closed disposition. It
-does not read config/estate.yaml, does not require the product to be deployed, and is not wired
-into a timer, lane, or installer yet.
+This is the global critical-CVE assessment wired into the research pipeline: it harvests the
+critical slice of an NVD window, resolves its product keys from CPE configurations and CNA
+`affected` data, looks each product up in config/product-catalog.yaml, and emits a closed
+disposition. It does not read config/estate.yaml and does not require the product to be deployed.
+bin/cve-daily.sh runs it on every triage snapshot; bin/critical-candidates.py offers hot
+candidate_http rows to candidate review; bin/critical-research-queue.py keeps unknown product keys
+for catalog research. It never writes gateway policy or claims coverage without lab proof.
 
 Dispositions:
   covered                verified `blocked` evidence exists in lab/exploits
