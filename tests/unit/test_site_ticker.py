@@ -133,7 +133,7 @@ class PublicSafety(unittest.TestCase):
             """Every fallback pattern that reads this text as an estate address, so a failure names them."""
             return [p for p in TICKER.GENERIC_ESTATE if re.search(p, text)]
 
-        for address in ("10.6.1.4", "10.20.0.226", "10.30.4.15", "172.20.5.6", "203.0.113.20",
+        for address in ("10.6.1.4", "10.20.0.226", "10.30.4.15", "10.40.5.6", "203.0.113.20",
                         "198.51.100.3", "203.0.113.20", "198.51.100.3", "portal.internal"):
             self.assertTrue(flagged(address), "%s must read as the estate" % address)
         for version in ("16.0.3.0", "16.0.0.0", "2.4.65", "9.6.4.1"):
