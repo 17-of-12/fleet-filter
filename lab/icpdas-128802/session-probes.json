@@ -1,0 +1,263 @@
+[
+ {
+  "group": "baseline",
+  "method": "GET",
+  "path": "/",
+  "ua": "curl/8.5.0",
+  "data": "",
+  "content_type": "",
+  "headers": {},
+  "source": "127.0.1.1",
+  "note": "the module's web UI shell (the sign-in page); the RESTful API routes above are what this CVE uses"
+ },
+ {
+  "group": "baseline",
+  "method": "GET",
+  "path": "/favicon.ico",
+  "ua": "curl/8.5.0",
+  "data": "",
+  "content_type": "",
+  "headers": {},
+  "source": "127.0.1.2",
+  "note": "not shipped by this firmware: the web server's own 404 page, both arms"
+ },
+ {
+  "group": "baseline",
+  "method": "GET",
+  "path": "/Tools",
+  "ua": "curl/8.5.0",
+  "data": "",
+  "content_type": "",
+  "headers": {},
+  "source": "127.0.1.3",
+  "note": "the Tools API endpoint (CVE-2026-128801's surface, whose own victim is lab/icpdas-128801): this vhost serves only the Ping function, so the answer here is the web server's 404"
+ },
+ {
+  "group": "baseline",
+  "method": "GET",
+  "path": "/Tools?function=ping&value=x%3Bid",
+  "ua": "curl/8.5.0",
+  "data": "",
+  "content_type": "",
+  "headers": {},
+  "source": "127.0.1.4",
+  "note": "the sibling CVE-2026-128801 graded request - the same `ping` function reached through the Tools API instead of the Ping endpoint, and the negative control that keeps this entry's rule from spending its verdict on another CVE's path"
+ },
+ {
+  "group": "baseline",
+  "method": "GET",
+  "path": "/AllVariableName",
+  "ua": "curl/8.5.0",
+  "data": "",
+  "content_type": "",
+  "headers": {},
+  "source": "127.0.1.5",
+  "note": "the I/O RESTful API (CVE-2026-128806's surface): the manual's `GET /AllVariableName`"
+ },
+ {
+  "group": "baseline",
+  "method": "GET",
+  "path": "/VariableInformation?var0=U-7504M_DI.DI0",
+  "ua": "curl/8.5.0",
+  "data": "",
+  "content_type": "",
+  "headers": {},
+  "source": "127.0.1.6",
+  "note": "the I/O RESTful API (CVE-2026-128808's surface): the manual's `GET /VariableInformation?var0=...` spelling"
+ },
+ {
+  "group": "baseline",
+  "method": "GET",
+  "path": "/Pings?host=x%3Bid",
+  "ua": "curl/8.5.0",
+  "data": "",
+  "content_type": "",
+  "headers": {},
+  "source": "127.0.1.7",
+  "note": "the near miss the regex is anchored against: the folded prefix `/ping` is a prefix of `/pings`, so this row is where the entry states the over-match it accepts (the same trade lab/trendnet-155980 states for `ezmesh_dpp_info_query`)"
+ },
+ {
+  "group": "baseline",
+  "method": "GET",
+  "path": "/SetHostname?name=u7526m",
+  "ua": "curl/8.5.0",
+  "data": "",
+  "content_type": "",
+  "headers": {},
+  "source": "127.0.1.8",
+  "note": "the SetHostname function (CVE-2026-128803's surface)"
+ },
+ {
+  "group": "ping_api_route",
+  "method": "GET",
+  "path": "/Ping",
+  "ua": "curl/8.5.0",
+  "data": "",
+  "content_type": "",
+  "headers": {},
+  "source": "127.0.1.9",
+  "note": "the endpoint with no parameter at all: the handler's own usage error (`host` is required), identical on both arms, and the row the store's `/Ping` fixture comes from besides the POST rows"
+ },
+ {
+  "group": "ping_api_route",
+  "method": "GET",
+  "path": "/Ping?host=10.30.1.1",
+  "ua": "curl/8.5.0",
+  "data": "",
+  "content_type": "",
+  "headers": {},
+  "source": "127.0.1.10",
+  "note": "the clean call: the same endpoint with a value that carries no metacharacter, so the two arms differ only by the quoting - the row that proves this entry's rule fires on ordinary use of the endpoint, not only on attacks"
+ },
+ {
+  "group": "ping_api_route",
+  "method": "GET",
+  "path": "/Ping?host=x%3Bid",
+  "ua": "curl/8.5.0",
+  "data": "",
+  "content_type": "",
+  "headers": {},
+  "source": "127.0.1.11",
+  "note": "the graded request: the value `x;id` percent-encoded, so the `;` reaches the handler and not a proxy's query parser"
+ },
+ {
+  "group": "ping_api_route",
+  "method": "GET",
+  "path": "/Ping?host=x;id",
+  "ua": "curl/8.5.0",
+  "data": "",
+  "content_type": "",
+  "headers": {},
+  "source": "127.0.1.12",
+  "note": "the same payload with a literal `;` in the query (the spelling an attacker types when nothing re-encodes it)"
+ },
+ {
+  "group": "ping_api_route",
+  "method": "GET",
+  "path": "/Ping?host=%24%28id%29",
+  "ua": "curl/8.5.0",
+  "data": "",
+  "content_type": "",
+  "headers": {},
+  "source": "127.0.1.13",
+  "note": "command substitution, percent-encoded: the value becomes the output of `id` before the program runs"
+ },
+ {
+  "group": "ping_api_route",
+  "method": "GET",
+  "path": "/Ping?host=$(id)",
+  "ua": "curl/8.5.0",
+  "data": "",
+  "content_type": "",
+  "headers": {},
+  "source": "127.0.1.14",
+  "note": "the same substitution unencoded"
+ },
+ {
+  "group": "ping_api_route",
+  "method": "GET",
+  "path": "/Ping?host=x%60id%60",
+  "ua": "curl/8.5.0",
+  "data": "",
+  "content_type": "",
+  "headers": {},
+  "source": "127.0.1.15",
+  "note": "backtick substitution on a prefixed value (`x`id`), the other spelling of the same injection class"
+ },
+ {
+  "group": "ping_api_route",
+  "method": "GET",
+  "path": "/Ping?host=x%26%26echo%20pwned",
+  "ua": "curl/8.5.0",
+  "data": "",
+  "content_type": "",
+  "headers": {},
+  "source": "127.0.1.16",
+  "note": "the portable payload: `&&echo pwned` prints bytes that follow from the command line alone, so this row proves execution on a developer host as well as in the image (lab/trendnet-155980's `echo` row is the precedent)"
+ },
+ {
+  "group": "ping_api_route",
+  "method": "GET",
+  "path": "/ping?host=x;id",
+  "ua": "curl/8.5.0",
+  "data": "",
+  "content_type": "",
+  "headers": {},
+  "source": "127.0.1.17",
+  "note": "the lowercase spelling of the path: the gateway ASCII-folds the target before it prefix-matches (bin/render-gateway-detection.py's fold_uri), so `/ping` is what the policy holds and `/Ping` is what the device answers - the fixture set has to carry the spelling it claims"
+ },
+ {
+  "group": "ping_api_route",
+  "method": "POST",
+  "path": "/Ping",
+  "ua": "curl/8.5.0",
+  "data": "host=x%3Bid",
+  "content_type": "application/x-www-form-urlencoded; charset=utf-8",
+  "headers": {
+   "content-type": "application/x-www-form-urlencoded"
+  },
+  "source": "127.0.1.18",
+  "note": "the form post the web UI's Tools page sends for the same function"
+ },
+ {
+  "group": "ping_api_route",
+  "method": "POST",
+  "path": "/Ping",
+  "ua": "curl/8.5.0",
+  "data": "host=10.30.1.1",
+  "content_type": "application/x-www-form-urlencoded; charset=utf-8",
+  "headers": {
+   "content-type": "application/x-www-form-urlencoded"
+  },
+  "source": "127.0.1.19",
+  "note": "the form post of a clean value"
+ },
+ {
+  "group": "ping_api_route",
+  "method": "POST",
+  "path": "/Ping",
+  "ua": "curl/8.5.0",
+  "data": "host=%24%28id%29",
+  "content_type": "application/x-www-form-urlencoded; charset=utf-8",
+  "headers": {
+   "content-type": "application/x-www-form-urlencoded"
+  },
+  "source": "127.0.1.20",
+  "note": "the form post of a command-substitution payload"
+ },
+ {
+  "group": "after",
+  "method": "POST",
+  "path": "/Ping",
+  "ua": "curl/8.5.0",
+  "data": "host=x%3Bid",
+  "content_type": "application/x-www-form-urlencoded; charset=utf-8",
+  "headers": {
+   "content-type": "application/x-www-form-urlencoded"
+  },
+  "source": "127.0.1.1",
+  "note": "after the drain: the exploit request again from the now-claimed address; the rule still matches, so the answer comes from the detection profile rather than from the victim"
+ },
+ {
+  "group": "after",
+  "method": "GET",
+  "path": "/",
+  "ua": "curl/8.5.0",
+  "data": "",
+  "content_type": "",
+  "headers": {},
+  "source": "127.0.1.1",
+  "note": "after the drain: a path the entry says nothing about, from the claimed address - the map now holds 127.0.1.1, so this is answered by the quarantined profile (a drip), not by the web UI"
+ },
+ {
+  "group": "after",
+  "method": "GET",
+  "path": "/favicon.ico",
+  "ua": "curl/8.5.0",
+  "data": "",
+  "content_type": "",
+  "headers": {},
+  "source": "127.0.1.2",
+  "note": "after the drain: an unclaimed address still gets the origin's own answer for /favicon.ico - the control side of the deployment record, proving the claim written for 127.0.1.1 did not spread to every source"
+ }
+]

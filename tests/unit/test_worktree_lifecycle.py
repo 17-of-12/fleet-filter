@@ -27,6 +27,14 @@ the release was recorded and never reached main. The script now checks out main 
 the push and the recorded branch all land on main, and an uncommitted checkout refuses the switch
 rather than landing the release on top of an unfinished lane.
 
+RELEASE TOOK THE LOCK LAST, SO A BUSY CHECKOUT COST THE WHOLE GATE. friction-262: the gate ran
+unlocked, the merge asked for the worktree lock, and a checkout held by another writer -
+bin/publish-if-drift.sh holds it across its own gate and export - turned a green gate into exit 75
+and a retry that paid for the gate again. The script now takes the lock first and runs the checklist,
+the gate and the merge inside it; the case that pins the order is
+`ReleaseDoesNotPayTheGateForALockedCheckout`, which holds the lock from another process and asserts
+the release defers without the gate having run.
+
 This file builds a scratch git repository on the repository's disk (never /tmp, never the
 network): the drain and the worker are run against it, and their side effects are asserted there.
 """
@@ -35,9 +43,11 @@ import json
 import os
 import pathlib
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -375,11 +385,12 @@ class AttemptsFileFailureIsGuarded(ScratchCase):
         self.assertTrue(spent, "the budget was not spent before the write failed")
 
 
-def make_release_repo(root):
+def make_release_repo(root, check_body="exit 0\n"):
     """A scratch repository holding the real release script's dependencies, stubbed where it would mint.
 
     Everything that would need a credential, a network or a session is a stub; the git operations,
-    the lock and the token resolver are real.
+    the lock and the token resolver are real. `check_body` is the body of the check.sh stub, so a
+    case can watch the gate run: the stub is committed, so it is the file the release actually runs.
     """
     repo = root / "repo"
     repo.mkdir()
@@ -391,7 +402,7 @@ def make_release_repo(root):
     for name in ("token-file.sh", "worktree-lock.sh", "loop-state.py"):
         shutil.copy(BIN / name, repo / "bin" / name)
 
-    make_stub(repo, "bin/check.sh", "#!/bin/bash\nexit 0\n", executable=True)
+    make_stub(repo, "bin/check.sh", "#!/bin/bash\n%s" % check_body, executable=True)
     make_stub(repo, "bin/exploit-status.py", "#!/usr/bin/env python3\nimport sys\nsys.exit(0)\n")
     make_stub(repo, "bin/github-token.py", "#!/bin/bash\necho ghs_test_token\n", executable=True)
     make_stub(repo, "bin/publish-public.sh",
@@ -403,13 +414,19 @@ def make_release_repo(root):
     return repo
 
 
-class ReleaseMergesIntoMain(ScratchCase):
-    """The release's merge lands on main whatever branch the primary checkout holds."""
+class ReleaseCase(ScratchCase):
+    """The fixture every release-cve.sh case shares, and the way to run the real script on it.
+
+    The check.sh stub the repository carries touches `self.gate_ran` instead of only exiting, because
+    an exit status cannot tell "the gate ran and passed" from "the gate was skipped": friction-262 is
+    exactly that difference, so every release case can now observe whether the gate ran at all.
+    """
 
     def setUp(self):
         """A scratch repository on a lane branch, with a worktree one commit ahead of origin/main."""
         super().setUp()
-        self.repo = make_release_repo(self.root)
+        self.gate_ran = self.root / "gate-ran"
+        self.repo = make_release_repo(self.root, 'touch "%s"\nexit 0\n' % self.gate_ran)
         # The remote that the merge fetches and pushes: a bare repository on disk.
         self.origin = self.root / "origin.git"
         # The origin must be created first; the git() helper always passes -C, and its target must exist.
@@ -431,8 +448,9 @@ class ReleaseMergesIntoMain(ScratchCase):
         self.home = self.root / "home"
         self.home.mkdir()
         # The state root is expected to exist in production (the ledger, the budget, the lock).
-        (self.root / "state").mkdir()
-        self.env = self.env(FLEET_FILTER_STATE=str(self.root / "state"),
+        self.state = self.root / "state"
+        self.state.mkdir()
+        self.env = self.env(FLEET_FILTER_STATE=str(self.state),
                             HOME=str(self.home))
 
     def run_release(self):
@@ -442,6 +460,10 @@ class ReleaseMergesIntoMain(ScratchCase):
         return subprocess.run(["bash", str(RELEASE), "--cve", CVE, "--worktree", str(self.worktree)],
                               capture_output=True, text=True,
                               cwd=str(self.repo), env=env, timeout=180)
+
+
+class ReleaseMergesIntoMain(ReleaseCase):
+    """The release's merge lands on main whatever branch the primary checkout holds."""
 
     def test_the_merge_lands_on_main_and_not_on_the_lane_branch(self):
         """A release from a lane-held primary checkout still reaches main."""
@@ -456,6 +478,72 @@ class ReleaseMergesIntoMain(ScratchCase):
                          "the lane branch absorbed the merge instead of main")
         self.assertEqual(git(self.repo, "branch", "--show-current").stdout.strip(), "main",
                          "the primary checkout did not end on main")
+
+
+class ReleaseDoesNotPayTheGateForALockedCheckout(ReleaseCase):
+    """friction-262: a checkout another writer holds is refused before the gate is paid for.
+
+    The release used to run the gate and only then ask for the worktree lock, so a release that
+    arrived while bin/publish-if-drift.sh was mid-gate (it holds that lock across its own gate and
+    export) spent twenty-five minutes measuring a tree, exited 75, and spent another twenty-five on
+    the retry. An order like that needs a test that can tell the two orders apart, so this case runs
+    the script twice: once with the lock held, where the gate must not have run, and once with the
+    lock free, where it must have - otherwise "refuse everything" would pass for the same reason.
+    """
+
+    def hold_the_checkout(self, name):
+        """Take the scratch worktree lock from another process, with the project's own lock script.
+
+        The holder runs in its own process group and the cleanup kills the whole group: the lock lives
+        in an open file descriptor, so a `sleep` left behind by a killed bash would keep holding it and
+        the next case would inherit a busy checkout.
+        """
+        lock = self.state / "worktree.lock"
+        holder = subprocess.Popen(["bash", str(self.repo / "bin" / "worktree-lock.sh"),
+                                   name, "--", "sleep", "60"],
+                                  env=dict(self.env), stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL, start_new_session=True)
+
+        def stop():
+            """Kill the holder and everything it forked, then reap it."""
+            try:
+                os.killpg(os.getpgid(holder.pid), signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            holder.wait()
+
+        self.addCleanup(stop)
+        # The lock script publishes the holder's name in a sidecar before it runs the command, so the
+        # sidecar is the only evidence the lock is actually held. Without waiting for it, the release
+        # could win the race, take the lock for real, and pass a case meant to see it refused.
+        sidecar = self.state / "worktree.lock.holder"
+        for _ in range(200):
+            if sidecar.exists() and name in sidecar.read_text():
+                return holder
+            time.sleep(0.05)
+        self.fail("the holder never took the lock at %s" % lock)
+
+    def test_a_held_checkout_defers_without_running_the_gate(self):
+        """Exit 75, and the gate stub never ran: that is the whole of friction-262."""
+        self.hold_the_checkout("publish-if-drift: gate and export")
+        done = self.run_release()
+        self.assertEqual(done.returncode, 75,
+                         msg="a busy checkout did not defer the release: %s%s" % (done.stdout, done.stderr))
+        self.assertIn("the worktree is locked by publish-if-drift: gate and export", done.stderr,
+                      "the refusal is not the lock's, so something else answered with 75")
+        self.assertFalse(self.gate_ran.exists(),
+                         "the gate ran before the lock was asked for: the release paid for it again")
+        self.assertEqual(git(self.origin, "rev-parse", "main").stdout.strip(), self.seed,
+                         "main moved even though the merge was refused")
+
+    def test_a_free_checkout_still_runs_the_gate_and_merges(self):
+        """The fix is not a lock check that replaced the gate: with the lock free the gate still runs."""
+        done = self.run_release()
+        self.assertEqual(done.returncode, 0,
+                         msg="the release failed: %s%s" % (done.stdout, done.stderr))
+        self.assertTrue(self.gate_ran.exists(), "the gate never ran")
+        self.assertEqual(git(self.origin, "rev-parse", "main").stdout.strip(), self.work_sha,
+                         "the release that had the lock to itself did not merge the branch")
 
 
 if __name__ == "__main__":
