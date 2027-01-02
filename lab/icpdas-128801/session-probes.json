@@ -30,7 +30,7 @@
   "content_type": "",
   "headers": {},
   "source": "127.0.1.3",
-  "note": "the I/O RESTful API (CVE-2026-128806's surface, not this entry's): the manual's `GET /AllVariableName`"
+  "note": "the I/O RESTful API, which no line of the 16.0.3.0 fix block claims (128806 is the TestTelegram function, 128808 the VariableInformation API), not this entry's: the manual's `GET /AllVariableName`"
  },
  {
   "group": "baseline",

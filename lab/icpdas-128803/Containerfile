@@ -1,0 +1,134 @@
+# CVE-2026-128803 - the ICP DAS U-7526M firmware before 16.0.3.0 interpolated the SetHostname
+# function's `hostname` value into a shell command it ran as root, so `GET /SetHostname?hostname=u7526m;id`
+# executed `id` on the module and returned its output (CWE-78 OS command injection, CVSS:4.0
+# AV:N/AC:L/AT:N/PR:N/UI:N 10.0 CRITICAL, CNA ZUSO ART, published 2026-12-31; EPSS 0.023, not in
+# CISA KEV). The vendor's own release note for APP 16.0.3.0 (2026-10-15) states it: "Fixed an OS
+# command injection vulnerability in the SetHostname function. (CVE-2026-128803)" -
+# lab/icpdas-128803/ref/vendor-release-note.txt. The path itself is lane-declared (the record
+# names the function, not the URL); lab/icpdas-128803/gen_store_entry.py's PROVENANCE says how it
+# was derived and lab/apps/icp-das.md is the product runbook.
+#
+# The real firmware ships as a 24 MB password-encrypted update archive (an `install_update.sh` plus a
+# signed app blob, not a web root), so there is no vendor image of either version to run here: the
+# pair below is emulated the way lab/trendnet-155980, lab/vnu-161211 and lab/mt-139968 emulate their
+# appliances - app/sethostnameapi.py is the victim, app/arms/<arm>.json is its contract, and this build is
+# what turns "the module ran it" from a claim in a Python file into a measurement of this image.
+#
+# Two things in this build exist to be evidence rather than decoration:
+#
+#   1. The version is *asserted*, not labelled. `ARM_FLAGS[ARM]["version"]` must equal
+#      EXPECTED_VERSION, and EXPECTED_VERSION comes from arms.tsv - the same row provision.sh, poc.py,
+#      the store entry and lab/manifest.json read. An image tagged 16.0.0.0 whose code says 16.0.3.0
+#      fails here. (The affected range is `0 .. < 16.0.3.0`; the vuln arm is 16.0.0.0, the last
+#      vendor release before the fix, dated 2026-07-31 in that same release note.)
+#
+#   2. The command output the ledger quotes is *re-measured inside the image*, not remembered by a
+#      Python file. For this CVE that matters more than for most: the whole claim is that the device
+#      ran a command as root and gave you its output. So the RUN block runs the image's own `id`,
+#      compares it byte for byte with the output app/sethostnameapi.py predicts for `id`
+#      (sethostnameapi.DECLARED_STDOUT["id"], the constant poc.py grades with and the reason the `u7526m;id`
+#       rows are marked verifiable:false on a dev host - alpine:3.20's /usr/bin/id prints the long
+#       form, `uid=0(root) gid=0(root) groups=0(root),1(bin),...,27(video)`, and the only honest way
+#       to ship that string is to compare it with the image that has to produce it; the sibling
+#       lane's Containerfile comment claims the short busybox form and its app ships the long one,
+#       which is lab/exploits/CVE-2026-155980 correction 1's class of bug); then it runs the installed
+#       /usr/local/bin/WebAllCommand.sh stub and checks its output against the same model; then it
+#       asks the arm itself - over no network, through --dump-response - what the graded request
+#       returns and greps that answer for the measured uid line on the vuln arm / for the quoted value
+#       and the *absence* of any uid line on the patched arm.
+#
+# That is the failure class lab/exploits/CVE-2026-155980 correction 1 and lab/exploits/CVE-2026-139968
+# (friction-97) both record - a declared command output the container's own command did not print,
+# found at session time - and it is why the lane is provisioned rootful on ff-apache02
+# (sudo -n podman), the same host lab/apps/vnu.md and lab/apps/halo.md record for the other pairs.
+ARG BASE_IMAGE=docker.io/library/alpine:3.20
+ARG ARM=vuln
+ARG EXPECTED_VERSION=16.0.0.0
+ARG VICTIM=ff-icpdas-128803-vuln
+FROM ${BASE_IMAGE}
+
+ARG ARM
+ARG EXPECTED_VERSION
+ARG VICTIM
+
+LABEL org.opencontainers.image.title="${VICTIM}" \
+      org.opencontainers.image.description="ICP DAS U-7526M ${ARM} arm for CVE-2026-128803" \
+      ff.victim="${VICTIM}" \
+      ff.product="u-7526m_firmware" \
+      ff.cve="CVE-2026-128803" \
+      ff.arm="${ARM}" \
+      ff.version="${EXPECTED_VERSION}" \
+      ff.emulated="true"
+
+RUN apk add --no-cache python3
+
+COPY app /opt/app
+WORKDIR /opt/app
+
+# The command the injected shell line invokes. The victim resolves programs through PATH, so the
+# stub has to be installed in a PATH directory rather than only sitting next to the app: an image
+# whose app/ ships a script nothing can execute is how lab/trendnet-155980 describes its own
+# wifi_dpp fixture (and the reason its Containerfile installs it the same way).
+RUN install -m 755 /opt/app/WebAllCommand.sh /usr/local/bin/WebAllCommand.sh
+
+RUN set -eu; \
+    version=$(python3 -c "import sys; sys.path.insert(0, '/opt/app'); import sethostnameapi; \
+              print(sethostnameapi.ARM_FLAGS['${ARM}']['version'])"); \
+    [ "$version" = "${EXPECTED_VERSION}" ] || { \
+      echo "app code reports $version, arms.tsv says ${EXPECTED_VERSION}" >&2; exit 1; }; \
+    app_sha=$(python3 -c "import sys; sys.path.insert(0, '/opt/app'); import sethostnameapi; \
+              print(sethostnameapi.app_sha256())"); \
+    file_sha=$(sha256sum /opt/app/sethostnameapi.py | cut -d' ' -f1); \
+    [ "$app_sha" = "$file_sha" ] || { \
+      echo "arm file cites app_sha256 $app_sha, the shipped sethostnameapi.py is $file_sha" >&2; exit 1; }; \
+    [ -x /usr/local/bin/WebAllCommand.sh ] || { \
+      echo "app/WebAllCommand.sh did not land as an executable /usr/local/bin/WebAllCommand.sh" >&2; \
+      exit 1; }; \
+    { \
+      echo "arm ${ARM} version ${version} (arms.tsv EXPECTED_VERSION verified)"; \
+      echo "app_sha256 ${app_sha} (matches the shipped /opt/app/sethostnameapi.py)"; \
+    } > /opt/app/build-version.txt; \
+    python3 /opt/app/sethostnameapi.py --arm "${ARM}" --self-test > /opt/app/build-selftest.txt 2>&1; \
+    python3 /opt/app/sethostnameapi.py --arm "${ARM}" --execute > /opt/app/build-execute.txt 2>&1; \
+    cp /opt/app/build-execute.txt /opt/app/build-probe.txt; \
+    measured=$( /usr/bin/id ); \
+    declared=$(python3 -c "import sys; sys.path.insert(0,'/opt/app'); import sethostnameapi; \
+               import sys as s; s.stdout.write(sethostnameapi.DECLARED_STDOUT['id'].strip())"); \
+    [ "$measured" = "$declared" ] || { \
+      echo "this image prints '$measured', app/sethostnameapi.py publishes '$declared'" >&2; exit 1; }; \
+    stub=$( /usr/local/bin/WebAllCommand.sh set_hostname u7526m ); \
+    [ "$stub" = "WebAllCommand.sh: set_hostname u7526m" ] || { \
+      echo "the installed stub printed '$stub', the model says 'WebAllCommand.sh: set_hostname u7526m'" >&2; \
+      exit 1; }; \
+    echo "id output $measured (the output the vuln arm's injection returns is this image's own)" \
+      >> /opt/app/build-probe.txt; \
+    echo "stub output $stub (the installed /usr/local/bin/WebAllCommand.sh matches the model)" \
+      >> /opt/app/build-probe.txt; \
+    response=$(python3 /opt/app/sethostnameapi.py --arm "${ARM}" --dump-response \
+                 'GET /SetHostname?hostname=u7526m%3Bid'); \
+    if [ "${ARM}" = vuln ]; then \
+      echo "$response" | grep -qF "$measured" || { \
+        echo "the vuln arm's answer does not contain this image's measured id output" >&2; exit 1; }; \
+      echo "$response" | grep -qF 'WebAllCommand.sh: set_hostname u7526m' || { \
+        echo "the vuln arm's answer does not contain the tool's own output" >&2; exit 1; }; \
+      echo "exploit-vuln: EXPLOITED (the answer to the graded request carried this image's id)" \
+        >> /opt/app/build-probe.txt; \
+    else \
+      echo "$response" | grep -qF 'WebAllCommand.sh: set_hostname u7526m;id' || { \
+        echo "the patched arm did not return the injected value as data" >&2; exit 1; }; \
+      echo "$response" | grep -qF "$measured" && { \
+        echo "the patched arm still executed the injected id" >&2; exit 1; }; \
+      echo "exploit-patched: NOT-VULNERABLE (the value is quoted; no uid= line in the answer)" \
+        >> /opt/app/build-probe.txt; \
+    fi
+
+EXPOSE 8080
+# An exec-form CMD is not a shell, so `${ARM}` in it would expand to nothing and the container would
+# die with `error: argument --arm: expected one argument` (lab/mt-144980/Containerfile records the
+# bug). The build arg is copied into an ENV - the one mechanism that carries a build arg into the
+# running container - and the CMD reads that. ICPDAS_BIND is 0.0.0.0 because `podman run -p
+# 8207:8080` forwards to the container's routable address, not its loopback (lab/apps/vnu.md).
+ENV ICPDAS_ARM=${ARM}
+ENV ICPDAS_BIND=0.0.0.0
+CMD ["sh", "-c", "exec python3 /opt/app/sethostnameapi.py --arm \"$ICPDAS_ARM\" \
+                --bind \"$ICPDAS_BIND\" --serve 8080"]

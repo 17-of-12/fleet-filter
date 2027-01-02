@@ -1023,6 +1023,26 @@
       8206
      ],
      "note": "The patched arm of lab/icpdas-128802 (ICP DAS U-7526M firmware 16.0.3.0, emulated from app/pingapi.py because the firmware ships as a password-protected ARM application archive and there is no container image of it - lab/apps/icp-das.md); built and run by lab/icpdas-128802/provision.sh with sudo -n podman, the fixed twin"
+    },
+    {
+     "container": "ff-icpdas-128803-vuln",
+     "image": "localhost/ff-icpdas-128803-vuln:16.0.0.0-vuln",
+     "version": "16.0.0.0",
+     "cve": "CVE-2026-128803",
+     "ports": [
+      8207
+     ],
+     "note": "The vuln arm of lab/icpdas-128803 (ICP DAS U-7526M firmware 16.0.0.0, emulated from app/sethostnameapi.py because the firmware ships as a password-protected ARM application archive and there is no container image of it - lab/apps/icp-das.md); built and run by lab/icpdas-128803/provision.sh with sudo -n podman"
+    },
+    {
+     "container": "ff-icpdas-128803-patched",
+     "image": "localhost/ff-icpdas-128803-patched:16.0.3.0-patched",
+     "version": "16.0.3.0",
+     "cve": "CVE-2026-128803",
+     "ports": [
+      8208
+     ],
+     "note": "The patched arm of lab/icpdas-128803 (ICP DAS U-7526M firmware 16.0.3.0, emulated from app/sethostnameapi.py because the firmware ships as a password-protected ARM application archive and there is no container image of it - lab/apps/icp-das.md); built and run by lab/icpdas-128803/provision.sh with sudo -n podman, the fixed twin"
     }]
   },
   {
