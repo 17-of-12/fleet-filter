@@ -520,7 +520,10 @@ ROUTES = [
                "through the Tools API instead of the Ping endpoint, and the negative control that "
                "keeps this entry's rule from spending its verdict on another CVE's path",
                404, NOT_FOUND, "text/html; charset=utf-8"),
-    status_row("GET", "/AllVariableName", "the I/O RESTful API (CVE-2026-128806's surface): the "
+    status_row("GET", "/AllVariableName", "the I/O RESTful API, which no line of the 16.0.3.0 fix "
+                                          "block claims - CVE-2026-128806 is the TestTelegram "
+                                          "function and CVE-2026-128808 the VariableInformation "
+                                          "API, and the fix block names no CVE for this path: the "
                                           "manual's `GET /AllVariableName`",
                404, NOT_FOUND, "text/html; charset=utf-8"),
     status_row("GET", "/VariableInformation?var0=U-7504M_DI.DI0",

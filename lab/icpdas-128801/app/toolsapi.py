@@ -401,8 +401,10 @@ INDEX_HTML = (
 NOT_FOUND = ("<!DOCTYPE html>\n<html><head><title>404 Not Found</title></head>\n"
              "<body><h1>404 Not Found</h1></body></html>\n")
 
-# The JSON the I/O RESTful API answers with. It belongs to CVE-2026-128806/128808, not to this
-# entry, and it is here as the negative control the gateway answers correctly: the same web server,
+# The JSON the I/O RESTful API answers with. It belongs to the I/O API family - CVE-2026-128808 is
+# the VariableInformation API, and no line of the 16.0.3.0 fix block names a CVE for
+# /AllVariableName - not to this entry, and it is here as the negative control the gateway answers
+# correctly: the same web server,
 # a different API family, documented in the UA I/O User Manual section "RESTful Description"
 # (`GET /AllVariableName`, `GET /VariableInformation?var0,var1,...`, `PUT /VariableInformation`).
 ALL_VARIABLE_NAME = json.dumps({"variables": ["U-7504M_DI.DI0", "U-7504M_DO.DO0", "VirtualTag0"]},
@@ -463,10 +465,14 @@ ROUTES = [
                             "content_type": "text/html; charset=utf-8"},
                    "patched": {"status": 404, "body": NOT_FOUND,
                                "content_type": "text/html; charset=utf-8"}}),
-    # The I/O RESTful API: the same web server, a different CVE family (128806/128808). Declared
+    # The I/O RESTful API: the same web server, a different CVE family - 128808 owns
+    # /VariableInformation, and the fix block names no CVE for /AllVariableName (128806 is the
+    # TestTelegram function, reached through the Tools API). Declared
     # so the entry has real negatives on the host it protects.
-    row("GET", "/AllVariableName", [], "the I/O RESTful API (CVE-2026-128806's surface, not this "
-                                       "entry's): the manual's `GET /AllVariableName`",
+    row("GET", "/AllVariableName", [], "the I/O RESTful API, which no line of the 16.0.3.0 fix "
+                                       "block claims (128806 is the TestTelegram function, 128808 "
+                                       "the VariableInformation API), not this entry's: the manual's "
+                                       "`GET /AllVariableName`",
         responses=json_pair(ALL_VARIABLE_NAME, ALL_VARIABLE_NAME)),
     row("GET", "/VariableInformation?var0=U-7504M_DI.DI0", [],
         "the I/O RESTful API (CVE-2026-128808's surface, not this entry's): the manual's "

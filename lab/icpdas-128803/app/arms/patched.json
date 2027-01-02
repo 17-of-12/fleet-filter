@@ -1,0 +1,714 @@
+{
+ "arm": "patched",
+ "cve": "CVE-2026-128803",
+ "product": "u-7526m_firmware",
+ "entry_sha256": "229b55ec3cfad7f721cacab16d78f1422d302f5d10baf104da167f353142a712",
+ "app_sha256": "94b7810bcc7529356e6b7a7b5765fdef41cda0b9ad0576b6470566cfecb06d15",
+ "flags": {
+  "version": "16.0.3.0",
+  "app_name": "U-7526M",
+  "fixed_by": "16.0.3.0",
+  "parameter_escaping": true,
+  "note": "the fixing release: line 04 of its release note reads `Fixed an OS command injection vulnerability in the SetHostname function. (CVE-2026-128803)`"
+ },
+ "reference": {
+  "method": "GET",
+  "target": "/SetHostname?hostname=u7526m%3Bid",
+  "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "source": "the request the ledger grades; the function is quoted from the CVE record and from ref/vendor-release-note.txt line 04, the path spelling is the sibling lanes' declared negative row for this endpoint and the parameter spelling is gen_store_entry.PROVENANCE['hostname_parameter']}"
+ },
+ "routes": [
+  {
+   "method": "GET",
+   "target": "/SetHostname",
+   "variants": [
+    "sethostname_api_route"
+   ],
+   "note": "the endpoint with no parameter at all: the handler's own usage error (`hostname` is required), identical on both arms, and the row the store's `/SetHostname` fixture comes from besides the POST rows",
+   "body": "",
+   "content_type": "",
+   "request_headers": {},
+   "verifiable": true,
+   "responses": {
+    "vuln": {
+     "status": 200,
+     "body": "{\"message\":\"hostname is required\",\"status\":\"error\"}",
+     "content_type": "application/json; charset=utf-8"
+    },
+    "patched": {
+     "status": 200,
+     "body": "{\"message\":\"hostname is required\",\"status\":\"error\"}",
+     "content_type": "application/json; charset=utf-8"
+    }
+   },
+   "status": 200,
+   "headers": {
+    "server": "ICP-DAS-U-7526M/16.0.3.0",
+    "cache-control": "no-store, no-cache, must-revalidate",
+    "content-type": "application/json; charset=utf-8"
+   },
+   "response_body": "{\"message\":\"hostname is required\",\"status\":\"error\"}",
+   "response_sha256": "5ee34b2dec0bb35fa9d3a0d2f42cab90cb34a69c0e277b96ba002559c3b83c20"
+  },
+  {
+   "method": "GET",
+   "target": "/SetHostname?hostname=u7526m",
+   "variants": [
+    "sethostname_api_route"
+   ],
+   "note": "the clean call: the same endpoint with a hostname value that carries no metacharacter, so the two arms differ only by the quoting - the row that proves this entry's rule fires on ordinary use of the endpoint, not only on attacks",
+   "body": "",
+   "content_type": "",
+   "request_headers": {},
+   "verifiable": true,
+   "responses": {
+    "vuln": {
+     "status": 200,
+     "body": "{\"command\":\"WebAllCommand.sh set_hostname u7526m\",\"function\":\"set_hostname\",\"output\":\"WebAllCommand.sh: set_hostname u7526m\\n\",\"status\":\"ok\"}",
+     "content_type": "application/json; charset=utf-8"
+    },
+    "patched": {
+     "status": 200,
+     "body": "{\"command\":\"WebAllCommand.sh set_hostname 'u7526m'\",\"function\":\"set_hostname\",\"output\":\"WebAllCommand.sh: set_hostname u7526m\\n\",\"status\":\"ok\"}",
+     "content_type": "application/json; charset=utf-8"
+    }
+   },
+   "status": 200,
+   "headers": {
+    "server": "ICP-DAS-U-7526M/16.0.3.0",
+    "cache-control": "no-store, no-cache, must-revalidate",
+    "content-type": "application/json; charset=utf-8"
+   },
+   "response_body": "{\"command\":\"WebAllCommand.sh set_hostname 'u7526m'\",\"function\":\"set_hostname\",\"output\":\"WebAllCommand.sh: set_hostname u7526m\\n\",\"status\":\"ok\"}",
+   "response_sha256": "3c8e23da182501f19aa61b693d386b1c6a67161e7c85aa8f046ad96dd8076206"
+  },
+  {
+   "method": "GET",
+   "target": "/SetHostname?hostname=u7526m%3Bid",
+   "variants": [
+    "sethostname_api_route"
+   ],
+   "note": "the graded request: the value `u7526m;id` percent-encoded, so the `;` reaches the handler and not a proxy's query parser",
+   "body": "",
+   "content_type": "",
+   "request_headers": {},
+   "verifiable": false,
+   "responses": {
+    "vuln": {
+     "status": 200,
+     "body": "{\"command\":\"WebAllCommand.sh set_hostname u7526m;id\",\"function\":\"set_hostname\",\"output\":\"WebAllCommand.sh: set_hostname u7526m\\nuid=0(root) gid=0(root) groups=0(root),1(bin),2(daemon),3(sys),4(adm),6(disk),10(wheel),11(floppy),20(dialout),26(tape),27(video)\\n\",\"status\":\"ok\"}",
+     "content_type": "application/json; charset=utf-8"
+    },
+    "patched": {
+     "status": 200,
+     "body": "{\"command\":\"WebAllCommand.sh set_hostname 'u7526m;id'\",\"function\":\"set_hostname\",\"output\":\"WebAllCommand.sh: set_hostname u7526m;id\\n\",\"status\":\"ok\"}",
+     "content_type": "application/json; charset=utf-8"
+    }
+   },
+   "status": 200,
+   "headers": {
+    "server": "ICP-DAS-U-7526M/16.0.3.0",
+    "cache-control": "no-store, no-cache, must-revalidate",
+    "content-type": "application/json; charset=utf-8"
+   },
+   "response_body": "{\"command\":\"WebAllCommand.sh set_hostname 'u7526m;id'\",\"function\":\"set_hostname\",\"output\":\"WebAllCommand.sh: set_hostname u7526m;id\\n\",\"status\":\"ok\"}",
+   "response_sha256": "1f53ef6294f8e89621de502c0466710300e28d0d4547a2849afa093f3f03709a"
+  },
+  {
+   "method": "GET",
+   "target": "/SetHostname?hostname=u7526m;id",
+   "variants": [
+    "sethostname_api_route"
+   ],
+   "note": "the same payload with a literal `;` in the query (the spelling an attacker types when nothing re-encodes it)",
+   "body": "",
+   "content_type": "",
+   "request_headers": {},
+   "verifiable": false,
+   "responses": {
+    "vuln": {
+     "status": 200,
+     "body": "{\"command\":\"WebAllCommand.sh set_hostname u7526m;id\",\"function\":\"set_hostname\",\"output\":\"WebAllCommand.sh: set_hostname u7526m\\nuid=0(root) gid=0(root) groups=0(root),1(bin),2(daemon),3(sys),4(adm),6(disk),10(wheel),11(floppy),20(dialout),26(tape),27(video)\\n\",\"status\":\"ok\"}",
+     "content_type": "application/json; charset=utf-8"
+    },
+    "patched": {
+     "status": 200,
+     "body": "{\"command\":\"WebAllCommand.sh set_hostname 'u7526m;id'\",\"function\":\"set_hostname\",\"output\":\"WebAllCommand.sh: set_hostname u7526m;id\\n\",\"status\":\"ok\"}",
+     "content_type": "application/json; charset=utf-8"
+    }
+   },
+   "status": 200,
+   "headers": {
+    "server": "ICP-DAS-U-7526M/16.0.3.0",
+    "cache-control": "no-store, no-cache, must-revalidate",
+    "content-type": "application/json; charset=utf-8"
+   },
+   "response_body": "{\"command\":\"WebAllCommand.sh set_hostname 'u7526m;id'\",\"function\":\"set_hostname\",\"output\":\"WebAllCommand.sh: set_hostname u7526m;id\\n\",\"status\":\"ok\"}",
+   "response_sha256": "1f53ef6294f8e89621de502c0466710300e28d0d4547a2849afa093f3f03709a"
+  },
+  {
+   "method": "GET",
+   "target": "/SetHostname?hostname=%24%28id%29",
+   "variants": [
+    "sethostname_api_route"
+   ],
+   "note": "command substitution, percent-encoded: the value becomes the output of `id` before the program runs",
+   "body": "",
+   "content_type": "",
+   "request_headers": {},
+   "verifiable": false,
+   "responses": {
+    "vuln": {
+     "status": 200,
+     "body": "{\"command\":\"WebAllCommand.sh set_hostname $(id)\",\"function\":\"set_hostname\",\"output\":\"WebAllCommand.sh: set_hostname uid=0(root) gid=0(root) groups=0(root),1(bin),2(daemon),3(sys),4(adm),6(disk),10(wheel),11(floppy),20(dialout),26(tape),27(video)\\n\",\"status\":\"ok\"}",
+     "content_type": "application/json; charset=utf-8"
+    },
+    "patched": {
+     "status": 200,
+     "body": "{\"command\":\"WebAllCommand.sh set_hostname '$(id)'\",\"function\":\"set_hostname\",\"output\":\"WebAllCommand.sh: set_hostname $(id)\\n\",\"status\":\"ok\"}",
+     "content_type": "application/json; charset=utf-8"
+    }
+   },
+   "status": 200,
+   "headers": {
+    "server": "ICP-DAS-U-7526M/16.0.3.0",
+    "cache-control": "no-store, no-cache, must-revalidate",
+    "content-type": "application/json; charset=utf-8"
+   },
+   "response_body": "{\"command\":\"WebAllCommand.sh set_hostname '$(id)'\",\"function\":\"set_hostname\",\"output\":\"WebAllCommand.sh: set_hostname $(id)\\n\",\"status\":\"ok\"}",
+   "response_sha256": "69ca56fc767e28b6dc2ac9d35a0e436ee2a075d854a17f557bc2c4adc8c949a9"
+  },
+  {
+   "method": "GET",
+   "target": "/SetHostname?hostname=$(id)",
+   "variants": [
+    "sethostname_api_route"
+   ],
+   "note": "the same substitution unencoded",
+   "body": "",
+   "content_type": "",
+   "request_headers": {},
+   "verifiable": false,
+   "responses": {
+    "vuln": {
+     "status": 200,
+     "body": "{\"command\":\"WebAllCommand.sh set_hostname $(id)\",\"function\":\"set_hostname\",\"output\":\"WebAllCommand.sh: set_hostname uid=0(root) gid=0(root) groups=0(root),1(bin),2(daemon),3(sys),4(adm),6(disk),10(wheel),11(floppy),20(dialout),26(tape),27(video)\\n\",\"status\":\"ok\"}",
+     "content_type": "application/json; charset=utf-8"
+    },
+    "patched": {
+     "status": 200,
+     "body": "{\"command\":\"WebAllCommand.sh set_hostname '$(id)'\",\"function\":\"set_hostname\",\"output\":\"WebAllCommand.sh: set_hostname $(id)\\n\",\"status\":\"ok\"}",
+     "content_type": "application/json; charset=utf-8"
+    }
+   },
+   "status": 200,
+   "headers": {
+    "server": "ICP-DAS-U-7526M/16.0.3.0",
+    "cache-control": "no-store, no-cache, must-revalidate",
+    "content-type": "application/json; charset=utf-8"
+   },
+   "response_body": "{\"command\":\"WebAllCommand.sh set_hostname '$(id)'\",\"function\":\"set_hostname\",\"output\":\"WebAllCommand.sh: set_hostname $(id)\\n\",\"status\":\"ok\"}",
+   "response_sha256": "69ca56fc767e28b6dc2ac9d35a0e436ee2a075d854a17f557bc2c4adc8c949a9"
+  },
+  {
+   "method": "GET",
+   "target": "/SetHostname?hostname=u7526m%60id%60",
+   "variants": [
+    "sethostname_api_route"
+   ],
+   "note": "backtick substitution on a prefixed value (`u7526m`id`), the other spelling of the same injection class",
+   "body": "",
+   "content_type": "",
+   "request_headers": {},
+   "verifiable": false,
+   "responses": {
+    "vuln": {
+     "status": 200,
+     "body": "{\"command\":\"WebAllCommand.sh set_hostname u7526m`id`\",\"function\":\"set_hostname\",\"output\":\"WebAllCommand.sh: set_hostname u7526muid=0(root) gid=0(root) groups=0(root),1(bin),2(daemon),3(sys),4(adm),6(disk),10(wheel),11(floppy),20(dialout),26(tape),27(video)\\n\",\"status\":\"ok\"}",
+     "content_type": "application/json; charset=utf-8"
+    },
+    "patched": {
+     "status": 200,
+     "body": "{\"command\":\"WebAllCommand.sh set_hostname 'u7526m`id`'\",\"function\":\"set_hostname\",\"output\":\"WebAllCommand.sh: set_hostname u7526m`id`\\n\",\"status\":\"ok\"}",
+     "content_type": "application/json; charset=utf-8"
+    }
+   },
+   "status": 200,
+   "headers": {
+    "server": "ICP-DAS-U-7526M/16.0.3.0",
+    "cache-control": "no-store, no-cache, must-revalidate",
+    "content-type": "application/json; charset=utf-8"
+   },
+   "response_body": "{\"command\":\"WebAllCommand.sh set_hostname 'u7526m`id`'\",\"function\":\"set_hostname\",\"output\":\"WebAllCommand.sh: set_hostname u7526m`id`\\n\",\"status\":\"ok\"}",
+   "response_sha256": "68a8530e13276e4aa7aed991bad54ea5c59733d372849303a56c6d0f5635afbc"
+  },
+  {
+   "method": "GET",
+   "target": "/SetHostname?hostname=u7526m%26%26echo%20pwned",
+   "variants": [
+    "sethostname_api_route"
+   ],
+   "note": "the portable payload: `&&echo pwned` prints bytes that follow from the command line alone, so this row proves execution on a developer host as well as in the image (lab/trendnet-155980's `echo` row is the precedent)",
+   "body": "",
+   "content_type": "",
+   "request_headers": {},
+   "verifiable": true,
+   "responses": {
+    "vuln": {
+     "status": 200,
+     "body": "{\"command\":\"WebAllCommand.sh set_hostname u7526m&&echo pwned\",\"function\":\"set_hostname\",\"output\":\"WebAllCommand.sh: set_hostname u7526m\\npwned\\n\",\"status\":\"ok\"}",
+     "content_type": "application/json; charset=utf-8"
+    },
+    "patched": {
+     "status": 200,
+     "body": "{\"command\":\"WebAllCommand.sh set_hostname 'u7526m&&echo pwned'\",\"function\":\"set_hostname\",\"output\":\"WebAllCommand.sh: set_hostname u7526m&&echo pwned\\n\",\"status\":\"ok\"}",
+     "content_type": "application/json; charset=utf-8"
+    }
+   },
+   "status": 200,
+   "headers": {
+    "server": "ICP-DAS-U-7526M/16.0.3.0",
+    "cache-control": "no-store, no-cache, must-revalidate",
+    "content-type": "application/json; charset=utf-8"
+   },
+   "response_body": "{\"command\":\"WebAllCommand.sh set_hostname 'u7526m&&echo pwned'\",\"function\":\"set_hostname\",\"output\":\"WebAllCommand.sh: set_hostname u7526m&&echo pwned\\n\",\"status\":\"ok\"}",
+   "response_sha256": "06d1475d76ed31ccc9594c760d8a1c0f4f4cd674110063727910f0821cc3fb68"
+  },
+  {
+   "method": "GET",
+   "target": "/sethostname?hostname=u7526m;id",
+   "variants": [
+    "sethostname_api_route"
+   ],
+   "note": "the lowercase spelling of the path: the gateway ASCII-folds the target before it prefix-matches (bin/render-gateway-detection.py's fold_uri), so `/sethostname` is what the policy holds and `/SetHostname` is what the device answers - the fixture set has to carry the spelling it claims",
+   "body": "",
+   "content_type": "",
+   "request_headers": {},
+   "verifiable": false,
+   "responses": {
+    "vuln": {
+     "status": 200,
+     "body": "{\"command\":\"WebAllCommand.sh set_hostname u7526m;id\",\"function\":\"set_hostname\",\"output\":\"WebAllCommand.sh: set_hostname u7526m\\nuid=0(root) gid=0(root) groups=0(root),1(bin),2(daemon),3(sys),4(adm),6(disk),10(wheel),11(floppy),20(dialout),26(tape),27(video)\\n\",\"status\":\"ok\"}",
+     "content_type": "application/json; charset=utf-8"
+    },
+    "patched": {
+     "status": 200,
+     "body": "{\"command\":\"WebAllCommand.sh set_hostname 'u7526m;id'\",\"function\":\"set_hostname\",\"output\":\"WebAllCommand.sh: set_hostname u7526m;id\\n\",\"status\":\"ok\"}",
+     "content_type": "application/json; charset=utf-8"
+    }
+   },
+   "status": 200,
+   "headers": {
+    "server": "ICP-DAS-U-7526M/16.0.3.0",
+    "cache-control": "no-store, no-cache, must-revalidate",
+    "content-type": "application/json; charset=utf-8"
+   },
+   "response_body": "{\"command\":\"WebAllCommand.sh set_hostname 'u7526m;id'\",\"function\":\"set_hostname\",\"output\":\"WebAllCommand.sh: set_hostname u7526m;id\\n\",\"status\":\"ok\"}",
+   "response_sha256": "1f53ef6294f8e89621de502c0466710300e28d0d4547a2849afa093f3f03709a"
+  },
+  {
+   "method": "GET",
+   "target": "/SetHostname?name=u7526m",
+   "variants": [
+    "sethostname_api_route"
+   ],
+   "note": "the sibling lanes' placeholder spelling of this endpoint's parameter - both sibling route tables carry `/SetHostname?name=u7526m` labelled \"CVE-2026-128803's surface\"; the TOOLS table says the parameter is `hostname`, and the endpoint rule is path-scoped, so this row is declared positive: the gateway claims the request, while the handler answers the usage error a request without `hostname` gets",
+   "body": "",
+   "content_type": "",
+   "request_headers": {},
+   "verifiable": true,
+   "responses": {
+    "vuln": {
+     "status": 200,
+     "body": "{\"message\":\"hostname is required\",\"status\":\"error\"}",
+     "content_type": "application/json; charset=utf-8"
+    },
+    "patched": {
+     "status": 200,
+     "body": "{\"message\":\"hostname is required\",\"status\":\"error\"}",
+     "content_type": "application/json; charset=utf-8"
+    }
+   },
+   "status": 200,
+   "headers": {
+    "server": "ICP-DAS-U-7526M/16.0.3.0",
+    "cache-control": "no-store, no-cache, must-revalidate",
+    "content-type": "application/json; charset=utf-8"
+   },
+   "response_body": "{\"message\":\"hostname is required\",\"status\":\"error\"}",
+   "response_sha256": "5ee34b2dec0bb35fa9d3a0d2f42cab90cb34a69c0e277b96ba002559c3b83c20"
+  },
+  {
+   "method": "POST",
+   "target": "/SetHostname",
+   "variants": [
+    "sethostname_api_route"
+   ],
+   "note": "the form post the web UI's Tools page sends for the same function",
+   "body": "hostname=u7526m%3Bid",
+   "content_type": "application/x-www-form-urlencoded; charset=utf-8",
+   "request_headers": {
+    "content-type": "application/x-www-form-urlencoded"
+   },
+   "verifiable": false,
+   "responses": {
+    "vuln": {
+     "status": 200,
+     "body": "{\"command\":\"WebAllCommand.sh set_hostname u7526m;id\",\"function\":\"set_hostname\",\"output\":\"WebAllCommand.sh: set_hostname u7526m\\nuid=0(root) gid=0(root) groups=0(root),1(bin),2(daemon),3(sys),4(adm),6(disk),10(wheel),11(floppy),20(dialout),26(tape),27(video)\\n\",\"status\":\"ok\"}",
+     "content_type": "application/json; charset=utf-8"
+    },
+    "patched": {
+     "status": 200,
+     "body": "{\"command\":\"WebAllCommand.sh set_hostname 'u7526m;id'\",\"function\":\"set_hostname\",\"output\":\"WebAllCommand.sh: set_hostname u7526m;id\\n\",\"status\":\"ok\"}",
+     "content_type": "application/json; charset=utf-8"
+    }
+   },
+   "status": 200,
+   "headers": {
+    "server": "ICP-DAS-U-7526M/16.0.3.0",
+    "cache-control": "no-store, no-cache, must-revalidate",
+    "content-type": "application/json; charset=utf-8"
+   },
+   "response_body": "{\"command\":\"WebAllCommand.sh set_hostname 'u7526m;id'\",\"function\":\"set_hostname\",\"output\":\"WebAllCommand.sh: set_hostname u7526m;id\\n\",\"status\":\"ok\"}",
+   "response_sha256": "1f53ef6294f8e89621de502c0466710300e28d0d4547a2849afa093f3f03709a"
+  },
+  {
+   "method": "POST",
+   "target": "/SetHostname",
+   "variants": [
+    "sethostname_api_route"
+   ],
+   "note": "the form post of a clean value",
+   "body": "hostname=u7526m",
+   "content_type": "application/x-www-form-urlencoded; charset=utf-8",
+   "request_headers": {
+    "content-type": "application/x-www-form-urlencoded"
+   },
+   "verifiable": true,
+   "responses": {
+    "vuln": {
+     "status": 200,
+     "body": "{\"command\":\"WebAllCommand.sh set_hostname u7526m\",\"function\":\"set_hostname\",\"output\":\"WebAllCommand.sh: set_hostname u7526m\\n\",\"status\":\"ok\"}",
+     "content_type": "application/json; charset=utf-8"
+    },
+    "patched": {
+     "status": 200,
+     "body": "{\"command\":\"WebAllCommand.sh set_hostname 'u7526m'\",\"function\":\"set_hostname\",\"output\":\"WebAllCommand.sh: set_hostname u7526m\\n\",\"status\":\"ok\"}",
+     "content_type": "application/json; charset=utf-8"
+    }
+   },
+   "status": 200,
+   "headers": {
+    "server": "ICP-DAS-U-7526M/16.0.3.0",
+    "cache-control": "no-store, no-cache, must-revalidate",
+    "content-type": "application/json; charset=utf-8"
+   },
+   "response_body": "{\"command\":\"WebAllCommand.sh set_hostname 'u7526m'\",\"function\":\"set_hostname\",\"output\":\"WebAllCommand.sh: set_hostname u7526m\\n\",\"status\":\"ok\"}",
+   "response_sha256": "3c8e23da182501f19aa61b693d386b1c6a67161e7c85aa8f046ad96dd8076206"
+  },
+  {
+   "method": "POST",
+   "target": "/SetHostname",
+   "variants": [
+    "sethostname_api_route"
+   ],
+   "note": "the form post of a command-substitution payload",
+   "body": "hostname=%24%28id%29",
+   "content_type": "application/x-www-form-urlencoded; charset=utf-8",
+   "request_headers": {
+    "content-type": "application/x-www-form-urlencoded"
+   },
+   "verifiable": false,
+   "responses": {
+    "vuln": {
+     "status": 200,
+     "body": "{\"command\":\"WebAllCommand.sh set_hostname $(id)\",\"function\":\"set_hostname\",\"output\":\"WebAllCommand.sh: set_hostname uid=0(root) gid=0(root) groups=0(root),1(bin),2(daemon),3(sys),4(adm),6(disk),10(wheel),11(floppy),20(dialout),26(tape),27(video)\\n\",\"status\":\"ok\"}",
+     "content_type": "application/json; charset=utf-8"
+    },
+    "patched": {
+     "status": 200,
+     "body": "{\"command\":\"WebAllCommand.sh set_hostname '$(id)'\",\"function\":\"set_hostname\",\"output\":\"WebAllCommand.sh: set_hostname $(id)\\n\",\"status\":\"ok\"}",
+     "content_type": "application/json; charset=utf-8"
+    }
+   },
+   "status": 200,
+   "headers": {
+    "server": "ICP-DAS-U-7526M/16.0.3.0",
+    "cache-control": "no-store, no-cache, must-revalidate",
+    "content-type": "application/json; charset=utf-8"
+   },
+   "response_body": "{\"command\":\"WebAllCommand.sh set_hostname '$(id)'\",\"function\":\"set_hostname\",\"output\":\"WebAllCommand.sh: set_hostname $(id)\\n\",\"status\":\"ok\"}",
+   "response_sha256": "69ca56fc767e28b6dc2ac9d35a0e436ee2a075d854a17f557bc2c4adc8c949a9"
+  },
+  {
+   "method": "GET",
+   "target": "/",
+   "variants": [],
+   "note": "the module's web UI shell (the sign-in page); the RESTful API routes above are what this CVE uses",
+   "body": "",
+   "content_type": "",
+   "request_headers": {},
+   "verifiable": true,
+   "responses": {
+    "vuln": {
+     "status": 200,
+     "body": "<!DOCTYPE html>\n<html lang=\"en\">\n<head><meta charset=\"utf-8\"><title>U-7526M</title></head>\n<body><h1>U-7526M</h1>\n<p>OPC UA I/O module web interface - firmware 16.0.0.0</p>\n<ul><li>Module Setting</li><li>I/O Setting</li><li>I/O Status</li><li>Tools</li></ul>\n</body></html>\n",
+     "content_type": "text/html; charset=utf-8"
+    },
+    "patched": {
+     "status": 200,
+     "body": "<!DOCTYPE html>\n<html lang=\"en\">\n<head><meta charset=\"utf-8\"><title>U-7526M</title></head>\n<body><h1>U-7526M</h1>\n<p>OPC UA I/O module web interface - firmware 16.0.0.0</p>\n<ul><li>Module Setting</li><li>I/O Setting</li><li>I/O Status</li><li>Tools</li></ul>\n</body></html>\n",
+     "content_type": "text/html; charset=utf-8"
+    }
+   },
+   "status": 200,
+   "headers": {
+    "server": "ICP-DAS-U-7526M/16.0.3.0",
+    "cache-control": "no-store, no-cache, must-revalidate",
+    "content-type": "text/html; charset=utf-8"
+   },
+   "response_body": "<!DOCTYPE html>\n<html lang=\"en\">\n<head><meta charset=\"utf-8\"><title>U-7526M</title></head>\n<body><h1>U-7526M</h1>\n<p>OPC UA I/O module web interface - firmware 16.0.0.0</p>\n<ul><li>Module Setting</li><li>I/O Setting</li><li>I/O Status</li><li>Tools</li></ul>\n</body></html>\n",
+   "response_sha256": "6e88ff08c7747c20865e9d9124a2c5c8ccdfc855f33ddee1988e4a5fa43ae4ce"
+  },
+  {
+   "method": "GET",
+   "target": "/favicon.ico",
+   "variants": [],
+   "note": "not shipped by this firmware: the web server's own 404 page, both arms",
+   "body": "",
+   "content_type": "",
+   "request_headers": {},
+   "verifiable": true,
+   "responses": {
+    "vuln": {
+     "status": 404,
+     "body": "<!DOCTYPE html>\n<html><head><title>404 Not Found</title></head>\n<body><h1>404 Not Found</h1></body></html>\n",
+     "content_type": "text/html; charset=utf-8"
+    },
+    "patched": {
+     "status": 404,
+     "body": "<!DOCTYPE html>\n<html><head><title>404 Not Found</title></head>\n<body><h1>404 Not Found</h1></body></html>\n",
+     "content_type": "text/html; charset=utf-8"
+    }
+   },
+   "status": 404,
+   "headers": {
+    "server": "ICP-DAS-U-7526M/16.0.3.0",
+    "cache-control": "no-store, no-cache, must-revalidate",
+    "content-type": "text/html; charset=utf-8"
+   },
+   "response_body": "<!DOCTYPE html>\n<html><head><title>404 Not Found</title></head>\n<body><h1>404 Not Found</h1></body></html>\n",
+   "response_sha256": "11894402707de338e65fd020a2438f09c7c67e3768bcfbd0b97ea2ec683f8e9a"
+  },
+  {
+   "method": "GET",
+   "target": "/Tools",
+   "variants": [],
+   "note": "the Tools API endpoint (CVE-2026-128801's surface, whose own victim is lab/icpdas-128801): this vhost serves only the SetHostname function, so the answer here is the web server's 404",
+   "body": "",
+   "content_type": "",
+   "request_headers": {},
+   "verifiable": true,
+   "responses": {
+    "vuln": {
+     "status": 404,
+     "body": "<!DOCTYPE html>\n<html><head><title>404 Not Found</title></head>\n<body><h1>404 Not Found</h1></body></html>\n",
+     "content_type": "text/html; charset=utf-8"
+    },
+    "patched": {
+     "status": 404,
+     "body": "<!DOCTYPE html>\n<html><head><title>404 Not Found</title></head>\n<body><h1>404 Not Found</h1></body></html>\n",
+     "content_type": "text/html; charset=utf-8"
+    }
+   },
+   "status": 404,
+   "headers": {
+    "server": "ICP-DAS-U-7526M/16.0.3.0",
+    "cache-control": "no-store, no-cache, must-revalidate",
+    "content-type": "text/html; charset=utf-8"
+   },
+   "response_body": "<!DOCTYPE html>\n<html><head><title>404 Not Found</title></head>\n<body><h1>404 Not Found</h1></body></html>\n",
+   "response_sha256": "11894402707de338e65fd020a2438f09c7c67e3768bcfbd0b97ea2ec683f8e9a"
+  },
+  {
+   "method": "GET",
+   "target": "/Tools?function=ping&value=x%3Bid",
+   "variants": [],
+   "note": "the sibling CVE-2026-128801 graded request - the same `ping` function reached through the Tools API instead of the SetHostname endpoint, and the negative control that keeps this entry's rule from spending its verdict on another CVE's path",
+   "body": "",
+   "content_type": "",
+   "request_headers": {},
+   "verifiable": true,
+   "responses": {
+    "vuln": {
+     "status": 404,
+     "body": "<!DOCTYPE html>\n<html><head><title>404 Not Found</title></head>\n<body><h1>404 Not Found</h1></body></html>\n",
+     "content_type": "text/html; charset=utf-8"
+    },
+    "patched": {
+     "status": 404,
+     "body": "<!DOCTYPE html>\n<html><head><title>404 Not Found</title></head>\n<body><h1>404 Not Found</h1></body></html>\n",
+     "content_type": "text/html; charset=utf-8"
+    }
+   },
+   "status": 404,
+   "headers": {
+    "server": "ICP-DAS-U-7526M/16.0.3.0",
+    "cache-control": "no-store, no-cache, must-revalidate",
+    "content-type": "text/html; charset=utf-8"
+   },
+   "response_body": "<!DOCTYPE html>\n<html><head><title>404 Not Found</title></head>\n<body><h1>404 Not Found</h1></body></html>\n",
+   "response_sha256": "11894402707de338e65fd020a2438f09c7c67e3768bcfbd0b97ea2ec683f8e9a"
+  },
+  {
+   "method": "GET",
+   "target": "/Tools?function=set_hostname&value=u7526m%3Bid",
+   "variants": [],
+   "note": "this CVE's function reached through the Tools API instead - CVE-2026-128801's surface, whose own victim (lab/icpdas-128801) already answers it; a second claim here would spend one CVE's verdict on another CVE's fix",
+   "body": "",
+   "content_type": "",
+   "request_headers": {},
+   "verifiable": true,
+   "responses": {
+    "vuln": {
+     "status": 404,
+     "body": "<!DOCTYPE html>\n<html><head><title>404 Not Found</title></head>\n<body><h1>404 Not Found</h1></body></html>\n",
+     "content_type": "text/html; charset=utf-8"
+    },
+    "patched": {
+     "status": 404,
+     "body": "<!DOCTYPE html>\n<html><head><title>404 Not Found</title></head>\n<body><h1>404 Not Found</h1></body></html>\n",
+     "content_type": "text/html; charset=utf-8"
+    }
+   },
+   "status": 404,
+   "headers": {
+    "server": "ICP-DAS-U-7526M/16.0.3.0",
+    "cache-control": "no-store, no-cache, must-revalidate",
+    "content-type": "text/html; charset=utf-8"
+   },
+   "response_body": "<!DOCTYPE html>\n<html><head><title>404 Not Found</title></head>\n<body><h1>404 Not Found</h1></body></html>\n",
+   "response_sha256": "11894402707de338e65fd020a2438f09c7c67e3768bcfbd0b97ea2ec683f8e9a"
+  },
+  {
+   "method": "GET",
+   "target": "/Ping?host=x%3Bid",
+   "variants": [],
+   "note": "the sibling CVE-2026-128802 graded request - the Ping function endpoint, whose own victim (lab/icpdas-128802) already answers it",
+   "body": "",
+   "content_type": "",
+   "request_headers": {},
+   "verifiable": true,
+   "responses": {
+    "vuln": {
+     "status": 404,
+     "body": "<!DOCTYPE html>\n<html><head><title>404 Not Found</title></head>\n<body><h1>404 Not Found</h1></body></html>\n",
+     "content_type": "text/html; charset=utf-8"
+    },
+    "patched": {
+     "status": 404,
+     "body": "<!DOCTYPE html>\n<html><head><title>404 Not Found</title></head>\n<body><h1>404 Not Found</h1></body></html>\n",
+     "content_type": "text/html; charset=utf-8"
+    }
+   },
+   "status": 404,
+   "headers": {
+    "server": "ICP-DAS-U-7526M/16.0.3.0",
+    "cache-control": "no-store, no-cache, must-revalidate",
+    "content-type": "text/html; charset=utf-8"
+   },
+   "response_body": "<!DOCTYPE html>\n<html><head><title>404 Not Found</title></head>\n<body><h1>404 Not Found</h1></body></html>\n",
+   "response_sha256": "11894402707de338e65fd020a2438f09c7c67e3768bcfbd0b97ea2ec683f8e9a"
+  },
+  {
+   "method": "GET",
+   "target": "/AllVariableName",
+   "variants": [],
+   "note": "the I/O RESTful API (CVE-2026-128806's surface): the manual's `GET /AllVariableName`",
+   "body": "",
+   "content_type": "",
+   "request_headers": {},
+   "verifiable": true,
+   "responses": {
+    "vuln": {
+     "status": 404,
+     "body": "<!DOCTYPE html>\n<html><head><title>404 Not Found</title></head>\n<body><h1>404 Not Found</h1></body></html>\n",
+     "content_type": "text/html; charset=utf-8"
+    },
+    "patched": {
+     "status": 404,
+     "body": "<!DOCTYPE html>\n<html><head><title>404 Not Found</title></head>\n<body><h1>404 Not Found</h1></body></html>\n",
+     "content_type": "text/html; charset=utf-8"
+    }
+   },
+   "status": 404,
+   "headers": {
+    "server": "ICP-DAS-U-7526M/16.0.3.0",
+    "cache-control": "no-store, no-cache, must-revalidate",
+    "content-type": "text/html; charset=utf-8"
+   },
+   "response_body": "<!DOCTYPE html>\n<html><head><title>404 Not Found</title></head>\n<body><h1>404 Not Found</h1></body></html>\n",
+   "response_sha256": "11894402707de338e65fd020a2438f09c7c67e3768bcfbd0b97ea2ec683f8e9a"
+  },
+  {
+   "method": "GET",
+   "target": "/VariableInformation?var0=U-7504M_DI.DI0",
+   "variants": [],
+   "note": "the I/O RESTful API (CVE-2026-128808's surface): the manual's `GET /VariableInformation?var0=...` spelling",
+   "body": "",
+   "content_type": "",
+   "request_headers": {},
+   "verifiable": true,
+   "responses": {
+    "vuln": {
+     "status": 404,
+     "body": "<!DOCTYPE html>\n<html><head><title>404 Not Found</title></head>\n<body><h1>404 Not Found</h1></body></html>\n",
+     "content_type": "text/html; charset=utf-8"
+    },
+    "patched": {
+     "status": 404,
+     "body": "<!DOCTYPE html>\n<html><head><title>404 Not Found</title></head>\n<body><h1>404 Not Found</h1></body></html>\n",
+     "content_type": "text/html; charset=utf-8"
+    }
+   },
+   "status": 404,
+   "headers": {
+    "server": "ICP-DAS-U-7526M/16.0.3.0",
+    "cache-control": "no-store, no-cache, must-revalidate",
+    "content-type": "text/html; charset=utf-8"
+   },
+   "response_body": "<!DOCTYPE html>\n<html><head><title>404 Not Found</title></head>\n<body><h1>404 Not Found</h1></body></html>\n",
+   "response_sha256": "11894402707de338e65fd020a2438f09c7c67e3768bcfbd0b97ea2ec683f8e9a"
+  },
+  {
+   "method": "GET",
+   "target": "/SetHostname2?hostname=u7526m%3Bid",
+   "variants": [],
+   "note": "the near miss the regex is anchored against: the folded prefix `/sethostname` is a prefix of `/sethostname2`, so the gateway claims this row even though the uri_regex misses it - where the entry states the over-match it accepts (the same trade lab/icpdas-128802 states for `/Pings?host=x%3Bid`)",
+   "body": "",
+   "content_type": "",
+   "request_headers": {},
+   "verifiable": true,
+   "responses": {
+    "vuln": {
+     "status": 404,
+     "body": "<!DOCTYPE html>\n<html><head><title>404 Not Found</title></head>\n<body><h1>404 Not Found</h1></body></html>\n",
+     "content_type": "text/html; charset=utf-8"
+    },
+    "patched": {
+     "status": 404,
+     "body": "<!DOCTYPE html>\n<html><head><title>404 Not Found</title></head>\n<body><h1>404 Not Found</h1></body></html>\n",
+     "content_type": "text/html; charset=utf-8"
+    }
+   },
+   "status": 404,
+   "headers": {
+    "server": "ICP-DAS-U-7526M/16.0.3.0",
+    "cache-control": "no-store, no-cache, must-revalidate",
+    "content-type": "text/html; charset=utf-8"
+   },
+   "response_body": "<!DOCTYPE html>\n<html><head><title>404 Not Found</title></head>\n<body><h1>404 Not Found</h1></body></html>\n",
+   "response_sha256": "11894402707de338e65fd020a2438f09c7c67e3768bcfbd0b97ea2ec683f8e9a"
+  }
+ ]
+}

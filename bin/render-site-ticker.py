@@ -140,7 +140,7 @@ def items(rows, hidden=False):
             '<span class="tick-cve">%s</span>'
             '<span class="tick-title">%s</span>'
             '<span class="tick-verdict %s">%s</span>'
-            % (escape(cve), escape(short(title)), "neutralized" if verdict == "neutralized" else "",
+            % (escape(cve), code_spans(escape(short(title))), "neutralized" if verdict == "neutralized" else "",
                escape(verdict)))
         if hidden:
             rendered.append("</li>")
@@ -153,6 +153,31 @@ def escape(text):
     """Escape the five characters that matter in HTML text content."""
     return (text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
             .replace('"', "&quot;").replace("'", "&#39;"))
+
+
+def code_spans(text):
+    """Render `x` spans as <code>x</code>, and drop a backtick that has no partner.
+
+    Ledger titles are prose written in markdown by whoever proved the CVE, and markdown does not
+    render inside the HTML this script emits: escape() has no entity for the backtick, so a title's
+    spans reached the public page as literal characters - twelve of them across the two ICP DAS cards
+    alone. Feed this ESCAPED text, never the raw title, so the tags it inserts are the only markup and
+    the title cannot contribute any. A ticker title is truncated to 88 characters and can end inside a
+    span, which is why the unpaired case drops the backtick instead of shipping an unclosed <code>.
+    """
+    out, i = [], 0
+    while i < len(text):
+        if text[i] != "`":
+            out.append(text[i])
+            i += 1
+            continue
+        end = text.find("`", i + 1)
+        if end < 0:
+            out.append(text[i + 1:])
+            break
+        out.append("<code>%s</code>" % text[i + 1:end])
+        i = end + 1
+    return "".join(out)
 
 
 VERDICT_NOTES = {
@@ -192,7 +217,7 @@ def modals(rows, ledger=None):
             '<a class="tick-close" href="#coverage" aria-label="Close">×</a>',
             '<p class="eyebrow">%s</p>' % escape(verdict),
             '<h3 id="%s-h">%s</h3>' % (anchor, escape(cve)),
-            '<p class="tick-modal-title">%s</p>' % escape(title),
+            '<p class="tick-modal-title">%s</p>' % code_spans(escape(title)),
             '<p class="finetext">%s</p>' % escape(VERDICT_NOTES.get(verdict, "")),
             '<dl class="tick-facts"><dt>Layer</dt><dd>%s</dd><dt>Added</dt><dd>%s</dd></dl>'
             % (escape(layer_of(cve, ledger)), escape(date or "recorded")),
