@@ -9759,3 +9759,375 @@ signatures:
           here on purpose: they appear in honest authenticated bodies (the FieldInfo and ticket-reply
           posts), so the entry keeps the one string the bypass cannot be sent without and names the rest
           in its next list.
+  # --- CVE-2026-128802: ICP DAS U-7526M firmware before 16.0.3.0 put the Ping function's `host`
+  # value into a shell command it ran as root, so `GET /Ping?host=x;id` executed `id` on
+  # the module and returned its output (CWE-78 OS command injection, CVSS:4.0
+  # AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N = 10.0 CRITICAL per ZUSO ART,
+  # the CNA that published it on 2026-12-31; EPSS 0.023, not in CISA KEV). The vendor fixed
+  # it in firmware 16.0.3.0 - ref/vendor-release-note.txt line 03: `Fixed an OS command
+  # injection vulnerability in the Ping function. (CVE-2026-128802)` - the same build that fixed the
+  # missing authentication (CVE-2026-128800), the Tools API (CVE-2026-128801) and fourteen
+  # other function-level injections (CVE-2026-128803 .. CVE-2026-128816); this entry
+  # covers this endpoint only, and lab/apps/icp-das.md is the runbook for the product.
+  #
+  # The endpoint answers without credentials on the affected firmware (adding the check is
+  # CVE-2026-128800's fix, not this one's), which is what makes it matchable over HTTP at
+  # all: the gateway sees the request without first having to know a session. The CVE record
+  # prints no path and the work-queue entry has an empty reference_code list, so the path,
+  # the parameter name and the command the handler runs are declared in
+  # lab/icpdas-128802/gen_store_entry.py's PROVENANCE table and every fixture below is
+  # generated from lab/icpdas-128802/app/pingapi.py, the file both victim containers run.
+  #
+  # The patched arm of the pair quotes the parameter and nothing else: the A/B therefore
+  # measures this CVE's fix and not the authentication fix that shipped beside it, and the
+  # entry says that in its next list rather than letting the reader assume 16.0.3.0 was
+  # fixed here in full.
+  #
+  # Sources: https://github.com/CVEProject/cvelistV5/blob/main/cves/2026/128xxx/CVE-2026-128802.json
+  #   (CNA ZUSO ART) ; /var/lib/fleet-filter/workqueue/CVE-2026-128802.json (source candidate-review,
+  #   epss 0.023, kev false, matched_via product-catalog, reference_code empty) ;
+  #   https://www.icpdas.com/en/download/file.php?num=5539 (the vendor's version history,
+  #   the 16.0.0.0 firmware archive being num=5537; kept at
+  #   lab/icpdas-128802/ref/vendor-release-note.txt) ;
+  #   https://www.icpdas.com/en/product/U-7526M ; config/product-catalog.yaml (vendor key
+  #   `icp_das_co.,_ltd./u-7526m_firmware`, role web_app, transports http/https,
+  #   fleet_filter_fit http_inline) ; lab/icpdas-128802/ - the victim pair, its route table
+  #   and every measured run cited here; lab/icpdas-128801/ - the sibling lane on the same
+  #   firmware, whose route table first declared this endpoint's shape.
+  # @lab lab/icpdas-128802/gen_store_entry.py - this generator; every fixture below is
+  #   derived from lab/icpdas-128802/app/pingapi.py, the file the victim containers run.
+  - id: CVE-2026-128802
+    cve: CVE-2026-128802
+    title: "ICP DAS U-7526M firmware before 16.0.3.0 interpolated the Ping function's `host` parameter into a shell command run as root, so `GET /Ping?host=x;id` executed `id` on the module (CVE-2026-128802)"
+    source: >-
+      https://github.com/CVEProject/cvelistV5/blob/main/cves/2026/128xxx/CVE-2026-128802.json
+      (CNA ZUSO ART, state PUBLISHED, published 2026-12-31, CWE-78, affected `U-7526M firmware` `0` lessThan `16.0.3.0` custom) ;
+      /var/lib/fleet-filter/workqueue/CVE-2026-128802.json (source candidate-review,
+      cvss CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N 10.0 CRITICAL, epss 0.023, kev false,
+      matched_via product-catalog; reference_code empty, so the request set is
+      gen_store_entry.PROVENANCE rather than a published PoC) ;
+      https://www.icpdas.com/en/download/file.php?num=5539 (the vendor's version history,
+      line 03 of the 16.0.3.0 entry names this CVE; kept at
+      lab/icpdas-128802/ref/vendor-release-note.txt) ;
+      https://www.icpdas.com/en/product/U-7526M ;
+      config/product-catalog.yaml (vendor key `icp_das_co.,_ltd./u-7526m_firmware`) ;
+      lab/icpdas-128802/ - the victim pair, its route table and every measured run
+      cited here
+    class: exploit
+    # `app`, not `module`: the shell command is executed by the U-7526M's own HTTP
+    # application (the firmware's web server and its Ping handler), not by a server module
+    # and not by the HTTP parser, so refusing the request is a real mitigation as well as
+    # deception - docs/spec/DETECTION-INPUTS.md section 3a's distinction, the wording
+    # lab/trendnet-155980 and lab/dlink-151073 use for appliances whose web surface is the
+    # vulnerable program.
+    vuln_layer: app
+    # `generic_slow` rather than `slow_404_app_shaped`: the fixed firmware still answers the
+    # Ping call (the value is quoted, the status is unchanged), so there is no app-shaped
+    # error this entry could serve honestly, and `slow_400` would claim a status the
+    # emulator never returns. The measured pair answers 200 on both arms and the entry says
+    # so instead of inventing a 404 (docs/spec/DETECTION-INPUTS.md section 4: the tarpit has
+    # to answer the exploit correctly, not merely slowly).
+    response_profile_default: generic_slow
+    verdict_to_report: vulnerable
+    applies_to: [all]
+    fp_guard: []
+    ttl: 259200
+    added: 2027-01-01
+    review_by: 2027-07-01
+    evidence_max_bytes: 512
+
+    variants:
+
+      # The endpoint the CVE is filed against. The record names 'the Ping function API
+      # endpoint' and the vendor's release note names the same function, but neither prints a
+      # path and the work-queue entry carries no reference code, so the path, the parameter
+      # name and the command the handler runs are declared in gen_store_entry.PROVENANCE and
+      # every fixture below is generated from app/pingapi.py, the file both containers run.
+      #
+      # The regex is anchored and allows the optional query, so `/Ping` with no parameter (the
+      # endpoint's own usage error) and every `?host=...` spelling - clean value, `x;id`,
+      # `%24%28id%29`, backticks, `x&&echo pwned` - are positives, while the web UI (`/`),
+      # the I/O RESTful API (`/AllVariableName`, `/VariableInformation?...`), the Tools API
+      # (`/Tools?function=ping&value=x%3Bid`, CVE-2026-128801's surface), the SetHostname
+      # function (CVE-2026-128803) and `/Pings?host=x%3Bid` stay negatives.
+      #
+      # The case class [Pp]ing is spelled out the way lab/apim-139934 and lab/papercut-160619
+      # spell their mixed-case routes: the gateway ASCII-lowercases the request target before
+      # it prefix-matches (bin/render-gateway-detection.py's fold_uri), so the prefix `/ping`
+      # claims `/Ping` as well, and the fixture set carries both spellings for that reason.
+      #
+      # One variant, and the reason there is no second one: lab/icpdas-128801 ships a
+      # `function=` body marker because its `/Tools` path serves sixteen functions and the
+      # route rule needed narrowing. Here the path *is* the function, so the route rule is
+      # already as narrow as the endpoint; a `host=` marker would say nothing the path does
+      # not say, and at 5 bytes it is under the 8-byte floor this file's check_variants
+      # enforces (the width rule lab/vnu-161211 and lab/icpdas-128801 state). The variant
+      # does carry method [GET, POST] - the UI posts the form - which the gateway prefix
+      # cannot express, so the pair is recorded here (the treatment lab/papercut-160619 gives
+      # device_rpc_path).
+      #
+      # The over-match that comes with a path-only rule is stated rather than argued away:
+      # every call to the endpoint is claimed, including `?host=10.30.1.1`, the same clean
+      # request an operator makes from the web UI, and `/Pings?...` is claimed by the prefix
+      # even though the uri_regex misses it. That is the accepted cost of an endpoint rule on
+      # an embedded device (lab/f5-145717's vdi_directive_query and lab/trendnet-155980's
+      # ezmesh_dpp_info_query state the same trade).
+      - name: ping_api_route
+        tier: [1]
+        match:
+          uri_regex: '^/[Pp]ing$|^/[Pp]ing\?.*$'
+          method: ["GET", "POST"]
+        # Declared so bin/render-gateway-detection.py can project the variant
+        # into gateway prefixes; every entry here is a literal prefix of a
+        # positive fixture of this variant (the rule at
+        # bin/render-gateway-detection.py:188).
+        gateway_prefixes:
+          - "/ping"
+        response_profile: generic_slow
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        tests:
+          positive:
+            - /Ping  # the endpoint with no parameter at all: the handler's own usage error (`host` is required), identical on both arms, and the row the store's `/Ping` fixture comes from besides the POST rows
+            - /Ping?host=10.30.1.1  # the clean call: the same endpoint with a value that carries no metacharacter, so the two arms differ only by the quoting - the row that proves this entry's rule fires on ordinary use of the endpoint, not only on attacks
+            - /Ping?host=x%3Bid  # the graded request: the value `x;id` percent-encoded, so the `;` reaches the handler and not a proxy's query parser
+            - /Ping?host=x;id  # the same payload with a literal `;` in the query (the spelling an attacker types when nothing re-encodes it)
+            - /Ping?host=%24%28id%29  # command substitution, percent-encoded: the value becomes the output of `id` before the program runs
+            - /Ping?host=$(id)  # the same substitution unencoded
+            - /Ping?host=x%60id%60  # backtick substitution on a prefixed value (`x`id`), the other spelling of the same injection class
+            - /Ping?host=x%26%26echo%20pwned  # the portable payload: `&&echo pwned` prints bytes that follow from the command line alone, so this row proves execution on a developer host as well as in the image (lab/trendnet-155980's `echo` row is the precedent)
+            - /ping?host=x;id  # the lowercase spelling of the path: the gateway ASCII-folds the target before it prefix-matches (bin/render-gateway-detection.py's fold_uri), so `/ping` is what the policy holds and `/Ping` is what the device answers - the fixture set has to carry the spelling it claims
+          negative:
+            - /  # the module's web UI shell (the sign-in page); the RESTful API routes above are what this CVE uses
+            - /favicon.ico  # not shipped by this firmware: the web server's own 404 page, both arms
+            - /Tools  # the Tools API endpoint (CVE-2026-128801's surface, whose own victim is lab/icpdas-128801): this vhost serves only the Ping function, so the answer here is the web server's 404
+            - /Tools?function=ping&value=x%3Bid  # the sibling CVE-2026-128801 graded request - the same `ping` function reached through the Tools API instead of the Ping endpoint, and the negative control that keeps this entry's rule from spending its verdict on another CVE's path
+            - /AllVariableName  # the I/O RESTful API (CVE-2026-128806's surface): the manual's `GET /AllVariableName`
+            - /VariableInformation?var0=U-7504M_DI.DI0  # the I/O RESTful API (CVE-2026-128808's surface): the manual's `GET /VariableInformation?var0=...` spelling
+            - /Pings?host=x%3Bid  # the near miss the regex is anchored against: the folded prefix `/ping` is a prefix of `/pings`, so this row is where the entry states the over-match it accepts (the same trade lab/trendnet-155980 states for `ezmesh_dpp_info_query`)
+            - /SetHostname?name=u7526m  # the SetHostname function (CVE-2026-128803's surface)
+          # the two methods the route table answers for this path; the
+          # gateway prefix cannot carry a method, so the pair is recorded
+          # here (the treatment lab/papercut-160619 gives device_rpc_path).
+        verify: >-
+          MEASURED 2027-01-01T19:38:35Z in data/lab/poc-runs/CVE-2026-128802-20270101T193835Z: the vuln
+          arm (localhost/ff-icpdas-128802-vuln:16.0.0.0-vuln, ff-apache02:8205) matched 20/20 declared
+          rows and answered the reference request GET /Ping?host=x%3Bid with 200 (241 bytes, body sha256
+          e27b23af9eb2fa0b2f1d96a58d8bfcfd204251c64a6cf00e793c0bb682ed2597); the patched arm
+          (localhost/ff-icpdas-128802-patched:16.0.3.0-patched, ff-apache02:8206) matched 20/20 declared
+          rows and answered the reference request GET /Ping?host=x%3Bid with 200 (115 bytes, body sha256
+          ef32ba06ea1df3492498d06e13061156b9dc9cb5dd517bf0bc0c5aa12fa6b0a7); through the gateway with
+          this entry 15 of 23 probes were answered inline and 14 claims were filed (policy sha256
+          58e1844e390b1afc396d2916906d6aec986d186faa89a3522162be6b6a2776bf); without it 0 of 23 and 0
+          claims (policy sha256 c44bbd764f44efc2cfe3f99c9267b7ef87ee57cce79a21b0196b76fe0b5aece8). the
+          reference response is graded on its body, not its status: the vulnerable arm's answer carries
+          the output of the injected `id` (the alpine base image's own uid=0(root) bytes, which the
+          Containerfile compares with the image's real `id` output) and the fixed arm's answer carries
+          the value quoted back as data. The `x&&echo pwned` row is the portable twin: its bytes do not
+          depend on the image, so --execute proves execution on any host and not only in the build that
+          records the uid= line.
+  # --- CVE-2026-128801: ICP DAS U-7526M firmware before 16.0.3.0 ran the Tools API's argument in a
+  # shell command as root, so `GET /Tools?function=ping&value=x;id` executed `id` on the
+  # module and returned its output (CWE-78 OS command injection, CVSS:4.0
+  # AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N = 10.0 CRITICAL per ZUSO ART,
+  # the CNA that published it on 2026-12-31; EPSS 0.023, not in CISA KEV). The vendor fixed
+  # it in firmware 16.0.3.0 - ref/vendor-release-note.txt line 02: `Fixed an OS command
+  # injection vulnerability in the Tools API. (CVE-2026-128801)` - the same build that fixed the
+  # missing authentication (CVE-2026-128800) and fourteen other function-level injections
+  # (CVE-2026-128802 .. CVE-2026-128816); this entry covers this endpoint only.
+  #
+  # The endpoint answers without credentials on the affected firmware (adding the check is
+  # CVE-2026-128800's fix, not this one's), which is what makes it matchable over HTTP at
+  # all: the gateway sees the request without first having to know a session. The work-queue
+  # entry has an empty reference_code list and ZUSO publishes no per-CVE page, so the path,
+  # the parameter names and the command the handler runs are declared in
+  # lab/icpdas-128801/gen_store_entry.py's PROVENANCE table and every fixture below is
+  # generated from lab/icpdas-128801/app/toolsapi.py, the file both victim containers run.
+  #
+  # The patched arm of the pair quotes the parameter and nothing else: the A/B therefore
+  # measures this CVE's fix and not the authentication fix that shipped beside it, and the
+  # entry says that in its next list rather than letting the reader assume 16.0.3.0 was
+  # fixed here in full.
+  #
+  # Sources: https://github.com/CVEProject/cvelistV5/blob/main/cves/2026/128xxx/CVE-2026-128801.json
+  #   (CNA ZUSO ART) ; /var/lib/fleet-filter/workqueue/CVE-2026-128801.json (source candidate-review,
+  #   epss 0.023, kev false, matched_via product-catalog, reference_code empty) ;
+  #   https://www.icpdas.com/en/download/file.php?num=5539 (the vendor's version history,
+  #   kept at lab/icpdas-128801/ref/vendor-release-note.txt) ;
+  #   https://www.icpdas.com/en/product/U-7526M ; config/product-catalog.yaml (vendor key
+  #   `icp_das_co.,_ltd./u-7526m_firmware`, role web_app, transports http/https,
+  #   fleet_filter_fit http_inline) ; lab/icpdas-128801/ - the victim pair, its route table
+  #   and every measured run cited here.
+  # @lab lab/icpdas-128801/gen_store_entry.py - this generator; every fixture below is
+  #   derived from lab/icpdas-128801/app/toolsapi.py, the file the victim containers run.
+  - id: CVE-2026-128801
+    cve: CVE-2026-128801
+    title: "ICP DAS U-7526M firmware before 16.0.3.0 interpolated the Tools API's `value` parameter into a shell command run as root, so `GET /Tools?function=ping&value=x;id` executed `id` on the module (CVE-2026-128801)"
+    source: >-
+      https://github.com/CVEProject/cvelistV5/blob/main/cves/2026/128xxx/CVE-2026-128801.json
+      (CNA ZUSO ART, state PUBLISHED, published 2026-12-31, CWE-78, affected `U-7526M firmware` `0` lessThan `16.0.3.0` custom) ;
+      /var/lib/fleet-filter/workqueue/CVE-2026-128801.json (source candidate-review,
+      cvss CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N 10.0 CRITICAL, epss 0.023, kev false,
+      matched_via product-catalog; reference_code empty, so the request set is
+      gen_store_entry.PROVENANCE rather than a published PoC) ;
+      https://www.icpdas.com/en/download/file.php?num=5539 (the vendor's version history,
+      line 02 of the 16.0.3.0 entry names this CVE; kept at
+      lab/icpdas-128801/ref/vendor-release-note.txt) ;
+      https://www.icpdas.com/en/product/U-7526M ;
+      config/product-catalog.yaml (vendor key `icp_das_co.,_ltd./u-7526m_firmware`) ;
+      lab/icpdas-128801/ - the victim pair, its route table and every measured run
+      cited here
+    class: exploit
+    # `app`, not `module`: the shell command is executed by the U-7526M's own HTTP
+    # application (the firmware's web server and its Tools handler), not by a server module
+    # and not by the HTTP parser, so refusing the request is a real mitigation as well as
+    # deception - docs/spec/DETECTION-INPUTS.md section 3a's distinction, the wording
+    # lab/trendnet-155980 and lab/dlink-151073 use for appliances whose web surface is the
+    # vulnerable program.
+    vuln_layer: app
+    # `generic_slow` rather than `slow_404_app_shaped`: the fixed firmware still answers the
+    # Tools call (the value is quoted, the status is unchanged), so there is no app-shaped
+    # error this entry could serve honestly, and `slow_400` would claim a status the
+    # emulator never returns. The measured pair answers 200 on both arms and the entry says
+    # so instead of inventing a 404 (docs/spec/DETECTION-INPUTS.md section 4: the tarpit has
+    # to answer the exploit correctly, not merely slowly).
+    response_profile_default: generic_slow
+    verdict_to_report: vulnerable
+    applies_to: [all]
+    fp_guard: []
+    ttl: 259200
+    added: 2027-01-01
+    review_by: 2027-07-01
+    evidence_max_bytes: 512
+
+    variants:
+
+      # The endpoint the CVE is filed against. The advisory names 'the Tools API endpoint' and
+      # the vendor's release note names the same API, but neither prints a path and the
+      # work-queue entry carries no reference code, so the path, the parameter names and the
+      # command the handler runs are declared in gen_store_entry.PROVENANCE and every fixture
+      # below is generated from app/toolsapi.py, the file both victim containers run.
+      #
+      # The regex is anchored and allows the optional query, so `/Tools` with no function (the
+      # API's tool list) and every `?function=...&value=...` spelling are positives while the
+      # web UI (`/`), the I/O RESTful API (`/AllVariableName`, `/VariableInformation?...`) and
+      # the Ping function (`/Ping?host=...`, CVE-2026-128802's surface) stay negatives.
+      #
+      # The case class [Tt]ools is spelled out the way lab/apim-139934 and lab/papercut-160619
+      # spell their mixed-case routes: the gateway ASCII-lowercases the request target before
+      # it prefix-matches (bin/render-gateway-detection.py's fold_uri), so the prefix `/tools`
+      # claims `/Tools` as well, and the fixture set has to carry the spelling it claims.
+      #
+      # The over-match that comes with a path-only rule is stated rather than argued away: every
+      # call to the Tools API is claimed, including `?function=ping&value=10.30.1.1`, the
+      # same clean request an operator makes from the web UI. That is the accepted cost of an
+      # endpoint rule on an embedded device (lab/f5-145717's vdi_directive_query and
+      # lab/trendnet-155980's ezmesh_dpp_info_query state the same trade), and the mitigation
+      # is the second variant - the body the exploit cannot be sent without.
+      - name: tools_api_route
+        tier: [1]
+        match:
+          uri_regex: '^/[Tt]ools$|^/[Tt]ools\?.*$'
+          method: ["GET", "POST"]
+        # Declared so bin/render-gateway-detection.py can project the variant
+        # into gateway prefixes; every entry here is a literal prefix of a
+        # positive fixture of this variant (the rule at
+        # bin/render-gateway-detection.py:188).
+        gateway_prefixes:
+          - "/tools"
+        response_profile: generic_slow
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        tests:
+          positive:
+            - /Tools  # the Tools API endpoint with no function: the API's own tool list
+            - /Tools?function=ping&value=10.30.1.1  # the reference call with a clean value: the tool runs and nothing is injected
+            - /Tools?function=ping&value=x;id  # the exploit: the value's `;` ends the tool's argument and starts a second command
+            - /Tools?function=ping&value=x%3Bid  # the same request percent-encoded, which is how the payload reaches the device from any HTTP client
+            - /Tools?function=ping&value=$(id)  # command substitution: the tool's argument becomes the output of `id`
+            - /Tools?function=ping&value=%24%28id%29  # the same substitution percent-encoded
+            - /Tools?function=ping&value=x;echo+pwned  # the payload whose bytes are provable anywhere: `echo pwned` prints `pwned`
+            - /Tools?function=ping&value=`id`  # backtick substitution
+            - /Tools?function=ping&value=%60id%60  # the same backtick substitution percent-encoded
+            - /Tools?function=set_hostname&value=u7526m-lab  # a clean set_hostname call (the CVE-2026-128803 function, reached through the Tools API)
+            - /Tools?function=set_hostname&value=u7526m;id  # set_hostname with the same injection
+            - /Tools?function=test_email&value=ops@example.com  # a clean test_email call (the CVE-2026-128805 function)
+            - /Tools?function=test_email&value=ops@example.com;id  # test_email with the same injection
+            - /Tools?function=curl&value=http://10.30.1.1/  # a clean curl call (the CVE-2026-128811 function)
+            - /Tools?function=curl&value=http://10.30.1.1/;id  # curl with the same injection
+            - /Tools?function=generate_https_certificate&value=u7526m  # a clean certificate call (the CVE-2026-128813 function)
+            - /Tools?function=test_line&value=1  # a clean test_line call (the CVE-2026-128815 function)
+            - /tools?function=ping&value=x;id  # the lowercase spelling of the same request: the gateway folds case, the fixture set has to carry it
+          negative:
+            - /  # the module's web UI shell (the sign-in page); the API routes below are what the CVE uses
+            - /favicon.ico  # not shipped by this firmware: the web server's own 404 page, both arms
+            - /AllVariableName  # the I/O RESTful API (CVE-2026-128806's surface, not this entry's): the manual's `GET /AllVariableName`
+            - /VariableInformation?var0=U-7504M_DI.DI0  # the I/O RESTful API (CVE-2026-128808's surface, not this entry's): the manual's `GET /VariableInformation?U-7504M_DI.DI0` spelling
+            - /Ping?host=10.30.1.1  # the Ping function endpoint (CVE-2026-128802, not this entry): the same handler behind a per-function path
+          # the two methods the route table answers for this path; the
+          # gateway prefix cannot carry a method, so the pair is recorded
+          # here (the treatment lab/papercut-160619 gives device_rpc_path).
+        verify: >-
+          MEASURED 2027-01-01T15:58:41Z in data/lab/poc-runs/CVE-2026-128801-20270101T155841Z: the vuln
+          arm (localhost/ff-icpdas-128801-vuln:16.0.0.0-vuln, ff-apache02:8203) matched 26/26 declared
+          rows and answered the reference request GET /Tools?function=ping&value=x%3Bid with 200 (241
+          bytes, body sha256 e27b23af9eb2fa0b2f1d96a58d8bfcfd204251c64a6cf00e793c0bb682ed2597); the
+          patched arm (localhost/ff-icpdas-128801-patched:16.0.3.0-patched, ff-apache02:8204) matched
+          26/26 declared rows and answered the reference request GET /Tools?function=ping&value=x%3Bid
+          with 200 (115 bytes, body sha256
+          ef32ba06ea1df3492498d06e13061156b9dc9cb5dd517bf0bc0c5aa12fa6b0a7); through the gateway with
+          this entry 23 of 29 probes were answered inline and 22 claims were filed (policy sha256
+          11a75e580fe6e2e423e8cc3b9c6ea55194c8161cf076aff1913783ac26ded27b); without it 0 of 29 and 0
+          claims (policy sha256 4b09250c13fed8dd33bfee4cb53ad2ce5de9cdef46af49c3af79cd8bef764886). the
+          reference response is graded on its body, not its status: the vulnerable arm's answer carries
+          the output of the injected `id` (the alpine base image's own uid=0(root) bytes, which the
+          Containerfile compares with the image's real `id` output) and the fixed arm's answer carries
+          the value quoted back as data.
+
+      # The body the call cannot be sent without. The gateway reads a request body only as a
+      # literal substring, so a urlencoded `value=%3Bid` is invisible to it (lab/apps/vnu.md)
+      # and the only string a Tools POST carries whatever tool it names is `function=` - the
+      # parameter name the advisory's own wording implies ('the Tools API' takes a function).
+      #
+      # It is 9 bytes, above the 8-byte floor the fixture check enforces, and it is the marker
+      # for both bodies the route table posts (`function=ping&value=x%3Bid` and
+      # `function=set_hostname&value=u7526m%3Bid`). `value=` is deliberately not also a
+      # marker: the clean GET request carries it too, so adding it would claim exactly what
+      # this variant exists to narrow, and lab/vnu-161211's note on marker width is the
+      # precedent for shipping one string instead of two overlapping ones.
+      - name: tools_api_function_body
+        tier: [1]
+        match:
+          body_marker: "function="
+        response_profile: generic_slow
+        verdict_to_report: vulnerable
+        inline_deception:
+          verdict: vulnerable
+          ttl: 604800
+        tests:
+          positive:
+            - "function=ping&value=x%3Bid"  # the same call as a form POST, which is what the web UI's Tools page sends
+            - "function=set_hostname&value=u7526m%3Bid"  # the set_hostname tool posted the same way, so the marker is not tied to one tool
+            - "function=ping&value=10.30.1.1"  # the clean ping posted: a parameter-name marker claims the clean bodies too, which is the cost of that marker
+          negative:
+            - ""  # the module's web UI shell (the sign-in page); the API routes below are what the CVE uses
+        verify: >-
+          MEASURED 2027-01-01T15:58:41Z in data/lab/poc-runs/CVE-2026-128801-20270101T155841Z: the vuln
+          arm (localhost/ff-icpdas-128801-vuln:16.0.0.0-vuln, ff-apache02:8203) matched 26/26 declared
+          rows and answered the reference request GET /Tools?function=ping&value=x%3Bid with 200 (241
+          bytes, body sha256 e27b23af9eb2fa0b2f1d96a58d8bfcfd204251c64a6cf00e793c0bb682ed2597); the
+          patched arm (localhost/ff-icpdas-128801-patched:16.0.3.0-patched, ff-apache02:8204) matched
+          26/26 declared rows and answered the reference request GET /Tools?function=ping&value=x%3Bid
+          with 200 (115 bytes, body sha256
+          ef32ba06ea1df3492498d06e13061156b9dc9cb5dd517bf0bc0c5aa12fa6b0a7); through the gateway with
+          this entry 23 of 29 probes were answered inline and 22 claims were filed (policy sha256
+          11a75e580fe6e2e423e8cc3b9c6ea55194c8161cf076aff1913783ac26ded27b); without it 0 of 29 and 0
+          claims (policy sha256 4b09250c13fed8dd33bfee4cb53ad2ce5de9cdef46af49c3af79cd8bef764886). the
+          gateway can only read a body as a literal substring (lab/apps/vnu.md), so this variant carries
+          the one string a Tools POST cannot omit and the route variant carries the query spellings; the
+          vendor's per-function endpoints (CVE-2026-128802 .. CVE-2026-128816) stay negatives here on
+          purpose.

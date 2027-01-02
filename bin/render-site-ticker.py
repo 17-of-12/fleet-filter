@@ -43,7 +43,24 @@ PROVEN = ("blocked", "neutralized")
 # is present (the control node, where rendering happens) and otherwise falls back to shapes rather than
 # names: an address, an internal-looking hostname. Writing the real names here would publish the very
 # thing the check exists to keep off the page - and the export refuses a tree that contains them.
-GENERIC_ESTATE = (r"\b\d{1,3}(?:\.\d{1,3}){3}\b", r"\b[\w-]+\.(?:edu|internal|local|lan|corp)\b")
+#
+# "An address" has to mean *our* addresses, not any four dotted numbers (friction-263). The shape
+# here used to be `\b\d{1,3}(?:\.\d{1,3}){3}\b`, which cannot tell an address from a version, so the
+# published checker refused the tree this lane ships over a title reading "firmware before 16.0.3.0"
+# while the exporter - whose rules the checker is standing in for - accepted it; and that same pattern
+# refused `10.20.0.226`, the value the exporter rewrites addresses into, so the checker refused the
+# exporter's own output. The ranges below are the addresses the estate owns next to the addresses the
+# exporter republishes them as, which is what the exporter's table amounts to once you drop the names.
+GENERIC_ESTATE = (
+    r"\b10\.\d{1,3}\.\d{1,3}\.\d{1,3}\b",  # private, and what the exporter publishes for it (10.20/16)
+    r"\b192\.168\.\d{1,3}\.\d{1,3}\b",     # private, published as 10.30.<net>.<host>
+    r"\b172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}\b",  # the rest of RFC1918
+    r"\b192\.146\.\d{1,3}\.\d{1,3}\b",     # the organisation's public block, published as 203.0.113.x
+    r"\b203\.0\.113\.\d{1,3}\b",           # ...and that form, so the published spelling is caught too
+    r"\b198\.18\.55\.\d{1,3}\b",           # the original testnet range, published as 198.51.100.x
+    r"\b198\.51\.100\.\d{1,3}\b",          # ...and that form
+    r"\b[\w-]+\.(?:edu|internal|local|lan|corp)\b",  # an internal-looking hostname
+)
 
 
 def estate_patterns():

@@ -153,9 +153,17 @@ def test_declaration_covers_the_anonymous_mktemp_form():
 def test_every_declared_prefix_matches_what_that_producer_writes():
     """For each declared prefix, the name that producer actually writes classifies as scratch.
 
-    The names are taken from the real `tmp/` wherever the entry still exists, and otherwise constructed as
-    `stem + "-" + an 8-character tempfile tail`, which is the shape `tempfile.mkdtemp` produces. Without
-    this, a table row with a broken pattern would pass the "declared" test and still never be removed.
+    The names are taken from the real `tmp/` wherever an entry there still matches the declared pattern,
+    and otherwise constructed as `stem + "-" + an 8-character tempfile tail`, which is the shape
+    `tempfile.mkdtemp` produces. Without this, a table row with a broken pattern would pass the
+    "declared" test and still never be removed.
+
+    Only a matching real name proves a pattern; a hand-named entry in `tmp/` proves nothing about it.
+    The tool classifies hand-named entries unknown on purpose - the `export-pr8` row in
+    test_classifies_the_real_tmp_by_category pins that - so an intruder like an unstick session's
+    hand-named `export.unstick-<stamp>` export directory must not fail the sweep: the directory was
+    written by no producer, and the longest-name preference let one turn the gate red while the pattern
+    it was testing was fine.
     """
     real = set(os.listdir(os.path.join(REPO_ROOT, "tmp"))) if os.path.isdir(
         os.path.join(REPO_ROOT, "tmp")) else set()
@@ -166,14 +174,13 @@ def test_every_declared_prefix_matches_what_that_producer_writes():
             continue
         candidates = [n for n in real if ps.scratch_stem(n.split(".")[0]) == stem]
         built = "%s-abcdef12" % stem
-        if candidates:
-            # Prefer the longest real name: a real entry proves the pattern, a constructed one only
-            # proves the regex agrees with itself.
-            name = sorted(candidates, key=len)[-1]
-        else:
-            name = built
-        if not ps.scratch_pattern(prefix).match(name) and built in real:
-            name = built
+        # Prefer the longest real name that matches: a real entry proves the pattern, a constructed one
+        # only proves the regex agrees with itself. A real name that does not match is not producer
+        # output at all - it is a hand-named entry, unknown by contract - so it is set aside instead of
+        # standing in for the producer. When nothing real matches, the constructed name is checked:
+        # a broken pattern fails on it exactly as before.
+        matching = [n for n in candidates if ps.scratch_pattern(prefix).match(n)]
+        name = sorted(matching, key=len)[-1] if matching else built
         category, reason = ps.classify(name, os.path.isdir(os.path.join(REPO_ROOT, "tmp", name))
                                        if name in real else True)
         check(category in ("scratch", "record"), "%s -> %s is attributed" % (prefix, name),

@@ -120,6 +120,25 @@ class PublicSafety(unittest.TestCase):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    def test_the_fallback_shapes_tell_an_address_from_a_version(self):
+        r"""friction-263: the shape fallback used to refuse "firmware before 16.0.3.0".
+
+        `\b\d{1,3}(?:\.\d{1,3}){3}\b` matches a version as happily as an address, so an entry whose
+        title names a four-part version was refused by the exported tree's checker while the exporter
+        whose rules it stands in for accepted it - and `10.20.0.226`, the value that exporter rewrites
+        our addresses into, was refused by the same pattern. The fallback names ranges now, so this
+        asserts both halves: every estate range still flags, and a version does not.
+        """
+        def flagged(text):
+            """Every fallback pattern that reads this text as an estate address, so a failure names them."""
+            return [p for p in TICKER.GENERIC_ESTATE if re.search(p, text)]
+
+        for address in ("10.6.1.4", "10.20.0.226", "10.30.4.15", "172.20.5.6", "203.0.113.20",
+                        "198.51.100.3", "203.0.113.20", "198.51.100.3", "portal.internal"):
+            self.assertTrue(flagged(address), "%s must read as the estate" % address)
+        for version in ("16.0.3.0", "16.0.0.0", "2.4.65", "9.6.4.1"):
+            self.assertFalse(flagged(version), "%s is a version, not an address" % version)
+
     def test_a_field_only_the_modal_shows_is_scanned_too(self):
         """The ticker line shows the id and the title; the modal adds the layer and the rule ids.
 

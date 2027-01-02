@@ -2,14 +2,16 @@
 # release-cve.sh - take a finished CVE worktree to a merged release without a human in the path.
 #
 # What it does, in order:
-#   1. requires the worktree's checklist to be complete (`exploit-status --require-deploy`)
-#   2. runs the gate in the worktree - nothing leaves without it
-#   3. merges the cve/<CVE> branch into main (fast-forward only, so the branch must be current)
-#   4. publishes through a pull request, then spawns the reviewer agent and merges on PASS
+#   1. takes the shared worktree lock (friction-262: it used to come last, so a checkout held by
+#      another writer paid for the whole gate before it learned to defer)
+#   2. requires the worktree's checklist to be complete (`exploit-status --require-deploy`)
+#   3. runs the gate in the worktree - nothing leaves without it
+#   4. merges the cve/<CVE> branch into main (fast-forward only, so the branch must be current)
+#   5. publishes through a pull request, then spawns the reviewer agent and merges on PASS
 #
 # What it refuses:
 #   - a branch that is not based on current main (rebase first: the release must be reviewable)
-#   - an incomplete checklist, a failing gate, or a dirty worktree
+#   - an incomplete checklist, a failing gate, a dirty worktree, or a checkout another writer holds
 #
 # The public repository is a derived export, so "deploy" here means: the fix is in the tree everyone
 # else fetches. Policy distribution to hosts is their own pull, on their own timer.
@@ -67,7 +69,7 @@ while [ $# -gt 0 ]; do
         --worktree) WORKTREE=${2:?--worktree needs a path}; shift 2 ;;
         --open-only) OPEN_ONLY=1; shift ;;
         --pr-only) PR_ONLY=1; shift ;;
-        --help|-h) sed -n '3,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --help|-h) sed -n '3,27p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "unknown argument: $1" ;;
     esac
 done
@@ -146,37 +148,64 @@ if [ -n "$AHEAD" ] && [ "$AHEAD" -eq 0 ]; then
     exit 0
 fi
 
-note "checklist: ${CVE}"
-"$(repo_python "$WORKTREE")" "$WORKTREE/bin/exploit-status.py" "$CVE" --require-deploy || \
-    die "the checklist is incomplete; a release is not the step that fixes that"
+# friction-262: the lock came last. The gate ran unlocked and only the merge asked for the checkout,
+# so a release spent twenty-five minutes measuring a tree and then found the checkout held - by
+# bin/publish-if-drift.sh, which holds that same lock across its own gate and export, another
+# twenty-five minutes of the hour - deferred with exit 75, and every retry paid the full gate again
+# before it could even ask. The lock now comes first and the checklist, the gate and the merge run
+# inside one locked section, which is what publish-if-drift.sh does for its gate and export for the
+# stated reason: "the gate judges a tree and the export ships it, so a commit landing in between
+# would publish a tree the gate never saw". A busy checkout now costs one second, and no other writer
+# can move main between the release measuring a tree and merging it.
+#
+# The scope call, written down because holding costs something: a release now occupies the shared
+# checkout lock for as long as its gate takes, so a publish-if-drift or pr-review tick that lands in
+# that window skips its turn - a busy lock refuses rather than queues. That is the behaviour and not
+# a side effect: publish-if-drift already refuses to export while a release pull request is open, so
+# publishing was going to wait for the release anyway, and the release is the rarest of the three
+# writers this lock has. What would change the call: releases far more often than one per CVE, or a
+# new writer that needs the checkout mid-gate for something other than moving main. The cheaper
+# alternative - probe the lock before the gate, then take it at the merge as before - was rejected
+# because it only moves the loss: a peer that takes the lock during the gate still costs the release
+# the merge it just paid for, and a probe that passes is a promise the next second does not keep.
+#
+# Everything under the lock is a function of this script rather than an inline block, because
+# worktree_lock's sourced mode runs its command in the calling shell: an `exit` inside that command
+# exits the script, exactly as it does unwrapped (see bin/worktree-lock.sh).
+checklist_gate_and_merge() {
+    note "checklist: ${CVE}"
+    "$(repo_python "$WORKTREE")" "$WORKTREE/bin/exploit-status.py" "$CVE" --require-deploy || \
+        die "the checklist is incomplete; a release is not the step that fixes that"
 
-note "gate in the worktree"
-# The gate answers with three statuses, not two (friction-194), and this is the caller that got hurt:
-# 75 means a step could not run because another actor holds a lock - the cargo lock is one per
-# `CARGO_TARGET_DIR`, and every worktree on this host shares the default one - so the tree was never
-# measured. Dying there let a different lane's build refuse this branch (the release of 17:36 died
-# with every other step PASS, 35 minutes after the same commit's own gate had passed), so the
-# release defers with the same code and fires again on the next tick. 1 still means the gate read the
-# tree and did not like it.
-gate_status=0
-( cd "$WORKTREE" && VENV="$WORKTREE/.venv" PYTHONS="${PYTHONS:-$(repo_python "$WORKTREE")}" \
-    TIMEOUT=900 bin/check.sh --all ) || gate_status=$?
-if [ "$gate_status" -eq 75 ]; then
-    note "gate could not run (exit 75): the tree is unmeasured, so nothing merges and nothing is refused"
-    note "this release defers and runs again on the next tick"
-    exit 75
-fi
-[ "$gate_status" -eq 0 ] || die "the gate failed in the worktree (exit ${gate_status})"
+    note "gate in the worktree"
+    # The gate answers with three statuses, not two (friction-194), and this is the caller that got
+    # hurt: 75 means a step could not run because another actor holds a lock - the cargo lock is one
+    # per `CARGO_TARGET_DIR`, and every worktree on this host shares the default one - so the tree
+    # was never measured. Dying there let a different lane's build refuse this branch (the release of
+    # 17:36 died with every other step PASS, 35 minutes after the same commit's own gate had passed),
+    # so the release defers with the same code and fires again on the next tick. 1 still means the
+    # gate read the tree and did not like it.
+    local gate_status=0
+    ( cd "$WORKTREE" && VENV="$WORKTREE/.venv" PYTHONS="${PYTHONS:-$(repo_python "$WORKTREE")}" \
+        TIMEOUT=900 bin/check.sh --all ) || gate_status=$?
+    if [ "$gate_status" -eq 75 ]; then
+        note "gate could not run (exit 75): the tree is unmeasured, so nothing merges and nothing is refused"
+        note "this release defers and runs again on the next tick"
+        # Returned, not exited: the caller exits with it once the lock is released, so a deferral
+        # does not leave the holder sidecar naming a release that has already finished.
+        return 75
+    fi
+    [ "$gate_status" -eq 0 ] || die "the gate failed in the worktree (exit ${gate_status})"
 
-[ -z "$(git -C "$WORKTREE" status --porcelain)" ] || die "the worktree has uncommitted changes"
-git -C "$WORKTREE" rev-parse --verify --quiet "cve/${CVE}" >/dev/null || die "expected branch cve/${CVE}"
+    [ -z "$(git -C "$WORKTREE" status --porcelain)" ] || die "the worktree has uncommitted changes"
+    git -C "$WORKTREE" rev-parse --verify --quiet "cve/${CVE}" >/dev/null \
+        || die "expected branch cve/${CVE}"
 
-note "merging cve/${CVE} into main (fast-forward only)"
-# The worktree lock, around the merge only: the gate and the checklist above read the worktree and
-# can run while someone else holds the lock, but moving main is a write, and two writers moving it
-# at once is how one session's commit replaced the other's on the same file. A busy lock refuses
-# (exit 75) rather than queues: this is a timer, and a release that skips its turn fires again on
-# the next one.
+    note "merging cve/${CVE} into main (fast-forward only)"
+    merge_cve_into_main
+}
+
+# The merge itself, called from the locked section above rather than passed to the lock itself.
 merge_cve_into_main() {
     # Explicit failure clauses inside the locked function: the lock call runs the function in a
     # context where set -e is ignored, so a bare `git fetch` would fall through to the merge on a
@@ -209,7 +238,11 @@ merge_cve_into_main() {
     fi
     git -C "$REPO" push -q origin main || die "could not push main"
 }
-worktree_lock "release-cve ${CVE}: merge to main" -- merge_cve_into_main
+
+# The locked section's status is the script's: 75 means the checkout was busy (worktree-lock's own
+# answer, and a release that skips its turn fires again on the next tick) or the gate could not
+# measure the tree; a die inside the function has already exited the script with 1.
+worktree_lock "release-cve ${CVE}: gate and merge" -- checklist_gate_and_merge || exit $?
 fi
 
 note "publishing through a pull request"
